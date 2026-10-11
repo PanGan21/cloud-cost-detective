@@ -46,7 +46,7 @@ test('each edit of the sentence goes into the URL, and the URL fills the sentenc
   const start = '/explore?measure=effective&by=service&period=last-30-days&grain=day&compare=previous&filter=service%3DCompute';
   const { router } = renderWithApp(<ExploreUrl />, { path: start });
 
-  await userEvent.selectOptions(await screen.findByLabelText('Show'), 'billed cost');
+  await userEvent.click(await screen.findByRole('radio', { name: 'Billed cost' }));
   await userEvent.selectOptions(screen.getByLabelText('by'), 'tag team');
   await userEvent.selectOptions(screen.getByLabelText('for'), 'September 2026');
   await userEvent.selectOptions(screen.getByLabelText('per'), 'week');
@@ -70,5 +70,5 @@ test('each edit of the sentence goes into the URL, and the URL fills the sentenc
 
   router.history.back();
   expect(await screen.findByText('Service is Compute')).toBeDefined();
-  expect(screen.getByLabelText<HTMLSelectElement>('Show').value).toBe('billed');
+  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Billed cost' }).checked).toBe(true);
 });

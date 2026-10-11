@@ -15,14 +15,43 @@
 .sentenceLine {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: 20px;
-  line-height: 36px;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  font-size: 24px;
+  line-height: 40px;
+  letter-spacing: -0.01em;
+  color: var(--graphite);
 }
 
-.sentenceLine .select {
-  font-size: 18px;
+/* Each editable part reads as a word of the sentence: no box, an underline, and a small caret.
+   It keeps the width of its longest option, so a new choice never moves the rest of the sentence. */
+.sentenceLine .word {
+  min-height: 0;
+  padding: 0 20px 2px 2px;
+  border: 0;
+  border-bottom: 2px solid var(--rule);
+  border-radius: 0;
+  background-color: transparent;
+  background-position:
+    calc(100% - 9px) 55%,
+    calc(100% - 4px) 55%;
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 36px;
+  font-weight: 600;
+}
+
+.sentenceLine .word:hover {
+  border-bottom-color: var(--ink);
+  background-color: var(--hover-wash);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .chip {
@@ -32,10 +61,12 @@
   min-height: 32px;
   padding: 2px var(--space-1) 2px var(--space-3);
   border: 1px solid var(--rule);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-pill);
   background: var(--sheet);
-  font-size: 16px;
+  color: var(--ink);
+  font-size: 15px;
   line-height: 24px;
+  align-self: center;
 }
 
 .chipRemove {
@@ -170,4 +201,9 @@
   .filterPanel {
     position: static;
   }
+}
+
+.sentenceLine .filterMenu summary {
+  font-size: 18px;
+  line-height: 36px;
 }

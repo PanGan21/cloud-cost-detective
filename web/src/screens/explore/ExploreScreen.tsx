@@ -29,8 +29,8 @@ import { Breadcrumbs } from './Breadcrumbs.tsx';
 import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable, type OptionalColumns } from './ExploreTable.tsx';
-import { QuerySentence } from './QuerySentence.tsx';
 import { mainCurrencyFirst } from './groups.ts';
+import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
 import { tableRows } from './tableRows.ts';
 
@@ -151,12 +151,10 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
           {note}
         </p>
       ))}
-      <Breadcrumbs query={query} />
-      {compareRequest !== undefined ? (
-        <div className="actions">
-          <ColumnMenu columns={columns} onChange={setColumns} />
-        </div>
-      ) : null}
+      <div className={styles.toolbar}>
+        <Breadcrumbs query={query} />
+        {compareRequest !== undefined ? <ColumnMenu columns={columns} onChange={setColumns} /> : null}
+      </div>
       {table.isPending && period !== undefined ? <p>{t('common.loading')}</p> : null}
       {table.isError ? <ProblemNote error={table.error} /> : null}
       {chart.isError ? <ProblemNote error={chart.error} /> : null}

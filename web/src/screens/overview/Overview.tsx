@@ -15,7 +15,7 @@ import type {
 } from '../../api/types.ts';
 import { BridgeChart, type BridgeRow } from '../../charts/BridgeChart.tsx';
 import { Amount } from '../../components/Amount.tsx';
-import { MeasureSelect } from '../../components/MeasureSelect.tsx';
+import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { decimalSign } from '../../format/decimal.ts';
 import { isWholeMonth, monthsBetween, parseIsoDate } from '../../format/dates.ts';
@@ -206,7 +206,7 @@ function OverviewControls({ state, months, onPeriod, onCompare, onMeasure }: Con
           ))}
         </select>
       </div>
-      <MeasureSelect value={state.measure} onChange={onMeasure} effectiveMissing={state.coverage.effective_cost_missing} />
+      <MeasureSwitch value={state.measure} onChange={onMeasure} effectiveMissing={state.coverage.effective_cost_missing} />
     </div>
   );
 }

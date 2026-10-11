@@ -2,15 +2,17 @@ import { useEffect, useId, useState, type SyntheticEvent } from 'react';
 import type { Coverage, Grain, Period } from '../../api/types.ts';
 import { monthsBetween } from '../../format/dates.ts';
 import { useFormat } from '../../format/useFormat.ts';
-import { COST_KIND_LABELS, dimensionHeading, dimensionName, keyLabel, MEASURE_IN_SENTENCE } from '../../i18n/labels.ts';
+import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
+import { COST_KIND_LABELS, dimensionHeading, dimensionName, keyLabel } from '../../i18n/labels.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, MAIN_DIMENSIONS, tagDimension } from '../../state/dimensions.ts';
-import { GRAINS, MEASURES, type ExploreQuery, type QueryFilter } from '../../state/exploreQuery.ts';
+import { GRAINS, type ExploreQuery, type QueryFilter } from '../../state/exploreQuery.ts';
 import { COMPARISONS, isComparison, isPeriodPreset, monthToken, parseRange, PERIOD_PRESETS, rangeToken } from '../../state/periods.ts';
 import { SENTENCE_START_ID, takeSentenceFocusRequest } from '../../state/shortcuts.ts';
 import { AddFilter } from './AddFilter.tsx';
 import styles from './Explore.module.css';
+import { cx } from '../../components/cx.ts';
 
 const CUSTOM = 'custom';
 
@@ -41,7 +43,7 @@ interface QuerySentenceProps {
 export function QuerySentence({ query, coverage, period, onChange }: QuerySentenceProps) {
   const t = useT();
   const format = useFormat();
-  const ids = { by: useId(), period: useId(), grain: useId(), compare: useId() };
+  const ids = { period: useId(), grain: useId(), compare: useId() };
   const [customFor, setCustomFor] = useState<'period' | 'compare' | null>(null);
 
   useEffect(() => {
@@ -60,26 +62,19 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
 
   return (
     <div className={styles.sentence}>
+      <MeasureSwitch
+        value={query.measure}
+        onChange={(measure) => {
+          set({ measure });
+        }}
+        effectiveMissing={coverage.effective_cost_missing}
+      />
       <div className={styles.sentenceLine}>
-        <label htmlFor={SENTENCE_START_ID}>{t('explore.show')}</label>
+        <span>{t('explore.show')}</span>
+        <label htmlFor={SENTENCE_START_ID}>{t('explore.by')}</label>
         <select
           id={SENTENCE_START_ID}
-          className="select"
-          value={query.measure}
-          onChange={(event) => {
-            set({ measure: MEASURES.find((measure) => measure === event.target.value) ?? query.measure });
-          }}
-        >
-          {MEASURES.map((measure) => (
-            <option key={measure} value={measure}>
-              {t(MEASURE_IN_SENTENCE[measure])}
-            </option>
-          ))}
-        </select>
-        <label htmlFor={ids.by}>{t('explore.by')}</label>
-        <select
-          id={ids.by}
-          className="select"
+          className={cx('select', styles.word)}
           value={query.by}
           onChange={(event) => {
             set({ by: event.target.value });
@@ -106,7 +101,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
         <label htmlFor={ids.period}>{t('explore.for')}</label>
         <select
           id={ids.period}
-          className="select"
+          className={cx('select', styles.word)}
           value={query.period}
           onChange={(event) => {
             if (event.target.value === CUSTOM) setCustomFor('period');
@@ -132,7 +127,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
         <label htmlFor={ids.grain}>{t('explore.per')}</label>
         <select
           id={ids.grain}
-          className="select"
+          className={cx('select', styles.word)}
           value={query.grain}
           onChange={(event) => {
             set({ grain: GRAINS.find((grain) => grain === event.target.value) ?? query.grain });
@@ -147,7 +142,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
         <label htmlFor={ids.compare}>{t('explore.comparedWith')}</label>
         <select
           id={ids.compare}
-          className="select"
+          className={cx('select', styles.word)}
           value={query.compare}
           onChange={(event) => {
             if (event.target.value === CUSTOM) setCustomFor('compare');

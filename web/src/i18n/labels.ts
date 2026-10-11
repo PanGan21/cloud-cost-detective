@@ -16,11 +16,6 @@ export const MEASURE_HELP: Record<Measure, MessageId> = {
 };
 
 // The measure inside the Explore sentence: "Show effective cost by service".
-export const MEASURE_IN_SENTENCE: Record<Measure, MessageId> = {
-  effective: 'explore.measure.effective',
-  billed: 'explore.measure.billed',
-  list: 'explore.measure.list',
-};
 
 export const COST_KIND_LABELS: Record<CostKind, MessageId> = {
   actual: 'costKind.actual',
