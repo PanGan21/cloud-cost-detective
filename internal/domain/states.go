@@ -1,0 +1,103 @@
+package domain
+
+import "slices"
+
+// JobStatus is the state of a job (section 5.10).
+type JobStatus string
+
+const (
+	JobQueued    JobStatus = "queued"
+	JobRunning   JobStatus = "running"
+	JobSucceeded JobStatus = "succeeded"
+	JobFailed    JobStatus = "failed"
+	JobCancelled JobStatus = "cancelled"
+)
+
+func (JobStatus) Values() []JobStatus {
+	return []JobStatus{JobQueued, JobRunning, JobSucceeded, JobFailed, JobCancelled}
+}
+func (s JobStatus) Valid() bool { return slices.Contains(s.Values(), s) }
+
+// Done reports whether the job has stopped and its status cannot change again.
+func (s JobStatus) Done() bool {
+	return s == JobSucceeded || s == JobFailed || s == JobCancelled
+}
+
+// JobKind is the task that a job does.
+type JobKind string
+
+const (
+	JobImportValidate JobKind = "import_validate"
+	JobImportCommit   JobKind = "import_commit"
+	JobImportDelete   JobKind = "import_delete"
+	JobSampleImport   JobKind = "sample_import"
+)
+
+func (JobKind) Values() []JobKind {
+	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport}
+}
+func (k JobKind) Valid() bool { return slices.Contains(k.Values(), k) }
+
+// ImportState is the state of an import (section 5.1.2).
+type ImportState string
+
+const (
+	ImportReceived   ImportState = "received"
+	ImportMapped     ImportState = "mapped"
+	ImportValidated  ImportState = "validated"
+	ImportCommitting ImportState = "committing"
+	ImportCommitted  ImportState = "committed"
+	ImportFailed     ImportState = "failed"
+	ImportCancelled  ImportState = "cancelled"
+	ImportDeleted    ImportState = "deleted"
+)
+
+func (ImportState) Values() []ImportState {
+	return []ImportState{
+		ImportReceived, ImportMapped, ImportValidated, ImportCommitting,
+		ImportCommitted, ImportFailed, ImportCancelled, ImportDeleted,
+	}
+}
+func (s ImportState) Valid() bool { return slices.Contains(s.Values(), s) }
+
+// importMoves lists the allowed state changes. Besides the diagram in section
+// 5.1.2, a mapped or validated import can get a new mapping (section 5.1.6),
+// and a cancelled commit job writes nothing and cancels the import (section 5.10).
+var importMoves = map[ImportState][]ImportState{
+	ImportReceived:   {ImportMapped, ImportCancelled},
+	ImportMapped:     {ImportMapped, ImportValidated, ImportCancelled},
+	ImportValidated:  {ImportMapped, ImportCommitting, ImportCancelled},
+	ImportCommitting: {ImportCommitted, ImportFailed, ImportCancelled},
+	ImportCommitted:  {ImportDeleted},
+}
+
+// CanMoveTo reports whether an import in state s can change to state next.
+func (s ImportState) CanMoveTo(next ImportState) bool {
+	return slices.Contains(importMoves[s], next)
+}
+
+// ConflictChoice is the user decision for rows that conflict with active records (section 5.1.7).
+type ConflictChoice string
+
+const (
+	ConflictReplace ConflictChoice = "replace"
+	ConflictSkip    ConflictChoice = "skip"
+	ConflictCancel  ConflictChoice = "cancel"
+)
+
+func (ConflictChoice) Values() []ConflictChoice {
+	return []ConflictChoice{ConflictReplace, ConflictSkip, ConflictCancel}
+}
+func (c ConflictChoice) Valid() bool { return slices.Contains(c.Values(), c) }
+
+// InputMethod is how a source file reached the tool.
+type InputMethod string
+
+const (
+	InputUpload InputMethod = "upload"
+	InputPath   InputMethod = "path"
+	InputSample InputMethod = "sample"
+)
+
+func (InputMethod) Values() []InputMethod { return []InputMethod{InputUpload, InputPath, InputSample} }
+func (m InputMethod) Valid() bool         { return slices.Contains(m.Values(), m) }

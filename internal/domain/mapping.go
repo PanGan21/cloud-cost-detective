@@ -1,0 +1,72 @@
+package domain
+
+import (
+	"fmt"
+	"time"
+)
+
+// FieldMapping gives the value of one billing field: one source column, two
+// or more joined columns, or a constant.
+type FieldMapping struct {
+	Field      BillingField `json:"field"`
+	Columns    []string     `json:"columns,omitempty" doc:"The source columns. Two or more columns are joined with the separator."`
+	Separator  string       `json:"separator,omitempty" doc:"The text between joined columns."`
+	Constant   string       `json:"constant,omitempty" doc:"One value for all rows, for example the currency when the file has no currency column."`
+	DateFormat string       `json:"date_format,omitempty" doc:"The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601."`
+}
+
+// Mapping maps the columns of a source file to the generic billing format (section 5.1.3).
+type Mapping struct {
+	Fields         []FieldMapping    `json:"fields"`
+	SourceTimeZone string            `json:"source_time_zone" doc:"The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\"."`
+	TagAliases     map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
+}
+
+// Validate reports the first reason why the mapping cannot read a file.
+func (m Mapping) Validate() error {
+	if err := ValidateTimeZone(m.SourceTimeZone); err != nil {
+		return err
+	}
+	mapped := make(map[BillingField]bool, len(m.Fields))
+	for _, f := range m.Fields {
+		if err := f.validate(); err != nil {
+			return err
+		}
+		if mapped[f.Field] {
+			return fmt.Errorf("field %s is mapped two times: keep one mapping for it", f.Field)
+		}
+		mapped[f.Field] = true
+	}
+	for _, f := range BillingField("").Values() {
+		if f.Required() && !mapped[f] {
+			return fmt.Errorf("field %s has no mapping: choose the column that holds it", f)
+		}
+	}
+	return nil
+}
+
+func (f FieldMapping) validate() error {
+	if !f.Field.Valid() {
+		return fmt.Errorf("%q is not a field of the generic billing format", f.Field)
+	}
+	if (len(f.Columns) == 0) == (f.Constant == "") {
+		return fmt.Errorf("field %s needs either source columns or a constant, not both and not neither", f.Field)
+	}
+	for _, c := range f.Columns {
+		if c == "" {
+			return fmt.Errorf("field %s has an empty column name", f.Field)
+		}
+	}
+	return nil
+}
+
+// ValidateTimeZone checks that name is an IANA time zone. It rejects the
+// empty name and "Local", which time.LoadLocation accepts.
+func ValidateTimeZone(name string) error {
+	if name != "" && name != "Local" {
+		if _, err := time.LoadLocation(name); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("%q is not a time zone: use an IANA name, for example \"UTC\" or \"America/Los_Angeles\"", name)
+}
