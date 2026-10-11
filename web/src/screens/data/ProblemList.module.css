@@ -1,0 +1,28 @@
+.list {
+  display: grid;
+  padding: 0;
+  list-style: none;
+  max-width: 900px;
+}
+
+.line {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.lineHead {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.examples {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding-left: var(--space-5);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--graphite);
+}

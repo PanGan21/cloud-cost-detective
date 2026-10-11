@@ -1,0 +1,330 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { useIntl, type IntlShape } from 'react-intl';
+import { api } from '../../api/endpoints.ts';
+import { useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
+import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
+import { Amount } from '../../components/Amount.tsx';
+import { AppLink } from '../../components/AppLink.tsx';
+import { Dialog } from '../../components/Dialog.tsx';
+import { jobText } from '../../components/jobText.ts';
+import { JobErrorNote, ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { ProgressBar } from '../../components/ProgressBar.tsx';
+import { monthOf } from '../../format/dates.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
+import { Msg } from '../../i18n/Msg.tsx';
+import { useT, type Translate } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
+import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.ts';
+import { periodToken } from '../../state/periods.ts';
+import { href, useGo, usePathname } from '../../state/url.ts';
+import styles from './Data.module.css';
+import { IMPORT_STATE_LABELS, partitionName } from './importLabels.ts';
+import { ProblemList } from './ProblemList.tsx';
+
+const UNFINISHED = ['received', 'mapped', 'validated'];
+
+const DETAIL_PATH = /^\/data\/imports\/([^/]+)$/;
+
+export function ImportDetailScreen() {
+  const t = useT();
+  const match = DETAIL_PATH.exec(usePathname());
+  const id = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  const detail = useImport(id);
+  return (
+    <div className="page">
+      <AppLink href="/data">{t('importDetail.back')}</AppLink>
+      <QueryStatus query={detail} />
+      {detail.data === undefined ? null : <ImportDetailView detail={detail.data} />}
+    </div>
+  );
+}
+
+function ImportDetailView({ detail }: { detail: ImportDetail }) {
+  const t = useT();
+  const format = useFormat();
+  const intl = useIntl();
+  const mappings = useMappings();
+  const [confirming, setConfirming] = useState(false);
+  const [deleteJobId, setDeleteJobId] = useState<string>();
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  const profile = mappings.data?.profiles.find((item) => item.id === detail.mapping_profile_id);
+  const replaced = replacedList(detail, format, t, intl);
+  const errors = (detail.validation?.problems ?? []).filter((problem) => problem.level === 'error');
+
+  const remove = async () => {
+    setConfirming(false);
+    setDeleteError(null);
+    try {
+      setDeleteJobId((await api.deleteImport(detail.id)).job.id);
+    } catch (error) {
+      setDeleteError(error);
+    }
+  };
+
+  return (
+    <>
+      <div className="section-header">
+        <h1 className="screen-title">{detail.source_name}</h1>
+        <div className="actions">
+          {UNFINISHED.includes(detail.state) ? (
+            <AppLink href={href('/import', { id: detail.id })} className="button button-primary">
+              {t('importDetail.continue')}
+            </AppLink>
+          ) : null}
+          {detail.state === 'committed' && deleteJobId === undefined ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setConfirming(true);
+              }}
+            >
+              {t('importDetail.delete')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <p>{t(IMPORT_STATE_LABELS[detail.state])}</p>
+      {deleteError === null ? null : <ProblemNote error={deleteError} />}
+      {deleteJobId === undefined ? null : <DeleteProgress jobId={deleteJobId} name={detail.source_name} />}
+
+      <dl className={styles.facts}>
+        <dt>{t('importDetail.files')}</dt>
+        <dd>
+          {detail.files.map((file) => (
+            <div key={file.sha256 + file.name}>
+              <span className="mono">{file.name}</span>{' '}
+              <span className="small-note">
+                {t('importDetail.fileSize', { size: format.count(file.size_bytes) })}
+                {file.archived ? '' : ` ${t('importDetail.notArchived')}`}
+              </span>
+            </div>
+          ))}
+        </dd>
+        <dt>{t('importDetail.fingerprint')}</dt>
+        <dd className="mono">{detail.fingerprint}</dd>
+        <dt>{t('importDetail.profile')}</dt>
+        <dd>{profile?.name ?? t('importDetail.noProfile')}</dd>
+        <dt>{t('importDetail.timeZone')}</dt>
+        <dd>{detail.source_time_zone ?? '–'}</dd>
+        <dt>{t('importDetail.imported')}</dt>
+        <dd>{format.instant(detail.created_at)}</dd>
+        <dt>{t('importDetail.period')}</dt>
+        <dd>
+          {detail.charge_period === undefined ? (
+            '–'
+          ) : (
+            <>
+              {format.period(detail.charge_period)}{' '}
+              <AppLink
+                href={href(
+                  '/explore',
+                  exploreSearch({ ...DEFAULT_EXPLORE_QUERY, period: periodToken(detail.charge_period), compare: 'none' }),
+                )}
+              >
+                {t('importDetail.explore')}
+              </AppLink>
+            </>
+          )}
+        </dd>
+        <dt>{t('importDetail.currencies')}</dt>
+        <dd>{detail.currencies.length === 0 ? '–' : intl.formatList(detail.currencies, { type: 'conjunction' })}</dd>
+        <dt>{t('importDetail.counts')}</dt>
+        <dd>
+          {t('importDetail.countsText', {
+            records: detail.record_count,
+            fresh: detail.rows_new,
+            duplicate: detail.rows_duplicate,
+            conflict: detail.rows_conflict,
+            rejected: detail.rows_rejected,
+          })}
+        </dd>
+        {detail.totals.length === 0 ? null : (
+          <>
+            <dt>{t('importDetail.totals')}</dt>
+            <dd>
+              {detail.totals.map((total) => (
+                <div key={`${total.currency}:${total.cost_kind}`}>
+                  <Amount money={total.amount} kind={total.cost_kind} />
+                </div>
+              ))}
+            </dd>
+          </>
+        )}
+      </dl>
+
+      {detail.partitions.length === 0 ? null : <Partitions partitions={detail.partitions} />}
+
+      {detail.superseded_records > 0 ? (
+        <section className="section">
+          <h2 className="section-heading">{t('importDetail.superseded')}</h2>
+          <p className="text-block">{t('importDetail.supersededText', { count: detail.superseded_records })}</p>
+          {replaced === undefined ? null : <p>{replaced}</p>}
+        </section>
+      ) : null}
+
+      {detail.rows_rejected > 0 || errors.length > 0 ? (
+        <section className="section">
+          <h2 className="section-heading">{t('importDetail.rejected')}</h2>
+          <ProblemList importId={detail.id} problems={errors} rejected={detail.rows_rejected} />
+        </section>
+      ) : null}
+
+      <section className="section">
+        <h2 className="section-heading">{t('importDetail.history')}</h2>
+        <ol className={styles.events}>
+          {detail.events.map((event) => (
+            <li key={`${event.at}:${event.to_state}`}>
+              {format.instant(event.at)} {t(IMPORT_STATE_LABELS[event.to_state])}
+              {event.note === undefined ? '' : `: ${event.note}`}
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {confirming ? (
+        <DeleteDialog
+          detail={detail}
+          onCancel={() => {
+            setConfirming(false);
+          }}
+          onConfirm={() => void remove()}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function Partitions({ partitions }: { partitions: SourcePartition[] }) {
+  const t = useT();
+  const format = useFormat();
+  return (
+    <section className="section">
+      <h2 className="section-heading">{t('importDetail.partitions')}</h2>
+      <div className="table-frame">
+        <table className="ledger stack-table">
+          <thead>
+            <tr>
+              <th scope="col">{t('importDetail.partition.provider')}</th>
+              <th scope="col">{t('importDetail.partition.account')}</th>
+              <th scope="col">{t('importDetail.partition.month')}</th>
+              <th scope="col" className="number">
+                {t('importDetail.partition.new')}
+              </th>
+              <th scope="col" className="number">
+                {t('importDetail.partition.duplicate')}
+              </th>
+              <th scope="col" className="number">
+                {t('importDetail.partition.conflict')}
+              </th>
+              <th scope="col">{t('importDetail.partition.replaced')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {partitions.map((partition) => (
+              <tr key={`${partition.provider}:${partition.billing_account_id}:${partition.billing_period_start}`}>
+                <td data-label={t('importDetail.partition.provider')}>{partition.provider}</td>
+                <td data-label={t('importDetail.partition.account')} className="mono">
+                  {partition.billing_account_id}
+                </td>
+                <td data-label={t('importDetail.partition.month')}>{format.monthYear(partition.billing_period_start)}</td>
+                <td className="number" data-label={t('importDetail.partition.new')}>
+                  {format.count(partition.rows_new)}
+                </td>
+                <td className="number" data-label={t('importDetail.partition.duplicate')}>
+                  {format.count(partition.rows_duplicate)}
+                </td>
+                <td className="number" data-label={t('importDetail.partition.conflict')}>
+                  {format.count(partition.rows_conflict)}
+                </td>
+                <td data-label={t('importDetail.partition.replaced')}>{partition.replaced ? t('common.yes') : '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+// The only confirmation dialog in the tool, because a deletion changes totals (section 13.5.9).
+function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; onCancel: () => void; onConfirm: () => void }) {
+  const t = useT();
+  const format = useFormat();
+  const intl = useIntl();
+  const period = detail.charge_period;
+  const periodName = period === undefined ? '' : period.to <= monthOf(period.from).to ? format.month(period.from) : format.period(period);
+  const replaced = replacedList(detail, format, t, intl);
+  const totals = detail.totals.map((total) => <Amount key={`${total.currency}:${total.cost_kind}`} money={total.amount} kind={total.cost_kind} />);
+  return (
+    <Dialog
+      title={t('delete.title', { name: detail.source_name })}
+      onClose={onCancel}
+      actions={
+        <>
+          <button type="button" className="button" onClick={onCancel}>
+            {t('common.cancel')}
+          </button>
+          <button type="button" className="button button-primary" onClick={onConfirm}>
+            {t('delete.confirm')}
+          </button>
+        </>
+      }
+    >
+      <p>
+        {period === undefined || totals.length === 0 ? (
+          t('delete.textNoTotals', { count: detail.record_count })
+        ) : (
+          <Msg
+            id="delete.text"
+            values={{
+              count: format.count(detail.record_count),
+              period: format.period(period),
+              periodName,
+              amounts: <ListOf items={totals} />,
+            }}
+          />
+        )}
+      </p>
+      {replaced === undefined ? null : (
+        <p>{t('delete.replaced', { partitions: replaced, count: detail.superseded_records })}</p>
+      )}
+    </Dialog>
+  );
+}
+
+function replacedList(detail: ImportDetail, format: Formatters, t: Translate, intl: IntlShape): string | undefined {
+  const names = detail.partitions.filter((partition) => partition.replaced).map((partition) => partitionName(partition, format, t));
+  return names.length === 0 ? undefined : intl.formatList(names, { type: 'conjunction' });
+}
+
+function ListOf({ items }: { items: ReactNode[] }) {
+  const intl = useIntl();
+  return <>{intl.formatList(items, { type: 'conjunction' })}</>;
+}
+
+function DeleteProgress({ jobId, name }: { jobId: string; name: string }) {
+  const t = useT();
+  const go = useGo();
+  const announce = useAnnounce();
+  const refreshData = useRefreshData();
+  const job = useJob(jobId);
+  const status: Job['status'] | undefined = job.data?.status;
+
+  useEffect(() => {
+    if (status !== 'succeeded') return;
+    announce(t('delete.done', { name }));
+    void refreshData();
+    go('/data', { replace: true });
+  }, [status, announce, t, name, refreshData, go]);
+
+  if (job.isError) return <ProblemNote error={job.error} />;
+  if (job.data === undefined) return null;
+  if (job.data.error !== undefined) return <JobErrorNote error={job.data.error} />;
+  return (
+    <div>
+      <ProgressBar percent={job.data.progress} label={jobText(job.data, t)} />
+      <p>{jobText(job.data, t)}</p>
+    </div>
+  );
+}

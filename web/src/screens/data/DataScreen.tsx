@@ -1,0 +1,198 @@
+import { useIntl } from 'react-intl';
+import { useCoverage, useImports, useMappings } from '../../api/queries.ts';
+import type { AccountCoverage, Coverage, ImportSummary, Period } from '../../api/types.ts';
+import { CoverageBar } from '../../charts/CoverageBar.tsx';
+import { AppLink } from '../../components/AppLink.tsx';
+import { QueryStatus } from '../../components/ProblemNote.tsx';
+import { useFormat } from '../../format/useFormat.ts';
+import { useT } from '../../i18n/t.ts';
+import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.ts';
+import { rangeToken } from '../../state/periods.ts';
+import { href } from '../../state/url.ts';
+import styles from './Data.module.css';
+import { IMPORT_STATE_LABELS } from './importLabels.ts';
+import { cx } from '../../components/cx.ts';
+
+// Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
+export function DataScreen() {
+  const t = useT();
+  return (
+    <div className="page">
+      <div className="section-header">
+        <h1 className="screen-title">{t('data.title')}</h1>
+        <AppLink href="/import" className="button button-primary">
+          {t('data.importFile')}
+        </AppLink>
+      </div>
+      <CoverageSection />
+      <ImportsSection />
+      <ProfilesSection />
+    </div>
+  );
+}
+
+function gapHref(account: AccountCoverage): string {
+  return href(
+    '/explore',
+    exploreSearch({
+      ...DEFAULT_EXPLORE_QUERY,
+      by: 'service',
+      grain: 'day',
+      period: rangeToken({ from: account.first_date, to: account.last_date }),
+      compare: 'none',
+      filters: [{ dimension: 'billing_account', values: [account.billing_account_id], missing: false }],
+    }),
+  );
+}
+
+function CoverageSection() {
+  const t = useT();
+  const coverage = useCoverage();
+  return (
+    <section className="section" aria-labelledby="coverage-heading">
+      <h2 id="coverage-heading" className="section-heading">
+        {t('data.coverage')}
+      </h2>
+      <QueryStatus query={coverage} />
+      {coverage.data === undefined ? null : <CoverageDetails coverage={coverage.data} />}
+    </section>
+  );
+}
+
+function CoverageDetails({ coverage }: { coverage: Coverage }) {
+  const t = useT();
+  const format = useFormat();
+  const intl = useIntl();
+  if (coverage.empty || coverage.first_date === undefined || coverage.data_end_date === undefined) {
+    return <p>{t('data.noCoverage')}</p>;
+  }
+  const range: Period = { from: coverage.first_date, to: coverage.data_end_date };
+  const mainCurrency = coverage.currencies[0]?.currency;
+  return (
+    <>
+      <ul className={styles.accounts}>
+        {coverage.accounts.map((account) => {
+          const otherCurrencies = account.currencies.filter((currency) => currency !== mainCurrency);
+          return (
+            <li key={`${account.provider}:${account.billing_account_id}`} className={styles.account}>
+              <span className={cx('mono', styles.accountName)} title={account.provider}>
+                {account.billing_account_id}
+              </span>
+              <CoverageBar range={range} account={account} />
+              <span className={styles.accountNote}>
+                {account.missing_days.length > 0 ? (
+                  <AppLink href={gapHref(account)} className="up">
+                    {t('data.daysMissing', { count: account.missing_days.length })}
+                  </AppLink>
+                ) : (
+                  t('data.accountRange', { from: format.date(account.first_date), to: format.date(account.last_date) })
+                )}
+                {otherCurrencies.length > 0 ? ` ${otherCurrencies.join(', ')}` : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {coverage.currencies.map((currency) => {
+        const tag = currency.tag_shares[0];
+        const prefix = coverage.currencies.length > 1 ? `${currency.currency}: ` : '';
+        return (
+          <p key={currency.currency}>
+            {prefix}
+            {t('data.resourceShare', { percent: format.percent(currency.resource_id_share) })}
+            {tag === undefined ? '' : ` ${t('data.tagShare', { percent: format.percent(tag.share), key: tag.key })}`}
+          </p>
+        );
+      })}
+      {coverage.time_zones.length > 1 ? (
+        <p>{t('data.timeZones', { count: coverage.time_zones.length, zones: intl.formatList(coverage.time_zones, { type: 'conjunction' }) })}</p>
+      ) : null}
+      {coverage.purchases_not_spread ? <p className="small-note">{t('data.purchasesNotSpread')}</p> : null}
+    </>
+  );
+}
+
+function rowsOf(item: ImportSummary): number {
+  return item.state === 'committed' ? item.record_count : item.rows_new;
+}
+
+function ImportsSection() {
+  const t = useT();
+  const format = useFormat();
+  const imports = useImports();
+  const list = imports.data?.imports ?? [];
+  return (
+    <section className="section" aria-labelledby="imports-heading">
+      <h2 id="imports-heading" className="section-heading">
+        {t('data.imports')}
+      </h2>
+      <QueryStatus query={imports} />
+      {imports.data !== undefined && list.length === 0 ? (
+        <p>
+          {t('data.noImports')} <AppLink href="/import">{t('data.importFile')}</AppLink>
+        </p>
+      ) : null}
+      {list.length === 0 ? null : (
+        <div className="table-frame">
+          <table className="ledger stack-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('data.table.file')}</th>
+                <th scope="col">{t('data.table.imported')}</th>
+                <th scope="col">{t('data.table.period')}</th>
+                <th scope="col" className="number">
+                  {t('data.table.rows')}
+                </th>
+                <th scope="col" className="number">
+                  {t('data.table.skipped')}
+                </th>
+                <th scope="col">{t('data.table.problems')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((item) => (
+                <tr key={item.id}>
+                  <th scope="row" className={styles.fileCell}>
+                    <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono" data-nav-row="">
+                      {item.source_name}
+                    </AppLink>
+                    {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}
+                  </th>
+                  <td data-label={t('data.table.imported')}>{format.instantDate(item.created_at)}</td>
+                  <td data-label={t('data.table.period')}>{item.charge_period === undefined ? '–' : format.period(item.charge_period)}</td>
+                  <td className="number" data-label={t('data.table.rows')}>
+                    {format.count(rowsOf(item))}
+                  </td>
+                  <td className="number" data-label={t('data.table.skipped')}>
+                    {format.count(item.rows_duplicate)}
+                  </td>
+                  <td data-label={t('data.table.problems')}>
+                    {item.rows_rejected > 0 ? t('data.rejected', { count: item.rows_rejected }) : '–'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProfilesSection() {
+  const t = useT();
+  const intl = useIntl();
+  const mappings = useMappings();
+  const names = (mappings.data?.profiles ?? []).map((profile) =>
+    profile.built_in ? t('data.builtIn', { name: profile.name }) : profile.name,
+  );
+  return (
+    <section className="section" aria-labelledby="profiles-heading">
+      <h2 id="profiles-heading" className="section-heading">
+        {t('data.profiles')}
+      </h2>
+      <QueryStatus query={mappings} />
+      {mappings.data === undefined ? null : <p>{names.length === 0 ? t('data.noProfiles') : intl.formatList(names, { type: 'unit' })}</p>}
+    </section>
+  );
+}

@@ -1,0 +1,67 @@
+.accounts {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.account {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) minmax(0, 12rem);
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.accountName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountNote {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.fileCell {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2) var(--space-5);
+  max-width: 900px;
+}
+
+.facts dt {
+  color: var(--graphite);
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+.events {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 639px) {
+  .account {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+  }
+
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .facts dd {
+    margin-bottom: var(--space-2);
+  }
+}
