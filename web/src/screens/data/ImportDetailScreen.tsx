@@ -1,7 +1,8 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useIntl, type IntlShape } from 'react-intl';
 import { api } from '../../api/endpoints.ts';
-import { useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
+import { keys, useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
 import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -44,12 +45,28 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   const format = useFormat();
   const intl = useIntl();
   const mappings = useMappings();
+  const client = useQueryClient();
+  const go = useGo();
+  const announce = useAnnounce();
   const [confirming, setConfirming] = useState(false);
   const [deleteJobId, setDeleteJobId] = useState<string>();
   const [deleteError, setDeleteError] = useState<unknown>(null);
   const profile = mappings.data?.profiles.find((item) => item.id === detail.mapping_profile_id);
   const replaced = replacedList(detail, format, t, intl);
   const errors = (detail.validation?.problems ?? []).filter((problem) => problem.level === 'error');
+
+  // An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation.
+  const discard = async () => {
+    setDeleteError(null);
+    try {
+      client.setQueryData(keys.import(detail.id), await api.cancelImport(detail.id));
+      void client.invalidateQueries({ queryKey: keys.imports });
+      announce(t('delete.done', { name: detail.source_name }));
+      go('/data', { replace: true });
+    } catch (error) {
+      setDeleteError(error);
+    }
+  };
 
   const remove = async () => {
     setConfirming(false);
@@ -67,9 +84,14 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <h1 className="screen-title">{detail.source_name}</h1>
         <div className="actions">
           {UNFINISHED.includes(detail.state) ? (
-            <AppLink href={href('/import', { id: detail.id })} className="button button-primary">
-              {t('importDetail.continue')}
-            </AppLink>
+            <>
+              <AppLink href={href('/import', { id: detail.id })} className="button button-primary">
+                {t('importDetail.continue')}
+              </AppLink>
+              <button type="button" className="button" onClick={() => void discard()}>
+                {t('importDetail.delete')}
+              </button>
+            </>
           ) : null}
           {detail.state === 'committed' && deleteJobId === undefined ? (
             <button
