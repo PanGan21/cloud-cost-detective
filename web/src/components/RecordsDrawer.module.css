@@ -2,10 +2,6 @@
   color: var(--graphite);
 }
 
-.wrap {
-  overflow-wrap: break-word;
-}
-
 .nowrap {
   white-space: nowrap;
 }
@@ -21,9 +17,30 @@
   border-top: 1px solid var(--rule);
 }
 
-.query {
+.id {
+  display: block;
+  max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.query {
   color: var(--graphite);
+}
+
+.query summary {
+  cursor: pointer;
+}
+
+.query p {
+  padding-top: var(--space-2);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+@media (max-width: 639px) {
+  .id {
+    max-width: 60vw;
+  }
 }

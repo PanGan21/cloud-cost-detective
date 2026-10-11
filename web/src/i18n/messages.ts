@@ -203,7 +203,7 @@ export const messages = {
   'records.openInExplore': 'Open in Explore',
   'records.downloadCsv': 'Download CSV',
   'records.downloaded': 'Downloaded {name}.',
-  'records.query': 'Query: {query}',
+  'records.query': 'Query',
   'records.periodChoice': 'Period of the records',
   'records.count': '{count, plural, one {# cost record} other {# cost records}}',
   'records.empty': 'No active cost records in this period.',

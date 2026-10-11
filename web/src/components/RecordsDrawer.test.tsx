@@ -93,4 +93,54 @@ describe('RecordsDrawer', () => {
     renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
     expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('+100.80 USD');
   });
+
+  test('keeps IDs on one line with the full ID on hover, and shows the full query', async () => {
+    const usdMoney = { amount: '41.2', currency: 'USD' };
+    vi.spyOn(api, 'records').mockResolvedValue({
+      records: [
+        {
+          id: 'r1',
+          import_id: 'i1',
+          billed_cost: usdMoney,
+          effective_cost: usdMoney,
+          billing_account_id: 'prod-main',
+          billing_period_start: '2026-09-01',
+          charge_category: 'usage',
+          charge_date: '2026-09-30',
+          charge_frequency: 'usage_based',
+          charge_frequency_inferred: false,
+          charge_period_start: '2026-09-30T00:00:00Z',
+          charge_period_end: '2026-10-01T00:00:00Z',
+          cost_kind: 'actual',
+          missing_fields: [],
+          provider: 'aws',
+          resource_id: 'logs-archive-eu',
+          service_name: 'Object Storage',
+          sku_id: 'storage-standard-eu-west-1',
+          source_file: 'billing-sep.csv',
+          source_row: 2,
+          tags: {},
+        },
+      ],
+      sources: [],
+      total_count: 1,
+      query_ref: { function: 'records', params: {} },
+    });
+    const target: RecordsTarget = {
+      amount: USD,
+      costKind: 'actual',
+      context: ['Total'],
+      scope: recordsScope([], 'actual', USD),
+      periods: [SEPTEMBER],
+      measure: 'effective',
+      tagValues: 'as_charged',
+      ref: { function: 'compare', params: { service: 'Object Storage', period_b: '2026-09-01/2026-09-30' } },
+    };
+    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
+
+    const sku = await screen.findByText('storage-standard-eu-west-1');
+    expect(sku.getAttribute('title')).toBe('storage-standard-eu-west-1');
+    await userEvent.click(screen.getByText('Query'));
+    expect(screen.getByText('compare({"service":"Object Storage","period_b":"2026-09-01/2026-09-30"})')).toBeDefined();
+  });
 });

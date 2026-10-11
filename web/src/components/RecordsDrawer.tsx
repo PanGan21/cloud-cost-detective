@@ -111,9 +111,10 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
       ) : null}
       <RecordsList key={periodIndex} target={target} period={period} />
       {target.ref === null ? null : (
-        <p className={cx('mono', styles.query)} title={JSON.stringify(target.ref.params)}>
-          {t('records.query', { query: `${target.ref.function}(${JSON.stringify(target.ref.params)})` })}
-        </p>
+        <details className={styles.query}>
+          <summary>{t('records.query')}</summary>
+          <p className="mono">{`${target.ref.function}(${JSON.stringify(target.ref.params)})`}</p>
+        </details>
       )}
     </Drawer>
   );
@@ -183,11 +184,11 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
                     <td data-label={t('records.date')} className={styles.nowrap}>
                       {format.date(record.charge_date)}
                     </td>
-                    <td data-label={t('records.resource')} className={styles.wrap}>
-                      {record.resource_name ?? record.resource_id ?? t('records.noResource')}
+                    <td data-label={t('records.resource')}>
+                      <IdText text={record.resource_name ?? record.resource_id ?? t('records.noResource')} />
                     </td>
-                    <td data-label={t('records.sku')} className={cx('mono', styles.wrap, styles.sku)}>
-                      {record.sku_id ?? '–'}
+                    <td data-label={t('records.sku')} className={cx('mono', styles.sku)}>
+                      <IdText text={record.sku_id ?? '–'} />
                     </td>
                     <td data-label={t('records.amount')} className="number">
                       {amount === undefined ? '–' : <Amount money={amount} kind={record.cost_kind} mono />}
@@ -233,5 +234,14 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
         ))}
       </div>
     </>
+  );
+}
+
+// IDs never break at their hyphens. A long ID ends with an ellipsis and shows in full on hover.
+function IdText({ text }: { text: string }) {
+  return (
+    <span className={styles.id} title={text}>
+      {text}
+    </span>
   );
 }
