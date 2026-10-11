@@ -786,8 +786,8 @@ Planned built-in connectors:
 
 | Connector | Data | Permission |
 |---|---|---|
-| FOCUS export | Billing data from FOCUS exports of AWS, Azure, or Google Cloud | Read access to the export bucket or a local folder |
-| AWS Cost and Usage Report | Billing data | Read access to the report bucket only |
+| FOCUS export (M8, section 5.12) | Billing data from FOCUS exports of AWS, Azure, or Google Cloud | Read access to the export bucket or a local folder |
+| AWS Cost and Usage Report (M8, section 5.12) | Billing data | Read access to the report bucket only |
 | Prometheus | CPU, memory, GPU, and custom metrics | Read access to the query API |
 | Kubernetes | Requests, limits, workload metadata, and inventory | A read-only role for `get` and `list` on pods, deployments, nodes, and persistent volumes |
 | OpenCost | Allocated cost for each workload | Read access to the OpenCost API |
@@ -894,6 +894,60 @@ A connector program is a separate executable file. The tool starts it with `hash
 
 The project publishes a Go SDK for connector programs. Authors in other languages use the `.proto` file directly.
 
+### 5.12 Automatic billing sync (milestone M8)
+
+In milestones M1 to M7, the user exports a billing file from the cloud console and imports it. This section describes how the tool gets new billing data with no manual steps. The design keeps the read-only rule of section 10.1: the cloud provider writes the billing files, and the tool only reads them.
+
+#### 5.12.1 Sources
+
+Each cloud provider can write billing data on a schedule. The user enables this export one time. After that, the tool reads the new data.
+
+| Cloud provider | Native export | Location | Read access that the tool needs |
+|---|---|---|---|
+| AWS | Data Exports: a FOCUS export or a Cost and Usage Report 2.0, as CSV or Parquet, refreshed daily | An S3 bucket | `s3:ListBucket` and `s3:GetObject` on the export prefix |
+| Azure | Cost Management scheduled export, with the FOCUS option | A container in a storage account | Read access to blobs in that container |
+| Google Cloud | Cloud Billing export | A BigQuery table | Read access to the dataset, and permission to run query jobs |
+
+- The FOCUS export connector and the AWS Cost and Usage Report connector (section 5.9) read the files.
+- A BigQuery reader reads the Google Cloud table. It reads only the partitions that changed since the last sync, because each query has a cost.
+- In AWS, the export must usually be in the management account of the organization. Only then does it include all linked accounts.
+
+#### 5.12.2 Setup helper
+
+A change to the cloud account is a write action, so the tool never creates the export itself. Instead, the command `ccd setup aws|azure|gcp` writes text files to a local folder:
+
+1. The CLI commands, or a CloudFormation, Terraform, or Bicep file, that create the export.
+2. The minimum read-only policy or role for the tool.
+3. The source configuration for the tool.
+
+The user reviews the files and runs them with their own permissions. The setup helper calls no cloud API. The UI shows the same steps in Settings, in the "Sources" section.
+
+#### 5.12.3 Sync
+
+The sync step imports new and changed data from each source:
+
+1. For each source, the sync step lists the files or table partitions that changed since the last sync. The `sync_state` table stores what it read. It stores the object key or partition, the ETag or change time, the size, and the import ID.
+2. The sync step imports each new or changed file through the normal pipeline of section 5.1. Duplicate detection skips rows that are already in the workspace.
+3. Cloud providers write the files of the current month again several times. A changed file for a known billing period is a restated charge. For a sync source, the default conflict choice is `replace` (section 5.1.7). The user can change the default to "ask", so that the import waits for a choice.
+4. While the server runs, it starts a sync at start and every 6 hours. The user can change the interval in the settings. The user can also run `ccd sync` from a scheduler such as `cron` or `launchd`.
+5. Each import is one transaction, so a failed sync changes no data. The Data screen shows the error and how to fix it.
+
+#### 5.12.4 Quick start from cost APIs (optional)
+
+The cost APIs of the cloud providers give data with no export setup. Examples are the AWS Cost Explorer API and the Azure Cost Details API. A quick-start source can use them for a first look at a real account. It has these limits:
+
+- The AWS Cost Explorer API gives totals by group, not single billing lines, and it charges for each request.
+- Each API has its own format and rate limits, so long histories are slow.
+- Resource rules cannot use data that has no resource IDs.
+
+The quick start is optional. It comes after the export readers.
+
+#### 5.12.5 Risks
+
+- Cloud providers change the names and options of their billing exports. Before implementation, validate each source against the current provider documentation.
+- The first export file can need as much as 24 hours to appear.
+- BigQuery queries have a small cost for each scan.
+
 ## 6. Data model
 
 All tables are in the workspace DuckDB file. Money columns use `DECIMAL(38, 10)`. Instants use `TIMESTAMP` in UTC. Charge dates use `DATE`.
@@ -946,6 +1000,8 @@ erDiagram
 | `ai_log` | `id`, `conversation_id`, `at`, `question`, `request` (JSON), `response` (JSON), `validation_result` |
 | `pseudonym` | `kind`, `real_value`, `pseudonym` |
 | `plugin_state` | `name`, `type` (mapping, yaml_rule, wasm_rule, or connector_program), `version`, `sha256`, `enabled`, `enabled_at` |
+| `source` (M8) | `id`, `provider`, `kind` (focus_export, cur, bigquery, or cost_api), `config` (JSON, no secrets), `conflict_choice`, `interval_hours`, `enabled` |
+| `sync_state` (M8) | `source_id`, `object_key`, `etag`, `changed_at`, `size`, `import_id`, `synced_at`, `error` |
 
 ## 7. Main data flows
 
@@ -1051,6 +1107,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
 | Plugins | `GET /plugins`, `PUT /plugins/{name}` |
 | Connectors | `GET /connectors`, `POST /connectors/{id}/test`, `POST /connectors/{id}/run` |
+| Sources (M8) | `GET /sources`, `POST /sources`, `PUT /sources/{id}`, `DELETE /sources/{id}`, `POST /sources/{id}/test`, `POST /sources/{id}/sync`, `GET /sources/{id}/setup` |
 
 The API has no endpoint that changes external systems.
 
@@ -1076,6 +1133,8 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with exit code 4 if AI is off. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. |
+| `ccd setup aws\|azure\|gcp [--out DIR]` (M8) | Write the files that create a billing export and the read-only access for the tool. It changes nothing in the cloud account. |
+| `ccd sync [--source ID]` (M8) | Import new and changed billing data from the sync sources. |
 
 **Exit codes.** Scripts and CI pipelines can use these codes.
 
@@ -1193,6 +1252,7 @@ cloud-cost-detective/
 │   ├── ai/                 # AI provider adapters, modes, tools, redaction, answer validation
 │   ├── connectors/         # built-in read-only connectors and the operation guard
 │   ├── plugins/            # YAML rules, WASM host (wazero), connector program host (go-plugin)
+│   ├── sync/               # sync sources, schedule, and the setup helper (M8)
 │   ├── secrets/            # keychain, environment, and file stores
 │   └── sample/             # synthetic data generator and expected findings
 ├── sdk/                    # public Go SDK for WASM rules and connector programs
@@ -1217,8 +1277,9 @@ Each milestone gives a complete tool that people can use.
 | M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. |
 | M4: AI assistant | AI provider adapter, capability test, tool and guided modes, redaction in both directions, conversations, evidence preview, answer validation, Ask panel. |
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, and measured savings. |
-| M6: Connectors | Operation guard, FOCUS export, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
+| M6: Connectors | Operation guard, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
 | M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
+| M8: Automatic billing sync | Setup helper for AWS, Azure, and Google Cloud. FOCUS export and AWS Cost and Usage Report readers for S3 and Azure Storage, and a BigQuery reader. `ccd sync`, the server schedule, and the Sources section in Settings and on the Data screen (section 5.12). Optional: quick start from cost APIs. |
 | Later | Budgets and notifications. Forecasts with ranges. Before-and-after comparisons. A Python SDK for connector programs, if users ask for it. Translations. Optional team hosting. Approval-based change workflows. |
 
 M1 to M3 make the "Initial scope" of the product description. M4 adds item 8 of that scope.
@@ -1888,6 +1949,7 @@ Data answers "What data does the tool have, and where did it come from?".
   - Rejected rows with reasons.
   - A link to Explore for that import.
 - **Resource matching** lists the metric and inventory resources with no link to a billing resource. The user selects the billing resource for each one, or adds a pattern to the mapping profile.
+- **Sources (M8).** Each sync source shows its cloud provider and the result of the last sync. It also shows the times of the last and the next sync. The action "Sync now" starts a sync. A failed sync shows what happened and how to fix it.
 - **Delete unfinished import.** An import that is not committed has "Delete import" too. It cancels the import with no dialog, because it changes no totals.
 - **Delete import.** This is the only confirmation dialog in the tool:
 
@@ -1964,7 +2026,7 @@ The page never scrolls horizontally.
 - Cost kinds use patterns and text, not only color.
 - All drawers and dialogs trap focus and return focus to the trigger when they close.
 - Every menu, drawer, and dialog closes with Escape and with a press outside it.
-- Each word-control of the Explore sentence keeps the width of its longest option, so a new choice never moves the rest of the sentence.
+- Each word-control of the Explore sentence keeps the width of its longest option. Thus a new choice never moves the rest of the sentence.
 - Status messages ("Imported 12,402 rows") use an ARIA live region.
 - The UI respects "reduce motion" and the system color scheme.
 
