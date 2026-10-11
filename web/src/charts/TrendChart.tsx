@@ -1,9 +1,10 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { CostKind, TrendPoint } from '../api/types.ts';
 import { Amount } from '../components/Amount.tsx';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
-import type { RecordsTarget } from '../state/records.ts';
+import { encodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
+import { useOverlayParam } from '../state/url.ts';
 import { chartNumber, domainOf, type Domain, seriesFills } from './chartNumber.ts';
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
@@ -64,20 +65,21 @@ function fillFor(costKind: CostKind, hatchId: string, fills: readonly string[], 
   return fills[index] ?? 'var(--series-other)';
 }
 
-// The hover text of one bucket: its date, then the amount of each series.
-function bucketTitle(
-  point: TrendPoint,
-  bucket: number,
-  series: readonly ChartSeries[],
-  bucketLabel: (point: TrendPoint) => string,
-  money: (money: TrendPoint['amount']) => string,
-): string {
-  if (series.length <= 1) return `${bucketLabel(point)}: ${money(point.amount)}`;
-  const lines = series.flatMap((item) => {
-    const value = item.points[bucket];
-    return value === undefined ? [] : [`${item.label}: ${money(value.amount)}`];
+// The point with the highest value of all series, chosen by chart numbers. Its label is the API decimal string.
+function highestPoint(series: readonly ChartSeries[]): TrendPoint | undefined {
+  let highest: TrendPoint | undefined;
+  for (const point of series.flatMap((item) => item.points)) {
+    if (highest === undefined || chartNumber(point.amount.amount) > chartNumber(highest.amount.amount)) highest = point;
+  }
+  return highest !== undefined && chartNumber(highest.amount.amount) > 0 ? highest : undefined;
+}
+
+// The text of one bucket: the amount of each series, with "provisional" where it applies.
+function bucketLines(bucket: number, series: readonly ChartSeries[], money: (point: TrendPoint) => string): { label: string; text: string }[] {
+  return series.flatMap((item) => {
+    const point = item.points[bucket];
+    return point === undefined ? [] : [{ label: item.label, text: money(point) }];
   });
-  return [bucketLabel(point), ...lines].join('\n');
 }
 
 export function TrendChart({ caption, summary, costKind, series, bucketLabel, records }: TrendChartProps) {
@@ -85,8 +87,12 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const headingId = useId();
   const format = useFormat();
   const hatchId = useId();
+  const overlay = useOverlayParam('records');
   const [asTable, setAsTable] = useState(false);
+  const [active, setActive] = useState<number | undefined>(undefined);
   const buckets = series[0]?.points ?? [];
+  const [focusIndex, setFocusIndex] = useState<number | undefined>(undefined);
+  const bucketRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const fills = seriesFills(series.map((item) => item.id));
   const stacks = buckets.map((_, index) => stack(series, index));
   const domain = domainOf(stacks.flatMap((item) => [item.top, item.bottom]));
@@ -95,6 +101,31 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const zeroY = toY(0, domain);
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
+  const highest = highestPoint(series);
+  const gridY = highest === undefined ? undefined : toY(chartNumber(highest.amount.amount), domain);
+  const money = (point: TrendPoint) => {
+    const text = format.money(point.amount);
+    return point.provisional ? t('amount.provisional', { amount: text }) : text;
+  };
+  // Only a single series has an API amount for the whole bucket. With several series the bucket total is
+  // not an API value, so those buckets show their values in the tooltip and in the table only.
+  const only = series.length === 1 ? series[0] : undefined;
+  const targets = buckets.map((point) => (only === undefined ? undefined : records(only, point)));
+  const linked = targets.flatMap((target, index) => (target === undefined ? [] : [index]));
+  // One tab stop for the whole chart. The arrow keys move between the buckets.
+  const tabStop = focusIndex !== undefined && linked.includes(focusIndex) ? focusIndex : linked[linked.length - 1];
+
+  const moveFocus = (event: KeyboardEvent<HTMLAnchorElement>, index: number) => {
+    const position = linked.indexOf(index);
+    let next: number | undefined;
+    if (event.key === 'ArrowRight') next = linked[position + 1];
+    else if (event.key === 'ArrowLeft') next = linked[position - 1];
+    else if (event.key === 'Home') next = linked[0];
+    else if (event.key === 'End') next = linked[linked.length - 1];
+    else return;
+    event.preventDefault();
+    if (next !== undefined) bucketRefs.current[next]?.focus();
+  };
 
   return (
     <figure className={styles.figure} aria-labelledby={headingId}>
@@ -106,53 +137,113 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
         <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} />
       ) : (
         <div className={styles.chart}>
-          <svg className={styles.svg} viewBox={`0 0 ${String(width)} ${String(HEIGHT)}`} preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <pattern id={hatchId} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="4" stroke="var(--ink)" strokeWidth="1.5" />
-              </pattern>
-            </defs>
-            <line x1="0" x2={width} y1={zeroY} y2={zeroY} className={styles.axis} vectorEffect="non-scaling-stroke" />
-            {stacks.map((item, bucket) => {
-              const point = buckets[bucket];
-              const x = bucket * SLOT + (SLOT - BAR) / 2;
-              return (
-                <g key={point?.start ?? bucket}>
-                  <g opacity={point?.provisional === true ? 0.4 : 1}>
-                    {item.marks.map((mark) => (
-                      <rect
-                        key={mark.series}
-                        x={x}
-                        width={BAR}
-                        y={toY(mark.y, domain)}
-                        height={Math.max((mark.height / (domain.max - domain.min)) * HEIGHT, 0)}
-                        fill={fillFor(costKind, hatchId, fills, mark.series)}
-                        stroke={costKind === 'allocated' ? 'var(--ink)' : 'var(--sheet)'}
-                        strokeDasharray={costKind === 'allocated' ? '1 2' : undefined}
-                        strokeWidth="1"
+          <div
+            className={styles.plot}
+            onMouseLeave={() => {
+              setActive(undefined);
+            }}
+          >
+            <svg className={styles.svg} viewBox={`0 0 ${String(width)} ${String(HEIGHT)}`} preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <pattern id={hatchId} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <line x1="0" y1="0" x2="0" y2="4" stroke="var(--ink)" strokeWidth="1.5" />
+                </pattern>
+              </defs>
+              {gridY === undefined ? null : (
+                <line x1="0" x2={width} y1={gridY} y2={gridY} className={styles.grid} vectorEffect="non-scaling-stroke" />
+              )}
+              <line x1="0" x2={width} y1={zeroY} y2={zeroY} className={styles.axis} vectorEffect="non-scaling-stroke" />
+              {stacks.map((item, bucket) => {
+                const point = buckets[bucket];
+                const x = bucket * SLOT + (SLOT - BAR) / 2;
+                return (
+                  <g key={point?.start ?? bucket}>
+                    {bucket === active ? <rect x={bucket * SLOT} width={SLOT} y={0} height={HEIGHT} className={styles.wash} /> : null}
+                    <g opacity={point?.provisional === true ? 0.4 : 1}>
+                      {item.marks.map((mark) => (
+                        <rect
+                          key={mark.series}
+                          x={x}
+                          width={BAR}
+                          y={toY(mark.y, domain)}
+                          height={Math.max((mark.height / (domain.max - domain.min)) * HEIGHT, 0)}
+                          fill={fillFor(costKind, hatchId, fills, mark.series)}
+                          stroke={costKind === 'allocated' ? 'var(--ink)' : 'var(--sheet)'}
+                          strokeDasharray={costKind === 'allocated' ? '1 2' : undefined}
+                          strokeWidth="1"
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      ))}
+                    </g>
+                    {point?.provisional === true ? (
+                      <line
+                        x1={x}
+                        x2={x + BAR}
+                        y1={toY(item.top, domain)}
+                        y2={toY(item.top, domain)}
+                        className={styles.provisionalEdge}
                         vectorEffect="non-scaling-stroke"
                       />
-                    ))}
+                    ) : null}
                   </g>
-                  {point === undefined ? null : (
-                    <rect x={bucket * SLOT} width={SLOT} y={0} height={HEIGHT} className={styles.hit}>
-                      <title>{bucketTitle(point, bucket, series, bucketLabel, format.money)}</title>
-                    </rect>
-                  )}
-                  {point?.provisional === true ? (
-                    <line
-                      x1={x}
-                      x2={x + BAR}
-                      y1={toY(item.top, domain)}
-                      y2={toY(item.top, domain)}
-                      className={styles.provisionalEdge}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ) : null}
-                </g>
-              );
-            })}
-          </svg>
+                );
+              })}
+            </svg>
+            {highest === undefined || gridY === undefined ? null : (
+              <span className={styles.gridLabel} style={{ top: `${String(gridY)}%` }} aria-hidden="true">
+                {format.money(highest.amount)}
+              </span>
+            )}
+            <div className={styles.buckets}>
+              {buckets.map((point, bucket) => {
+                const target = targets[bucket];
+                const show = () => {
+                  setActive(bucket);
+                };
+                if (target === undefined) {
+                  return <span key={point.start} className={styles.bucket} onMouseEnter={show} onClick={show} aria-hidden="true" />;
+                }
+                const encoded = encodeRecordsTarget(target);
+                const open = (event: MouseEvent<HTMLAnchorElement>) => {
+                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  overlay.open(encoded);
+                };
+                return (
+                  <a
+                    key={point.start}
+                    ref={(element) => {
+                      bucketRefs.current[bucket] = element;
+                    }}
+                    className={styles.bucket}
+                    href={overlay.hrefFor(encoded)}
+                    tabIndex={bucket === tabStop ? 0 : -1}
+                    aria-label={`${bucketLabel(point)}: ${money(point)}`}
+                    onClick={open}
+                    onMouseEnter={show}
+                    onFocus={() => {
+                      setFocusIndex(bucket);
+                      show();
+                    }}
+                    onBlur={() => {
+                      setActive(undefined);
+                    }}
+                    onKeyDown={(event) => {
+                      moveFocus(event, bucket);
+                    }}
+                  />
+                );
+              })}
+            </div>
+            {active === undefined || buckets[active] === undefined ? null : (
+              <BucketTooltip
+                label={bucketLabel(buckets[active])}
+                lines={bucketLines(active, series, money)}
+                showLabels={series.length > 1}
+                position={(active + 0.5) / buckets.length}
+              />
+            )}
+          </div>
           {first === undefined || last === undefined ? null : (
             <div className={styles.axisLabels} aria-hidden="true">
               <span>{bucketLabel(first)}</span>
@@ -176,6 +267,27 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
         {asTable ? t('chart.showChart') : t('chart.showTable')}
       </button>
     </figure>
+  );
+}
+
+interface TooltipProps {
+  label: string;
+  lines: { label: string; text: string }[];
+  showLabels: boolean;
+  // The center of the bucket, from 0 to 1 of the chart width.
+  position: number;
+}
+
+// Screen readers get the same text from the aria-label of the bucket, or from the table, so the tooltip is hidden from them.
+function BucketTooltip({ label, lines, showLabels, position }: TooltipProps) {
+  const align = position < 0.2 ? styles.alignStart : position > 0.8 ? styles.alignEnd : undefined;
+  return (
+    <div className={cx(styles.tooltip, align)} style={{ left: `${String(position * 100)}%` }} aria-hidden="true">
+      <p className={styles.tooltipLabel}>{label}</p>
+      {lines.map((line) => (
+        <p key={line.label}>{showLabels ? `${line.label}: ${line.text}` : line.text}</p>
+      ))}
+    </div>
   );
 }
 

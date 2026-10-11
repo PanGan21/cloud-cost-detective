@@ -1,6 +1,9 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'vitest';
 import type { TrendPoint } from '../api/types.ts';
+import { decodeRecordsTarget, recordsScope, type RecordsTarget } from '../state/records.ts';
+import { firstValue, parseSearch } from '../state/url.ts';
 import { renderWithApp } from '../test/render.tsx';
 import { TrendChart } from './TrendChart.tsx';
 
@@ -25,4 +28,77 @@ test('names the chart with a section heading', async () => {
   );
   const heading = await screen.findByRole('heading', { level: 2, name: 'Daily cost, last 90 days' });
   expect(screen.getByRole('figure', { name: 'Daily cost, last 90 days' }).contains(heading)).toBe(true);
+});
+
+function target(item: TrendPoint): RecordsTarget {
+  return {
+    amount: item.amount,
+    costKind: 'actual',
+    context: ['Total', item.start],
+    scope: recordsScope([], 'actual', item.amount),
+    periods: [{ from: item.start, to: item.end }],
+    measure: 'effective',
+    tagValues: 'as_charged',
+    ref: null,
+  };
+}
+
+function renderDaily() {
+  return renderWithApp(
+    <TrendChart
+      caption="Daily cost"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Daily cost', points: DAYS }]}
+      bucketLabel={(item) => item.start}
+      records={(_, item) => target(item)}
+    />,
+  );
+}
+
+test('shows the date and the amount of a bucket on hover, with "provisional" where it applies', async () => {
+  const { container } = renderDaily();
+  const bucket = await screen.findByRole('link', { name: '2026-10-10: 80.00 USD provisional' });
+  fireEvent.mouseEnter(bucket);
+  const tooltip = container.querySelector('[class*="tooltip"]');
+  expect(tooltip?.textContent).toBe('2026-10-1080.00 USD provisional');
+});
+
+test('opens the records of a bucket, and the arrow keys move between buckets', async () => {
+  const { router } = renderDaily();
+  await userEvent.tab();
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('2026-10-10: 80.00 USD provisional');
+  await userEvent.keyboard('{ArrowLeft}');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('2026-10-09: 120.40 USD');
+  await userEvent.keyboard('{Enter}');
+  const encoded = firstValue(parseSearch(router.state.location.searchStr), 'records');
+  const opened = encoded === undefined ? undefined : decodeRecordsTarget(encoded);
+  expect(opened?.amount).toEqual({ amount: '120.4', currency: 'USD' });
+  expect(opened?.periods).toEqual([{ from: '2026-10-09', to: '2026-10-09' }]);
+});
+
+test('labels the reference line with the API value of the highest bucket', async () => {
+  renderDaily();
+  expect(await screen.findByText('120.40 USD')).toBeDefined();
+});
+
+test('with several series a bucket shows each series in the tooltip but opens no records', async () => {
+  const { container } = renderWithApp(
+    <TrendChart
+      caption="Cost by service"
+      summary="Summary"
+      costKind="actual"
+      series={[
+        { id: 'value:Compute', label: 'Compute', points: [point('2026-10-08', '50'), point('2026-10-09', '60')] },
+        { id: 'other:', label: 'Other', points: [point('2026-10-08', '5'), point('2026-10-09', '6')] },
+      ]}
+      bucketLabel={(item) => item.start}
+      records={(_, item) => target(item)}
+    />,
+  );
+  await screen.findByText('Cost by service');
+  expect(screen.queryAllByRole('link')).toEqual([]);
+  const buckets = container.querySelectorAll('[class*="bucket"]');
+  fireEvent.mouseEnter(buckets[buckets.length - 1] as Element);
+  expect(container.querySelector('[class*="tooltip"]')?.textContent).toBe('2026-10-09Compute: 60.00 USDOther: 6.00 USD');
 });

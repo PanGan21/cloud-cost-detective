@@ -22,12 +22,74 @@
   stroke-width: 1;
 }
 
-.hit {
-  fill: transparent;
+.plot {
+  position: relative;
 }
 
-.hit:hover {
+.wash {
   fill: var(--hover-wash);
+}
+
+/* One recessive reference line at the highest value, labeled with that value. */
+.grid {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.gridLabel {
+  position: absolute;
+  left: 0;
+  transform: translateY(-100%);
+  padding-bottom: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--graphite);
+  background: var(--sheet);
+  pointer-events: none;
+}
+
+.buckets {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.bucket {
+  flex: 1;
+  min-width: 0;
+}
+
+a.bucket:focus-visible {
+  outline-offset: -2px;
+}
+
+.tooltip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  transform: translate(-50%, calc(-100% - var(--space-2)));
+  padding: var(--space-2) var(--space-3);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.alignStart {
+  transform: translate(-10%, calc(-100% - var(--space-2)));
+}
+
+.alignEnd {
+  transform: translate(-90%, calc(-100% - var(--space-2)));
+}
+
+.tooltipLabel {
+  font-weight: 600;
 }
 
 .provisionalEdge {
