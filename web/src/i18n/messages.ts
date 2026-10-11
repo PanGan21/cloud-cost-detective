@@ -370,6 +370,7 @@ export const messages = {
 
   'delete.title': 'Delete {name}?',
   'delete.text': 'This deletes {count} cost records from {period}. Totals for {periodName} will drop by {amounts}.',
+  'delete.textRestores': 'This deletes {count, plural, one {# cost record} other {# cost records}} from {period}.',
   'delete.textNoTotals': 'This deletes {count, plural, one {# cost record} other {# cost records}}.',
   'delete.replaced': 'This import replaced {partitions}. The deletion restores the {count, number} earlier records.',
   'delete.confirm': 'Delete import',

@@ -55,4 +55,34 @@ describe('ImportDetailScreen', () => {
       expect(router.state.location.pathname).toBe('/data');
     });
   });
+
+  test('names the restored records and states no drop when the import replaced records', async () => {
+    renderDetail(
+      anImport({
+        record_count: 120,
+        superseded_records: 95,
+        charge_period: { from: '2026-09-01', to: '2026-09-30' },
+        totals: [{ currency: 'USD', cost_kind: 'actual', amount: { amount: '284.5', currency: 'USD' } }],
+        partitions: [
+          {
+            provider: 'aws',
+            billing_account_id: 'prod-main',
+            billing_period_start: '2026-09-01',
+            rows_new: 25,
+            rows_duplicate: 0,
+            rows_conflict: 95,
+            active_records: 95,
+            replaced: true,
+          },
+        ],
+      }),
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).not.toMatch(/drop/);
+    expect(dialog.textContent).toContain('This deletes 120 cost records from September 2026.');
+    expect(dialog.textContent).toContain('This import replaced September 2026 for account prod-main. The deletion restores the 95 earlier records.');
+  });
 });
