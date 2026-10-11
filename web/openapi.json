@@ -1026,6 +1026,13 @@
             "$ref": "#/components/schemas/ConflictChoice",
             "description": "The choice at commit. Set when the import had conflicts."
           },
+          "conflict_examples": {
+            "description": "Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemExample"
+            },
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"

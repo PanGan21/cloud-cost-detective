@@ -975,6 +975,8 @@ export interface components {
             columns: components["schemas"]["SourceColumn"][];
             /** @description The choice at commit. Set when the import had conflicts. */
             conflict_choice?: components["schemas"]["ConflictChoice"];
+            /** @description Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state. */
+            conflict_examples?: components["schemas"]["ProblemExample"][];
             /** Format: date-time */
             created_at: string;
             /** @description The currencies of the rows. Empty before validation. */

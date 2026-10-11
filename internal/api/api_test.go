@@ -458,6 +458,10 @@ func TestCommitWithConflictsNeedsAChoice(t *testing.T) {
 	if detail.RowsConflict != 1 || len(detail.Partitions) != 1 || detail.Partitions[0].RowsConflict != 1 {
 		t.Fatalf("got %+v", detail.ImportSummary)
 	}
+	changed := ProblemExample{SourceRow: 3, ChargeDate: "2026-09-02", Service: "Storage", Cost: "6.00 USD", Value: "5.50 USD"}
+	if len(detail.ConflictExamples) != 1 || detail.ConflictExamples[0] != changed {
+		t.Fatalf("got changed rows %+v, want %+v", detail.ConflictExamples, changed)
+	}
 	decodeProblem(t, s.do(t, http.MethodPost, "/api/v1/imports/"+id+"/commit", "application/json", strings.NewReader(`{}`)), http.StatusUnprocessableEntity)
 	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/commit", CommitRequest{ConflictChoice: domain.ConflictReplace}, http.StatusAccepted, &accepted)
 	if j := s.waitJob(t, accepted.Job.ID); j.Status != domain.JobSucceeded {

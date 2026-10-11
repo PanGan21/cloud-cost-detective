@@ -47,14 +47,15 @@ type ImportSummary struct {
 // ImportDetail is one import with everything that the import flow and the import detail show.
 type ImportDetail struct {
 	ImportSummary
-	Files       []SourceFile       `json:"files" doc:"The source files. A folder import has more than one."`
-	Columns     []SourceColumn     `json:"columns" doc:"The columns of the source, in file order."`
-	PreviewRows [][]string         `json:"preview_rows" doc:"Up to 20 source rows. Each row has one value for each column, in the order of columns."`
-	Mapping     *domain.Mapping    `json:"mapping,omitempty" doc:"The accepted mapping, or in the received state the proposed mapping."`
-	Validation  *ValidationSummary `json:"validation,omitempty" doc:"Set after validation."`
-	Partitions  []SourcePartition  `json:"partitions" doc:"The source partitions of the rows. Set after validation."`
-	Totals      []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
-	Events      []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
+	Files            []SourceFile       `json:"files" doc:"The source files. A folder import has more than one."`
+	Columns          []SourceColumn     `json:"columns" doc:"The columns of the source, in file order."`
+	PreviewRows      [][]string         `json:"preview_rows" doc:"Up to 20 source rows. Each row has one value for each column, in the order of columns."`
+	Mapping          *domain.Mapping    `json:"mapping,omitempty" doc:"The accepted mapping, or in the received state the proposed mapping."`
+	Validation       *ValidationSummary `json:"validation,omitempty" doc:"Set after validation."`
+	ConflictExamples []ProblemExample   `json:"conflict_examples,omitempty" doc:"Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state."`
+	Partitions       []SourcePartition  `json:"partitions" doc:"The source partitions of the rows. Set after validation."`
+	Totals           []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
+	Events           []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
 }
 
 // SourceFile is one file of an import.
@@ -162,6 +163,9 @@ type SetMappingRequest struct {
 type CommitRequest struct {
 	ConflictChoice domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"What to do with rows that conflict with active records. Required when the validation found conflicts."`
 }
+
+// maxConflictExamples is the number of changed rows that an import detail shows, like the examples of a problem.
+const maxConflictExamples = 20
 
 type importPath struct {
 	ID string `path:"id" doc:"The import ID."`
@@ -327,6 +331,16 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 	}
 	if imp.Validation != nil {
 		out.Validation = validationOf(*imp.Validation)
+	}
+	if imp.State == domain.ImportValidated && imp.RowsConflict > 0 {
+		examples, err := s.Store.ConflictExamples(ctx, imp.ID, maxConflictExamples)
+		if err != nil {
+			return ImportDetail{}, err
+		}
+		out.ConflictExamples = make([]ProblemExample, len(examples))
+		for i, e := range examples {
+			out.ConflictExamples[i] = ProblemExample(e)
+		}
 	}
 	return out, nil
 }

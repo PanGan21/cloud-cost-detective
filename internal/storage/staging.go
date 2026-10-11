@@ -268,6 +268,53 @@ func stagedPartitions(ctx context.Context, q queryer, importID string) ([]Partit
 	return out, rows.Err()
 }
 
+// ConflictExamples returns up to limit staged rows of an import that
+// conflict with an active record, in file order. Cost is the amount of the
+// row and Value is the amount of the active record, both rounded to show.
+func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int) ([]ProblemExample, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT s.source_row, s.charge_date, s.service_name, s.currency,
+			CAST(s.billed_cost AS VARCHAR),
+			(SELECT CAST(ANY_VALUE(c.billed_cost) AS VARCHAR) FROM cost_record c
+			  WHERE c.superseded_by_import IS NULL AND c.row_key = s.row_key AND c.provider = s.provider
+			    AND c.billing_account_id = s.billing_account_id AND c.billing_period_start = s.billing_period_start)
+		FROM staged_row s WHERE s.import_id = ? AND s.result = 'conflict'
+		ORDER BY s.ordinal LIMIT ?`, importID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("read changed rows of import %s: %w", importID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []ProblemExample{}
+	for rows.Next() {
+		var e ProblemExample
+		var date time.Time
+		var currency, cost string
+		var before sql.NullString
+		if err := rows.Scan(&e.SourceRow, &date, &e.Service, &currency, &cost, &before); err != nil {
+			return nil, fmt.Errorf("read changed rows of import %s: %w", importID, err)
+		}
+		e.ChargeDate = domain.DateOf(date).String()
+		if e.Cost, err = moneyText(cost, currency); err != nil {
+			return nil, err
+		}
+		if before.Valid {
+			if e.Value, err = moneyText(before.String, currency); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// moneyText is an amount rounded to the minor units of its currency, with the currency, for example "12.40 USD".
+func moneyText(amount, currency string) (string, error) {
+	m, err := domain.ParseMoney(amount, currency)
+	if err != nil {
+		return "", fmt.Errorf("read amount %s %s: %w", amount, currency, err)
+	}
+	return m.Rounded().String() + " " + currency, nil
+}
+
 // ValidationResult is what a validation found, besides the comparison with active records.
 type ValidationResult struct {
 	RowsRejected int64
