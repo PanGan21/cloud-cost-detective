@@ -4,7 +4,7 @@ import { Amount } from '../components/Amount.tsx';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import type { RecordsTarget } from '../state/records.ts';
-import { chartNumber, domainOf, type Domain, seriesFill } from './chartNumber.ts';
+import { chartNumber, domainOf, type Domain, seriesFills } from './chartNumber.ts';
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
 import { cx } from '../components/cx.ts';
@@ -58,10 +58,10 @@ function toY(value: number, domain: Domain): number {
   return ((domain.max - value) / (domain.max - domain.min)) * HEIGHT;
 }
 
-function fillFor(costKind: CostKind, hatchId: string, series: readonly ChartSeries[], index: number): string {
+function fillFor(costKind: CostKind, hatchId: string, fills: readonly string[], index: number): string {
   if (costKind === 'estimated') return `url(#${hatchId})`;
   if (costKind === 'allocated') return 'var(--rule)';
-  return seriesFill(index, series[index]?.id ?? '', series.length);
+  return fills[index] ?? 'var(--series-other)';
 }
 
 // The hover text of one bucket: its date, then the amount of each series.
@@ -86,6 +86,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const hatchId = useId();
   const [asTable, setAsTable] = useState(false);
   const buckets = series[0]?.points ?? [];
+  const fills = seriesFills(series.map((item) => item.id));
   const stacks = buckets.map((_, index) => stack(series, index));
   const domain = domainOf(stacks.flatMap((item) => [item.top, item.bottom]));
   const width = Math.max(buckets.length, 1) * SLOT;
@@ -122,7 +123,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                         width={BAR}
                         y={toY(mark.y, domain)}
                         height={Math.max((mark.height / (domain.max - domain.min)) * HEIGHT, 0)}
-                        fill={fillFor(costKind, hatchId, series, mark.series)}
+                        fill={fillFor(costKind, hatchId, fills, mark.series)}
                         stroke={costKind === 'allocated' ? 'var(--ink)' : 'var(--sheet)'}
                         strokeDasharray={costKind === 'allocated' ? '1 2' : undefined}
                         strokeWidth="1"
@@ -160,7 +161,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
       <ValueTypeLegend
         costKind={costKind}
         provisional={hasProvisional}
-        series={series.length > 1 ? series.map((item, index) => ({ label: item.label, fill: seriesFill(index, item.id, series.length) })) : []}
+        series={series.length > 1 ? series.map((item, index) => ({ label: item.label, fill: fills[index] ?? 'var(--series-other)' })) : []}
       />
       <button
         type="button"
