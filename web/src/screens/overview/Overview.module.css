@@ -1,0 +1,53 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.answer {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.answerSentence {
+  max-width: 30em;
+  font-size: 34px;
+  line-height: 42px;
+  font-weight: 500;
+}
+
+.answerNotes {
+  max-width: var(--text-width);
+  font-size: 20px;
+  line-height: 28px;
+  color: var(--graphite);
+}
+
+.bridge {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.credits {
+  max-width: var(--text-width);
+}
+
+.otherCurrencies {
+  gap: var(--space-3);
+}
+
+@media (max-width: 639px) {
+  .answerSentence {
+    font-size: 26px;
+    line-height: 34px;
+  }
+}

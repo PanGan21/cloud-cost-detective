@@ -1,0 +1,32 @@
+.page {
+  max-width: calc(840px + 2 * var(--gutter));
+  padding-top: var(--space-8);
+}
+
+.intro {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.progress {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--text-width);
+}
+
+.guides summary {
+  cursor: pointer;
+  color: var(--focus);
+  min-height: 24px;
+}
+
+.guides dl {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  max-width: var(--text-width);
+}
+
+.guide dt {
+  font-weight: 600;
+}
