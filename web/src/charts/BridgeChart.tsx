@@ -7,7 +7,7 @@ import { Msg } from '../i18n/Msg.tsx';
 import { useT } from '../i18n/t.ts';
 import type { RecordsTarget } from '../state/records.ts';
 import styles from './BridgeChart.module.css';
-import { chartNumber, domainOf, percentOf } from './chartNumber.ts';
+import { chartNumber, percentOf, type Domain } from './chartNumber.ts';
 import { cx } from '../components/cx.ts';
 
 export interface BridgeRow {
@@ -24,30 +24,54 @@ export interface BridgeRow {
 interface Geometry {
   left: number;
   width: number;
+  // The side where the running total ends, for the connector to the next row.
+  end: 'left' | 'right';
 }
+
+// Changes much smaller than the totals would be slivers on a scale from zero, so the scale then starts
+// just below the lowest running total. The totals show a break mark, and a note says so.
+const ZOOM_WHEN_RANGE_BELOW = 0.5;
 
 const ROW_DELAY_MS = 80;
 const BAR_MS = 260;
 
-// Totals start at zero. Each change starts where the row above ended, like a calculation.
-function geometry(rows: readonly BridgeRow[]): Geometry[] {
+function bridgeDomain(levels: readonly number[]): { domain: Domain; zoomed: boolean } {
+  const low = Math.min(...levels);
+  const high = Math.max(...levels);
+  const zoomed = low > 0 && high - low < ZOOM_WHEN_RANGE_BELOW * high;
+  if (zoomed) {
+    const pad = Math.max(high - low, high * 0.02);
+    return { domain: { min: Math.max(0, low - pad * 0.75), max: high + pad * 0.1 }, zoomed };
+  }
+  const min = Math.min(0, low);
+  const max = Math.max(0, high);
+  return { domain: { min, max: max === min ? min + 1 : max }, zoomed };
+}
+
+// Totals start at the scale start. Each change starts where the row above ended, like a calculation.
+function geometry(rows: readonly BridgeRow[]): { bars: Geometry[]; zoomed: boolean } {
   const spans: [number, number][] = [];
+  const levels: number[] = [];
   let running = 0;
   for (const row of rows) {
     const value = chartNumber(row.amount.amount);
     if (row.type === 'total') {
       spans.push([0, value]);
       running = value;
+      levels.push(value);
     } else {
       spans.push([running, running + value]);
+      levels.push(running, running + value);
       running += value;
     }
   }
-  const domain = domainOf(spans.flat());
-  return spans.map(([start, end]) => {
-    const left = percentOf(Math.min(start, end), domain);
-    return { left, width: Math.max(percentOf(Math.max(start, end), domain) - left, 0.4) };
+  const { domain, zoomed } = bridgeDomain(levels.length === 0 ? [0] : levels);
+  const at = (value: number) => Math.min(Math.max(percentOf(value, domain), 0), 100);
+  const bars = spans.map(([start, end]): Geometry => {
+    const left = at(Math.min(start, end));
+    return { left, width: Math.max(at(Math.max(start, end)) - left, 0.4), end: end < start ? 'left' : 'right' };
   });
+  return { bars, zoomed };
 }
 
 // The change row with the largest size gets the highlighter.
@@ -92,7 +116,7 @@ interface BridgeChartProps {
 export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps) {
   const t = useT();
   const [asTable, setAsTable] = useState(false);
-  const bars = geometry(rows);
+  const { bars, zoomed } = geometry(rows);
   const highlighted = largestChange(rows);
   const markerDelay = (rows.length - 1) * ROW_DELAY_MS + BAR_MS;
 
@@ -108,7 +132,9 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
             <BridgeChartRow
               key={row.id}
               row={row}
-              bar={bars[index] ?? { left: 0, width: 0 }}
+              bar={bars[index] ?? { left: 0, width: 0, end: 'right' }}
+              broken={zoomed && row.type === 'total'}
+              last={index === rows.length - 1}
               highlighted={row.id === highlighted}
               delay={index * ROW_DELAY_MS}
               markerDelay={markerDelay}
@@ -116,15 +142,18 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
           ))}
         </div>
       )}
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => {
-          setAsTable(!asTable);
-        }}
-      >
-        {asTable ? t('chart.showChart') : t('chart.showTable')}
-      </button>
+      <div className={styles.footer}>
+        {zoomed && !asTable ? <p className="small-note">{t('bridge.zoomed')}</p> : null}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            setAsTable(!asTable);
+          }}
+        >
+          {asTable ? t('chart.showChart') : t('chart.showTable')}
+        </button>
+      </div>
     </figure>
   );
 }
@@ -132,18 +161,20 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
 interface RowProps {
   row: BridgeRow;
   bar: Geometry;
+  broken: boolean;
+  last: boolean;
   highlighted: boolean;
   delay: number;
   markerDelay: number;
 }
 
-function BridgeChartRow({ row, bar, highlighted, delay, markerDelay }: RowProps) {
+function BridgeChartRow({ row, bar, broken, last, highlighted, delay, markerDelay }: RowProps) {
   const t = useT();
   const splitId = useId();
   const [expanded, setExpanded] = useState(false);
   const decrease = row.type === 'change' && decimalSign(row.amount.amount) < 0;
   return (
-    <div className={cx(styles.row, row.type === 'total' && styles.totalRow)}>
+    <div className={cx(styles.row, row.type === 'total' && styles.totalRow, last && styles.lastRow, expanded && styles.expandedRow)}>
       <span className={styles.expand}>
         {row.split === undefined ? null : (
           <button
@@ -162,7 +193,13 @@ function BridgeChartRow({ row, bar, highlighted, delay, markerDelay }: RowProps)
       </span>
       <span className={styles.label} title={row.label}>
         <span className={highlighted ? styles.marker : undefined} style={highlighted ? { animationDelay: `${String(markerDelay)}ms` } : undefined}>
-          {row.href === undefined ? row.label : <AppLink href={row.href}>{row.label}</AppLink>}
+          {row.href === undefined ? (
+            row.label
+          ) : (
+            <AppLink href={row.href} className="quiet-link">
+              {row.label}
+            </AppLink>
+          )}
         </span>
       </span>
       <span className={styles.amount}>
@@ -170,7 +207,7 @@ function BridgeChartRow({ row, bar, highlighted, delay, markerDelay }: RowProps)
       </span>
       <span className={styles.track} aria-hidden="true">
         <span
-          className={cx(styles.bar, barClass(row), decrease && styles.fromRight)}
+          className={cx(styles.bar, barClass(row), decrease && styles.fromRight, broken && styles.broken, !last && (bar.end === 'left' ? styles.joinLeft : styles.joinRight))}
           style={{ left: `${String(bar.left)}%`, width: `${String(bar.width)}%`, animationDelay: `${String(delay)}ms` }}
         />
       </span>

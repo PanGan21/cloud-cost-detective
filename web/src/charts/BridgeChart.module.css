@@ -1,4 +1,6 @@
 .figure {
+  --row-height: 44px;
+  --bar-height: 18px;
   display: grid;
   gap: var(--space-3);
   justify-items: start;
@@ -7,29 +9,33 @@
 .rows {
   width: 100%;
   display: grid;
+  padding: var(--space-2) var(--space-4);
   background: var(--sheet);
   border: 1px solid var(--rule);
 }
 
 .row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 14rem) 10rem minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 15rem) 9.5rem minmax(0, 1fr);
+  grid-template-areas: 'expand label amount track';
   align-items: center;
-  column-gap: var(--space-3);
-  min-height: 40px;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
-  border-bottom: 1px solid var(--rule);
+  column-gap: var(--space-4);
+  min-height: var(--row-height);
 }
 
-.row:last-child {
-  border-bottom: 0;
-}
-
-.totalRow .label {
+.totalRow .label,
+.totalRow .amount {
   font-weight: 600;
 }
 
+/* The final total sits under a double rule, like the sum line of a statement. */
+.lastRow {
+  margin-top: var(--space-1);
+  border-top: 3px double var(--ink);
+}
+
 .expand {
+  grid-area: expand;
   display: grid;
   place-items: center;
 }
@@ -40,40 +46,62 @@
   border: 0;
   border-radius: var(--radius-control);
   background: none;
+  color: var(--graphite);
   cursor: pointer;
 }
 
+.expandButton:hover {
+  background: var(--hover-wash);
+  color: var(--ink);
+}
+
 .label {
+  grid-area: label;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The highlighter: a slanted, slightly uneven stroke over the lower part of the text. */
 .marker {
-  background-image: linear-gradient(var(--marker), var(--marker));
+  padding: 0 0.3em;
+  margin: 0 -0.3em;
+  background-image: linear-gradient(
+    100deg,
+    transparent 0.2em,
+    var(--marker) 0.35em,
+    var(--marker) calc(100% - 0.35em),
+    transparent calc(100% - 0.15em)
+  );
+  background-position: 0 88%;
+  background-size: 100% var(--marker-cover);
   background-repeat: no-repeat;
-  background-size: 100% 100%;
+  border-radius: 0.5em 0.2em 0.45em 0.25em;
   color: var(--marker-ink);
-  padding: 0 2px;
+  box-decoration-break: clone;
 }
 
 .marker a {
   color: var(--marker-ink);
+  text-decoration-color: transparent;
 }
 
 .amount {
+  grid-area: amount;
   text-align: right;
 }
 
 .track {
+  grid-area: track;
   position: relative;
-  height: 20px;
+  height: var(--bar-height);
 }
 
 .bar {
   position: absolute;
   top: 0;
   bottom: 0;
+  border-radius: 2px;
   transform-origin: left center;
 }
 
@@ -93,20 +121,70 @@
   background: var(--down);
 }
 
+/* Connectors carry the running total down to the next row. */
+.joinLeft::after,
+.joinRight::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  width: 1px;
+  height: calc(var(--row-height) - var(--bar-height));
+  background: var(--graphite);
+  opacity: 0.5;
+}
+
+.joinLeft::after {
+  left: 0;
+}
+
+.joinRight::after {
+  right: 0;
+}
+
+.expandedRow .bar::after {
+  display: none;
+}
+
+/* A slanted gap near the start of a total bar says that the scale does not start at zero. */
+.broken::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 10px;
+  width: 5px;
+  background: var(--sheet);
+  transform: skewX(-24deg);
+}
+
 .split {
   grid-column: 2 / -1;
-  padding: var(--space-1) 0 var(--space-2);
+  padding: 0 0 var(--space-3);
   color: var(--graphite);
   font-size: 14px;
   line-height: 20px;
 }
 
+.footer {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
 .reveal .bar {
-  animation: draw 260ms ease-out both;
+  animation: draw 280ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.reveal .bar::after {
+  animation: appear 200ms ease-out both;
+  animation-delay: inherit;
 }
 
 .reveal .marker {
-  animation: sweep 250ms ease-out both;
+  animation: sweep 320ms ease-out both;
 }
 
 @keyframes draw {
@@ -118,18 +196,45 @@
   }
 }
 
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes sweep {
   from {
-    background-size: 0% 100%;
+    background-size: 0% var(--marker-cover);
   }
   to {
-    background-size: 100% 100%;
+    background-size: 100% var(--marker-cover);
   }
 }
 
 @media (max-width: 639px) {
+  .rows {
+    padding: var(--space-1) var(--space-3);
+  }
+
   .row {
-    grid-template-columns: 28px minmax(0, 7rem) 7.5rem minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'expand label amount'
+      '. track track';
     column-gap: var(--space-2);
+    row-gap: var(--space-1);
+    padding: var(--space-2) 0;
+  }
+
+  .track {
+    height: 12px;
+  }
+
+  .bar::after {
+    display: none;
+  }
+
+  .split {
+    grid-column: 2 / -1;
   }
 }

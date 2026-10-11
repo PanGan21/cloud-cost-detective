@@ -67,3 +67,19 @@ test('marks increases and decreases with a sign, not with color alone', async ()
   expect(await screen.findByText('+612.40 USD')).toBeDefined();
   expect(screen.getByText('−68.20 USD')).toBeDefined();
 });
+
+test('starts the scale near the totals when the changes are small, and says so', async () => {
+  renderChart();
+  expect(await screen.findByText('The bars do not start at zero, so the changes are easier to see.')).toBeDefined();
+});
+
+test('keeps the scale at zero when the changes are large', async () => {
+  const large: BridgeRow[] = [
+    { id: 'start', type: 'total', label: 'August', amount: usd('100'), costKind: 'actual' },
+    { id: 'jump', type: 'change', label: 'Compute', amount: usd('400'), costKind: 'actual' },
+    { id: 'end', type: 'total', label: 'September', amount: usd('500'), costKind: 'actual' },
+  ];
+  renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={large} reveal={false} />);
+  expect(await screen.findByText('Compute')).toBeDefined();
+  expect(screen.queryByText('The bars do not start at zero, so the changes are easier to see.')).toBeNull();
+});

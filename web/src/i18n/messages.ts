@@ -182,6 +182,7 @@ export const messages = {
   'overview.openCurrency': 'Open {currency} overview',
   'overview.currencyNote': 'The tool shows {currencies} costs separately. It does not convert currencies.',
 
+  'bridge.zoomed': 'The bars do not start at zero, so the changes are easier to see.',
   'bridge.new': 'New: {name}',
   'bridge.removed': 'Removed: {name}',
   'bridge.showSplit': 'Usage and price for {label}',
