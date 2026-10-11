@@ -21,7 +21,8 @@ export const REQUIRED_FIELDS: readonly FieldSpec[] = [
 
 export const OPTIONAL_FIELDS: readonly FieldSpec[] = [
   { field: 'ResourceId', label: 'mapping.field.resourceId', help: 'mapping.help.resourceId' },
-  { field: 'BillingAccountId', label: 'mapping.field.account', help: 'mapping.help.account', constant: 'text' },
+  { field: 'ProviderName', label: 'mapping.field.provider', help: 'mapping.help.provider', error: 'mapping.error.provider', constant: 'text' },
+  { field: 'BillingAccountId', label: 'mapping.field.account', help: 'mapping.help.account', error: 'mapping.error.account', constant: 'text' },
   { field: 'Tags', label: 'mapping.field.tags', help: 'mapping.help.tags' },
   { field: 'ChargeCategory', label: 'mapping.field.chargeType', help: 'mapping.help.chargeType' },
   { field: 'x_CostKind', label: 'mapping.field.costKind', help: 'mapping.help.costKind', constant: 'costKind' },
@@ -31,7 +32,6 @@ export const OPTIONAL_FIELDS: readonly FieldSpec[] = [
 export const MORE_FIELDS: readonly FieldSpec[] = [
   { field: 'ChargePeriodEnd', label: 'mapping.field.chargeEnd', help: 'mapping.help.chargeEnd' },
   { field: 'ListCost', label: 'mapping.field.listCost', help: 'mapping.help.listCost' },
-  { field: 'ProviderName', label: 'mapping.field.provider', help: 'mapping.help.provider', constant: 'text' },
   { field: 'SubAccountId', label: 'mapping.field.subAccount', help: undefined },
   { field: 'ServiceCategory', label: 'mapping.field.serviceCategory', help: 'mapping.help.serviceCategory' },
   { field: 'ResourceName', label: 'mapping.field.resourceName', help: undefined },
@@ -47,6 +47,12 @@ export const MORE_FIELDS: readonly FieldSpec[] = [
   { field: 'x_SourceTimeZone', label: 'mapping.field.timeZoneColumn', help: 'mapping.help.timeZoneColumn' },
 ];
 
+// The source partition needs a provider and an account for each row. A file with no column for them gets
+// one preset value for all rows, which the user can change (section 5.1.3).
+const PARTITION_PRESETS: Partial<Record<BillingField, string>> = { ProviderName: 'Unknown', BillingAccountId: 'Unknown' };
+
+export const ALL_FIELDS: readonly FieldSpec[] = [...REQUIRED_FIELDS, ...OPTIONAL_FIELDS, ...MORE_FIELDS];
+
 export function fieldMapping(mapping: Mapping, field: BillingField): FieldMapping | undefined {
   return mapping.fields.find((item) => item.field === field);
 }
@@ -61,6 +67,21 @@ function hasValue(item: FieldMapping | undefined): boolean {
   return (item.columns ?? []).length > 0 || (item.constant ?? '') !== '';
 }
 
+// A field with an error message needs a value: the required fields and the fields of the source partition.
 export function missingRequired(mapping: Mapping): BillingField[] {
-  return REQUIRED_FIELDS.filter((spec) => !hasValue(fieldMapping(mapping, spec.field))).map((spec) => spec.field);
+  return ALL_FIELDS.filter((spec) => spec.error !== undefined && !hasValue(fieldMapping(mapping, spec.field))).map((spec) => spec.field);
+}
+
+// A file with no currency column needs one currency for all rows, so the field starts as a currency choice.
+// A file with no provider or account column starts with a preset value. A mapping with no time zone uses UTC.
+export function initialMapping(proposed: Mapping | undefined): Mapping {
+  let mapping = proposed ?? { fields: [], source_time_zone: 'UTC' };
+  if (mapping.source_time_zone === '') mapping = { ...mapping, source_time_zone: 'UTC' };
+  if (fieldMapping(mapping, 'BillingCurrency') === undefined) {
+    mapping = withFieldMapping(mapping, 'BillingCurrency', { field: 'BillingCurrency', constant: '' });
+  }
+  for (const [field, constant] of Object.entries(PARTITION_PRESETS) as [BillingField, string][]) {
+    if (fieldMapping(mapping, field) === undefined) mapping = withFieldMapping(mapping, field, { field, constant });
+  }
+  return mapping;
 }

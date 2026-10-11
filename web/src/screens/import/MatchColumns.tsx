@@ -1,32 +1,32 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type SyntheticEvent } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useMappings } from '../../api/queries.ts';
 import type { BillingField, FieldMapping, ImportDetail, Mapping, SetMappingRequest } from '../../api/types.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
 import { COST_KIND_LABELS } from '../../i18n/labels.ts';
-import { useT } from '../../i18n/t.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
 import { COST_KINDS } from '../../state/exploreQuery.ts';
 import styles from './ImportFlow.module.css';
-import { fieldMapping, missingRequired, MORE_FIELDS, OPTIONAL_FIELDS, REQUIRED_FIELDS, withFieldMapping, type FieldSpec } from './mappingFields.ts';
+import {
+  ALL_FIELDS,
+  fieldMapping,
+  initialMapping,
+  missingRequired,
+  MORE_FIELDS,
+  OPTIONAL_FIELDS,
+  REQUIRED_FIELDS,
+  withFieldMapping,
+  type FieldSpec,
+} from './mappingFields.ts';
 
 const NOT_IN_FILE = '';
 const CONSTANT = 'constant';
 const JOINED = 'joined';
 const COLUMN_PREFIX = 'column:';
 const PROFILE_NAME_LIMIT = 100;
-const EMPTY_MAPPING: Mapping = { fields: [], source_time_zone: 'UTC' };
-
-// A file with no currency column needs one currency for all rows, so the field starts as a currency choice.
-// A mapping with no time zone uses UTC, like the generic profile.
-function initialMapping(proposed: Mapping | undefined): Mapping {
-  const base = proposed ?? EMPTY_MAPPING;
-  const mapping = base.source_time_zone === '' ? { ...base, source_time_zone: 'UTC' } : base;
-  return fieldMapping(mapping, 'BillingCurrency') === undefined
-    ? withFieldMapping(mapping, 'BillingCurrency', { field: 'BillingCurrency', constant: '' })
-    : mapping;
-}
 
 function choiceOf(item: FieldMapping | undefined): string {
   if (item === undefined) return NOT_IN_FILE;
@@ -34,6 +34,17 @@ function choiceOf(item: FieldMapping | undefined): string {
   if (columns.length > 1) return JOINED;
   if (columns.length === 1) return `${COLUMN_PREFIX}${columns[0] ?? ''}`;
   return item.constant === undefined ? NOT_IN_FILE : CONSTANT;
+}
+
+const FIELD_NAMES = new RegExp(`\\b(${ALL_FIELDS.map((spec) => spec.field).join('|')})\\b`, 'g');
+
+// The server names fields by their column names in the generic format. The user knows them by their labels here.
+function withFieldLabels(error: unknown, t: Translate): unknown {
+  if (!(error instanceof ApiError) || error.problem === undefined) return error;
+  const labels = new Map(ALL_FIELDS.map((spec) => [spec.field as string, t(spec.label)]));
+  const problem = { ...error.problem, detail: error.problem.detail.replace(FIELD_NAMES, (name) => `"${labels.get(name) ?? name}"`) };
+  if (error.status === 422) problem.fix = t('mapping.serverFix');
+  return new ApiError(error.kind, error.status, problem);
 }
 
 interface MatchColumnsProps {
@@ -86,7 +97,7 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
       if (request.save_as_profile !== undefined) void client.invalidateQueries({ queryKey: keys.mappings });
       onValidating((await api.validateImport(detail.id)).job.id);
     } catch (failure) {
-      setError(failure);
+      setError(withFieldLabels(failure, t));
     } finally {
       setBusy(false);
     }
@@ -226,7 +237,7 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
 
   let samples: string;
   if (choice === CONSTANT) {
-    samples = '';
+    samples = spec.constant === 'text' && spec.help !== undefined ? t(spec.help) : '';
   } else if (columns.length > 0) {
     samples = columns
       .flatMap((name) => detail.columns.find((column) => column.name === name)?.samples ?? [])

@@ -460,7 +460,7 @@ export const messages = {
   'mapping.help.timeZone': 'Daily totals use this time zone.',
   'mapping.help.chargeEnd': 'The tool uses the start plus one day.',
   'mapping.help.listCost': 'Savings estimates can use it as a price.',
-  'mapping.help.provider': 'Set one value if the file has no column for it.',
+  'mapping.help.provider': 'All rows get this name when the file has no column for it.',
   'mapping.help.serviceCategory': 'The tool finds it from the service name.',
   'mapping.help.quantity': 'Needed to split a change into usage and price.',
   'mapping.help.frequency': 'The tool finds recurring charges itself.',
@@ -473,6 +473,10 @@ export const messages = {
   'mapping.error.currency': 'Choose the column that holds the currency, or select one currency for the whole file.',
   'mapping.error.service':
     'Choose the column that holds the service name. Without it, the tool cannot group costs by service.',
+  'mapping.error.provider': 'Choose the column that holds the cloud provider, or type one name for all rows.',
+  'mapping.error.account':
+    'Choose the column that holds the account, or type one value for all rows. The tool needs it to replace restated charges.',
+  'mapping.serverFix': 'Change the column match above, then continue.',
   'mapping.error.timeZone': 'Choose a time zone, for example UTC.',
 
   'review.title': 'Review problems',
