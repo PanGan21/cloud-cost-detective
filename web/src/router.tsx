@@ -1,23 +1,45 @@
-import { createRootRoute, createRoute, createRouter, type RouterHistory } from '@tanstack/react-router';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  type RouterHistory,
+} from '@tanstack/react-router';
 import { AppShell } from './components/AppShell.tsx';
-import { DataScreen } from './screens/data/DataScreen.tsx';
-import { ImportDetailScreen } from './screens/data/ImportDetailScreen.tsx';
-import { ExploreScreen } from './screens/explore/ExploreScreen.tsx';
-import { ImportFlowScreen } from './screens/import/ImportFlowScreen.tsx';
 import { NotFound } from './screens/NotFound.tsx';
 import { HomeScreen } from './screens/overview/HomeScreen.tsx';
-import { SettingsScreen } from './screens/settings/SettingsScreen.tsx';
 import { parseSearch, stringifySearch } from './state/url.ts';
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFound });
 
+// The first screen loads with the app. The other screens load when the user opens them.
 const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: HomeScreen }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/explore', component: ExploreScreen }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/data', component: DataScreen }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/data/imports/$id', component: ImportDetailScreen }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/import', component: ImportFlowScreen }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsScreen }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/explore',
+    component: lazyRouteComponent(() => import('./screens/explore/ExploreScreen.tsx'), 'ExploreScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/data',
+    component: lazyRouteComponent(() => import('./screens/data/DataScreen.tsx'), 'DataScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/data/imports/$id',
+    component: lazyRouteComponent(() => import('./screens/data/ImportDetailScreen.tsx'), 'ImportDetailScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/import',
+    component: lazyRouteComponent(() => import('./screens/import/ImportFlowScreen.tsx'), 'ImportFlowScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings',
+    component: lazyRouteComponent(() => import('./screens/settings/SettingsScreen.tsx'), 'SettingsScreen'),
+  }),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {
