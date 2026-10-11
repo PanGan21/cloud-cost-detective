@@ -7,6 +7,7 @@
 }
 
 .sentence {
+  position: relative;
   display: grid;
   gap: var(--space-3);
   flex: 1 1 600px;
@@ -112,8 +113,19 @@
   box-shadow: var(--shadow);
 }
 
-.top .filterMenu .filterPanel {
+/* Menus at the right edge open toward the left. */
+.top > .filterMenu .filterPanel,
+.toolbar > .filterMenu .filterPanel {
   right: 0;
+}
+
+/* The filter panel hangs from the left edge of the sentence, so it stays on the page wherever the line wraps. */
+.sentenceLine .filterMenu {
+  position: static;
+}
+
+.sentenceLine .filterMenu .filterPanel {
+  left: 0;
 }
 
 .filterForm {
