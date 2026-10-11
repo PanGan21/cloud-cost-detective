@@ -43,6 +43,14 @@ function renderDetail(detail: ImportDetail) {
 }
 
 describe('ImportDetailScreen', () => {
+  test('labels an unfinished import as started, not imported', async () => {
+    renderDetail(anImport({ state: 'validated' }));
+
+    expect(await screen.findByText('Not imported yet. Continue or delete.')).toBeDefined();
+    expect(screen.getByText('Started')).toBeDefined();
+    expect(screen.queryByText('Imported')).toBeNull();
+  });
+
   test('deletes an unfinished import without a dialog', async () => {
     const pending = anImport({ state: 'mapped' });
     const cancel = vi.spyOn(api, 'cancelImport').mockResolvedValue({ ...pending, state: 'cancelled' });

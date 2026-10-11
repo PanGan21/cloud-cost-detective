@@ -129,7 +129,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <dd>{profile?.name ?? t('importDetail.noProfile')}</dd>
         <dt>{t('importDetail.timeZone')}</dt>
         <dd>{detail.source_time_zone ?? '–'}</dd>
-        <dt>{t('importDetail.imported')}</dt>
+        <dt>{detail.state === 'committed' || detail.state === 'deleted' ? t('importDetail.imported') : t('importDetail.started')}</dt>
         <dd>{format.instant(detail.created_at)}</dd>
         <dt>{t('importDetail.period')}</dt>
         <dd>

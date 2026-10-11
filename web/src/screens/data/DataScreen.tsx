@@ -4,13 +4,13 @@ import type { AccountCoverage, Coverage, ImportSummary, Period } from '../../api
 import { CoverageBar } from '../../charts/CoverageBar.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { QueryStatus } from '../../components/ProblemNote.tsx';
-import { useFormat } from '../../format/useFormat.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.ts';
 import { rangeToken } from '../../state/periods.ts';
 import { href } from '../../state/url.ts';
 import styles from './Data.module.css';
-import { IMPORT_STATE_LABELS } from './importLabels.ts';
+import { IMPORT_STATE_LABELS, WITHOUT_RECORDS } from './importLabels.ts';
 import { cx } from '../../components/cx.ts';
 
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
@@ -116,6 +116,10 @@ function rowsOf(item: ImportSummary): number {
   return item.state === 'committed' ? item.record_count : item.rows_new;
 }
 
+function countText(item: ImportSummary, count: number, format: Formatters): string {
+  return WITHOUT_RECORDS.includes(item.state) ? '–' : format.count(count);
+}
+
 function ImportsSection() {
   const t = useT();
   const format = useFormat();
@@ -161,10 +165,10 @@ function ImportsSection() {
                   <td data-label={t('data.table.imported')}>{format.instantDate(item.created_at)}</td>
                   <td data-label={t('data.table.period')}>{item.charge_period === undefined ? '–' : format.period(item.charge_period)}</td>
                   <td className="number" data-label={t('data.table.rows')}>
-                    {format.count(rowsOf(item))}
+                    {countText(item, rowsOf(item), format)}
                   </td>
                   <td className="number" data-label={t('data.table.skipped')}>
-                    {format.count(item.rows_duplicate)}
+                    {countText(item, item.rows_duplicate, format)}
                   </td>
                   <td data-label={t('data.table.problems')}>
                     {item.rows_rejected > 0 ? t('data.rejected', { count: item.rows_rejected }) : '–'}

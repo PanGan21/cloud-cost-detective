@@ -326,9 +326,7 @@ export const messages = {
   'data.noProfiles': 'No mapping profiles.',
   'data.builtIn': '{name} (built-in)',
 
-  'import.state.received': 'Waiting for the column match',
-  'import.state.mapped': 'Columns matched, rows not checked',
-  'import.state.validated': 'Rows checked, not imported',
+  'import.state.pending': 'Not imported yet. Continue or delete.',
   'import.state.committing': 'Importing',
   'import.state.committed': 'Imported',
   'import.state.failed': 'Failed. Nothing was written.',
@@ -355,6 +353,7 @@ export const messages = {
   'importDetail.noProfile': 'Not saved as a profile',
   'importDetail.timeZone': 'Source time zone',
   'importDetail.imported': 'Imported',
+  'importDetail.started': 'Started',
   'importDetail.period': 'Charge dates',
   'importDetail.explore': 'Open in Explore',
   'importDetail.currencies': 'Currencies',
