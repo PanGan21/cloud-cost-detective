@@ -83,3 +83,9 @@ test('keeps the scale at zero when the changes are large', async () => {
   expect(await screen.findByText('Compute')).toBeDefined();
   expect(screen.queryByText('The bars do not start at zero, so the changes are easier to see.')).toBeNull();
 });
+
+test('names the chart with a section heading', async () => {
+  renderChart();
+  const heading = await screen.findByRole('heading', { level: 2, name: 'How August became September' });
+  expect(screen.getByRole('figure', { name: 'How August became September' }).contains(heading)).toBe(true);
+});

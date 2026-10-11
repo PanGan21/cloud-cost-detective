@@ -82,6 +82,7 @@ function bucketTitle(
 
 export function TrendChart({ caption, summary, costKind, series, bucketLabel, records }: TrendChartProps) {
   const t = useT();
+  const headingId = useId();
   const format = useFormat();
   const hatchId = useId();
   const [asTable, setAsTable] = useState(false);
@@ -96,8 +97,10 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const last = buckets[buckets.length - 1];
 
   return (
-    <figure className={styles.figure}>
-      <figcaption className="section-heading">{caption}</figcaption>
+    <figure className={styles.figure} aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-heading">
+        {caption}
+      </h2>
       <p className="sr-only">{summary}</p>
       {asTable ? (
         <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} />

@@ -138,7 +138,7 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
         <OverviewAnswer state={state} compare={compare.data} contributors={contributors.data} />
       )}
 
-      <section className={styles.bridge} aria-label={t('overview.bridge', state.names)}>
+      <section className={styles.bridge}>
         <QueryStatus query={contributors} />
         {contributors.data === undefined ? null : <OverviewBridge state={state} response={contributors.data} />}
         {summary.isError ? <ProblemNote error={summary.error} /> : null}

@@ -115,14 +115,17 @@ interface BridgeChartProps {
 // The horizontal waterfall from the earlier total to the later total (section 13.5.3).
 export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps) {
   const t = useT();
+  const headingId = useId();
   const [asTable, setAsTable] = useState(false);
   const { bars, zoomed } = geometry(rows);
   const highlighted = largestChange(rows);
   const markerDelay = (rows.length - 1) * ROW_DELAY_MS + BAR_MS;
 
   return (
-    <figure className={styles.figure}>
-      <figcaption className="section-heading">{caption}</figcaption>
+    <figure className={styles.figure} aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-heading">
+        {caption}
+      </h2>
       <p className="sr-only">{summary}</p>
       {asTable ? (
         <BridgeTable caption={caption} rows={rows} />
