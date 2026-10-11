@@ -73,14 +73,41 @@ function draftOf(settings: Settings): Draft {
   };
 }
 
-function problemsOf(draft: Draft): MessageId[] {
-  const problems: MessageId[] = [];
+interface Problems {
+  settle?: MessageId;
+  timeZone?: MessageId;
+  upload?: MessageId;
+}
+
+function problemsOf(draft: Draft): Problems {
+  const problems: Problems = {};
   if (!Number.isInteger(draft.settleWindowDays) || draft.settleWindowDays < 0 || draft.settleWindowDays > MAX_SETTLE_DAYS) {
-    problems.push('settings.error.settle');
+    problems.settle = 'settings.error.settle';
   }
-  if (!isTimeZone(draft.reportingTimeZone)) problems.push('settings.error.timeZone');
-  if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.push('settings.error.upload');
+  if (!isTimeZone(draft.reportingTimeZone)) problems.timeZone = 'settings.error.timeZone';
+  if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.upload = 'settings.error.upload';
   return problems;
+}
+
+// The help text and the error of a field, under the field, for aria-describedby.
+function FieldNotes({ id, help, problem }: { id: string; help: string; problem: MessageId | undefined }) {
+  const t = useT();
+  return (
+    <>
+      <p id={`${id}-help`} className="small-note">
+        {help}
+      </p>
+      {problem === undefined ? null : (
+        <p id={`${id}-error`} className="field-error">
+          {t(problem)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function describedBy(id: string, problem: MessageId | undefined): string {
+  return problem === undefined ? `${id}-help` : `${id}-help ${id}-error`;
 }
 
 function SettingsForm({ settings }: { settings: Settings }) {
@@ -92,13 +119,14 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const problems = problemsOf(draft);
+  const invalid = Object.keys(problems).length > 0;
   const set = (patch: Partial<Draft>) => {
     setDraft({ ...draft, ...patch });
   };
 
   const save = async (event: SyntheticEvent) => {
     event.preventDefault();
-    if (problems.length > 0) return;
+    if (invalid) return;
     setSaving(true);
     setError(null);
     try {
@@ -136,11 +164,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
             max={MAX_SETTLE_DAYS}
             step={1}
             value={Number.isNaN(draft.settleWindowDays) ? '' : draft.settleWindowDays}
+            aria-invalid={problems.settle !== undefined}
+            aria-describedby={describedBy(ids.settle, problems.settle)}
             onChange={(event) => {
               set({ settleWindowDays: event.target.valueAsNumber });
             }}
           />
-          <p className="small-note">{t('settings.settleHelp')}</p>
+          <FieldNotes id={ids.settle} help={t('settings.settleHelp')} problem={problems.settle} />
         </div>
         <div className={styles.field}>
           <label htmlFor={ids.timeZone}>{t('settings.timeZone')}</label>
@@ -148,6 +178,8 @@ function SettingsForm({ settings }: { settings: Settings }) {
             id={ids.timeZone}
             className="select"
             value={draft.reportingTimeZone}
+            aria-invalid={problems.timeZone !== undefined}
+            aria-describedby={describedBy(ids.timeZone, problems.timeZone)}
             onChange={(event) => {
               set({ reportingTimeZone: event.target.value });
             }}
@@ -158,7 +190,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               </option>
             ))}
           </select>
-          <p className="small-note">{t('settings.timeZoneHelp')}</p>
+          <FieldNotes id={ids.timeZone} help={t('settings.timeZoneHelp')} problem={problems.timeZone} />
         </div>
         <div className={styles.field}>
           <label htmlFor={ids.upload}>{t('settings.upload')}</label>
@@ -169,11 +201,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
             min={1}
             step={1}
             value={Number.isNaN(draft.uploadLimitMib) ? '' : draft.uploadLimitMib}
+            aria-invalid={problems.upload !== undefined}
+            aria-describedby={describedBy(ids.upload, problems.upload)}
             onChange={(event) => {
               set({ uploadLimitMib: event.target.valueAsNumber });
             }}
           />
-          <p className="small-note">{t('settings.uploadHelp')}</p>
+          <FieldNotes id={ids.upload} help={t('settings.uploadHelp')} problem={problems.upload} />
         </div>
       </section>
 
@@ -227,14 +261,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </div>
       </section>
 
-      {problems.map((problem) => (
-        <p key={problem} className="field-error">
-          {t(problem)}
-        </p>
-      ))}
       {error === null ? null : <ProblemNote error={error} />}
       <div>
-        <button type="submit" className="button button-primary" disabled={saving || problems.length > 0}>
+        <button type="submit" className="button button-primary" disabled={saving || invalid}>
           {t('settings.save')}
         </button>
       </div>
