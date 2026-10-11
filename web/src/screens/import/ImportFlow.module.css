@@ -1,0 +1,155 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  padding: 0;
+  list-style: none;
+  color: var(--graphite);
+}
+
+.steps li + li::before {
+  content: '──';
+  margin-right: var(--space-5);
+  color: var(--rule);
+}
+
+.currentStep {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stepNumber {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-size: 13px;
+}
+
+.step {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.fieldRow {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 16rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.fieldLabel {
+  color: var(--ink);
+}
+
+.fieldInputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.fieldInputs :global(.select),
+.fieldInputs :global(.input) {
+  width: 100%;
+}
+
+.samples {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--graphite);
+  overflow-wrap: anywhere;
+}
+
+.more summary {
+  cursor: pointer;
+  color: var(--focus);
+  min-height: 24px;
+  margin-bottom: var(--space-2);
+}
+
+.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+
+.ready {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.problemLines {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+
+.conflicts {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4) 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.legendText {
+  font-weight: 600;
+}
+
+.radio {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: var(--text-width);
+}
+
+.radio input {
+  margin-top: 6px;
+}
+
+@media (max-width: 639px) {
+  .step {
+    padding: var(--space-4);
+  }
+
+  .fieldRow {
+    grid-template-columns: 1fr;
+    gap: var(--space-1);
+    padding-bottom: var(--space-2);
+  }
+}

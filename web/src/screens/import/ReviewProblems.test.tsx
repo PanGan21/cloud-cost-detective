@@ -1,0 +1,81 @@
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, test } from 'vitest';
+import type { ImportDetail, SourcePartition } from '../../api/types.ts';
+import { renderWithApp } from '../../test/render.tsx';
+import { ReviewProblems } from './ReviewProblems.tsx';
+
+afterEach(cleanup);
+
+function partition(month: string, rows: { fresh: number; duplicate: number; conflict: number }): SourcePartition {
+  return {
+    provider: 'aws',
+    billing_account_id: 'prod-main',
+    billing_period_start: month,
+    active_records: rows.duplicate + rows.conflict,
+    replaced: false,
+    rows_new: rows.fresh,
+    rows_duplicate: rows.duplicate,
+    rows_conflict: rows.conflict,
+  };
+}
+
+// A re-export of September with 18 restated rows, and an August partition that is only duplicates.
+const detail: ImportDetail = {
+  id: 'imp-2',
+  source_name: 'billing-sep.csv',
+  input_method: 'upload',
+  state: 'validated',
+  created_at: '2026-10-02T10:00:00Z',
+  fingerprint: 'abc123',
+  currencies: ['USD'],
+  rows_new: 5,
+  rows_duplicate: 11982 + 40,
+  rows_conflict: 18,
+  rows_rejected: 0,
+  record_count: 0,
+  superseded_records: 0,
+  files: [],
+  columns: [],
+  preview_rows: [],
+  partitions: [
+    partition('2026-09-01', { fresh: 5, duplicate: 11982, conflict: 18 }),
+    partition('2026-08-01', { fresh: 0, duplicate: 40, conflict: 0 }),
+  ],
+  totals: [],
+  events: [],
+  validation: { rows_ready: 5, problems: [], currencies: ['USD'] },
+};
+
+function renderReview(review: ImportDetail = detail) {
+  renderWithApp(<ReviewProblems detail={review} onCommitting={() => undefined} onBack={() => undefined} />);
+}
+
+describe('ReviewProblems', () => {
+  test('with Replace, counts all rows of the replaced partitions, also their duplicates', async () => {
+    renderReview();
+    expect(await screen.findByRole('button', { name: 'Import 12,005 rows' })).toBeDefined();
+    expect(screen.getByText('12,005 rows are ready to import.')).toBeDefined();
+    expect(screen.getByText('40 rows are already in the workspace and will be skipped.')).toBeDefined();
+  });
+
+  test('with Skip, counts only the new rows and skips all duplicates', async () => {
+    renderReview();
+    await userEvent.click(await screen.findByRole('radio', { name: /Keep the old data/ }));
+    expect(screen.getByRole('button', { name: 'Import 5 rows' })).toBeDefined();
+    expect(screen.getByText('5 rows are ready to import.')).toBeDefined();
+    expect(screen.getByText('12,022 rows are already in the workspace and will be skipped.')).toBeDefined();
+  });
+
+  test('without conflicts, counts only the new rows', async () => {
+    renderReview({
+      ...detail,
+      rows_duplicate: 40,
+      rows_conflict: 0,
+      partitions: [partition('2026-09-01', { fresh: 5, duplicate: 0, conflict: 0 }), partition('2026-08-01', { fresh: 0, duplicate: 40, conflict: 0 })],
+    });
+    expect(await screen.findByRole('button', { name: 'Import 5 rows' })).toBeDefined();
+    expect(screen.getByText('40 rows are already in the workspace and will be skipped.')).toBeDefined();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+});
