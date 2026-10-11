@@ -273,7 +273,7 @@ Validation never changes a value without a record of the change.
 | Amount is not a number | Error | Ingestion rejects the row. |
 | Date is not valid | Error | Ingestion rejects the row. |
 | Currency code is not ISO 4217 | Error | Ingestion rejects the row. |
-| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. |
+| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. |
 | Charge category is missing on a negative amount | Warning | Ingestion sets `adjustment`. |
 | A `purchase` row has no effective cost | Warning | Ingestion keeps the row. Effective cost then equals billed cost, and the purchase is not spread. |
 | Charge period is longer than one day | Information | Ingestion keeps the row. The daily rollup spreads it (section 5.3.4). |
@@ -1466,6 +1466,8 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 > This file is already imported (Oct 2, 12,402 rows). Nothing new to add.
 > [Open that import]  [Choose another file]
 
+If the earlier import is not finished, the flow says where it waits instead. An example is "This file is waiting for its column match", with the action "Continue import".
+
 **Step 2: Match columns.** The tool proposes a match for each field. The user only fixes what is wrong.
 
 ```text
@@ -1886,6 +1888,7 @@ Data answers "What data does the tool have, and where did it come from?".
   - Rejected rows with reasons.
   - A link to Explore for that import.
 - **Resource matching** lists the metric and inventory resources with no link to a billing resource. The user selects the billing resource for each one, or adds a pattern to the mapping profile.
+- **Delete unfinished import.** An import that is not committed has "Delete import" too. It cancels the import with no dialog, because it changes no totals.
 - **Delete import.** This is the only confirmation dialog in the tool:
 
   > Delete billing-sep.csv?
