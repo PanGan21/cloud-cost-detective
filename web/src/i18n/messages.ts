@@ -277,8 +277,10 @@ export const messages = {
   'explore.noData': 'No cost data yet.',
   'explore.importFile': 'Import a billing file',
   'explore.slow': 'This view can be slow on large data.',
-  'explore.partial':
-    '{period} is not complete: {missing, plural, =0 {all days have data} one {# day has no data} other {# days have no data}}, and {provisional, plural, =0 {no day is provisional} one {# day is provisional} other {# days are provisional}}.',
+  'explore.partial.soFar': '{period} has {elapsed} of {total} days so far.',
+  'explore.partial.noData': '{period} has {count, plural, one {# day} other {# days}} with no data.',
+  'explore.partial.provisional': '{count, plural, one {The last day is} other {The last # days are}} provisional.',
+  'explore.partial.provisionalIn': 'In {period}, {count, plural, one {the last day is} other {the last # days are}} provisional.',
   'explore.breadcrumbs': 'Drill-down steps',
   'explore.allCosts': 'All costs',
   'explore.byDimension': 'by {dimension}',

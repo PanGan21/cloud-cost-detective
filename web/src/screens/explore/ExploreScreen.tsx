@@ -7,7 +7,6 @@ import type {
   ContributorsRequest,
   CostKind,
   Coverage,
-  PeriodStatus,
   QueryRef,
   TrendGroup,
   TrendPoint,
@@ -19,7 +18,7 @@ import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
-import { useT, type Translate } from '../../i18n/t.ts';
+import { useT } from '../../i18n/t.ts';
 import { tagKeyOf } from '../../state/dimensions.ts';
 import {
   exploreSearch,
@@ -39,6 +38,7 @@ import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable } from './ExploreTable.tsx';
 import { mainCurrencyFirst } from './groups.ts';
+import { partialNote } from './partialNote.ts';
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
 import { tableRows } from './tableRows.ts';
@@ -94,15 +94,6 @@ function readsRecords(query: ExploreQuery, coverage: Coverage): boolean {
   });
 }
 
-function partialNote(status: PeriodStatus | undefined, label: string, t: Translate): string | undefined {
-  if (status?.partial !== true) return undefined;
-  return t('explore.partial', {
-    period: label,
-    missing: status.day_count - status.days_with_data,
-    provisional: status.provisional_days,
-  });
-}
-
 function bucketLabeler(grain: ExploreQuery['grain'], format: Formatters): (point: TrendPoint) => string {
   if (grain === 'day') return (point) => format.date(point.start);
   if (grain === 'month') return (point) => format.monthYear(point.start);
@@ -148,9 +139,10 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
   };
   const table = compareRequest === undefined ? breakdown : compare;
   const slow = readsRecords(query, coverage) || compare.data?.reads_records === true || breakdown.data?.reads_records === true;
+  const dataEnd = coverage.data_end_date ?? referenceDate;
   const notes = [
-    period === undefined ? undefined : partialNote(breakdown.data?.period, format.period(period), t),
-    comparison === null ? undefined : partialNote(compare.data?.period_a, format.period(comparison), t),
+    period === undefined || dataEnd === undefined ? undefined : partialNote(breakdown.data?.period, format.period(period), dataEnd, t),
+    comparison === null || dataEnd === undefined ? undefined : partialNote(compare.data?.period_a, format.period(comparison), dataEnd, t),
   ].filter((note) => note !== undefined);
 
   const groups = mainCurrencyFirst<{ currency: string; cost_kind: CostKind }>(
