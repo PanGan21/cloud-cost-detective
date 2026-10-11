@@ -1,0 +1,22 @@
+import { createIntl } from 'react-intl';
+import { expect, test } from 'vitest';
+import { messages, type MessageId } from './messages.ts';
+
+test('every message is valid ICU MessageFormat in sentence case', () => {
+  const errors: string[] = [];
+  const intl = createIntl({
+    locale: 'en',
+    messages,
+    onError: (error) => {
+      errors.push(error.message);
+    },
+  });
+  for (const id of Object.keys(messages) as MessageId[]) {
+    // Each argument gets 1, which suits plural, select, and plain arguments.
+    const names = Array.from(messages[id].matchAll(/\{(\w+)/g), (match) => match[1] ?? '');
+    const text = intl.formatMessage({ id }, Object.fromEntries(names.map((name) => [name, 1])));
+    expect(text, id).not.toBe(id);
+    expect(text, id).not.toMatch(/\b[A-Z]{2,}\b(?<!SKU|CSV|ID|AWS|USD|EUR|UTC|MB|GB|FOCUS|S3)/);
+  }
+  expect(errors).toEqual([]);
+});

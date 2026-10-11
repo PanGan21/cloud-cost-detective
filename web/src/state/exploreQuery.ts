@@ -1,0 +1,167 @@
+import type { CostKind, DimensionKey, Filter, Grain, Measure, Scope, TagValues } from '../api/types.ts';
+import { isDimension, nextDimension } from './dimensions.ts';
+import { isComparisonToken, isPeriodToken } from './periods.ts';
+import { allValues, firstValue, type RawSearch } from './url.ts';
+
+export interface QueryFilter {
+  dimension: string;
+  values: string[];
+  missing: boolean;
+}
+
+// The Explore question. The URL holds all of it: /explore?measure=&by=&period=&grain=&compare=&filter=
+export interface ExploreQuery {
+  measure: Measure;
+  by: string;
+  period: string;
+  grain: Grain;
+  compare: string;
+  filters: QueryFilter[];
+  costKinds: CostKind[];
+  tagValues: TagValues;
+}
+
+export const MEASURES: readonly Measure[] = ['effective', 'billed', 'list'];
+export const GRAINS: readonly Grain[] = ['day', 'week', 'month'];
+export const COST_KINDS: readonly CostKind[] = ['actual', 'estimated', 'allocated'];
+const TAG_VALUES: readonly TagValues[] = ['as_charged', 'latest'];
+
+export const DEFAULT_EXPLORE_QUERY: ExploreQuery = {
+  measure: 'effective',
+  by: 'service',
+  period: 'last-30-days',
+  grain: 'day',
+  compare: 'previous',
+  filters: [],
+  costKinds: [],
+  tagValues: 'as_charged',
+};
+
+function pick<T extends string>(allowed: readonly T[], value: string | undefined, fallback: T): T {
+  return allowed.find((item) => item === value) ?? fallback;
+}
+
+// A filter parameter is "dimension=value". A dimension with no "=" selects the records with no value.
+function parseFilters(params: readonly string[]): QueryFilter[] {
+  const filters: QueryFilter[] = [];
+  for (const param of params) {
+    const split = param.indexOf('=');
+    const dimension = split === -1 ? param : param.slice(0, split);
+    if (!isDimension(dimension)) continue;
+    let filter = filters.find((item) => item.dimension === dimension);
+    if (filter === undefined) {
+      filter = { dimension, values: [], missing: false };
+      filters.push(filter);
+    }
+    if (split === -1) {
+      filter.missing = true;
+    } else {
+      const value = param.slice(split + 1);
+      if (!filter.values.includes(value)) filter.values.push(value);
+    }
+  }
+  return filters;
+}
+
+function filterParams(filters: readonly QueryFilter[]): string[] {
+  return filters.flatMap((filter) => [
+    ...filter.values.map((value) => `${filter.dimension}=${value}`),
+    ...(filter.missing ? [filter.dimension] : []),
+  ]);
+}
+
+export function parseExploreQuery(search: RawSearch): ExploreQuery {
+  const by = firstValue(search, 'by');
+  const period = firstValue(search, 'period');
+  const compare = firstValue(search, 'compare');
+  const kinds = allValues(search, 'kind');
+  return {
+    measure: pick(MEASURES, firstValue(search, 'measure'), DEFAULT_EXPLORE_QUERY.measure),
+    by: by !== undefined && isDimension(by) ? by : DEFAULT_EXPLORE_QUERY.by,
+    period: period !== undefined && isPeriodToken(period) ? period : DEFAULT_EXPLORE_QUERY.period,
+    grain: pick(GRAINS, firstValue(search, 'grain'), DEFAULT_EXPLORE_QUERY.grain),
+    compare: compare !== undefined && isComparisonToken(compare) ? compare : DEFAULT_EXPLORE_QUERY.compare,
+    filters: parseFilters(allValues(search, 'filter')),
+    costKinds: COST_KINDS.filter((kind) => kinds.includes(kind)),
+    tagValues: pick(TAG_VALUES, firstValue(search, 'tags'), DEFAULT_EXPLORE_QUERY.tagValues),
+  };
+}
+
+export function exploreSearch(query: ExploreQuery): RawSearch {
+  const search: RawSearch = {
+    measure: query.measure,
+    by: query.by,
+    period: query.period,
+    grain: query.grain,
+    compare: query.compare,
+  };
+  const filters = filterParams(query.filters);
+  if (filters.length > 0) search.filter = filters;
+  if (query.costKinds.length > 0) search.kind = [...query.costKinds];
+  if (query.tagValues !== DEFAULT_EXPLORE_QUERY.tagValues) search.tags = query.tagValues;
+  return search;
+}
+
+function toApiFilter(filter: QueryFilter): Filter {
+  const apiFilter: Filter = { dimension: filter.dimension };
+  if (filter.values.length > 0) apiFilter.values = [...filter.values];
+  if (filter.missing) apiFilter.missing = true;
+  return apiFilter;
+}
+
+export function toScope(filters: readonly QueryFilter[], costKinds: readonly CostKind[]): Scope {
+  const scope: Scope = {};
+  if (filters.length > 0) scope.filters = filters.map(toApiFilter);
+  if (costKinds.length > 0) scope.cost_kinds = [...costKinds];
+  return scope;
+}
+
+export function filterForKey(dimension: string, key: DimensionKey): QueryFilter | undefined {
+  if (key.kind === 'value' && key.value !== undefined) return { dimension, values: [key.value], missing: false };
+  if (key.kind === 'missing') return { dimension, values: [], missing: true };
+  return undefined;
+}
+
+export function withFilter(filters: readonly QueryFilter[], filter: QueryFilter): QueryFilter[] {
+  return [...filters.filter((item) => item.dimension !== filter.dimension), filter];
+}
+
+// A click on a row keeps it as a filter and groups by the next useful dimension.
+export function drillDown(query: ExploreQuery, key: DimensionKey): ExploreQuery | undefined {
+  const filter = filterForKey(query.by, key);
+  if (filter === undefined) return undefined;
+  const filters = withFilter(query.filters, filter);
+  const by = nextDimension(
+    query.by,
+    filters.map((item) => item.dimension),
+  );
+  if (by === undefined) return undefined;
+  return { ...query, filters, by };
+}
+
+interface Breadcrumb {
+  filter: QueryFilter | undefined;
+  query: ExploreQuery;
+}
+
+// One step for "All costs" and one for each filter. Each step groups by the dimension that the next filter uses.
+export function breadcrumbs(query: ExploreQuery): Breadcrumb[] {
+  const steps: Breadcrumb[] = [];
+  for (let index = 0; index <= query.filters.length; index += 1) {
+    const next = query.filters[index];
+    steps.push({
+      filter: index === 0 ? undefined : query.filters[index - 1],
+      query: { ...query, filters: query.filters.slice(0, index), by: next?.dimension ?? query.by },
+    });
+  }
+  return steps;
+}
+
+export function savedQuerySearch(saved: Record<string, unknown>): RawSearch {
+  const search: RawSearch = {};
+  for (const [key, value] of Object.entries(saved)) {
+    if (typeof value === 'string') search[key] = value;
+    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) search[key] = value;
+  }
+  return search;
+}
