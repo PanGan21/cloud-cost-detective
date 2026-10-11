@@ -48,7 +48,10 @@ Each term below has one meaning in this document and in the code.
 | Measured savings | The measured change in cost after the user marks a finding as resolved. The product description calls this "verified savings". |
 | Job | One long task that runs in the background, for example an import or an analysis run. |
 | Connector | A read-only module that gets data from an external system, for example Prometheus. |
-| Plugin | A Python package that adds mapping profiles, rules, or connectors. |
+| Plugin | An addition that the tool loads at run time: a mapping profile, a YAML rule, a WASM rule, or a connector program (section 5.11). |
+| YAML rule | A rule that a YAML file defines with a SQL query, limits, and finding text. |
+| WASM rule | A rule in a WebAssembly module. The tool runs it in a sandbox with no network and no file access. |
+| Connector program | A separate program that the tool starts and calls over gRPC to get data from an external system. |
 | AI assistant | The optional module that sends a bounded evidence bundle to a language model and shows the answer. |
 | Evidence bundle | The redacted, size-limited set of evidence that the AI assistant sends to a language model. |
 | Pseudonym | A stable placeholder name, for example `account-1`, that replaces a real identifier in an evidence bundle. |
@@ -62,10 +65,10 @@ The product description gives the goals. This section changes each goal into a d
 3. **Reproducible results.** The same data and the same settings always give the same findings. The result does not depend on the date of the run.
 4. **Traceable claims.** Each number in the user interface links to the query and the records that made it.
 5. **Read-only.** No module has code that changes cloud infrastructure. The codebase has no write API for any external system.
-6. **Private by default.** The built-in code sends no data off the computer, unless the user enables a connector or a hosted AI provider. Third-party plugins are outside this promise, and the UI says so (section 10.6).
+6. **Private by default.** The tool sends no data off the computer, unless the user enables a connector or a hosted AI provider. Rule plugins run in a sandbox and cannot send data. Third-party connector programs are outside this promise, and the UI says so (section 10.6).
 7. **Honest uncertainty.** Each finding shows its confidence, its missing data, and its assumptions.
 8. **Extensible.** New source formats, rules, and connectors are plugins. A plugin does not need changes to the core.
-9. **Easy to try.** One install command and one start command show the tool with sample data.
+9. **Easy to try.** The tool is one executable file with no runtime dependencies. One install command and one start command show the tool with sample data.
 
 ## 3. System context
 
@@ -91,22 +94,27 @@ Dashed lines show optional connections. Both optional connections are off when t
 
 | Area | Choice | Reason |
 |---|---|---|
-| Core language | Python 3.12 | The data and analytics libraries are mature. Contributors know the language. |
-| Analytics database | DuckDB, one file for each workspace | It reads CSV, gzip, and Parquet files fast. It runs SQL aggregations on millions of rows on a laptop. It needs no server. |
-| Money type | Python `Decimal` and DuckDB `DECIMAL(38, 10)` | Floating-point numbers make rounding errors in money sums. |
-| API server | FastAPI with Pydantic models | It makes an OpenAPI schema. The frontend makes its types from that schema. |
-| CLI | Typer | The CLI and the API call the same core functions. |
-| Web UI | React, TypeScript, Vite | The build makes static files. The Python package includes these files. |
+| Backend language | Go | One static executable for each platform, with no runtime to install. The official clients of Kubernetes, Prometheus, OpenCost, Docker, and AWS are Go libraries. The language is small and explicit. |
+| Frontend language | TypeScript | The web UI (section 13). |
+| Analytics database | DuckDB, one file for each workspace, through the DuckDB Go driver | It reads CSV, gzip, and Parquet files fast. It runs SQL aggregations on millions of rows on a laptop. It needs no server. The driver uses cgo. |
+| Money type | `apd.Decimal` from `cockroachdb/apd` and DuckDB `DECIMAL(38, 10)` | Floating-point numbers make rounding errors in money sums. |
+| Statistics | A small internal package: median, MAD, modified z-score, and Theil-Sen slope | The rules need only these functions. Each function has tests against known values. |
+| API server | `net/http` with `huma` | Huma makes the OpenAPI schema from the Go types. The frontend makes its types from that schema. |
+| CLI | `cobra` | The CLI and the API call the same core functions. |
+| Web UI | React, TypeScript, Vite | The build makes static files. The Go executable embeds them with `go:embed`. |
 | Charts | Observable Plot (SVG) | SVG patterns show the difference between actual and estimated costs. |
 | Tables | TanStack Table | It supports sorting, grouping, and virtual rows for large tables. |
-| Report templates | Jinja2 with autoescape | One template set makes HTML and Markdown reports. Autoescape stops unsafe text in billing data. |
-| Secrets | OS keychain through the `keyring` library, with a file fallback (section 10.1) | The database never contains API keys or tokens. |
-| Packaging | PyPI package and a container image | `pipx install cloud-cost-detective` or `docker run` both work. |
+| Report templates | `html/template` and `text/template` | `html/template` escapes text for its context. This stops unsafe text in billing data. |
+| Secrets | OS keychain through `zalando/go-keyring`, with a file fallback (section 10.1) | The database never contains API keys or tokens. |
+| Logs | `log/slog` | Structured logs from the standard library. |
+| WASM runtime | `tetratelabs/wazero` | It runs WASM rules in a sandbox (section 5.11). It is pure Go and needs no cgo. |
+| Connector programs | `hashicorp/go-plugin` with gRPC | Terraform and Vault use the same model. A connector program can use any language. |
+| Release | GoReleaser, a Homebrew tap, and a container image | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
 | License | Apache License 2.0 | It is a permissive license with a patent grant. Bundled fonts use the SIL Open Font License. |
 
 ## 5. Components
 
-The core engine contains ten components. Each component has one job. The arrows show the direction of calls.
+The core engine contains eleven components. Each component has one job. The arrows show the direction of calls.
 
 ```mermaid
 flowchart TB
@@ -125,6 +133,7 @@ flowchart TB
         REP[Reports]
         AI[AI assistant]
         CON[Connectors]
+        PLG[Plugin host]
     end
     CLI --> API
     CLI --> JOB & ANA & FIN & REP & AI
@@ -139,6 +148,9 @@ flowchart TB
     REP --> ANA & FIN
     AI --> ANA & FIN
     ANA --> STO
+    DET --> PLG
+    CON --> PLG
+    PLG --> ANA
 ```
 
 ### 5.1 Ingestion
@@ -431,20 +443,20 @@ Detection runs rules.
 
 #### 5.4.1 Rule interface
 
-A rule is a Python class with a fixed interface.
+A rule implements a Go interface. Built-in rules are Go code. YAML rules and WASM rules (section 5.11) use the same interface through an adapter.
 
-```python
-class Rule(Protocol):
-    id: str                       # for example "anomaly.spike"
-    version: str                  # changes when the logic changes
-    kind: Literal["event", "continuous"]
-    requires: set[DataNeed]       # for example {COST_DAILY, RESOURCE_ID, METRIC_CPU}
-    default_params: dict
-
-    def evaluate(self, ctx: RuleContext) -> RuleResult: ...
+```go
+type Rule interface {
+    ID() string             // for example "anomaly.spike"
+    Version() string        // changes when the logic changes
+    Kind() Kind             // Event or Continuous
+    Requires() []DataNeed   // for example CostDaily, ResourceID, MetricCPU
+    DefaultParams() Params
+    Evaluate(ctx context.Context, rc RuleContext) (Result, error)
+}
 ```
 
-`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `RuleResult` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. The UI shows rules that did not run and the reason. Thus the user knows what the tool did not examine.
+`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. The UI shows rules that did not run and the reason. Thus the user knows what the tool did not examine.
 
 Each rule uses analytics functions to get its numbers. A rule never reads the database directly.
 
@@ -633,7 +645,7 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **AI text.** A report includes AI text only if the user selects that option. The report then labels each AI paragraph.
 - **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs.
 - **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
-  - HTML: Jinja2 autoescape, inline SVG charts, no scripts, and a strict Content-Security-Policy.
+  - HTML: `html/template` escape by context, inline SVG charts, no scripts, and a strict Content-Security-Policy.
   - Markdown: escape of Markdown control characters in data strings.
   - CSV: some text cells start with `=`, `+`, `-`, `@`, a tab, or a carriage return. Each such cell gets a leading `'`. This stops spreadsheet formulas. Number columns stay unchanged.
 
@@ -643,7 +655,7 @@ The AI assistant is optional. It is off by default. All other parts of the tool 
 
 #### 5.8.1 AI providers and modes
 
-The assistant uses an AI provider adapter. The first adapter supports any HTTP API that is compatible with the OpenAI chat-completions format. This includes local servers such as Ollama and llama.cpp, and hosted AI providers. More adapters are plugins. The user sets the endpoint, the model name, and the API key. The tool keeps the API key in the secret store (section 10.1).
+The assistant uses an AI provider adapter. The first adapter supports any HTTP API that is compatible with the OpenAI chat-completions format. This includes local servers such as Ollama and llama.cpp, and hosted AI providers. Each other adapter is also part of the Go code of the tool. The user sets the endpoint, the model name, and the API key. The tool keeps the API key in the secret store (section 10.1).
 
 Many small local models do not support tool calls or strict JSON output. When the user saves an AI provider, the assistant runs a capability test with fixed test prompts. The result sets the mode:
 
@@ -755,18 +767,22 @@ The system prompt tells the model not to give prices, savings, metrics, or cause
 
 A connector gets data from an external system and gives it to ingestion. All connectors use read-only access. Connectors are a later milestone (see section 12).
 
-```python
-class Connector(Protocol):
-    id: str                          # for example "prometheus"
-    permissions: list[str]           # the read permissions it needs, shown to the user
-    allowed_operations: list[str]    # the only API operations that the guard permits
-    produces: set[DataNeed]
+Built-in connectors implement a Go interface. Connector programs (section 5.11) implement the same operations over gRPC.
 
-    def test(self, config) -> TestResult: ...
-    def fetch(self, config, period) -> Iterable[SourceBatch]: ...
+```go
+type Connector interface {
+    ID() string                  // for example "prometheus"
+    Permissions() []string       // the read permissions it needs, shown to the user
+    AllowedOperations() []string // the only API operations that the guard permits
+    Produces() []DataNeed
+    Test(ctx context.Context, cfg Config) (TestResult, error)
+    Fetch(ctx context.Context, cfg Config, period Period) iter.Seq2[SourceBatch, error]
+}
 ```
 
-Planned connectors:
+The built-in connectors use the official Go clients: the AWS SDK for Go v2, `client-go` for Kubernetes, the Prometheus API client, and the Docker client.
+
+Planned built-in connectors:
 
 | Connector | Data | Permission |
 |---|---|---|
@@ -777,7 +793,7 @@ Planned connectors:
 | OpenCost | Allocated cost for each workload | Read access to the OpenCost API |
 | Docker | Container resource usage | Read access to the Docker socket API |
 
-**Operation guard.** Each connector declares `allowed_operations`, for example `s3:GetObject` and `s3:ListBucket`, or `GET /api/v1/query_range`. A guard in the client layer rejects each other operation before it leaves the computer, and writes a log entry. For AWS SDK clients, the guard is a `before-call` event hook. For HTTP clients, the guard is a transport that permits only listed methods and paths. Tests show that the guard rejects a write operation for each connector.
+**Operation guard.** Each connector declares `allowed_operations`, for example `s3:GetObject` and `s3:ListBucket`, or `GET /api/v1/query_range`. A guard in the client layer rejects each other operation before it leaves the computer, and writes a log entry. For the AWS SDK for Go, the guard is a middleware in the request stack. For Kubernetes, the guard is a client wrapper that permits only the verbs `get`, `list`, and `watch`. For HTTP clients, the guard is an `http.RoundTripper` that permits only listed methods and paths. Tests show that the guard rejects a write operation for each connector.
 
 The UI shows the `permissions` list before the user saves a connector. For each connector, the project publishes the IAM policy or RBAC role with the minimum read-only permissions. The files are in `docs/permissions/`. A connector that needs write permission does not pass code review.
 
@@ -792,6 +808,91 @@ Imports, deletions, analysis runs, report exports, and connector runs can take a
 5. The UI gets progress from `GET /jobs/{id}/events` (server-sent events) or from `GET /jobs/{id}`.
 6. The user can cancel a job. A cancelled import cancels its transaction and writes nothing.
 7. If the server stops during a job, the job becomes `failed` at the next start. The data stays as it was before the job, because each write is one transaction.
+
+### 5.11 Plugins
+
+The plugin host loads three types of plugin. No plugin runs as code inside the tool process.
+
+| Type | Format | Runs as | Access |
+|---|---|---|---|
+| Mapping profile | YAML file | Data. No code. | None |
+| YAML rule | YAML file with a SQL query | A query in DuckDB with external access disabled | The daily rollup and the metric views only |
+| WASM rule | WebAssembly module | A sandbox in `wazero` | Only the analytics functions that the host gives it |
+| Connector program | Executable file | A separate process over gRPC (`hashicorp/go-plugin`) | The network, with the permissions of the user |
+
+Plugins are in `<config>/plugins/`. The default `<config>` folder is `~/.cloud-cost-detective/`.
+
+#### 5.11.1 YAML rules
+
+Most custom rules have one pattern: a query, a limit, and a finding. A YAML rule describes this pattern with no code.
+
+```yaml
+id: custom.nat_gateway_cost
+version: "1.0"
+kind: continuous
+requires: [cost_daily]
+params:
+  min_daily_cost: 10
+query: |
+  SELECT resource_id, currency, sum(effective_cost) / 30 AS daily_cost
+  FROM daily_cost
+  WHERE service_name = 'NAT Gateway'
+    AND charge_date >  $reference_date - INTERVAL 30 DAY
+    AND charge_date <= $reference_date
+  GROUP BY resource_id, currency
+  HAVING sum(effective_cost) / 30 >= $min_daily_cost
+finding:
+  scope: [resource_id]
+  title: "NAT Gateway {{resource_id}} costs {{daily_cost}} {{currency}} each day"
+  why: "NAT Gateway charges for each hour and for each GB of processed data."
+  impact: { type: daily_to_monthly, column: daily_cost }
+  confidence: medium
+  risk: medium
+  next_steps:
+    - "Find the workloads that send traffic through this gateway."
+    - "Use VPC endpoints for traffic to cloud services."
+```
+
+The plugin host applies these controls:
+
+1. The host prepares the query and rejects each statement type other than `SELECT`.
+2. The query runs with the DuckDB setting `enable_external_access = false`. Thus it cannot read files or the network.
+3. The query can read only the daily rollup and the metric views.
+4. The query has a time limit of 10 seconds.
+5. Each result row makes one finding. The row values become evidence items, and the query becomes the query reference.
+6. The impact type must be one of the types in section 5.4.4.
+
+#### 5.11.2 WASM rules
+
+A WASM rule is for logic that a single query cannot express. The module uses the ABI `ccd-rule/1`:
+
+1. The module exports `info`, which returns the rule ID, version, kind, data needs, and default parameters as JSON.
+2. The module exports `evaluate`. The host calls it with the reference date and the parameters as JSON. The module returns the result as JSON.
+3. The host gives one import function: `analytics_call`. It accepts one request for an analytics function from section 5.3.2 and returns the result as JSON.
+
+The sandbox has these limits:
+
+- No network, no file system, no environment variables, and no clock. The reference date comes as input. Thus the result is reproducible.
+- A memory limit of 256 MB and a time limit of 10 seconds for each evaluation.
+
+The project publishes a Go SDK for WASM rules. Rust and other languages that compile to WASM can also use the ABI.
+
+#### 5.11.3 Connector programs
+
+A connector program is a separate executable file. The tool starts it with `hashicorp/go-plugin` and calls it over gRPC. The service definition is `proto/connector/v1/connector.proto`. It has three methods:
+
+| Method | Result |
+|---|---|
+| `Info` | ID, version, permissions, and data needs |
+| `Test` | The result of a connection test |
+| `Fetch` | A stream of source batches for one period |
+
+1. The tool gives the program its configuration and its own secrets only.
+2. The normal ingestion pipeline processes each source batch, with validation and duplicate detection.
+3. The handshake includes a protocol version. The tool rejects a program with a version that it does not support.
+4. The tool cannot apply the operation guard inside a separate process. Section 10.6 gives the trust rules for connector programs.
+
+The project publishes a Go SDK for connector programs. Authors in other languages use the `.proto` file directly.
 
 ## 6. Data model
 
@@ -844,13 +945,13 @@ erDiagram
 | `ai_conversation` | `id`, `created_at`, `provider`, `mode` |
 | `ai_log` | `id`, `conversation_id`, `at`, `question`, `request` (JSON), `response` (JSON), `validation_result` |
 | `pseudonym` | `kind`, `real_value`, `pseudonym` |
-| `plugin_state` | `package`, `version`, `enabled`, `enabled_at` |
+| `plugin_state` | `name`, `type` (mapping, yaml_rule, wasm_rule, or connector_program), `version`, `sha256`, `enabled`, `enabled_at` |
 
 ## 7. Main data flows
 
 ### 7.1 First run with sample data
 
-1. The user runs `pipx install cloud-cost-detective`.
+1. The user installs the tool with one command, for example `brew install cloud-cost-detective`. Other methods are a downloaded executable and the container image.
 2. The user runs `ccd start`.
 3. The server starts on `127.0.0.1:8740` and opens the browser with the access token in the URL.
 4. The UI shows an empty workspace with two actions: "Try with sample data" and "Import a billing file".
@@ -927,7 +1028,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 1. **Money.** The API sends each amount as an object with a decimal string and a currency code, for example `{"amount": "412.2000000000", "currency": "USD"}`. It never sends money as a JSON number.
 2. **Errors.** Errors use the Problem Details format (RFC 9457). Each error has `type`, `title`, and `detail`. The extra field `fix` contains a sentence that tells the user how to fix the problem.
 3. **Long tasks.** Endpoints that start a job return `202 Accepted` and a job ID (section 5.10).
-4. **Versions.** The UI, the CLI, and the server ship in one package, so they always have the same version. A breaking change to the API needs a new prefix, for example `/api/v2`. Plugins and scripts can then keep the old version for one minor release.
+4. **Versions.** The UI, the CLI, and the server ship in one executable, so they always have the same version. A breaking change to the API needs a new prefix, for example `/api/v2`. Plugins and scripts can then keep the old version for one minor release.
 5. **Access.** Each request needs the access token (section 10.1).
 
 ### 8.2 Endpoints
@@ -948,7 +1049,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download` |
 | AI | `GET /ai/status`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/log`, `DELETE /ai/log` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
-| Plugins | `GET /plugins`, `PUT /plugins/{package}` |
+| Plugins | `GET /plugins`, `PUT /plugins/{name}` |
 | Connectors | `GET /connectors`, `POST /connectors/{id}/test`, `POST /connectors/{id}/run` |
 
 The API has no endpoint that changes external systems.
@@ -1020,7 +1121,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 
 ### 10.3 Money and numbers
 
-1. The backend calculates all money with `Decimal`. It rounds only when it shows a value, with the round-half-even method.
+1. The backend calculates all money with `apd.Decimal`. It rounds only when it shows a value, with the round-half-even method.
 2. Shown amounts use the minor units of ISO 4217 for each currency. For example, USD has 2 decimal places, JPY has 0, and BHD has 3. Percentages have 1 decimal place.
 3. The backend calculates totals from values that are not rounded. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
 4. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
@@ -1028,7 +1129,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 ### 10.4 Correctness and testing
 
 1. **Golden data sets.** The test suite includes the sample data set and small hand-made data sets with known totals. Each analytics function has tests against these totals.
-2. **Property tests.** Hypothesis tests show these properties:
+2. **Property tests.** Property tests with `rapid` show these properties:
    - A re-import never changes totals.
    - An import followed by its deletion gives the original totals, also after a replacement.
    - Two equal rows in one file count as two charges.
@@ -1059,18 +1160,13 @@ The daily rollup makes these targets possible. A query that reads cost records d
 
 ### 10.6 Extensibility and plugin trust
 
-Plugins use Python entry points. Three plugin groups exist:
+Section 5.11 describes the plugin types. The trust rules depend on the type:
 
-- `ccd.mappings`: mapping profiles for new billing formats.
-- `ccd.rules`: new detection rules.
-- `ccd.connectors`: new connectors.
-
-A plugin is Python code. It runs with the permissions of the user and can use the network. The tool cannot isolate it. Thus the tool applies these rules:
-
-1. A plugin in the main package is a built-in plugin. It follows all rules in this document.
-2. Each other plugin is a third-party plugin. The tool disables it after installation.
-3. The user enables each third-party plugin in the settings. The UI shows the package name, the version, and the text: "This plugin is third-party code. It runs with your user permissions and can send data over the network."
-4. The `plugin_state` table records each enablement. The tool disables each new version of a plugin until the user enables it again.
+1. **Mapping profiles** are data. The tool loads them with no warning.
+2. **YAML rules and WASM rules** run in a sandbox. They cannot send data or read files. The user enables each one in the settings, because its findings appear in the UI. The UI shows the name, the version, and the text: "This rule runs in a sandbox. It can read your cost data but cannot send it anywhere."
+3. **Connector programs** run as separate processes with the permissions of the user. They can use the network. The user enables each one in the settings. The UI shows the name, the version, the permissions list, and the text: "This connector is third-party code. It runs with your user permissions and can send data over the network."
+4. The `plugin_state` table records each enablement with the SHA-256 hash of the plugin file. If the file changes, the tool disables the plugin until the user enables it again.
+5. Built-in rules and connectors are part of the executable. They follow all rules in this document.
 
 ### 10.7 Localization
 
@@ -1080,30 +1176,35 @@ The first release has English text only. The UI keeps all text in message catalo
 
 ```text
 cloud-cost-detective/
-├── backend/
-│   └── cloud_cost_detective/
-│       ├── cli/            # Typer commands
-│       ├── api/            # FastAPI routes, schemas, access token, host check
-│       ├── jobs/           # job queue and progress events
-│       ├── ingest/         # receive, read, map, validate, normalize, deduplicate
-│       ├── identity/       # resource identity match methods
-│       ├── storage/        # DuckDB access, migrations, daily rollup, locks
-│       ├── analytics/      # measures, time rules, functions, price and volume split
-│       ├── detection/      # rule runner and rule interface
-│       │   └── rules/      # anomaly and optimization rules, next-step templates
-│       ├── savings/        # savings estimates, user prices, measured savings
-│       ├── findings/       # identity, lifecycle, priority, review, suppressions
-│       ├── reports/        # snapshots, Jinja2 templates, output safety
-│       ├── ai/             # providers, modes, tools, redaction, answer validation
-│       ├── connectors/     # read-only connectors and the operation guard
-│       ├── secrets/        # keychain, environment, and file stores
-│       └── sample/         # synthetic data generator and expected findings
-├── frontend/               # React app (see section 13)
+├── cmd/ccd/                # main package: CLI commands and server start
+├── internal/
+│   ├── api/                # HTTP routes, schemas, access token, host validation
+│   ├── jobs/               # job queue and progress events
+│   ├── ingest/             # receive, read, map, validate, normalize, deduplicate
+│   ├── identity/           # resource identity match methods
+│   ├── storage/            # DuckDB access, embedded SQL migrations, daily rollup, locks
+│   ├── analytics/          # measures, time rules, functions, price and volume split
+│   ├── stats/              # median, MAD, modified z-score, Theil-Sen slope
+│   ├── detection/          # rule runner and rule interface
+│   │   └── rules/          # built-in anomaly and optimization rules, next-step templates
+│   ├── savings/            # savings estimates, user prices, measured savings
+│   ├── findings/           # identity, lifecycle, priority, review, suppressions
+│   ├── reports/            # snapshots, templates, output safety
+│   ├── ai/                 # AI provider adapters, modes, tools, redaction, answer validation
+│   ├── connectors/         # built-in read-only connectors and the operation guard
+│   ├── plugins/            # YAML rules, WASM host (wazero), connector program host (go-plugin)
+│   ├── secrets/            # keychain, environment, and file stores
+│   └── sample/             # synthetic data generator and expected findings
+├── sdk/                    # public Go SDK for WASM rules and connector programs
+├── proto/                  # gRPC service definition for connector programs
+├── web/                    # React app (see section 13), embedded in the executable
 ├── mappings/               # built-in mapping profiles (YAML)
 ├── docs/                   # user and developer documentation
 │   └── permissions/        # minimum read-only policies for each connector
-└── tests/                  # golden data sets, unit, property, security, UI tests, benchmarks
+└── e2e/                    # Playwright tests and benchmarks
 ```
+
+Unit tests and property tests are next to the code, in `_test.go` files. Golden data sets are in `testdata/` folders next to the tests.
 
 ## 12. Milestones
 
@@ -1117,11 +1218,12 @@ Each milestone gives a complete tool that people can use.
 | M4: AI assistant | AI provider adapter, capability test, tool and guided modes, redaction in both directions, conversations, evidence preview, answer validation, Ask panel. |
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, and measured savings. |
 | M6: Connectors | Operation guard, FOCUS export, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
-| Later | Budgets and notifications, forecasts with ranges, before-and-after comparisons, custom rules in YAML, translations, optional team hosting, and approval-based change workflows. |
+| M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
+| Later | Budgets and notifications. Forecasts with ranges. Before-and-after comparisons. A Python SDK for connector programs, if users ask for it. Translations. Optional team hosting. Approval-based change workflows. |
 
 M1 to M3 make the "Initial scope" of the product description. M4 adds item 8 of that scope.
 
-The "Later" items need their own design documents. The approval-based change workflow must not weaken the read-only rule in section 10.1. It must be a separate, optional package.
+The "Later" items need their own design documents. The approval-based change workflow must not weaken the read-only rule in section 10.1. It must be a separate, optional component.
 
 ## 13. User interface
 
@@ -1509,7 +1611,8 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 - **Sentence parts.**
   - Measure: effective cost, billed cost, list cost, net cost, or credits.
   - Cost kind (in the filter menu): actual, estimated, or allocated.
-  - Dimension: cloud provider, account, sub-account, service category, service, resource, region, SKU, charge type, charge frequency, pricing category, or any tag key.
+  - Dimension: cloud provider, account, sub-account, service category, service, resource, region, or SKU.
+  - Dimension (more): charge type, charge frequency, pricing category, or any tag key.
   - Period: presets and a calendar. Grain: day, week, or month.
   - Comparison: none, previous period, same period last year, or custom.
   - Tag values (in the filter menu): "as charged" (default) or "latest for each resource".
@@ -1800,7 +1903,7 @@ Settings has one page with sections and a left list of anchors.
 | Prices | Optional unit prices for savings estimates when the bill has no unit rate. |
 | Connections | Connectors (later milestone). Each connector shows the read permissions it needs before the user saves it. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
-| Plugins | Installed plugins with versions. Third-party plugins are off until the user enables each one. The enable dialog shows the warning from section 10.6. |
+| Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
 | Appearance | Theme: system, light, or dark. Number format. Language (English only in the first release). |
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
@@ -1902,7 +2005,7 @@ The `Amount` component makes the currency rule and the cost-kind rule hard to br
 
 #### 13.9.4 Delivery
 
-The build makes static files. The Python package includes them, and the local server serves them. The UI works with no internet connection: fonts and all assets are in the package.
+The build makes static files. The Go executable embeds them with `go:embed`, and the local server serves them. The UI works with no internet connection: fonts and all assets are in the executable.
 
 ## 14. Coverage of the product description
 
