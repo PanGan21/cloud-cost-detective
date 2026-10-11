@@ -110,7 +110,7 @@ Dashed lines show optional connections. Both optional connections are off when t
 | WASM runtime | `tetratelabs/wazero` | It runs WASM rules in a sandbox (section 5.11). It is pure Go and needs no cgo. |
 | Connector programs | `hashicorp/go-plugin` with gRPC | Terraform and Vault use the same model. A connector program can use any language. |
 | Release | GoReleaser, a Homebrew tap, and a container image | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
-| License | Apache License 2.0 | It is a permissive license with a patent grant. Bundled fonts use the SIL Open Font License. |
+| License | MIT License | It is a short, permissive license. Bundled fonts use the SIL Open Font License. |
 
 ## 5. Components
 
