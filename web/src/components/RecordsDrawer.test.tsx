@@ -71,4 +71,26 @@ describe('RecordsDrawer', () => {
     await userEvent.keyboard('{Escape}');
     expect(router.state.location.search).toEqual({});
   });
+
+  test('shows the sign of a change in the header', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({
+      records: [],
+      sources: [],
+      total_count: 0,
+      query_ref: { function: 'records', params: {} },
+    });
+    const change = { amount: '100.8', currency: 'USD' };
+    const target: RecordsTarget = {
+      amount: change,
+      costKind: 'actual',
+      context: ['Change'],
+      scope: recordsScope([], 'actual', change),
+      periods: [SEPTEMBER, { from: '2026-08-01', to: '2026-08-31' }],
+      measure: 'effective',
+      tagValues: 'as_charged',
+      ref: null,
+    };
+    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
+    expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('+100.80 USD');
+  });
 });

@@ -86,7 +86,8 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
 
   return (
     <Drawer
-      title={<Amount money={target.amount} kind={target.costKind} />}
+      // A target with two periods is a change, so it keeps its "+" or "−".
+      title={<Amount money={target.amount} kind={target.costKind} signed={target.periods.length > 1} />}
       onClose={onClose}
       footer={
         <div className="actions">
