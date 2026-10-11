@@ -524,7 +524,7 @@ export const messages = {
   'settings.workspaceName': 'Name',
   'settings.workspaceFolder': 'Folder',
   'settings.version': 'Version',
-  'settings.workspaceHelp': 'To use another workspace, start ccd with the --workspace option.',
+  'settings.workspaceHelp': 'To use another workspace, start {command} with the {option} option.',
 } as const satisfies Record<string, string>;
 
 export type MessageId = keyof typeof messages;

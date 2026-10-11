@@ -63,6 +63,13 @@
   min-height: 24px;
 }
 
+/* Text that the user types in a terminal uses Mono (section 13.3.4). */
+.code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

@@ -7,6 +7,7 @@ import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { formatDecimal } from '../../format/number.ts';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
 import type { MessageId } from '../../i18n/messages.ts';
+import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import styles from './Settings.module.css';
@@ -290,7 +291,15 @@ function WorkspaceSection() {
           <dd className="mono">{workspace.data.version}</dd>
         </dl>
       )}
-      <p className="small-note">{t('settings.workspaceHelp')}</p>
+      <p className="small-note">
+        <Msg
+          id="settings.workspaceHelp"
+          values={{
+            command: <code className={styles.code}>ccd</code>,
+            option: <code className={styles.code}>--workspace</code>,
+          }}
+        />
+      </p>
     </section>
   );
 }

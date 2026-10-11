@@ -34,3 +34,10 @@ test('shows a field error under its field and links it to the field', async () =
   expect(settle.parentElement?.contains(error)).toBe(true);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(true);
 });
+
+test('shows terminal text in code', async () => {
+  renderWithApp(<SettingsScreen />);
+  const option = await screen.findByText('--workspace');
+  expect(option.tagName).toBe('CODE');
+  expect(option.parentElement?.textContent).toBe('To use another workspace, start ccd with the --workspace option.');
+});
