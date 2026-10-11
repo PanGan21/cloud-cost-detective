@@ -102,7 +102,7 @@
       'nav nav'
       'status status';
     row-gap: var(--space-2);
-    padding-bottom: var(--space-2);
+    padding-block: var(--space-3);
   }
 
   .menuButton {
@@ -118,6 +118,15 @@
 
   .nav.open {
     display: flex;
+  }
+
+  /* The coverage line moves into the menu, so the sticky bar stays one row high. */
+  .status {
+    display: none;
+  }
+
+  .status.open {
+    display: block;
   }
 
   .navLink {

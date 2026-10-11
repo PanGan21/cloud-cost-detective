@@ -86,7 +86,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                 {t('nav.settings')}
               </AppLink>
             </nav>
-            <div className={styles.status}>
+            <div className={cx(styles.status, menuOpen && styles.open)} data-testid="coverage-status">
               <CoverageLine />
             </div>
           </>
