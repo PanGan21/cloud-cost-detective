@@ -12,25 +12,34 @@ import styles from './JobProgress.module.css';
 import { JobErrorNote, ProblemNote } from './ProblemNote.tsx';
 import { ProgressBar } from './ProgressBar.tsx';
 
-// The thin line under the top bar while a job runs. When a job ends, all data on screen is fetched again.
+// The thin line on the bottom edge of the top bar while a job runs. When a job ends, all data on screen is fetched again.
 export function JobLine() {
   const t = useT();
+  const client = useQueryClient();
   const overlay = useOverlayParam('job');
   const active = useActiveJobs();
   const refreshData = useRefreshData();
   const seen = useRef(new Set<string>());
   const jobs = active.data?.jobs;
+  const list = jobs ?? [];
+  const listed = list.find((item) => item.status === 'running') ?? list[0];
+  // The job itself is polled more often than the list, so the line shows its latest state and ends with it.
+  const latest = useJob(listed?.id).data;
+  const job = latest !== undefined && latest.id === listed?.id ? latest : listed;
+  const done = job !== undefined && isJobDone(job);
 
   useEffect(() => {
-    const current = new Set((jobs ?? []).map((job) => job.id));
+    const current = new Set((jobs ?? []).map((item) => item.id));
     const ended = [...seen.current].some((jobId) => !current.has(jobId));
     seen.current = current;
     if (ended) void refreshData();
   }, [jobs, refreshData]);
 
-  const list = jobs ?? [];
-  const job = list.find((item) => item.status === 'running') ?? list[0];
-  if (job === undefined) return null;
+  useEffect(() => {
+    if (done) void client.invalidateQueries({ queryKey: keys.activeJobs });
+  }, [done, client]);
+
+  if (job === undefined || done) return null;
   const text = jobText(job, t);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
