@@ -25,8 +25,11 @@ export function CoverageLine() {
   const provisional = data.provisional_days > 0 ? t('coverage.provisional', { count: data.provisional_days }) : '';
   return (
     <AppLink href="/data" className={cx(styles.coverage, gaps > 0 && 'up')}>
-      {main}
-      {provisional}
+      <span className={cx(styles.dot, gaps > 0 && styles.dotWarning)} aria-hidden="true" />
+      <span>
+        {main}
+        {provisional}
+      </span>
     </AppLink>
   );
 }

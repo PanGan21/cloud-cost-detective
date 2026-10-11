@@ -53,24 +53,20 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                   {t(section.label)}
                 </AppLink>
               ))}
+              <AppLink
+                href="/settings"
+                className={cx(styles.navLink, styles.settings)}
+                aria-current={isCurrent(pathname, '/settings') ? 'page' : undefined}
+              >
+                {t('nav.settings')}
+              </AppLink>
             </nav>
+            <div className={styles.status}>
+              <CoverageLine />
+            </div>
           </>
         )}
       </div>
-      {minimal ? null : (
-        <div className={styles.secondRow}>
-          <CoverageLine />
-          <AppLink
-            href="/settings"
-            className={styles.settings}
-            title={t('nav.settings')}
-            aria-current={isCurrent(pathname, '/settings') ? 'page' : undefined}
-          >
-            <span aria-hidden="true">⚙</span>
-            <span className="sr-only">{t('nav.settings')}</span>
-          </AppLink>
-        </div>
-      )}
     </header>
   );
 }
