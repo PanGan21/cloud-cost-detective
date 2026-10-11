@@ -3,7 +3,8 @@
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3) var(--space-5);
+  color: var(--graphite);
 }
 
 .periods {
@@ -16,19 +17,22 @@
 .answer {
   display: grid;
   gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-3);
 }
 
 .answerSentence {
-  max-width: 30em;
-  font-size: 34px;
-  line-height: 42px;
+  max-width: 24em;
+  font-size: 40px;
+  line-height: 50px;
   font-weight: 500;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
 }
 
 .answerNotes {
   max-width: var(--text-width);
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 18px;
+  line-height: 26px;
   color: var(--graphite);
 }
 
@@ -39,6 +43,7 @@
 
 .credits {
   max-width: var(--text-width);
+  color: var(--graphite);
 }
 
 .otherCurrencies {
@@ -47,7 +52,7 @@
 
 @media (max-width: 639px) {
   .answerSentence {
-    font-size: 26px;
-    line-height: 34px;
+    font-size: 28px;
+    line-height: 36px;
   }
 }

@@ -339,16 +339,15 @@ function CreditsLine({ state, response }: { state: OverviewState; response: Summ
     );
   const credits = decimalSign(group.credits.amount) !== 0;
   const refunds = decimalSign(group.refunds.amount) !== 0;
+  // The answer sentence already shows the net cost, so this line only tells what it includes.
+  if (!credits && !refunds) return null;
   const values = {
-    period: state.names.current,
     credits: <Amount money={group.credits} kind={group.cost_kind} records={target(group.credits, t('records.context.credits'), 'credit')} />,
     refunds: <Amount money={group.refunds} kind={group.cost_kind} records={target(group.refunds, t('records.context.refunds'), 'refund')} />,
-    net: <Amount money={group.net} kind={group.cost_kind} records={target(group.net, t('records.context.net'), undefined)} />,
   };
-  let id: MessageId = 'overview.net';
-  if (credits && refunds) id = 'overview.creditsRefunds';
-  else if (credits) id = 'overview.credits';
-  else if (refunds) id = 'overview.refunds';
+  let id: MessageId = 'overview.creditsRefunds';
+  if (!refunds) id = 'overview.credits';
+  else if (!credits) id = 'overview.refunds';
   return (
     <p className={styles.credits}>
       <Msg id={id} values={values} />

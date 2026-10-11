@@ -163,10 +163,9 @@ export const messages = {
   'overview.bridge': 'How {previous} became {current}',
   'overview.bridgeSummary':
     'The total went from {from} to {to}. {count, plural, one {# row explains} other {# rows explain}} the change.',
-  'overview.creditsRefunds': 'Credits and refunds in {period}: {credits} and {refunds}. Net cost: {net}.',
-  'overview.credits': 'Credits in {period}: {credits}. Net cost: {net}.',
-  'overview.refunds': 'Refunds in {period}: {refunds}. Net cost: {net}.',
-  'overview.net': 'Net cost in {period}: {net}.',
+  'overview.creditsRefunds': 'This includes {credits} in credits and {refunds} in refunds.',
+  'overview.credits': 'This includes {credits} in credits.',
+  'overview.refunds': 'This includes {refunds} in refunds.',
   'overview.whereMoneyGoes': 'Where the money goes',
   'overview.exploreAll': 'Explore all costs',
   'overview.byDimension': 'By {dimension}',
