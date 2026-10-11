@@ -387,7 +387,9 @@ export const messages = {
   'problems.generic': '{count, plural, one {# row} other {# rows}}: {message}',
   'problems.showRows': 'Show rows',
   'problems.hideRows': 'Hide rows',
-  'problems.row': 'Row {row}',
+  'problems.column.row': 'Row',
+  'problems.column.value': 'Value',
+  'problems.more': 'And {count, plural, one {# more row} other {# more rows}}.',
   'problems.downloadRejected': 'Download rejected rows',
   'problems.downloaded': 'Downloaded {name}.',
 

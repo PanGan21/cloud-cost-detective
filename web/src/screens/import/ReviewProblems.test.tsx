@@ -79,3 +79,42 @@ describe('ReviewProblems', () => {
     expect(screen.queryByRole('radio')).toBeNull();
   });
 });
+
+describe('ReviewProblems, example rows', () => {
+  test('shows each example row with its charge date, service, cost, and the value with the problem', async () => {
+    renderReview({
+      ...detail,
+      rows_rejected: 25,
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          {
+            code: 'date_invalid',
+            level: 'error',
+            field: 'ChargePeriodEnd',
+            message: 'Charge end is not a valid date, or it is not after the charge date. The row is skipped.',
+            row_count: 25,
+            examples: [
+              { source_row: 4, value: '2026-13-01', charge_date: '2026-09-01', service: 'Compute', cost: '12.40' },
+              { source_row: 7, value: 'soon', charge_date: '2026-09-02', service: 'DNS', cost: '0.50' },
+            ],
+          },
+        ],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show rows' }));
+
+    const table = screen.getByRole('table');
+    expect(Array.from(table.querySelectorAll('th'), (cell) => cell.textContent)).toEqual(['Row', 'Charge date', 'Service', 'Cost', 'Charge end']);
+    expect(Array.from(table.querySelectorAll('tbody tr:first-child td'), (cell) => cell.textContent)).toEqual([
+      '4',
+      '2026-09-01',
+      'Compute',
+      '12.40',
+      '2026-13-01',
+    ]);
+    expect(screen.getByText('And 23 more rows.')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: 'Download rejected rows' })).toHaveLength(2);
+  });
+});

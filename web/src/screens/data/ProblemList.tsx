@@ -1,24 +1,27 @@
 import { useId, useState, type ReactNode } from 'react';
 import { api } from '../../api/endpoints.ts';
-import type { ValidationProblem } from '../../api/types.ts';
+import type { BillingField, ValidationProblem } from '../../api/types.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
+import { fieldSpec } from '../import/mappingFields.ts';
 import styles from './ProblemList.module.css';
+import { problemRows, type ExampleRows } from './problemRows.ts';
+
+// The columns of an example row show these fields, so the value column repeats none of them.
+const SHOWN_FIELDS: readonly BillingField[] = ['ChargePeriodStart', 'ServiceName', 'BilledCost'];
 
 // One line of a validation summary. "Show rows" expands the example rows.
-export function ProblemLine({ text, problem }: { text: ReactNode; problem: ValidationProblem | undefined }) {
+export function ProblemLine({ text, rows }: { text: ReactNode; rows?: ExampleRows | undefined }) {
   const t = useT();
-  const format = useFormat();
   const rowsId = useId();
   const [open, setOpen] = useState(false);
-  const examples = problem?.examples ?? [];
   return (
     <li className={styles.line}>
       <div className={styles.lineHead}>
         <span>{text}</span>
-        {examples.length === 0 ? null : (
+        {rows === undefined || rows.examples.length === 0 ? null : (
           <button
             type="button"
             className="link-button"
@@ -32,18 +35,51 @@ export function ProblemLine({ text, problem }: { text: ReactNode; problem: Valid
           </button>
         )}
       </div>
-      {open ? (
-        <ul id={rowsId} className={styles.examples}>
-          {examples.map((example) => (
-            <li key={example.source_row}>
-              {t('problems.row', { row: format.count(example.source_row) })}
-              {example.value === undefined ? '' : ': '}
-              {example.value === undefined ? null : <span className="mono">{example.value}</span>}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {open && rows !== undefined ? <ExampleTable id={rowsId} rows={rows} /> : null}
     </li>
+  );
+}
+
+function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
+  const t = useT();
+  const format = useFormat();
+  const field = rows.field;
+  const spec = field === undefined ? undefined : fieldSpec(field);
+  const showValue = (field === undefined || !SHOWN_FIELDS.includes(field)) && rows.examples.some((example) => example.value !== undefined);
+  const more = rows.total - rows.examples.length;
+  return (
+    <div id={id} className={styles.examples}>
+      <div className="table-frame">
+        <table className="ledger">
+          <thead>
+            <tr>
+              <th scope="col" className="number">
+                {t('problems.column.row')}
+              </th>
+              <th scope="col">{t('mapping.field.chargeDate')}</th>
+              <th scope="col">{t('mapping.field.service')}</th>
+              <th scope="col" className="number">
+                {t('mapping.field.cost')}
+              </th>
+              {showValue ? <th scope="col">{spec === undefined ? t('problems.column.value') : t(spec.label)}</th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.examples.map((example) => (
+              <tr key={example.source_row}>
+                <td className="number">{format.count(example.source_row)}</td>
+                <td className="mono">{example.charge_date ?? '–'}</td>
+                <td>{example.service ?? '–'}</td>
+                <td className="number mono">{example.cost ?? '–'}</td>
+                {showValue ? <td className="mono">{example.value ?? ''}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {more > 0 ? <p className="small-note">{t('problems.more', { count: more })}</p> : null}
+      {more > 0 && rows.rejectedOf !== undefined ? <DownloadRejected importId={rows.rejectedOf} /> : null}
+    </div>
   );
 }
 
@@ -79,7 +115,7 @@ export function ProblemList({ importId, problems, rejected }: { importId: string
         {problems.map((problem) => (
           <ProblemLine
             key={`${problem.code}:${problem.field ?? ''}`}
-            problem={problem}
+            rows={problemRows(problem, importId)}
             text={t('problems.generic', { count: problem.row_count, message: problem.message })}
           />
         ))}

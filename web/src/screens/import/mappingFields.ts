@@ -53,6 +53,10 @@ const PARTITION_PRESETS: Partial<Record<BillingField, string>> = { ProviderName:
 
 export const ALL_FIELDS: readonly FieldSpec[] = [...REQUIRED_FIELDS, ...OPTIONAL_FIELDS, ...MORE_FIELDS];
 
+export function fieldSpec(field: BillingField): FieldSpec | undefined {
+  return ALL_FIELDS.find((spec) => spec.field === field);
+}
+
 export function fieldMapping(mapping: Mapping, field: BillingField): FieldMapping | undefined {
   return mapping.fields.find((item) => item.field === field);
 }

@@ -7,6 +7,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { partitionName } from '../data/importLabels.ts';
 import { DownloadRejected, ProblemLine } from '../data/ProblemList.tsx';
+import { problemRows } from '../data/problemRows.ts';
 import styles from './ImportFlow.module.css';
 
 interface ReviewProblemsProps {
@@ -73,20 +74,19 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
         {detail.rows_rejected > 0 ? (
           <ProblemLine
             text={t('review.errors', { count: detail.rows_rejected })}
-            problem={errors.length === 1 ? errors[0] : undefined}
+            rows={errors[0] === undefined || errors.length > 1 ? undefined : problemRows(errors[0], detail.id)}
           />
         ) : null}
         {errors.length > 1
-          ? errors.map((problem) => <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} problem={problem} />)
+          ? errors.map((problem) => <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />)
           : null}
-        {skippedDuplicates > 0 ? <ProblemLine text={t('review.duplicates', { count: skippedDuplicates })} problem={undefined} /> : null}
+        {skippedDuplicates > 0 ? <ProblemLine text={t('review.duplicates', { count: skippedDuplicates })} /> : null}
         {others.map((problem) => (
-          <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} problem={problem} />
+          <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
         ))}
         {validation.currencies.length > 1 ? (
           <ProblemLine
             text={t('review.currencies', { count: validation.currencies.length, currencies: intl.formatList(validation.currencies, { type: 'conjunction' }) })}
-            problem={undefined}
           />
         ) : null}
       </ul>
