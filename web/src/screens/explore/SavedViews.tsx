@@ -38,6 +38,7 @@ function ViewList({ views }: { views: ReturnType<typeof useViews> }) {
       await api.deleteView(id);
       await client.invalidateQueries({ queryKey: keys.views });
       announce(t('explore.viewDeleted', { name }));
+      menu.focusLabel();
     } catch (failure) {
       setError(failure);
     }

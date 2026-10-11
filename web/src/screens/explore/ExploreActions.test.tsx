@@ -1,0 +1,37 @@
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { DEFAULT_EXPLORE_QUERY } from '../../state/exploreQuery.ts';
+import { renderWithApp } from '../../test/render.tsx';
+import { ExploreActions } from './ExploreActions.tsx';
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ id: 'v1', name: 'Mine', created_at: '2026-10-01T09:00:00Z', query: {} }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    ),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const PERIOD = { from: '2026-09-01', to: '2026-09-30' };
+
+test('focuses the name field when the save form opens, and the "Save view" button after the save', async () => {
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} />, { path: '/explore' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Save view' }));
+  expect(document.activeElement).toBe(screen.getByLabelText('Name of the view'));
+
+  await userEvent.keyboard('Mine{Enter}');
+  expect(await screen.findByText('Saved the view Mine.')).toBeDefined();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save view' }));
+});

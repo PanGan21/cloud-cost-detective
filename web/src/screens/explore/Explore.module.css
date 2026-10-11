@@ -134,7 +134,8 @@
 }
 
 /* Looks like .button:disabled, for a button that keeps focus after it disables itself. */
-.filterPanel [aria-disabled='true'] {
+.filterPanel [aria-disabled='true'],
+.actions [aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
 }

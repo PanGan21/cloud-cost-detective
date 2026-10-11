@@ -73,3 +73,13 @@ test('each edit of the sentence goes into the URL, and the URL fills the sentenc
   expect(await screen.findByText('Service is Compute')).toBeDefined();
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Billed cost' }).checked).toBe(true);
 });
+
+test('moves focus to the next chip, then to "+ add filter", when the user removes a chip', async () => {
+  renderWithApp(<ExploreUrl />, { path: '/explore?filter=service%3DCompute&filter=region%3Deu-west-1' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove the filter Service is Compute' }));
+  expect(document.activeElement).toBe(await screen.findByRole('button', { name: 'Remove the filter Region is eu-west-1' }));
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the filter Region is eu-west-1' }));
+  expect(document.activeElement).toBe(screen.getByText('+ add filter'));
+});

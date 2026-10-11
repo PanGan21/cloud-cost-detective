@@ -42,3 +42,13 @@ test('closes the menu when the user chooses a saved view', async () => {
   expect(menuOf(link).open).toBe(false);
   expect(router.state.location.searchStr).toContain('by=resource');
 });
+
+test('gives focus back to the menu link after a view is deleted', async () => {
+  renderWithApp(<SavedViews />, { path: '/explore' });
+  await screen.findByRole('link', { name: 'Storage by resource' });
+  await userEvent.click(screen.getByText(/^Saved views/));
+
+  await userEvent.click(screen.getByRole('button', { name: /^Delete/ }));
+  expect(await screen.findByText('No saved views yet.')).toBeDefined();
+  expect(document.activeElement).toBe(screen.getByText(/^Saved views/));
+});

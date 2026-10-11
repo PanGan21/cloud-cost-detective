@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useId, useRef, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys } from '../../api/queries.ts';
 import type { Period } from '../../api/types.ts';
@@ -21,18 +21,24 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // The save form replaces the "Save view" button, so focus goes back to the button when the form closes.
+  const returnFocus = useRef(false);
+  const closeForm = () => {
+    returnFocus.current = true;
+    setSaving(false);
+  };
 
   const save = async (event: SyntheticEvent) => {
     event.preventDefault();
     const trimmed = name.trim();
-    if (trimmed === '') return;
+    if (trimmed === '' || busy) return;
     setBusy(true);
     setError(null);
     try {
       await api.createView({ name: trimmed, query: exploreSearch(query) });
       await client.invalidateQueries({ queryKey: keys.views });
       announce(t('explore.viewSaved', { name: trimmed }));
-      setSaving(false);
+      closeForm();
       setName('');
     } catch (failure) {
       setError(failure);
@@ -42,6 +48,7 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
   };
 
   const exportCsv = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -64,25 +71,31 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
             className="input"
             value={name}
             maxLength={NAME_LIMIT}
+            autoFocus
             onChange={(event) => {
               setName(event.target.value);
             }}
           />
-          <button type="submit" className="button" disabled={busy || name.trim() === ''}>
+          {/* aria-disabled keeps focus on the buttons while they are busy, where disabled would drop it to the body. */}
+          <button type="submit" className="button" aria-disabled={busy || name.trim() === ''}>
             {t('explore.saveViewSubmit')}
           </button>
           <button
             type="button"
             className="link-button"
-            onClick={() => {
-              setSaving(false);
-            }}
+            onClick={closeForm}
           >
             {t('common.cancel')}
           </button>
         </form>
       ) : (
         <button
+          ref={(button) => {
+            if (button !== null && returnFocus.current) {
+              returnFocus.current = false;
+              button.focus();
+            }
+          }}
           type="button"
           className="button"
           onClick={() => {
@@ -92,7 +105,7 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
           {t('explore.saveView')}
         </button>
       )}
-      <button type="button" className="button" disabled={busy} onClick={() => void exportCsv()}>
+      <button type="button" className="button" aria-disabled={busy} onClick={() => void exportCsv()}>
         {t('explore.exportCsv')}
       </button>
       {error === null ? null : <ProblemNote error={error} />}

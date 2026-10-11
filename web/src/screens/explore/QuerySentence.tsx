@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import type { Coverage, Grain, Period } from '../../api/types.ts';
 import { monthsBetween } from '../../format/dates.ts';
 import { useFormat } from '../../format/useFormat.ts';
@@ -45,6 +45,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
   const format = useFormat();
   const ids = { period: useId(), grain: useId(), compare: useId() };
   const [customFor, setCustomFor] = useState<'period' | 'compare' | null>(null);
+  const line = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (takeSentenceFocusRequest()) document.getElementById(SENTENCE_START_ID)?.focus();
@@ -59,6 +60,13 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
   const set = (patch: Partial<ExploreQuery>) => {
     onChange({ ...query, ...patch });
   };
+  // The removed chip takes its focused button away, so focus moves to the next chip or to "+ add filter".
+  const removeChip = (button: HTMLElement, patch: Partial<ExploreQuery>) => {
+    const buttons = [...(line.current?.querySelectorAll<HTMLElement>('[data-chip-remove]') ?? [])];
+    const next = buttons[buttons.indexOf(button) + 1] ?? line.current?.querySelector<HTMLElement>('summary');
+    next?.focus();
+    set(patch);
+  };
 
   return (
     <div className={styles.sentence}>
@@ -69,7 +77,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
         }}
         effectiveMissing={coverage.effective_cost_missing}
       />
-      <div className={styles.sentenceLine}>
+      <div ref={line} className={styles.sentenceLine}>
         <span>{t('explore.show')}</span>
         <label htmlFor={SENTENCE_START_ID}>{t('explore.by')}</label>
         <select
@@ -164,8 +172,8 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
           <FilterChip
             key={filter.dimension}
             filter={filter}
-            onRemove={() => {
-              set({ filters: query.filters.filter((item) => item.dimension !== filter.dimension) });
+            onRemove={(button) => {
+              removeChip(button, { filters: query.filters.filter((item) => item.dimension !== filter.dimension) });
             }}
           />
         ))}
@@ -192,7 +200,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
   );
 }
 
-function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: () => void }) {
+function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: (button: HTMLElement) => void }) {
   const t = useT();
   const values = [
     ...filter.values.map((value) => keyLabel(filter.dimension, { kind: 'value', value }, t)),
@@ -202,7 +210,14 @@ function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: () =>
   return (
     <span className={styles.chip}>
       {text}
-      <button type="button" className={styles.chipRemove} onClick={onRemove}>
+      <button
+        type="button"
+        className={styles.chipRemove}
+        data-chip-remove=""
+        onClick={(event) => {
+          onRemove(event.currentTarget);
+        }}
+      >
         <span aria-hidden="true">×</span>
         <span className="sr-only">{t('explore.removeFilter', { filter: text })}</span>
       </button>
