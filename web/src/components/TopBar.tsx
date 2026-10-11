@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useT } from '../i18n/t.ts';
 import { usePathname } from '../state/url.ts';
 import { AppLink } from './AppLink.tsx';
 import { CoverageLine } from './CoverageLine.tsx';
 import styles from './TopBar.module.css';
 import { cx } from './cx.ts';
+import { useOutsidePress } from './useOutsidePress.ts';
 
 const SECTIONS = [
   { href: '/', label: 'nav.overview' },
@@ -23,8 +24,16 @@ export function TopBar({ minimal }: { minimal: boolean }) {
   // The menu remembers the page where it opened, so it closes after a navigation.
   const [menuOpenOn, setMenuOpenOn] = useState<string | null>(null);
   const menuOpen = menuOpenOn === pathname;
+  const bar = useRef<HTMLElement>(null);
+  useOutsidePress(
+    bar,
+    () => {
+      setMenuOpenOn(null);
+    },
+    menuOpen,
+  );
   return (
-    <header className={styles.bar}>
+    <header ref={bar} className={styles.bar}>
       <div className={styles.row}>
         <AppLink href="/" className={styles.brand}>
           {t('app.name')}

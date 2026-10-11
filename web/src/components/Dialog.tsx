@@ -1,6 +1,7 @@
 import { useId, useRef, type ReactNode } from 'react';
 import styles from './Dialog.module.css';
 import { useFocusTrap } from './useFocusTrap.ts';
+import { useOutsidePress } from './useOutsidePress.ts';
 
 interface DialogProps {
   title: ReactNode;
@@ -13,6 +14,7 @@ export function Dialog({ title, onClose, children, actions }: DialogProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(panel, onClose);
+  useOutsidePress(panel, onClose);
   return (
     <div className={styles.backdrop}>
       <div ref={panel} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>

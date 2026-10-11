@@ -26,6 +26,7 @@ import { resolveComparison, resolvePeriod } from '../../state/periods.ts';
 import { recordsScope } from '../../state/records.ts';
 import { href, useGo, useRawSearch } from '../../state/url.ts';
 import { Breadcrumbs } from './Breadcrumbs.tsx';
+import { Menu } from './Menu.tsx';
 import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable, type OptionalColumns } from './ExploreTable.tsx';
@@ -250,22 +251,19 @@ function ColumnMenu({ columns, onChange }: { columns: OptionalColumns; onChange:
     { key: 'price', label: t('explore.table.price') },
   ] as const;
   return (
-    <details className={styles.filterMenu}>
-      <summary className="link-button">{t('explore.columns')}</summary>
-      <div className={styles.filterPanel}>
-        {options.map((option) => (
-          <label key={option.key} className={styles.check}>
-            <input
-              type="checkbox"
-              checked={columns[option.key]}
-              onChange={(event) => {
-                onChange({ ...columns, [option.key]: event.target.checked });
-              }}
-            />
-            {option.label}
-          </label>
-        ))}
-      </div>
-    </details>
+    <Menu label={t('explore.columns')}>
+      {options.map((option) => (
+        <label key={option.key} className={styles.check}>
+          <input
+            type="checkbox"
+            checked={columns[option.key]}
+            onChange={(event) => {
+              onChange({ ...columns, [option.key]: event.target.checked });
+            }}
+          />
+          {option.label}
+        </label>
+      ))}
+    </Menu>
   );
 }

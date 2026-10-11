@@ -2,6 +2,7 @@ import { useId, useRef, type ReactNode } from 'react';
 import { useT } from '../i18n/t.ts';
 import styles from './Drawer.module.css';
 import { useFocusTrap } from './useFocusTrap.ts';
+import { useOutsidePress } from './useOutsidePress.ts';
 
 interface DrawerProps {
   title: ReactNode;
@@ -15,6 +16,7 @@ export function Drawer({ title, onClose, children, footer }: DrawerProps) {
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
   useFocusTrap(panel, onClose);
+  useOutsidePress(panel, onClose);
   return (
     <aside ref={panel} className={styles.drawer} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
       <header className={styles.header}>

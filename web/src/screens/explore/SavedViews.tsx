@@ -8,6 +8,7 @@ import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { savedQuerySearch } from '../../state/exploreQuery.ts';
 import { href } from '../../state/url.ts';
+import { Menu } from './Menu.tsx';
 import styles from './Explore.module.css';
 
 // The saved views menu next to the query sentence.
@@ -31,27 +32,24 @@ export function SavedViews() {
   };
 
   return (
-    <details className={styles.filterMenu}>
-      <summary className="link-button">{t('explore.savedViews', { count: list.length })}</summary>
-      <div className={styles.filterPanel}>
-        <QueryStatus query={views} />
-        {views.data !== undefined && list.length === 0 ? <p>{t('explore.noViews')}</p> : null}
-        <ul className={styles.viewList}>
-          {list.map((view) => {
-            return (
-              <li key={view.id} className={styles.viewItem}>
-                <AppLink href={href('/explore', savedQuerySearch(view.query))}>{view.name}</AppLink>
-                <button type="button" className="link-button" onClick={() => void remove(view.id, view.name)}>
-                  {t('common.delete')}
-                  <span className="sr-only"> {view.name}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        {error === null ? null : <ProblemNote error={error} />}
-        <p className="small-note">{t('explore.viewsHelp')}</p>
-      </div>
-    </details>
+    <Menu label={t('explore.savedViews', { count: list.length })}>
+      <QueryStatus query={views} />
+      {views.data !== undefined && list.length === 0 ? <p>{t('explore.noViews')}</p> : null}
+      <ul className={styles.viewList}>
+        {list.map((view) => {
+          return (
+            <li key={view.id} className={styles.viewItem}>
+              <AppLink href={href('/explore', savedQuerySearch(view.query))}>{view.name}</AppLink>
+              <button type="button" className="link-button" onClick={() => void remove(view.id, view.name)}>
+                {t('common.delete')}
+                <span className="sr-only"> {view.name}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {error === null ? null : <ProblemNote error={error} />}
+      <p className="small-note">{t('explore.viewsHelp')}</p>
+    </Menu>
   );
 }

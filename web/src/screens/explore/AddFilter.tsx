@@ -7,6 +7,7 @@ import { COST_KIND_LABELS, dimensionHeading, keyLabel } from '../../i18n/labels.
 import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, sameKey, tagDimension } from '../../state/dimensions.ts';
 import { COST_KINDS, filterForKey, toScope, withFilter, type ExploreQuery } from '../../state/exploreQuery.ts';
+import { Menu } from './Menu.tsx';
 import styles from './Explore.module.css';
 
 const VALUE_LIMIT = 100;
@@ -23,47 +24,44 @@ export function AddFilter({ query, coverage, period, onChange }: AddFilterProps)
   const t = useT();
   const tagValuesName = useId();
   return (
-    <details className={styles.filterMenu}>
-      <summary className="link-button">{t('explore.addFilter')}</summary>
-      <div className={styles.filterPanel}>
-        <FilterForm query={query} coverage={coverage} period={period} onChange={onChange} />
-        <fieldset className={styles.fieldset}>
-          <legend>{t('explore.costKinds')}</legend>
-          {COST_KINDS.map((kind) => (
-            <label key={kind} className={styles.check}>
-              <input
-                type="checkbox"
-                checked={query.costKinds.includes(kind)}
-                onChange={(event) => {
-                  const costKinds = event.target.checked
-                    ? COST_KINDS.filter((item) => item === kind || query.costKinds.includes(item))
-                    : query.costKinds.filter((item) => item !== kind);
-                  onChange({ ...query, costKinds });
-                }}
-              />
-              {t(COST_KIND_LABELS[kind])}
-            </label>
-          ))}
-          <p className="small-note">{t('explore.costKindsHelp')}</p>
-        </fieldset>
-        <fieldset className={styles.fieldset}>
-          <legend>{t('explore.tagValues')}</legend>
-          {(['as_charged', 'latest'] as const satisfies readonly TagValues[]).map((value) => (
-            <label key={value} className={styles.check}>
-              <input
-                type="radio"
-                name={tagValuesName}
-                checked={query.tagValues === value}
-                onChange={() => {
-                  onChange({ ...query, tagValues: value });
-                }}
-              />
-              {value === 'as_charged' ? t('explore.tagValues.asCharged') : t('explore.tagValues.latest')}
-            </label>
-          ))}
-        </fieldset>
-      </div>
-    </details>
+    <Menu label={t('explore.addFilter')}>
+      <FilterForm query={query} coverage={coverage} period={period} onChange={onChange} />
+      <fieldset className={styles.fieldset}>
+        <legend>{t('explore.costKinds')}</legend>
+        {COST_KINDS.map((kind) => (
+          <label key={kind} className={styles.check}>
+            <input
+              type="checkbox"
+              checked={query.costKinds.includes(kind)}
+              onChange={(event) => {
+                const costKinds = event.target.checked
+                  ? COST_KINDS.filter((item) => item === kind || query.costKinds.includes(item))
+                  : query.costKinds.filter((item) => item !== kind);
+                onChange({ ...query, costKinds });
+              }}
+            />
+            {t(COST_KIND_LABELS[kind])}
+          </label>
+        ))}
+        <p className="small-note">{t('explore.costKindsHelp')}</p>
+      </fieldset>
+      <fieldset className={styles.fieldset}>
+        <legend>{t('explore.tagValues')}</legend>
+        {(['as_charged', 'latest'] as const satisfies readonly TagValues[]).map((value) => (
+          <label key={value} className={styles.check}>
+            <input
+              type="radio"
+              name={tagValuesName}
+              checked={query.tagValues === value}
+              onChange={() => {
+                onChange({ ...query, tagValues: value });
+              }}
+            />
+            {value === 'as_charged' ? t('explore.tagValues.asCharged') : t('explore.tagValues.latest')}
+          </label>
+        ))}
+      </fieldset>
+    </Menu>
   );
 }
 
