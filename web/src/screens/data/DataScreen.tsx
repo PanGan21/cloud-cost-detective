@@ -1,4 +1,3 @@
-import { useIntl } from 'react-intl';
 import { useCoverage, useImports, useMappings } from '../../api/queries.ts';
 import type { AccountCoverage, Coverage, ImportSummary, Period } from '../../api/types.ts';
 import { CoverageBar } from '../../charts/CoverageBar.tsx';
@@ -62,7 +61,6 @@ function CoverageSection() {
 function CoverageDetails({ coverage }: { coverage: Coverage }) {
   const t = useT();
   const format = useFormat();
-  const intl = useIntl();
   if (coverage.empty || coverage.first_date === undefined || coverage.data_end_date === undefined) {
     return <p>{t('data.noCoverage')}</p>;
   }
@@ -105,7 +103,7 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
         );
       })}
       {coverage.time_zones.length > 1 ? (
-        <p>{t('data.timeZones', { count: coverage.time_zones.length, zones: intl.formatList(coverage.time_zones, { type: 'conjunction' }) })}</p>
+        <p>{t('data.timeZones', { count: coverage.time_zones.length, zones: format.list(coverage.time_zones) })}</p>
       ) : null}
       {coverage.purchases_not_spread ? <p className="small-note">{t('data.purchasesNotSpread')}</p> : null}
     </>
@@ -185,7 +183,7 @@ function ImportsSection() {
 
 function ProfilesSection() {
   const t = useT();
-  const intl = useIntl();
+  const format = useFormat();
   const mappings = useMappings();
   const names = (mappings.data?.profiles ?? []).map((profile) =>
     profile.built_in ? t('data.builtIn', { name: profile.name }) : profile.name,
@@ -196,7 +194,7 @@ function ProfilesSection() {
         {t('data.profiles')}
       </h2>
       <QueryStatus query={mappings} />
-      {mappings.data === undefined ? null : <p>{names.length === 0 ? t('data.noProfiles') : intl.formatList(names, { type: 'unit' })}</p>}
+      {mappings.data === undefined ? null : <p>{names.length === 0 ? t('data.noProfiles') : format.list(names, 'unit')}</p>}
     </section>
   );
 }

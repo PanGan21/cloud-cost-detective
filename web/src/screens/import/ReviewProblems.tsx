@@ -1,5 +1,4 @@
 import { useId, useState } from 'react';
-import { useIntl } from 'react-intl';
 import { api } from '../../api/endpoints.ts';
 import type { CommitRequest, ConflictChoice, ImportDetail, ValidationProblem } from '../../api/types.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
@@ -27,7 +26,6 @@ function problemText(problem: ValidationProblem, t: Translate): string {
 export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsProps) {
   const t = useT();
   const format = useFormat();
-  const intl = useIntl();
   const choiceName = useId();
   const [choice, setChoice] = useState<ConflictChoice>('replace');
   const [busy, setBusy] = useState(false);
@@ -37,22 +35,19 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
 
   const conflicts = detail.rows_conflict > 0;
   const conflicted = detail.partitions.filter((partition) => partition.rows_conflict > 0);
-  const months = intl.formatList(
+  const months = format.list(
     [...new Set(conflicted.map((partition) => format.month(partition.billing_period_start)))],
-    { type: 'conjunction' },
   );
-  const partitions = intl.formatList(
+  const partitions = format.list(
     conflicted.map((partition) => partitionName(partition, format, t)),
-    { type: 'conjunction' },
   );
   // rows_ready counts new rows only. A replacement also writes the conflict and duplicate rows of the replaced partitions.
   const replacedDuplicates = choice === 'replace' ? conflicted.reduce((sum, partition) => sum + partition.rows_duplicate, 0) : 0;
   const replacedConflicts = choice === 'replace' ? detail.rows_conflict : 0;
   const rowsToImport = validation.rows_ready + replacedConflicts + replacedDuplicates;
   const skippedDuplicates = detail.rows_duplicate - replacedDuplicates;
-  const replacedRecords = intl.formatList(
+  const replacedRecords = format.list(
     conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
-    { type: 'conjunction' },
   );
   const errors = validation.problems.filter((problem) => problem.level === 'error');
   const others = validation.problems.filter((problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies');
@@ -99,7 +94,7 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
         ))}
         {validation.currencies.length > 1 ? (
           <ProblemLine
-            text={t('review.currencies', { count: validation.currencies.length, currencies: intl.formatList(validation.currencies, { type: 'conjunction' }) })}
+            text={t('review.currencies', { count: validation.currencies.length, currencies: format.list(validation.currencies) })}
           />
         ) : null}
       </ul>

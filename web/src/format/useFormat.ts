@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useIntl } from 'react-intl';
 import type { Money, Period } from '../api/types.ts';
 import { isWholeMonth, parseIsoDate } from './dates.ts';
@@ -9,6 +9,8 @@ export interface Formatters {
   money: (money: Money) => string;
   // A list such as "USD and EUR", in the UI language.
   list: (items: readonly string[], type?: 'conjunction' | 'unit') => string;
+  // The same list for items that are not plain text, such as amounts.
+  listNodes: (items: readonly ReactNode[]) => ReactNode[];
   percent: (ratio: string, signed?: boolean) => string;
   count: (value: number) => string;
   date: (iso: string) => string;
@@ -40,6 +42,10 @@ export function useFormat(): Formatters {
     const monthYear = calendar({ month: 'long', year: 'numeric' });
     return {
       list: (items, type = 'conjunction') => new Intl.ListFormat(language, { type }).format(items),
+      listNodes: (items) =>
+        new Intl.ListFormat(language, { type: 'conjunction' })
+          .formatToParts(items.map((_, index) => String(index)))
+          .map((part) => (part.type === 'element' ? items[Number(part.value)] : part.value)),
       money: (money) =>
         intl.formatMessage({ id: 'format.money' }, { number: formatMoneyNumber(locale, money.amount, money.currency, false), currency: money.currency }),
       percent: (ratio, signed = false) =>

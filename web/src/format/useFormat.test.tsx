@@ -29,3 +29,13 @@ test('a percent has one decimal and never breaks before the percent sign', async
   renderWithApp(<Percents />);
   expect((await screen.findByTestId('percents')).textContent).toBe('24.0\u00a0%|37.3\u00a0%|−67.4\u00a0%');
 });
+
+function Nodes() {
+  const format = useFormat();
+  return <p data-testid="nodes">{format.listNodes([<b key="a">USD</b>, <b key="b">EUR</b>, <b key="c">GBP</b>])}</p>;
+}
+
+test('a list of elements uses the UI language too', async () => {
+  renderWithApp(<Nodes />, { locale: 'de-DE' });
+  expect((await screen.findByTestId('nodes')).textContent).toBe('USD, EUR, and GBP');
+});

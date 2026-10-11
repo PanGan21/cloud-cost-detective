@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
-import { useIntl, type IntlShape } from 'react-intl';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
 import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
@@ -43,7 +42,6 @@ export function ImportDetailScreen() {
 function ImportDetailView({ detail }: { detail: ImportDetail }) {
   const t = useT();
   const format = useFormat();
-  const intl = useIntl();
   const mappings = useMappings();
   const client = useQueryClient();
   const go = useGo();
@@ -52,7 +50,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   const [deleteJobId, setDeleteJobId] = useState<string>();
   const [deleteError, setDeleteError] = useState<unknown>(null);
   const profile = mappings.data?.profiles.find((item) => item.id === detail.mapping_profile_id);
-  const replaced = replacedList(detail, format, t, intl);
+  const replaced = replacedList(detail, format, t);
   const errors = (detail.validation?.problems ?? []).filter((problem) => problem.level === 'error');
 
   // An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation.
@@ -150,7 +148,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
           )}
         </dd>
         <dt>{t('importDetail.currencies')}</dt>
-        <dd>{detail.currencies.length === 0 ? '–' : intl.formatList(detail.currencies, { type: 'conjunction' })}</dd>
+        <dd>{detail.currencies.length === 0 ? '–' : format.list(detail.currencies)}</dd>
         <dt>{t('importDetail.counts')}</dt>
         <dd>
           {t('importDetail.countsText', {
@@ -274,10 +272,9 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
 function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; onCancel: () => void; onConfirm: () => void }) {
   const t = useT();
   const format = useFormat();
-  const intl = useIntl();
   const period = detail.charge_period;
   const periodName = period === undefined ? '' : period.to <= monthOf(period.from).to ? format.month(period.from) : format.period(period);
-  const replaced = replacedList(detail, format, t, intl);
+  const replaced = replacedList(detail, format, t);
   const totals = detail.totals.map((total) => <Amount key={`${total.currency}:${total.cost_kind}`} money={total.amount} kind={total.cost_kind} />);
   return (
     <Dialog
@@ -319,14 +316,20 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
   );
 }
 
-function replacedList(detail: ImportDetail, format: Formatters, t: Translate, intl: IntlShape): string | undefined {
+function replacedList(detail: ImportDetail, format: Formatters, t: Translate): string | undefined {
   const names = detail.partitions.filter((partition) => partition.replaced).map((partition) => partitionName(partition, format, t));
-  return names.length === 0 ? undefined : intl.formatList(names, { type: 'conjunction' });
+  return names.length === 0 ? undefined : format.list(names);
 }
 
 function ListOf({ items }: { items: ReactNode[] }) {
-  const intl = useIntl();
-  return <>{intl.formatList(items, { type: 'conjunction' })}</>;
+  const format = useFormat();
+  return (
+    <>
+      {format.listNodes(items).map((node, index) => (
+        <Fragment key={index}>{node}</Fragment>
+      ))}
+    </>
+  );
 }
 
 function DeleteProgress({ jobId, name }: { jobId: string; name: string }) {
