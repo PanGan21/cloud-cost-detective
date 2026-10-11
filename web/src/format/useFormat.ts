@@ -19,13 +19,19 @@ export interface Formatters {
 }
 
 // Calendar dates have no time zone. Instants show in the reporting time zone of the IntlProvider.
+// Numbers use the number format setting (the IntlProvider locale). Dates use the UI language (its default locale).
 export function useFormat(): Formatters {
   const intl = useIntl();
   return useMemo(() => {
     const locale = intl.locale;
+    const language = intl.defaultLocale;
     const calendar = (options: Intl.DateTimeFormatOptions) => {
-      const format = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
+      const format = new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
       return (iso: string) => format.format(parseIsoDate(iso));
+    };
+    const instant = (options: Intl.DateTimeFormatOptions) => {
+      const format = new Intl.DateTimeFormat(language, { ...options, ...(intl.timeZone === undefined ? {} : { timeZone: intl.timeZone }) });
+      return (iso: string) => format.format(new Date(iso));
     };
     const date = calendar({ month: 'short', day: 'numeric' });
     const dateWithYear = calendar({ month: 'short', day: 'numeric', year: 'numeric' });
@@ -44,8 +50,8 @@ export function useFormat(): Formatters {
         isWholeMonth(period)
           ? monthYear(period.from)
           : intl.formatMessage({ id: 'format.range' }, { from: date(period.from), to: dateWithYear(period.to) }),
-      instant: (iso) => intl.formatDate(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
-      instantDate: (iso) => intl.formatDate(iso, { month: 'short', day: 'numeric', year: 'numeric' }),
+      instant: instant({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+      instantDate: instant({ month: 'short', day: 'numeric', year: 'numeric' }),
     };
   }, [intl]);
 }

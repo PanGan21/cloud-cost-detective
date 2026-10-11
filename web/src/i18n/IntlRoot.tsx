@@ -7,7 +7,8 @@ import { messages } from './messages.ts';
 
 const SOURCE_LOCALE = 'en';
 
-// English is the only language of this release. The number format setting picks the locale for numbers and dates.
+// English is the only language of this release. The number format setting picks the locale for numbers only.
+// Dates use the UI language, the default locale (see useFormat).
 export function IntlRoot({ children }: { children: ReactNode }) {
   const settings = useSettings();
   const numberFormat = settings.data?.number_format ?? 'system';
