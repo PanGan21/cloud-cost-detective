@@ -1,0 +1,44 @@
+import { AppLink } from '../components/AppLink.tsx';
+import { decimalSign } from '../format/decimal.ts';
+import { useFormat } from '../format/useFormat.ts';
+import { chartNumber, seriesOpacity } from './chartNumber.ts';
+import styles from './ShareBar.module.css';
+
+interface ShareSegment {
+  id: string;
+  label: string;
+  share: string | undefined;
+  href: string | undefined;
+}
+
+// One bar of the parts of a total, with a link to Explore for each part.
+export function ShareBar({ title, segments }: { title: string; segments: ShareSegment[] }) {
+  const format = useFormat();
+  const visible = segments.filter((segment) => segment.share !== undefined && decimalSign(segment.share) > 0);
+  return (
+    <div className={styles.row}>
+      <span className={styles.title}>{title}</span>
+      <div className={styles.bar} aria-hidden="true">
+        {visible.map((segment, index) => (
+          <span
+            key={segment.id}
+            className={styles.segment}
+            style={{ width: `${String(chartNumber(segment.share ?? '0') * 100)}%`, opacity: seriesOpacity(index) }}
+          />
+        ))}
+      </div>
+      <ul className={styles.items}>
+        {segments.map((segment) => {
+          const index = visible.indexOf(segment);
+          const text = segment.share === undefined ? segment.label : `${segment.label} ${format.percent(segment.share)}`;
+          return (
+            <li key={segment.id}>
+              {index === -1 ? null : <span className={styles.swatch} style={{ opacity: seriesOpacity(index) }} />}
+              {segment.href === undefined ? text : <AppLink href={segment.href}>{text}</AppLink>}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

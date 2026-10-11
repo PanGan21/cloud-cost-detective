@@ -1,0 +1,69 @@
+import { cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'vitest';
+import { renderWithApp } from '../test/render.tsx';
+import { BridgeChart, type BridgeRow } from './BridgeChart.tsx';
+
+afterEach(cleanup);
+
+const usd = (amount: string) => ({ amount, currency: 'USD' });
+
+const ROWS: BridgeRow[] = [
+  { id: 'start', type: 'total', label: 'August', amount: usd('3776.3'), costKind: 'actual' },
+  {
+    id: 'storage',
+    type: 'change',
+    label: 'Object Storage',
+    amount: usd('612.4'),
+    costKind: 'actual',
+    split: { available: true, volume: usd('540.1'), price: usd('72.3'), new_or_removed: usd('0') },
+  },
+  {
+    id: 'credits',
+    type: 'change',
+    label: 'Compute credits',
+    amount: usd('-68.2'),
+    costKind: 'actual',
+    split: { available: false, reason: 'no_quantity' },
+  },
+  { id: 'rest', type: 'change', label: '11 other services', amount: usd('0'), costKind: 'actual' },
+  { id: 'end', type: 'total', label: 'September', amount: usd('4320.5'), costKind: 'actual' },
+];
+
+function renderChart() {
+  return renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={ROWS} reveal={false} />);
+}
+
+test('shows the same values as a table, for screen readers and for copying', async () => {
+  renderChart();
+  await userEvent.click(await screen.findByRole('button', { name: 'Show as table' }));
+
+  const table = screen.getByRole('table', { name: 'How August became September' });
+  const rows = within(table).getAllByRole('row').slice(1);
+  expect(rows.map((row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
+    ['August', '3,776.30 USD', '–', '–', '–'],
+    ['Object Storage', '+612.40 USD', '+540.10 USD', '+72.30 USD', '0.00 USD'],
+    ['Compute credits', '−68.20 USD', '–', '–', '–'],
+    ['11 other services', '0.00 USD', '–', '–', '–'],
+    ['September', '4,320.50 USD', '–', '–', '–'],
+  ]);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Show as chart' }));
+  expect(screen.queryByRole('table')).toBeNull();
+});
+
+test('expands a row to show the usage and price split, or why it is not available', async () => {
+  renderChart();
+  await userEvent.click(await screen.findByRole('button', { name: 'Usage and price for Object Storage' }));
+  const split = screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'Usage +540.10 USD, price +72.30 USD');
+  expect(split).toBeDefined();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Usage and price for Compute credits' }));
+  expect(screen.getByText('No usage quantity in the file.')).toBeDefined();
+});
+
+test('marks increases and decreases with a sign, not with color alone', async () => {
+  renderChart();
+  expect(await screen.findByText('+612.40 USD')).toBeDefined();
+  expect(screen.getByText('−68.20 USD')).toBeDefined();
+});

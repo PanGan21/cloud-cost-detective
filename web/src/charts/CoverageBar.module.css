@@ -1,0 +1,17 @@
+.bar {
+  display: block;
+  width: 100%;
+  height: 16px;
+}
+
+.track {
+  fill: var(--paper);
+}
+
+.filled {
+  fill: var(--ink);
+}
+
+.gap {
+  fill: var(--rule);
+}

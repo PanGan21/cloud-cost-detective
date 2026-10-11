@@ -1,0 +1,44 @@
+.figure {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+.chart {
+  width: 100%;
+  padding: var(--space-3);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+}
+
+.axis {
+  stroke: var(--graphite);
+  stroke-width: 1;
+}
+
+.provisionalEdge {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+
+.axisLabels {
+  display: flex;
+  justify-content: space-between;
+  padding-top: var(--space-1);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
+}
+
+.tableFrame {
+  width: 100%;
+  max-height: 420px;
+  overflow-y: auto;
+}
