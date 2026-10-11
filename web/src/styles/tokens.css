@@ -10,7 +10,20 @@
   --down: #23775a;
   --focus: #2f5bd3;
   --on-ink: #ffffff;
-  --shadow: 0 8px 24px rgb(28 36 51 / 16%);
+  --shadow: 0 12px 32px rgb(28 36 51 / 14%);
+  --marker-soft: rgb(255 228 92 / 45%);
+  --marker-cover: 64%;
+  --bar-quiet: #8a93a3;
+  --hover-wash: rgb(28 36 51 / 4%);
+  --scrim: rgb(21 26 34 / 28%);
+  /* Categorical series, validated for color-blind separation in this order (blue, orange, aqua, violet, magenta, green). */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #6250d6;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-other: #b4bac4;
   color-scheme: light;
 
   --font-next: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
@@ -26,9 +39,11 @@
   --space-8: 64px;
 
   --radius-control: 6px;
+  --radius-pill: 999px;
   --content-width: 1200px;
   --text-width: 72ch;
-  --drawer-width: 420px;
+  --drawer-width: 480px;
+  --bar-height: 57px;
   --gutter: var(--space-5);
 }
 
@@ -44,7 +59,20 @@
     --down: #5fc49c;
     --focus: #7e9cf2;
     --on-ink: #151a22;
-    --shadow: 0 8px 24px rgb(0 0 0 / 48%);
+    --shadow: 0 12px 32px rgb(0 0 0 / 50%);
+    --marker-soft: rgb(227 201 63 / 30%);
+  --marker-cover: 100%;
+    --marker-cover: 100%;
+    --bar-quiet: #6f7a8c;
+    --hover-wash: rgb(228 232 238 / 5%);
+    --scrim: rgb(0 0 0 / 45%);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #9085e9;
+    --series-5: #d55181;
+    --series-6: #008300;
+    --series-other: #4a5363;
     color-scheme: dark;
   }
 }
@@ -60,7 +88,18 @@
   --down: #5fc49c;
   --focus: #7e9cf2;
   --on-ink: #151a22;
-  --shadow: 0 8px 24px rgb(0 0 0 / 48%);
+  --shadow: 0 12px 32px rgb(0 0 0 / 50%);
+  --marker-soft: rgb(227 201 63 / 30%);
+  --bar-quiet: #6f7a8c;
+  --hover-wash: rgb(228 232 238 / 5%);
+  --scrim: rgb(0 0 0 / 45%);
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #9085e9;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-other: #4a5363;
   color-scheme: dark;
 }
 

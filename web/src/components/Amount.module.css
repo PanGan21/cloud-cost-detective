@@ -2,14 +2,18 @@
   white-space: nowrap;
 }
 
+/* An amount that opens its records: a faint underline, and a highlighter wash on hover. */
 .link {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: var(--rule);
-  text-decoration-thickness: 2px;
+  text-decoration-thickness: 1px;
   text-underline-offset: 4px;
+  border-radius: 2px;
+  transition: background-color 120ms ease-out;
 }
 
 .link:hover {
+  background: var(--marker-soft);
   text-decoration-color: currentColor;
 }

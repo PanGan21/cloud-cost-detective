@@ -1,17 +1,24 @@
 .drop {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  min-height: 120px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--space-3);
+  min-height: 160px;
   padding: var(--space-5);
-  border: 2px dashed var(--rule);
-  background: var(--sheet);
+  border: 1.5px dashed var(--graphite);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  text-align: center;
+  color: var(--graphite);
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
 }
 
 .over {
   border-color: var(--ink);
+  background: var(--marker-soft);
+  color: var(--ink);
 }
 
 .pathForm {
