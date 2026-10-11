@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n/t.ts';
 import { usePathname } from '../state/url.ts';
 import { AppLink } from './AppLink.tsx';
@@ -32,6 +32,20 @@ export function TopBar({ minimal }: { minimal: boolean }) {
     },
     menuOpen,
   );
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      setMenuOpenOn(null);
+      menuButton.current?.focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
   return (
     <header ref={bar} className={styles.bar}>
       <div className={styles.row}>
@@ -41,6 +55,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
         {minimal ? null : (
           <>
             <button
+              ref={menuButton}
               type="button"
               className={cx('button', styles.menuButton)}
               aria-expanded={menuOpen}
