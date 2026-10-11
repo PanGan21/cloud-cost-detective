@@ -10,24 +10,48 @@ Each term below has one meaning in this document and in the code.
 
 | Term | Meaning |
 |---|---|
-| Workspace | One local folder that holds one database file, the settings file, and the import archive. |
-| Source file | A billing CSV file or metrics CSV file that the user gives to the tool. |
-| Import | One run of the import pipeline on one source file. Each import has an ID. |
+| Workspace | One local folder that holds one database file, the import archive, and the server file. |
+| Source file | A billing, metrics, or inventory file that the user gives to the tool. |
+| Import | One run of the import pipeline on one source file or one folder of source files. Each import has an ID. |
 | Mapping profile | A saved set of rules that maps the columns of a source file to the fields of the cost record. |
 | Cost record | One normalized row of billing data. The schema is in section 6. |
-| Cost kind | The type of a cost amount: `billed`, `estimated`, or `allocated`. |
+| Cloud provider | A company that sells cloud infrastructure, for example AWS, Azure, or Google Cloud. |
+| AI provider | A service that runs a language model, on this computer or hosted. "The model" in this document always means this language model. |
+| Source partition | All cost records for one cloud provider, one billing account, and one billing period. A replacement always applies to full source partitions. |
+| Superseded record | A cost record that a later import replaced. Queries ignore it. Deletion of the later import makes it active again. |
+| Active record | A cost record that is not superseded. |
+| Charge date | The calendar date of a charge in the time zone of its source. Daily totals use the charge date. |
+| Billed cost | The amount on the invoice for a charge. |
+| Effective cost | The billed cost with commitment purchases spread over the period that they cover. The tool uses it by default. |
+| List cost | The cost at public prices with no discount. |
+| Cost kind | The origin of an amount: `actual` (from a bill), `estimated` (calculated by a tool), or `allocated` (a share of a shared cost). |
 | Charge category | The reason for a charge: `usage`, `purchase`, `tax`, `credit`, `refund`, or `adjustment`. |
+| Charge frequency | How often a charge occurs: `usage_based`, `recurring`, or `one_time`. |
 | Metric sample | One measured value for one resource at one time, for example CPU utilization. |
+| Inventory record | One observed configuration of one resource, for example "volume vol-1 is not attached". |
+| Resource identity | The link between a billing resource ID and the names that metrics and inventory use for the same resource. |
 | Scope | A set of filters that selects cost records, for example "service = Object Storage, account = prod". |
-| Rule | A deterministic function that reads cost records and metric samples and makes zero or more findings. |
+| Daily rollup | A table with the daily sums of active records. Analytics reads it for daily, weekly, and monthly results. |
+| Data end date | The last charge date that has data in the workspace. |
+| Settle window | The last days before the data end date. Cloud providers often add charges to these days later. The default is 2 days. |
+| Provisional day | A day inside the settle window. Rules do not use provisional days. |
+| Reference date | The data end date minus the settle window. Each analysis run uses this date as "today". |
+| Month | 30.44 days (365.25 / 12) in all impact and savings figures. Calendar months stay calendar months in period selectors. |
+| Rule | A deterministic function that reads data and makes zero or more findings. |
 | Analysis run | One run of all enabled rules on the workspace. Each analysis run has an ID. |
+| Event | One continuous period in which a rule detects a condition, for example three spike days in sequence. |
 | Finding | One result of a rule. A finding has a title, evidence, impact, confidence, risk, and next steps. |
+| Impact | The money effect of a finding over one month. Section 5.4.4 gives the calculation for each rule. |
 | Evidence item | One fact that supports a finding. Each evidence item points to the query and the records that made it. |
-| Savings estimate | A deterministic calculation of the money that a change can possibly save. It is a range, not one number. |
-| Verified savings | The measured difference in cost after the user marks a finding as resolved. |
+| Suppression | A user decision to hide future findings from one rule for one scope, until an expiry date. |
+| Savings estimate | A deterministic calculation of the money that a change may save. It is a range, not one number. |
+| Measured savings | The measured change in cost after the user marks a finding as resolved. The product description calls this "verified savings". |
+| Job | One long task that runs in the background, for example an import or an analysis run. |
 | Connector | A read-only module that gets data from an external system, for example Prometheus. |
+| Plugin | A Python package that adds mapping profiles, rules, or connectors. |
 | AI assistant | The optional module that sends a bounded evidence bundle to a language model and shows the answer. |
 | Evidence bundle | The redacted, size-limited set of evidence that the AI assistant sends to a language model. |
+| Pseudonym | A stable placeholder name, for example `account-1`, that replaces a real identifier in an evidence bundle. |
 
 ## 2. Architecture goals
 
@@ -35,12 +59,13 @@ The product description gives the goals. This section changes each goal into a d
 
 1. **Local first.** The tool runs on one computer. It does not need a cloud account, a hosted service, or an AI key.
 2. **Deterministic numbers.** Application code calculates all totals, differences, baselines, and savings. The language model never calculates a number that the user sees as a fact.
-3. **Traceable claims.** Each number in the user interface links to the query and the records that made it.
-4. **Read-only.** No module has code that changes cloud infrastructure. The codebase has no write API for any external system.
-5. **Private by default.** No data leaves the computer unless the user enables the AI assistant with an external provider.
-6. **Honest uncertainty.** Each finding states its confidence, its missing data, and its assumptions.
-7. **Extensible.** New source formats, rules, and connectors are plugins. A plugin does not need changes to the core.
-8. **Easy to try.** One install command and one start command show the tool with sample data.
+3. **Reproducible results.** The same data and the same settings always give the same findings. The result does not depend on the date of the run.
+4. **Traceable claims.** Each number in the user interface links to the query and the records that made it.
+5. **Read-only.** No module has code that changes cloud infrastructure. The codebase has no write API for any external system.
+6. **Private by default.** The built-in code sends no data off the computer, unless the user enables a connector or a hosted AI provider. Third-party plugins are outside this promise, and the UI says so (section 10.6).
+7. **Honest uncertainty.** Each finding shows its confidence, its missing data, and its assumptions.
+8. **Extensible.** New source formats, rules, and connectors are plugins. A plugin does not need changes to the core.
+9. **Easy to try.** One install command and one start command show the tool with sample data.
 
 ## 3. System context
 
@@ -50,11 +75,12 @@ The tool is one local process. The user operates it through a browser or a comma
 flowchart LR
     U[User] -->|browser| UI[Web UI]
     U -->|terminal| CLI[CLI]
-    UI -->|HTTP on 127.0.0.1| API[Local API server]
-    CLI --> CORE[Core engine]
+    UI -->|HTTP on 127.0.0.1, token| API[Local API server]
+    CLI -->|HTTP when the server runs| API
+    CLI -->|direct, when no server runs| CORE[Core engine]
     API --> CORE
     CORE --> DB[(Workspace database)]
-    F[Billing and metrics CSV files] --> CORE
+    F[Billing, metrics, and inventory files] --> CORE
     CORE -. optional, read-only .-> CON[Connectors: Prometheus, Kubernetes, OpenCost, Docker, cloud billing exports]
     CORE -. optional, off by default .-> LLM[Language model provider]
 ```
@@ -66,20 +92,21 @@ Dashed lines show optional connections. Both optional connections are off when t
 | Area | Choice | Reason |
 |---|---|---|
 | Core language | Python 3.12 | The data and analytics libraries are mature. Contributors know the language. |
-| Analytics database | DuckDB, one file for each workspace | It reads CSV files fast. It runs SQL aggregations on millions of rows on a laptop. It needs no server. |
+| Analytics database | DuckDB, one file for each workspace | It reads CSV, gzip, and Parquet files fast. It runs SQL aggregations on millions of rows on a laptop. It needs no server. |
 | Money type | Python `Decimal` and DuckDB `DECIMAL(38, 10)` | Floating-point numbers make rounding errors in money sums. |
 | API server | FastAPI with Pydantic models | It makes an OpenAPI schema. The frontend makes its types from that schema. |
 | CLI | Typer | The CLI and the API call the same core functions. |
 | Web UI | React, TypeScript, Vite | The build makes static files. The Python package includes these files. |
-| Charts | Observable Plot (SVG) | SVG patterns show the difference between billed and estimated costs. |
+| Charts | Observable Plot (SVG) | SVG patterns show the difference between actual and estimated costs. |
 | Tables | TanStack Table | It supports sorting, grouping, and virtual rows for large tables. |
-| Report templates | Jinja2 | One template set makes HTML and Markdown reports. |
-| Secrets | OS keychain through the `keyring` library | The database and the settings file never contain API keys or tokens. |
+| Report templates | Jinja2 with autoescape | One template set makes HTML and Markdown reports. Autoescape stops unsafe text in billing data. |
+| Secrets | OS keychain through the `keyring` library, with a file fallback (section 10.1) | The database never contains API keys or tokens. |
 | Packaging | PyPI package and a container image | `pipx install cloud-cost-detective` or `docker run` both work. |
+| License | Apache License 2.0 | It is a permissive license with a patent grant. Bundled fonts use the SIL Open Font License. |
 
 ## 5. Components
 
-The core engine has nine components. Each component has one job. The arrows show the direction of calls.
+The core engine contains ten components. Each component has one job. The arrows show the direction of calls.
 
 ```mermaid
 flowchart TB
@@ -88,6 +115,7 @@ flowchart TB
         API[API server]
     end
     subgraph Core
+        JOB[Jobs]
         ING[Ingestion]
         STO[Storage]
         ANA[Analytics]
@@ -98,8 +126,10 @@ flowchart TB
         AI[AI assistant]
         CON[Connectors]
     end
-    CLI --> ING & ANA & FIN & REP & AI
-    API --> ING & ANA & FIN & REP & AI
+    CLI --> API
+    CLI --> JOB & ANA & FIN & REP & AI
+    API --> JOB & ANA & FIN & REP & AI
+    JOB --> ING & FIN
     ING --> STO
     CON --> ING
     DET --> ANA
@@ -113,47 +143,115 @@ flowchart TB
 
 ### 5.1 Ingestion
 
-Ingestion reads a source file and writes cost records or metric samples. Ingestion does these seven steps in sequence.
+Ingestion reads source files and writes cost records, metric samples, or inventory records. Ingestion does these eight steps in sequence. Each import runs as a job (section 5.10).
 
-1. **Read.** Ingestion reads the file as text. It detects the delimiter, the encoding, and the header row.
-2. **Fingerprint.** Ingestion calculates a SHA-256 hash of the file bytes. If an earlier import has the same hash, ingestion stops and tells the user.
-3. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it.
-4. **Validate.** Ingestion examines each row against the schema. It sorts problems into errors and warnings (see section 5.1.2).
-5. **Normalize.** Ingestion converts dates to UTC, amounts to `Decimal`, and currency codes to ISO 4217. It sets the charge category and the cost kind.
-6. **Deduplicate.** Ingestion calculates a row fingerprint for each row. It compares the fingerprints with the stored records (see section 5.1.3).
-7. **Commit.** Ingestion writes all rows of the import in one database transaction. A failure writes no rows.
+1. **Receive.** Ingestion receives a file upload or a local path (section 5.1.1).
+2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row.
+3. **Fingerprint.** Ingestion calculates a SHA-256 hash of the file bytes. If an earlier import has the same hash, ingestion stops and tells the user.
+4. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it.
+5. **Validate.** Ingestion examines each row against the schema. It sorts problems into errors, warnings, and information (section 5.1.6).
+6. **Normalize.** Ingestion converts dates (section 5.1.4), amounts, currency codes, and tags (section 5.1.5). It sets the charge category, the charge frequency, and the cost kind.
+7. **Deduplicate.** Ingestion compares each row with the active records (section 5.1.7).
+8. **Commit.** Ingestion writes all rows of the import and updates the daily rollup in one database transaction. A failure writes no rows.
 
 Ingestion copies each source file into the workspace import archive. The user can delete the archive copy. The cost records keep the import ID and the source row number after the deletion.
 
-#### 5.1.1 Generic billing CSV format
+#### 5.1.1 Input methods and file formats
 
-The tool documents one generic CSV format. The column names follow the FinOps Open Cost and Usage Specification (FOCUS) where a FOCUS column exists. This choice makes later support for FOCUS exports from AWS, Azure, and Google Cloud easier.
+| Format | Extensions |
+|---|---|
+| CSV | `.csv` |
+| Compressed CSV | `.csv.gz` |
+| Parquet | `.parquet` |
+
+The tool accepts two input methods:
+
+1. **Browser upload.** The server writes the upload to the archive in chunks. It never holds the full file in memory. The default size limit is 2 GB. A setting changes the limit.
+2. **Local path.** The user gives a file path or a folder path. The server reads the files directly. A folder becomes one import with many files. Cloud exports, for example AWS Cost and Usage Reports, often have many files for one month.
+
+For a folder, the import fingerprint is the SHA-256 hash of the sorted list of file hashes. The local path method is available only when the server binds to `127.0.0.1` (section 10.1).
+
+#### 5.1.2 Import states
+
+An import moves through these states. Each state change is a row in the `import_event` table.
+
+```mermaid
+stateDiagram-v2
+    [*] --> received
+    received --> mapped: mapping accepted
+    mapped --> validated: validation complete
+    validated --> committing: user commits
+    committing --> committed
+    committing --> failed
+    received --> cancelled
+    mapped --> cancelled
+    validated --> cancelled
+    committed --> deleted: user deletes import
+```
+
+- Validated rows wait in the `staged_row` table until the commit or the cancellation.
+- The user can leave an import in the `received`, `mapped`, or `validated` state and continue later.
+- At each server start, storage finds imports that stayed in these three states for more than 7 days. Storage deletes these imports and their staged rows.
+
+#### 5.1.3 Generic billing format
+
+The tool documents one generic billing format. The column names follow the FinOps Open Cost and Usage Specification (FOCUS) where a FOCUS column exists. Columns that FOCUS does not define use the FOCUS prefix `x_`. This choice makes later support for FOCUS exports from AWS, Azure, and Google Cloud easier.
 
 | Column | Required | Notes |
 |---|---|---|
 | `ChargePeriodStart` | Yes | ISO 8601 date or date-time. |
 | `ChargePeriodEnd` | No | If it is empty, ingestion uses the start plus one day. |
 | `BilledCost` | Yes | Decimal number. Credits and refunds can have a negative value. |
+| `EffectiveCost` | No | Decimal number. If it is empty, ingestion uses the billed cost and records a warning for `purchase` rows. |
+| `ListCost` | No | Decimal number. Savings estimates can use it as a price source. |
 | `BillingCurrency` | Yes | ISO 4217 code. If the whole file has no currency column, the user must select one currency for the import. |
 | `ServiceName` | Yes | Free text. |
 | `ServiceCategory` | No | If it is empty, a lookup table gives a value from the service name. |
 | `ProviderName` | No | If it is empty, the user sets one value for the import. |
-| `BillingAccountId` | No | |
+| `BillingAccountId` | No | If it is empty, the user sets one value for the import. The source partition needs it. |
 | `SubAccountId` | No | Project, subscription, or linked account. |
 | `ResourceId` | No | Resource findings need this column. |
 | `ResourceName` | No | |
 | `RegionId` | No | |
 | `SkuId` | No | |
-| `ConsumedQuantity` | No | Unit cost calculations need this column. |
+| `SkuPriceId` | No | The price item inside a SKU, for example a usage type. |
+| `PricingCategory` | No | `standard`, `committed`, `dynamic`, or `other`. |
+| `ConsumedQuantity` | No | Unit cost calculations and the price and volume split (section 5.3.5) need this column. |
 | `ConsumedUnit` | No | |
 | `ChargeCategory` | No | `usage`, `purchase`, `tax`, `credit`, `refund`, or `adjustment`. If it is empty, ingestion uses `usage` for positive amounts and `adjustment` for negative amounts. It also records a warning. |
-| `CostKind` | No | `billed`, `estimated`, or `allocated`. The default is `billed`. |
-| `BillingPeriodStart` | No | Invoice month. If it is empty, ingestion uses the calendar month of the charge. |
+| `ChargeFrequency` | No | `usage_based`, `recurring`, or `one_time`. If it is empty, analytics infers it (section 5.3.4). |
+| `BillingPeriodStart` | No | Invoice month. If it is empty, ingestion uses the calendar month of the charge date. |
 | `Tags` | No | JSON object or `key=value;key=value` text. Columns with the prefix `tag:` are also tags. |
+| `x_LineItemId` | No | A unique line ID from the cloud provider. If it exists, duplicate detection uses it (section 5.1.7). |
+| `x_CostKind` | No | `actual`, `estimated`, or `allocated`. The default is `actual`. |
+| `x_SourceTimeZone` | No | The name of an IANA time zone. It overrides the time zone of the mapping profile. |
 
-A mapping profile can map any source column to any field. It can also set a constant value, join two columns, or apply a date format. The tool includes mapping profiles for the sample data and for common export formats. Users can save and share their own profiles as YAML files.
+A mapping profile can map any source column to any field. It can also set a constant value, join two columns, apply a date format, or set aliases for tag keys. The tool includes mapping profiles for the sample data, for FOCUS exports, and for common formats of cloud providers. Users can export and import their own profiles as YAML files.
 
-#### 5.1.2 Validation
+#### 5.1.4 Dates and time zones
+
+Each import has a source time zone. The mapping profile gives the default. For example, the AWS profile uses UTC and the Google Cloud profile uses `America/Los_Angeles`. The generic profile uses UTC. The user can change the value in the import flow.
+
+1. **Date values.** A date with no time stays a calendar date. Ingestion never converts it to UTC. It becomes the charge date.
+2. **Date-time values.** Ingestion stores the instant in UTC. It calculates the charge date in the source time zone.
+3. **Hourly analysis.** The off-schedule rule converts instants to the time zone of the user schedule.
+4. **Time zone in the UI.** The UI shows instants in the reporting time zone of the workspace. The default is the time zone of the computer.
+
+If two sources use different time zones, `coverage` reports it. The UI then shows a note: "Daily totals combine days from 2 time zones."
+
+#### 5.1.5 Tags
+
+Ingestion normalizes tag keys and keeps the original keys.
+
+1. Ingestion deletes spaces at the start and end of keys and values.
+2. Ingestion changes keys to lowercase.
+3. Ingestion deletes the AWS prefix `user:` from keys. It keeps the system prefixes of cloud providers, such as `aws:`.
+4. Ingestion applies the key aliases of the mapping profile, for example `environment` to `env`.
+5. Ingestion stores an empty value as `(empty)`.
+
+The `tags` column holds the normalized tags. The `tags_raw` column holds the original tags. Tag values can change over time for one resource. By default, analytics uses the tag values of each record on its charge date. Explore has an option to use the latest tag values of each resource instead (section 5.3.2).
+
+#### 5.1.6 Validation
 
 Validation never changes a value without a record of the change.
 
@@ -165,35 +263,73 @@ Validation never changes a value without a record of the change.
 | Currency code is not ISO 4217 | Error | Ingestion rejects the row. |
 | Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. |
 | Charge category is missing on a negative amount | Warning | Ingestion sets `adjustment`. |
-| Charge period is longer than one billing period | Warning | Ingestion keeps the row. Daily trends show it as spread across the days. |
+| A `purchase` row has no effective cost | Warning | Ingestion keeps the row. Effective cost then equals billed cost, and the purchase is not spread. |
+| Charge period is longer than one day | Information | Ingestion keeps the row. The daily rollup spreads it (section 5.3.4). |
 | File contains more than one currency | Information | Ingestion keeps all rows. The UI shows the currencies separately. |
+| Two tag keys become one key after normalization | Information | Ingestion keeps the last value and records both originals in `tags_raw`. |
 
-The user sees a validation summary before the commit step. The user can commit the valid rows, fix the mapping, or cancel. Ingestion writes rejected rows to a rejected-rows CSV file in the archive.
+The user sees a validation summary before the commit step. The user can commit the valid rows, fix the mapping, or cancel. Ingestion writes rejected rows, with the reason for each row, to a rejected-rows CSV file in the archive.
 
-#### 5.1.3 Duplicate detection
+#### 5.1.7 Duplicates and restated charges
 
-Re-importing the same data must never double-count costs. Ingestion uses two levels of protection.
+A second import of the same data must never count a cost two times. Ingestion also must never drop a real charge as a duplicate. Ingestion uses three levels of protection.
 
-1. **File level.** The file hash finds an exact re-import. Ingestion stops and shows the date of the earlier import.
-2. **Row level.** The row fingerprint is a SHA-256 hash of the normalized natural key and the amount. The natural key is: provider, billing account, sub-account, charge period start, charge period end, service, SKU, resource ID, charge category, currency, and sorted tags.
+1. **File level.** The import fingerprint finds an exact re-import. Ingestion stops and shows the date of the earlier import.
+2. **Line ID.** If the rows have `x_LineItemId`, the row key uses the line ID. The key is the cloud provider, the billing account, the charge period start, and the line ID.
+3. **Natural key.** If the rows have no line ID, the row key is the natural key plus an occurrence number.
 
-For each row, three results are possible:
+The natural key contains these fields:
 
-- **New.** No stored record has the same natural key. Ingestion adds the row.
-- **Duplicate.** A stored record has the same fingerprint. Ingestion skips the row and counts it.
-- **Conflict.** A stored record has the same natural key but a different amount. Cloud providers sometimes restate past charges, so this case is normal.
+- Cloud provider, billing account, and sub-account.
+- Charge period start and charge period end.
+- Service, SKU, SKU price ID, pricing category, charge category, and charge frequency.
+- Cost kind, resource ID, region, consumed unit, currency, and sorted tags.
+
+Some files contain two or more real charges with the same natural key and the same amount. Ingestion numbers these rows 1, 2, 3 in file order. This number is the occurrence number. Thus two equal rows in one file stay two charges.
+
+The row fingerprint is a SHA-256 hash of the row key, the billed cost, and the effective cost. Ingestion compares each row with the active records in the same source partition. Three results are possible:
+
+- **New.** No active record has the same row key. Ingestion adds the row.
+- **Duplicate.** An active record has the same row key and the same fingerprint. Ingestion skips the row and counts it.
+- **Conflict.** An active record has the same row key and a different fingerprint. Cloud providers sometimes restate past charges, so this case is normal.
 
 If an import has conflicts, the user selects one of three options:
 
-1. Replace the stored records for the affected billing periods.
-2. Keep the stored records and skip the conflicting rows.
-3. Cancel the import.
+1. **Replace.** The import replaces each source partition that has a conflict. The old active records of these partitions become superseded records. All rows of the file for these partitions become active.
+2. **Skip.** The import skips the conflicting rows and adds the new rows.
+3. **Cancel.** The import stops and writes nothing.
 
-The import record stores the counts for new, duplicate, conflict, and rejected rows. The user can delete an import. The deletion deletes all cost records of that import and starts a new analysis run.
+The UI names each partition in the question, for example "Replace September 2026 for account prod-main".
 
-#### 5.1.4 Metrics CSV format
+**Deletion.** The user can delete an import. Storage then does these steps in one transaction:
 
-Optimization rules need usage metrics. Before connectors exist, the user can import a generic metrics CSV file. Its columns are `ResourceId`, `Timestamp`, `MetricName`, `Value`, `Unit`, and optional `Labels`. The tool documents a fixed list of metric names, for example `cpu_utilization_pct`, `memory_used_bytes`, `gpu_utilization_pct`, `k8s_cpu_request_cores`, and `inference_requests`. The same import pipeline applies to metrics files.
+1. Storage deletes all records of the import.
+2. Storage makes the records that this import superseded active again.
+3. Storage rebuilds the daily rollup for the affected source partitions.
+
+After the deletion, a new analysis run starts. Thus an import followed by its deletion always gives the original totals.
+
+#### 5.1.8 Metrics format
+
+Optimization rules need usage metrics. Before connectors exist, the user can import a generic metrics file. Its columns are `ResourceId`, `Timestamp`, `MetricName`, `Value`, `Unit`, and optional `Labels`. The tool documents a fixed list of metric names, for example `cpu_utilization_pct`, `memory_used_bytes`, `gpu_utilization_pct`, `k8s_cpu_request_cores`, `inference_requests`, and `inference_tokens`. The same import pipeline applies to metrics files.
+
+#### 5.1.9 Inventory format
+
+Some rules need the configuration of a resource, for example the attachment state of a volume. The user can import a generic inventory file. Its columns are `ResourceId`, `ResourceType`, `State`, `AttachedTo`, `Size`, `SizeUnit`, `InstanceType`, `RetentionDays`, `Labels`, and `ObservedAt`. Connectors make the same records later.
+
+#### 5.1.10 Resource identity
+
+Metrics and inventory often use other names than the billing data. For example, Prometheus uses `instance="10.0.3.4:9100"` and the bill uses an ARN. Rules can use a metric sample only when it has a link to a billing resource ID.
+
+Ingestion makes links with these match methods, in this order:
+
+1. **Exact.** The metric resource ID equals the billing resource ID.
+2. **Suffix.** The billing resource ID ends with the metric resource ID, for example an ARN that ends with `i-07c2...`.
+3. **Name.** The metric resource ID equals the billing resource name.
+4. **Pattern.** A user pattern in the mapping profile changes the metric ID into a billing ID.
+5. **Manual.** The user selects the billing resource in the UI.
+
+The `resource_identity` table stores each link with its match method. The Data screen lists the metric resources that have no link. Rules list unlinked resources under "Missing data".
 
 ### 5.2 Storage
 
@@ -201,88 +337,173 @@ Storage owns the DuckDB database file and all schema migrations. Other component
 
 - Each workspace has one database file: `<workspace>/ccd.duckdb`.
 - The default workspace is `~/.cloud-cost-detective/default`. The `--workspace` option selects a different folder.
-- Storage applies numbered migrations at start. A migration never deletes user data without a backup copy.
-- Storage writes a backup copy of the database before each migration.
+- Storage applies numbered migrations at start. Storage writes a backup copy of the database before each migration.
+- All settings are in the `setting` table, with the workspace data. Thus an analysis run and the settings that it used are in one transaction. The CLI can export and import settings as YAML.
+
+**Write access.** DuckDB permits only one process to open a database file with write access.
+
+1. The server opens the database at start. It writes `<workspace>/server.json` with its port, its process ID, and its access token. The file has the permission `0600`.
+2. When `server.json` exists and the server answers, the CLI sends each command to the server API.
+3. When no server runs, the CLI opens the database directly. It holds the lock file `<workspace>/.lock` until it stops.
+4. If a different process holds the lock, the CLI stops with exit code 3. The message is "Another ccd process uses this workspace".
+
+**Daily rollup.** The `daily_cost` table holds the daily sums of active records. Its columns are the charge date, the main dimensions, and the eight most used tag keys. It also holds the sums of billed cost, effective cost, list cost, and consumed quantity. Ingestion updates it in the commit transaction. Storage rebuilds it for affected source partitions after each deletion or replacement.
 
 ### 5.3 Analytics
 
-Analytics answers all cost questions with SQL on the cost records. It is the only component that calculates totals and differences. Detection, reports, the API, and the AI assistant all call analytics. This makes every number reproducible.
+Analytics answers all cost questions with SQL. It is the only component that calculates totals and differences. Detection, reports, the API, and the AI assistant all call analytics. This makes every number reproducible.
 
-Analytics gives these functions:
+#### 5.3.1 Measures and cost kinds
+
+A measure is the cost column that a result sums.
+
+| Measure | Use |
+|---|---|
+| Effective cost | Default for the UI, the reports, and detection. Commitment purchases are spread over the period that they cover. |
+| Billed cost | Matches the invoice. The user selects it to compare totals with a bill. |
+| List cost | Public prices. Savings estimates can use it. |
+
+The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `allocated` amounts in separate fields. Totals never add allocated amounts to actual amounts, because allocated amounts are shares of actual amounts.
+
+#### 5.3.2 Functions
 
 | Function | Result |
 |---|---|
-| `summary(scope, period)` | Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind. |
-| `breakdown(scope, period, dimension, top_n)` | Cost for each value of one dimension. Values below the top N go into one "Other" row. |
-| `trend(scope, period, grain)` | Cost for each day, week, or month. |
-| `compare(scope, period_a, period_b, dimension)` | Cost in each period, absolute difference, relative difference, and share of the total change. |
-| `contributors(scope, period_a, period_b)` | The changes of the largest absolute size across all dimensions, sorted. |
-| `coverage(scope)` | First and last date, missing days, accounts, currencies, and the percent of cost with resource IDs and tags. |
-| `records(scope, period, limit)` | The cost records that make a number. The UI uses this for drill-down. |
+| `summary(scope, period, measure)` | Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind. |
+| `breakdown(scope, period, measure, dimension, top_n)` | Cost for each value of one dimension. One "Other" row holds the values below the top N. |
+| `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. |
+| `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. |
+| `contributors(scope, period_a, period_b, measure)` | The changes of the largest absolute size across all dimensions, sorted, with the price and volume split (section 5.3.5). |
+| `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. |
+| `records(scope, period, limit)` | The active cost records that make a number, with import ID and source row. |
+| `unit_cost(scope, period, driver)` | Cost per unit of a driver. A driver is a consumed quantity or a metric, for example cost per 1,000 tokens. |
+| `metric_summary(resource, metric, period)` | Average, p50, p95, maximum, sample count, and the percent of the period with samples. |
 
-Analytics obeys these rules:
+Each function accepts the option `tag_values = as_charged | latest`. The default is `as_charged`.
+
+#### 5.3.3 Rules for all results
 
 1. **No currency mixing.** Each result groups by currency. No function adds amounts in different currencies. The tool has no exchange rate conversion in the first release.
-2. **Cost kinds stay separate.** Each result keeps billed, estimated, and allocated amounts in separate fields. The UI shows billed cost by default.
+2. **Cost kinds stay separate.** See section 5.3.1.
 3. **Credits stay visible.** Results show gross cost, credits and refunds, and net cost as separate values.
-4. **Dimensions.** The supported dimensions are provider, billing account, sub-account, service category, service, resource, region, SKU, charge category, and any tag key.
+4. **Dimensions.** Analytics supports these dimensions:
+   - Cloud provider, billing account, and sub-account.
+   - Service category, service, resource, region, and SKU.
+   - Charge category, charge frequency, pricing category, and any tag key.
 5. **Query reference.** Each result includes a query reference. The query reference is the function name and its parameters as JSON. The UI and the reports use it to repeat the query and show the records.
-6. **Partial periods.** If a period has missing days, the result says so. Comparisons of a partial period with a full period include a warning.
+6. **Active records only.** Results never include superseded records.
+7. **Source of rows.** Daily, weekly, and monthly results read the daily rollup. A tag key outside the eight rollup keys reads the cost records. The result then has a flag, and the UI shows "This view can be slow on large data."
+
+#### 5.3.4 Time rules
+
+1. **Reference date.** Each analysis run uses the reference date as "today". Relative periods, for example "last 30 days", end at the reference date. Thus the same data gives the same result on any day.
+2. **Settle window.** Rules ignore provisional days. Charts show them with a provisional mark (section 13.3.2). The user can change the settle window in the settings.
+3. **Spread of long charges.** The daily rollup divides a charge that is longer than one day into parts for each day of its period. The parts use the number of hours in each day.
+4. **Commitment purchases.** If the file has effective cost, the cloud provider already spread the purchase. If the file has no effective cost, a `purchase` row stays on its charge date. Coverage then reports "Commitment purchases are not spread."
+5. **Recurring charges.** If `ChargeFrequency` is empty, analytics infers `recurring` for a series with all of these properties:
+   - The same account, service, and SKU.
+   - Cost on 2 or fewer days in each calendar month.
+   - The same day of the month, plus or minus one day, for 3 or more months.
+   - Amounts inside plus or minus 10 % of their median.
+
+   The record keeps a flag that shows the inferred value.
+6. **Month length.** Impact and savings figures use a month of 30.44 days. A "monthly spend" limit uses the 30 days that end at the reference date. If less than 30 days of data exist, analytics scales the sum to 30.44 days. The limit then has the label "scaled from N days".
+7. **Unequal periods.** A comparison of periods with different day counts shows the daily average difference next to the total difference. Rules that compare periods use the daily average.
+8. **Partial periods.** If a period has missing or provisional days, the result says so.
+
+#### 5.3.5 Price and volume split
+
+A cost change has two possible causes: more usage, or a different price. `contributors` separates them at SKU level when both periods have a consumed quantity in the same unit.
+
+```text
+rate_a        = cost_a / quantity_a
+rate_b        = cost_b / quantity_b
+volume_effect = (quantity_b − quantity_a) × rate_a
+price_effect  = (rate_b − rate_a) × quantity_b
+volume_effect + price_effect = cost_b − cost_a   (exact)
+```
+
+For a service, analytics adds the effects of its SKUs. SKUs that exist in only one period make a third part: "new or deleted items". If the unit differs or the quantity is missing, the split is "not available". The UI then says why.
 
 ### 5.4 Detection
 
-Detection runs rules. A rule is a Python class with a fixed interface.
+Detection runs rules.
+
+#### 5.4.1 Rule interface
+
+A rule is a Python class with a fixed interface.
 
 ```python
 class Rule(Protocol):
     id: str                       # for example "anomaly.spike"
     version: str                  # changes when the logic changes
+    kind: Literal["event", "continuous"]
     requires: set[DataNeed]       # for example {COST_DAILY, RESOURCE_ID, METRIC_CPU}
     default_params: dict
 
     def evaluate(self, ctx: RuleContext) -> RuleResult: ...
 ```
 
-`RuleResult` contains zero or more findings. It also contains a status: `evaluated`, `not_enough_history`, or `missing_data`. The UI shows rules that did not run and the reason. Thus the user knows what the tool did not examine.
+`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `RuleResult` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. The UI shows rules that did not run and the reason. Thus the user knows what the tool did not examine.
 
 Each rule uses analytics functions to get its numbers. A rule never reads the database directly.
 
-#### 5.4.1 Anomaly rules (first release)
+An `event` rule reports conditions with a start and an end, for example a spike. A `continuous` rule reports a condition that continues, for example an idle server. Section 5.6 uses this difference for finding identity.
 
-All anomaly rules use explainable statistics. Each rule has a minimum history and a minimum amount. These limits stop the tool from calling every small change a problem.
+#### 5.4.2 Anomaly rules (first release)
 
-| Rule ID | It detects | Method | Default limits |
-|---|---|---|---|
-| `anomaly.spike` | A sudden increase in total or service cost | Modified z-score of daily cost against the trailing 28-day median and median absolute deviation (MAD). If 8 or more weeks of history exist, the baseline uses the same weekday only. | z ≥ 3.5, increase ≥ 20 %, increase ≥ 1 % of monthly spend and ≥ 5 currency units. Minimum history 14 days. |
-| `anomaly.new_cost` | A new service or resource with significant cost | First date with cost for the service or resource, inside the last 30 days | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
-| `anomaly.sustained_growth` | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The rule also counts the weeks with growth. | ≥ 6 weeks of history, growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
-| `anomaly.period_change` | A large change from the previous period | `compare` and `contributors` for the full month or week | Change ≥ 10 % and ≥ 1 % of spend |
-| `anomaly.off_schedule` | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
+All anomaly rules use effective cost and explainable statistics. They ignore `purchase` and `tax` rows by default. Each rule has a minimum history and a minimum amount. These limits prevent findings for small, normal changes.
+
+| Rule ID | Kind | It detects | Method | Default limits |
+|---|---|---|---|---|
+| `anomaly.spike` | event | A sudden increase in total or service cost | Modified z-score of daily cost against the trailing 28-day median and median absolute deviation (MAD). If 8 or more weeks of history exist, the baseline uses the same weekday only. Recurring charges are not part of the series. Consecutive spike days make one event. | z ≥ 3.5, increase ≥ 20 %, increase ≥ 1 % of monthly spend and ≥ 5 currency units. Minimum history 14 days. |
+| `anomaly.new_cost` | event | A new service or resource with significant cost | First date with cost for the service or resource, inside the 30 days that end at the reference date | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
+| `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The rule also counts the weeks with growth. | ≥ 6 weeks of history, growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
+| `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
+| `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
+| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in the last 7 days against the 28 days before | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
+| `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
 
-#### 5.4.2 Optimization rules (need metrics or configuration)
+#### 5.4.3 Optimization rules (need metrics or inventory)
 
-These rules need metric samples or configuration data. If the data is missing, the status is `missing_data`. The UI then tells the user which data would let the rule run.
+These rules need metric samples or inventory records with resource identity links. If the data is missing, the status is `missing_data`. The UI then tells the user which data would let the rule run.
 
-| Rule ID | It detects | Evidence it needs |
-|---|---|---|
-| `optimize.idle_compute` | Compute with sustained low utilization | Daily cost by resource. CPU and memory metrics for 14 or more days, with p95 and maximum values. |
-| `optimize.oversized` | Instances that may be too large | Same as above, plus the instance size and the observed unit rate. |
-| `optimize.unattached_storage` | Storage volumes with no attachment | Volume cost and attachment state from configuration data. |
-| `optimize.log_retention` | Log storage that grows faster than log ingestion | Logging cost by week, stored bytes, and the retention setting if available. |
-| `optimize.k8s_requests` | Kubernetes requests much higher than usage | Requests and p95 usage for each workload, plus allocated cost from OpenCost or a metrics file. |
-| `optimize.gpu_utilization` | GPU workloads with low utilization | GPU cost and GPU utilization metrics. |
-| `optimize.inference_unit_cost` | AI inference with a high cost per request or per token | Inference cost and the request or token count for the same period. |
+| Rule ID | Kind | It detects | Evidence it needs |
+|---|---|---|---|
+| `optimize.idle_compute` | continuous | Compute with sustained low utilization | Daily cost by resource. CPU and memory metrics for 14 or more days, with p95 and maximum values. |
+| `optimize.oversized` | continuous | Instances that may be too large | Same as above, plus the instance type from inventory and a price source. |
+| `optimize.unattached_storage` | continuous | Storage volumes with no attachment | Volume cost and the attachment state from inventory. |
+| `optimize.log_retention` | continuous | Log storage that grows faster than log ingestion | Logging cost by week, stored bytes, and the retention setting from inventory if available. |
+| `optimize.k8s_requests` | continuous | Kubernetes requests much higher than usage | Requests and p95 usage for each workload, plus allocated cost from OpenCost or a metrics file. |
+| `optimize.gpu_utilization` | continuous | GPU workloads with low utilization | GPU cost and GPU utilization metrics. |
+| `optimize.inference_unit_cost` | continuous | AI inference with a high cost per request or per token | `unit_cost` with the driver `inference_requests` or `inference_tokens`. |
 
 Low utilization alone never makes a high-confidence finding. Each optimization rule examines these points before it sets confidence:
 
 1. Peak usage (p95 and maximum), not only the average.
 2. The length of the observation window.
-3. Tags that show production, redundancy, or disaster recovery, for example `env=prod` or `role=standby`.
-4. Missing metrics for part of the window.
+3. The percent of the window with metric samples.
+4. Tags that show production, redundancy, or disaster recovery, for example `env=prod` or `role=standby`.
 
-If a point is unknown, the finding lists it under "Missing data". The confidence then goes down.
+If a point is unknown, the finding lists it under "Missing data". The confidence then decreases.
+
+#### 5.4.4 Impact
+
+Each finding has one impact value in its currency. The impact uses the same unit for all rules: money over one month. Thus priority can compare anomalies with savings.
+
+| Rule | Impact | Label in the UI |
+|---|---|---|
+| `anomaly.spike`, `anomaly.usage_change` | If the last 3 settled days stay above the limit: average daily excess × 30.44. Else: the total excess cost of the event. | "if it continues" or "one-time" |
+| `anomaly.new_cost` | Average daily cost of the last 7 settled days × 30.44 | "if it continues" |
+| `anomaly.sustained_growth` | (Current daily cost − daily cost 6 weeks ago) × 30.44 | "added each month" |
+| `anomaly.period_change` | Daily average difference × 30.44 | "if it continues" |
+| `anomaly.unit_rate_change` | Rate difference × quantity of the last 30 days | "if it continues" |
+| `anomaly.off_schedule` | Daily cost outside the schedule × 30.44 | "each month" |
+| Optimization rules | The expected value of the savings estimate (section 5.5) | "potential savings" |
+
+Anomaly impacts are cost increases. Optimization impacts are possible savings. The UI never adds the two types into one total.
 
 ### 5.5 Savings
 
@@ -293,16 +514,16 @@ Each savings estimate contains these fields:
 | Field | Meaning |
 |---|---|
 | `baseline_cost` | The current monthly cost of the scope, from analytics. |
-| `avoidable_low`, `avoidable_expected`, `avoidable_high` | The range of monthly cost that the change can possibly avoid. |
+| `avoidable_low`, `avoidable_expected`, `avoidable_high` | The range of monthly cost that the change may avoid. |
 | `formula` | The formula as text, with each input value. |
-| `assumptions` | A list of assumptions. Each assumption has a text and a source: `observed`, `user_setting`, or `default`. |
-| `price_source` | `observed_unit_rate`, `user_price`, or `none`. |
-| `status` | `potential` or `verified`. |
+| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, an allowed range, and a source: `observed`, `user_setting`, or `default`. |
+| `price_source` | `observed_unit_rate`, `list_cost`, `user_price`, or `none`. |
+| `status` | `potential` or `measured`. |
 
 Example: `optimize.oversized` on a resource that costs 300 USD each month.
 
 ```text
-baseline_cost        = 300.00 USD   (observed, last 30 days)
+baseline_cost        = 300.00 USD   (observed, last 30.44 days)
 observed p95 CPU     = 18 %
 target size          = half of current size   (assumption: default)
 price ratio          = 0.50   (assumption: same instance family, linear price)
@@ -318,13 +539,32 @@ Savings rules obey these limits:
 3. The tool never adds savings in different currencies.
 4. The total "potential savings" in the UI counts each resource one time. If two findings apply to the same resource, the total uses the larger estimate only.
 
-**Verified savings.** When the user marks a finding as resolved, the tool records the date. After 30 days, the tool compares the cost of the scope in the 30 days before and after that date. The result is a verified savings value with its own evidence. The UI never shows potential savings as verified savings.
+**User prices.** The user can enter unit prices in the `user_price` table. Each price has a cloud provider, a SKU or instance type, a unit, an amount, and a currency. A savings estimate uses a user price only when no observed unit rate exists.
+
+**Assumption overrides.** The user can change the value of an assumption inside its allowed range. The `assumption_override` table stores the change. The savings component then calculates the estimate again. The source of the assumption becomes `user_setting`. Overrides stay for later analysis runs.
+
+**Measured savings.** When the user marks a finding as resolved, the tool records the date R. It then calculates measured savings with this method:
+
+1. The "before" window is the 30 days before R. The "after" window starts 7 days after R and is 30 days long. The 7 days let the change take effect.
+2. The calculation waits until the after window ends on or before the reference date.
+3. Both windows must have full data and no provisional days. Else the result is "not measurable" with the reason.
+4. The raw result is (daily average before − daily average after) × 30.44.
+5. The tool also calculates the result for each unit, if both windows have a consumed quantity or a driver metric. This result ignores the effect of usage growth.
+6. The result lists other events in the same scope and windows. Examples are other resolved findings, `anomaly.unit_rate_change` events, and coverage gaps.
+7. The result has a confidence. Each item in step 6 lowers it one level.
+
+The UI shows measured savings with the label "measured" and with the items from step 6. The UI never shows potential savings as measured savings.
 
 ### 5.6 Findings
 
-The findings component stores findings, gives them a stable identity, and sorts them.
+The findings component stores findings, gives them a stable identity, follows their lifecycle, and sorts them.
 
-**Identity.** The finding key is `rule_id + scope_key`. A new analysis run updates a finding with the same key. It does not make a new finding. Thus the review status of the user stays.
+**Identity.** The finding key depends on the rule kind:
+
+- **Event rules:** `rule_id + scope_key + event_start`. Each new event makes a new finding. A dismissed event never hides a later event.
+- **Continuous rules:** `rule_id + scope_key`. A new analysis run updates the finding with the same key. Thus the review status of the user stays.
+
+A rule must keep its key format across versions. A change to the key format needs a new rule ID.
 
 **Contents.** Each finding has these parts. They match section 7 of the product description.
 
@@ -333,31 +573,43 @@ The findings component stores findings, gives them a stable identity, and sorts 
 | Title | One plain sentence, for example "Object Storage cost increased 42 % this week". |
 | Observation | Observed value, baseline value, difference, period, and detection method. |
 | Why it matters | A fixed text for each rule, with the numbers inserted. |
-| Evidence | A list of evidence items. Each item has a label, a value, and a query reference. |
-| Impact | The savings estimate, or the cost increase for anomaly findings. |
+| Evidence | A list of evidence items. Each item has an ID, a label, a value, and a query reference. |
+| Impact | The impact value and its label (section 5.4.4), or the savings estimate. |
 | Confidence | `high`, `medium`, or `low`, with the reasons. |
 | Risk | `low`, `medium`, or `high`, with the trade-offs. |
 | Missing data | Data that would increase confidence. |
 | Next steps | Steps to investigate the finding. Then steps to make the change. |
 | Review status | `open`, `acknowledged`, `dismissed`, or `resolved`. |
+| Detection state | `active` or `no_longer_detected`. |
+
+**Next steps.** Each rule has a next-step template for each cloud provider: `templates/<rule>/<provider>.md`. If no template exists for the cloud provider, the rule uses `generic.md`.
+
+**Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
+
+1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
+2. If a run does not reproduce a finding, the detection state becomes `no_longer_detected`, with the date.
+3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
+4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
 
 **Confidence.** A rule calculates confidence from the evidence. It starts at `high`. Each item of missing data or each short history lowers it one level. The finding lists each reason.
 
 **Risk.** Each rule has a base risk. A production tag raises the risk one level. A rule that suggests deletion has a base risk of `medium` or higher.
 
-**Priority.** The findings component sorts open findings by a priority score. The formula is public and the UI shows it.
+**Priority.** The findings component sorts open, active findings by a priority score. The formula is public and the UI shows it.
 
 ```text
-priority = monthly_impact × confidence_factor × risk_factor
+priority = impact × confidence_factor × risk_factor
 confidence_factor: high 1.0, medium 0.6, low 0.3
 risk_factor:       low 1.0,  medium 0.7, high 0.4
 ```
 
-Findings in different currencies sort by score inside each currency group.
+A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by baseline cost. Findings in different currencies sort inside each currency group.
 
-**Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The tool uses dismissals with the reason `expected` to suppress the same finding for the same scope in future runs. The user can undo each review action.
+**Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The user can undo each review action.
 
-**Analysis runs.** Each analysis run stores the rule IDs, rule versions, parameters, and data coverage. A finding links to the analysis run that last updated it. Thus the user can reproduce each result.
+**Suppression.** A dismissal with the reason `expected` can make a suppression. The user selects the duration: 30 days, 90 days (default), or no expiry. The `suppression` table stores the rule ID, the scope key, the reason, and the expiry date. A new finding that matches an active suppression gets the review status `dismissed` and the note "Hidden by suppression". It stays visible in the dismissed list. The user can delete a suppression.
+
+**Analysis runs.** Each analysis run stores the reference date, the rule IDs, the rule versions, the parameters, and the data coverage. A finding links to the analysis run that last updated it. If a rule version changes, the finding history shows the change. Thus the user can reproduce each result.
 
 The tool starts an analysis run after each import, after each deletion of an import, and after each change to rule settings. The user can also start one from the UI or the CLI.
 
@@ -365,25 +617,54 @@ The tool starts an analysis run after each import, after each deletion of an imp
 
 The reports component makes a report from a snapshot of findings and analytics results.
 
-- **Formats.** HTML (one self-contained file, with a print style for PDF), Markdown, CSV (one row for each finding), and JSON (the full snapshot).
+- **Formats.** The reports component makes four formats:
+  - HTML: one self-contained file, with a print style for PDF.
+  - Markdown.
+  - CSV: one row for each finding.
+  - JSON: the full snapshot.
 - **Contents.** A report contains these sections:
-  - Period, scope, and data coverage.
-  - Spend summary for each currency, and the top changes.
+  - Period, scope, measure, reference date, and data coverage.
+  - Spend summary for each currency, and the top changes with the price and volume split.
   - The sorted findings with evidence.
-  - The savings estimates with formulas and assumptions.
+  - The savings estimates with formulas and assumptions, and the measured savings.
   - The rules that did not run, and the reasons.
   - A method appendix.
 - **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report.
 - **AI text.** A report includes AI text only if the user selects that option. The report then labels each AI paragraph.
-- **Redaction.** The user can export a report with pseudonymized account IDs and resource IDs.
+- **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs.
+- **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
+  - HTML: Jinja2 autoescape, inline SVG charts, no scripts, and a strict Content-Security-Policy.
+  - Markdown: escape of Markdown control characters in data strings.
+  - CSV: some text cells start with `=`, `+`, `-`, `@`, a tab, or a carriage return. Each such cell gets a leading `'`. This stops spreadsheet formulas. Number columns stay unchanged.
 
 ### 5.8 AI assistant
 
-The AI assistant is optional. It is off by default. The core product works fully when it is off. The design has three parts: tools, evidence bundle, and answer validation.
+The AI assistant is optional. It is off by default. All other parts of the tool work fully when it is off. The design has five parts: AI providers, tools, redaction, conversations, and answer validation.
 
-#### 5.8.1 Providers
+#### 5.8.1 AI providers and modes
 
-The assistant uses a provider adapter. The first adapter supports any HTTP API that is compatible with the OpenAI chat-completions format. This includes local servers such as Ollama and llama.cpp, and hosted providers. More adapters are plugins. The user sets the endpoint, the model name, and the API key. The API key goes into the OS keychain.
+The assistant uses an AI provider adapter. The first adapter supports any HTTP API that is compatible with the OpenAI chat-completions format. This includes local servers such as Ollama and llama.cpp, and hosted AI providers. More adapters are plugins. The user sets the endpoint, the model name, and the API key. The tool keeps the API key in the secret store (section 10.1).
+
+Many small local models do not support tool calls or strict JSON output. When the user saves an AI provider, the assistant runs a capability test with fixed test prompts. The result sets the mode:
+
+| Test result | Mode | Behavior |
+|---|---|---|
+| Tool calls and JSON work | Tool mode | The model selects tools (section 5.8.2). |
+| Only JSON works | Guided mode | The assistant classifies the question and selects the evidence itself (see below). The model only writes the answer. |
+| JSON does not work | Not available | The UI explains that this model cannot give answers in the required format. |
+
+In guided mode, a deterministic classifier puts each question into one of six types. Each type has a fixed tool set:
+
+| Question type | Tools |
+|---|---|
+| Increase | `compare_periods`, `get_top_contributors` |
+| Breakdown | `get_breakdown` |
+| Savings | `list_findings` with savings, sorted by priority |
+| Unit cost | `get_unit_cost`, `get_metric_summary` |
+| Missing data | `get_coverage`, rules with the status `missing_data` |
+| Finding | `get_finding` for the finding on the screen |
+
+The UI shows the mode in the Ask panel.
 
 #### 5.8.2 Tools
 
@@ -392,28 +673,58 @@ The language model cannot read the database. It can only call a fixed set of rea
 | Tool | Calls |
 |---|---|
 | `get_summary` | `analytics.summary` |
+| `get_breakdown` | `analytics.breakdown` |
+| `get_trend` | `analytics.trend` |
 | `compare_periods` | `analytics.compare` |
 | `get_top_contributors` | `analytics.contributors` |
+| `get_unit_cost` | `analytics.unit_cost` |
+| `get_metric_summary` | `analytics.metric_summary` |
 | `list_findings` | `findings.list` |
 | `get_finding` | `findings.get`, with evidence and savings estimate |
 | `get_coverage` | `analytics.coverage` |
 
+Each tool result includes the percentages and differences that analytics already calculated. Thus the model does not need to calculate them.
+
 Limits for each question: at most 6 tool calls, at most 50 rows for each tool result, and a fixed token budget. These limits make the evidence bundle small and bounded.
 
-#### 5.8.3 Evidence bundle and redaction
+#### 5.8.3 Redaction
 
-Before a tool result goes to the provider, the redaction step applies the privacy settings:
+Redaction works in both directions.
 
-1. Account IDs become stable pseudonyms, for example `account-1`.
-2. Resource IDs become stable pseudonyms, for example `resource-17`, if the user disabled them.
-3. Only tag keys on an allowlist go to the provider.
-4. Raw cost records never go to the provider. Only aggregated results go.
+**Data to the AI provider.** Before data goes to the AI provider, the redaction step applies the privacy settings:
 
-The tool keeps the pseudonym map in local memory. It restores the real names in the answer before the UI shows it.
+1. Account IDs become pseudonyms, for example `account-1`.
+2. Resource IDs and resource names become pseudonyms, for example `resource-17`, if the user disabled them.
+3. Only tag keys on an allowlist go to the AI provider.
+4. Raw cost records never go to the AI provider. Only aggregated results go.
+5. Redaction also applies to the question of the user. The step finds known account IDs, resource IDs, and resource names in the text. It replaces each one with its pseudonym.
 
-The first time the user asks a question, the UI shows the exact evidence bundle. The user must accept it. The tool writes each request and response to a local AI log. The user can read and delete this log.
+**Data from the AI provider.**
 
-#### 5.8.4 Answer format and validation
+1. Tool-call arguments from the model can contain pseudonyms. The step changes them to the real values before the tool runs. An unknown pseudonym makes a tool error.
+2. The step changes pseudonyms in the answer to the real names before the UI shows it.
+
+The `pseudonym` table stores the map in the workspace database. Thus pseudonyms stay stable across conversations and in the AI log. The map never goes to the AI provider. Deletion of the AI log also deletes the map.
+
+The first time the user asks a question to an AI provider, the UI shows the exact evidence bundle. The user must accept it. The tool writes each request and response to a local AI log. The user can read and delete this log.
+
+#### 5.8.4 Untrusted data
+
+Tag values, resource names, and service names come from user files. They can contain text that looks like an instruction to the model. The assistant uses these controls:
+
+1. Tool results go to the model as JSON data inside one field. The system prompt marks this field as data, not instructions.
+2. Redaction cuts each data string to 128 characters and deletes control characters.
+3. The model has no tools except read-only tools. Text in the data cannot make the tool change anything.
+4. The UI shows answer text as plain text. It never renders HTML or Markdown links from the model.
+5. Answer validation (section 5.8.6) catches numbers that are not in the evidence.
+
+#### 5.8.5 Conversations
+
+A conversation contains a maximum of 10 questions. Each follow-up question sends the earlier questions, the earlier answers, and the evidence IDs, inside the token budget. If the budget is too small, the assistant drops the oldest evidence first. The `ai_conversation` table stores each conversation. The user can start a new conversation at any time.
+
+The assistant does not stream the answer text. Answer validation needs the full JSON. The UI shows progress steps instead: "Getting evidence", "Waiting for the model", and "Validating the answer".
+
+#### 5.8.6 Answer format and validation
 
 The language model must return JSON with four lists:
 
@@ -425,10 +736,20 @@ The language model must return JSON with four lists:
 Answer validation runs before the UI shows the answer:
 
 1. Answer validation rejects a fact with no evidence ID.
-2. Answer validation finds each number in the text. Each number must match a value in the evidence bundle, with rounding tolerance. If a number does not match, the UI marks it "Not in evidence".
+2. Answer validation finds each number in the text (rules below). Each number must match a value in the evidence bundle. If a number does not match, the UI marks it "Not in evidence".
 3. If the JSON is not valid, the tool asks the model one more time. If the second answer is also not valid, the UI shows an error and the evidence only.
 
-The system prompt tells the model not to state prices, savings, metrics, or causes that the evidence does not contain. Answer validation is the control. The prompt is not the control.
+**Number rules.**
+
+- These tokens are numbers: amounts, percentages, and numbers with a decimal part or with 3 or more digits.
+- These tokens are not numbers:
+  - Dates, and years next to a month name.
+  - Evidence IDs such as `E2` or `F1`.
+  - Whole numbers up to 31 next to a time unit, such as "3 weeks".
+- A number matches when it equals an evidence value after rounding to the decimal places that the model used.
+- A percentage must match a percentage in the evidence. Answer validation never calculates a percentage itself.
+
+The system prompt tells the model not to give prices, savings, metrics, or causes that the evidence does not contain. Answer validation is the control. The prompt is not the control.
 
 ### 5.9 Connectors
 
@@ -438,6 +759,7 @@ A connector gets data from an external system and gives it to ingestion. All con
 class Connector(Protocol):
     id: str                          # for example "prometheus"
     permissions: list[str]           # the read permissions it needs, shown to the user
+    allowed_operations: list[str]    # the only API operations that the guard permits
     produces: set[DataNeed]
 
     def test(self, config) -> TestResult: ...
@@ -448,47 +770,81 @@ Planned connectors:
 
 | Connector | Data | Permission |
 |---|---|---|
-| FOCUS export | Billing data from AWS, Azure, or Google Cloud FOCUS exports | Read access to the export bucket or a local file |
+| FOCUS export | Billing data from FOCUS exports of AWS, Azure, or Google Cloud | Read access to the export bucket or a local folder |
 | AWS Cost and Usage Report | Billing data | Read access to the report bucket only |
 | Prometheus | CPU, memory, GPU, and custom metrics | Read access to the query API |
-| Kubernetes | Requests, limits, and workload metadata | A read-only role for `get` and `list` on pods, deployments, and nodes |
+| Kubernetes | Requests, limits, workload metadata, and inventory | A read-only role for `get` and `list` on pods, deployments, nodes, and persistent volumes |
 | OpenCost | Allocated cost for each workload | Read access to the OpenCost API |
 | Docker | Container resource usage | Read access to the Docker socket API |
 
-The UI shows the `permissions` list before the user saves a connector. The project documents the minimum read-only policy for each connector. A connector that needs write permission does not pass code review.
+**Operation guard.** Each connector declares `allowed_operations`, for example `s3:GetObject` and `s3:ListBucket`, or `GET /api/v1/query_range`. A guard in the client layer rejects each other operation before it leaves the computer, and writes a log entry. For AWS SDK clients, the guard is a `before-call` event hook. For HTTP clients, the guard is a transport that permits only listed methods and paths. Tests show that the guard rejects a write operation for each connector.
+
+The UI shows the `permissions` list before the user saves a connector. For each connector, the project publishes the IAM policy or RBAC role with the minimum read-only permissions. The files are in `docs/permissions/`. A connector that needs write permission does not pass code review.
+
+### 5.10 Jobs
+
+Imports, deletions, analysis runs, report exports, and connector runs can take a long time. They run as jobs.
+
+1. The API starts a job and returns `202 Accepted` with the job ID.
+2. The `job` table stores the kind, the status, and the progress from 0 to 100. It also stores a message, the start and end times, and the result.
+3. The status values are `queued`, `running`, `succeeded`, `failed`, and `cancelled`.
+4. Only one job that writes data runs at a time. Other write jobs wait in the queue. Read queries run at the same time as jobs.
+5. The UI gets progress from `GET /jobs/{id}/events` (server-sent events) or from `GET /jobs/{id}`.
+6. The user can cancel a job. A cancelled import cancels its transaction and writes nothing.
+7. If the server stops during a job, the job becomes `failed` at the next start. The data stays as it was before the job, because each write is one transaction.
 
 ## 6. Data model
 
-All tables are in the workspace DuckDB file. Money columns use `DECIMAL(38, 10)`. Time columns use `TIMESTAMP` in UTC.
+All tables are in the workspace DuckDB file. Money columns use `DECIMAL(38, 10)`. Instants use `TIMESTAMP` in UTC. Charge dates use `DATE`.
 
 ```mermaid
 erDiagram
     IMPORT ||--o{ COST_RECORD : contains
     IMPORT ||--o{ METRIC_SAMPLE : contains
+    IMPORT ||--o{ INVENTORY_RECORD : contains
+    IMPORT ||--o{ IMPORT_EVENT : has
+    IMPORT ||--o{ STAGED_ROW : stages
+    IMPORT ||--o{ COST_RECORD : supersedes
     MAPPING_PROFILE ||--o{ IMPORT : "used by"
+    RESOURCE_IDENTITY }o--|| COST_RECORD : "links to resource of"
     ANALYSIS_RUN ||--o{ FINDING : updates
     FINDING ||--o{ EVIDENCE_ITEM : has
     FINDING ||--o| SAVINGS_ESTIMATE : has
+    FINDING ||--o{ ASSUMPTION_OVERRIDE : has
     FINDING ||--o{ REVIEW_EVENT : has
+    SUPPRESSION }o--o{ FINDING : hides
     REPORT }o--o{ FINDING : snapshots
+    AI_CONVERSATION ||--o{ AI_LOG : contains
 ```
 
 | Table | Main columns |
 |---|---|
-| `import` | `id`, `source_name`, `file_sha256`, `kind` (billing or metrics), `mapping_profile_id`, `started_at`, `rows_new`, `rows_duplicate`, `rows_conflict`, `rows_rejected`, `currency_set`, `status` |
-| `mapping_profile` | `id`, `name`, `version`, `definition` (YAML text) |
-| `cost_record` | `id`, `import_id`, `source_row`, `row_fingerprint`, `natural_key`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `charge_period_start`, `charge_period_end`, `service_category`, `service_name`, `resource_id`, `resource_name`, `region_id`, `sku_id`, `consumed_quantity`, `consumed_unit`, `charge_category`, `cost_kind`, `billed_cost`, `currency`, `tags` (MAP), `missing_fields` (LIST) |
+| `import` | `id`, `source_name`, `fingerprint`, `kind` (billing, metrics, or inventory), `input_method`, `mapping_profile_id`, `source_time_zone`, `state`, `created_at`, `rows_new`, `rows_duplicate`, `rows_conflict`, `rows_rejected`, `conflict_choice`, `partitions` (JSON), `currency_set` |
+| `import_event` | `import_id`, `at`, `from_state`, `to_state`, `note` |
+| `staged_row` | `import_id`, `source_row`, `row_key`, `row_fingerprint`, `result` (new, duplicate, conflict, or rejected), `values` (JSON), `problems` (JSON) |
+| `mapping_profile` | `id`, `name`, `version`, `built_in`, `definition` (YAML text) |
+| `cost_record` | Identity: `id`, `import_id`, `source_row`, `row_key`, `row_fingerprint`, `line_item_id`, `occurrence`, `superseded_by_import`. Account: `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`. Time: `charge_period_start`, `charge_period_end`, `charge_date`. Dimensions: `service_category`, `service_name`, `resource_id`, `resource_name`, `region_id`, `sku_id`, `sku_price_id`, `pricing_category`. Usage: `consumed_quantity`, `consumed_unit`. Charge: `charge_category`, `charge_frequency`, `charge_frequency_inferred`, `cost_kind`. Amounts: `billed_cost`, `effective_cost`, `list_cost`, `currency`. Other: `tags` (MAP), `tags_raw` (MAP), `missing_fields` (LIST). |
+| `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
 | `metric_sample` | `import_id`, `resource_id`, `ts`, `metric_name`, `value`, `unit`, `labels` (MAP) |
-| `analysis_run` | `id`, `started_at`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
-| `finding` | `key`, `rule_id`, `scope` (JSON), `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `monthly_impact`, `priority`, `status`, `first_seen_run`, `last_seen_run` |
-| `evidence_item` | `finding_key`, `label`, `value`, `unit`, `query_ref` (JSON) |
-| `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `verified_value`, `verified_at` |
-| `review_event` | `finding_key`, `at`, `action`, `reason`, `note` |
+| `inventory_record` | `import_id`, `resource_id`, `resource_type`, `state`, `attached_to`, `size`, `size_unit`, `instance_type`, `retention_days`, `labels` (MAP), `observed_at` |
+| `resource_identity` | `alias`, `alias_source` (metrics, inventory, or a connector ID), `billing_resource_id`, `match_method`, `created_at` |
+| `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
+| `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `suppression_id`, `first_seen_run`, `last_seen_run` |
+| `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON) |
+| `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `measured_value`, `measured_value_per_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
+| `assumption_override` | `finding_key`, `assumption_id`, `value`, `created_at` |
+| `user_price` | `id`, `provider`, `sku_or_type`, `unit`, `amount`, `currency`, `note` |
+| `review_event` | `finding_key`, `at`, `action`, `reason`, `note`, `undone_at` |
+| `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key` |
+| `saved_view` | `id`, `name`, `query` (JSON), `created_at` |
 | `report` | `id`, `created_at`, `format`, `scope`, `snapshot` (JSON) |
 | `schedule` | `id`, `name`, `timezone`, `weekly_hours` (JSON) |
-| `ai_log` | `id`, `at`, `question`, `request` (JSON), `response` (JSON), `validation_result` |
-
-The settings file `<workspace>/settings.yaml` stores rule parameters, privacy settings, the AI provider endpoint, and the UI preferences. It never stores secrets.
+| `setting` | `key`, `value` (JSON), `updated_at` |
+| `job` | `id`, `kind`, `status`, `progress`, `message`, `created_at`, `started_at`, `finished_at`, `result` (JSON) |
+| `ai_conversation` | `id`, `created_at`, `provider`, `mode` |
+| `ai_log` | `id`, `conversation_id`, `at`, `question`, `request` (JSON), `response` (JSON), `validation_result` |
+| `pseudonym` | `kind`, `real_value`, `pseudonym` |
+| `plugin_state` | `package`, `version`, `enabled`, `enabled_at` |
 
 ## 7. Main data flows
 
@@ -496,13 +852,31 @@ The settings file `<workspace>/settings.yaml` stores rule parameters, privacy se
 
 1. The user runs `pipx install cloud-cost-detective`.
 2. The user runs `ccd start`.
-3. The server starts on `127.0.0.1:8740` and opens the browser.
-4. The UI shows an empty workspace with two actions: "Try with sample data" and "Import a billing CSV".
+3. The server starts on `127.0.0.1:8740` and opens the browser with the access token in the URL.
+4. The UI shows an empty workspace with two actions: "Try with sample data" and "Import a billing file".
 5. The user selects "Try with sample data".
-6. Ingestion imports the synthetic data set. The data set has 120 days, 2 accounts, 2 currencies, 14 services, and planted anomalies.
+6. A job imports the synthetic data set.
 7. Detection runs. The UI shows the overview with findings.
 
-The sample data generator is deterministic. It uses a fixed random seed. The tests use the same data set.
+**Sample data set.** The generator is deterministic. It uses a fixed random seed. The tests use the same data set. It has 120 days, 2 billing accounts, 2 currencies (USD and EUR), 14 services, a metrics file, and an inventory file. It contains these planted scenarios:
+
+| Scenario | Expected result |
+|---|---|
+| Log bucket in Object Storage grows each week | `anomaly.sustained_growth` and `optimize.log_retention` |
+| One-day spike in data transfer | `anomaly.spike`, one-time impact |
+| New Vector DB service in the last month | `anomaly.new_cost` |
+| Price per unit of one SKU increases 15 % | `anomaly.unit_rate_change` |
+| Annual commitment purchase on day 40 | No anomaly, because effective cost spreads it |
+| Support fee on the first day of each month | No anomaly, because it is recurring |
+| Lower cost on weekends | No anomaly |
+| GPU nodes idle at night | `optimize.gpu_utilization` and `anomaly.off_schedule` |
+| Instance with a p95 CPU of 18 % | `optimize.oversized` |
+| Volume with no attachment | `optimize.unattached_storage` |
+| Metrics with Prometheus-style instance names | Resource identity with the suffix and pattern methods |
+| Second September file with 18 restated rows | Conflict and replacement flow |
+| Last 2 days with partial data | Provisional days, no anomaly |
+
+The file `expected_findings.yaml` lists the expected findings. The rule tests compare the results with this file.
 
 ### 7.2 Import of a user file
 
@@ -511,108 +885,179 @@ sequenceDiagram
     actor User
     participant UI
     participant API
+    participant Jobs
     participant Ingestion
     participant Storage
     participant Detection
-    User->>UI: Drop CSV file
-    UI->>API: POST /imports (file)
-    API->>Ingestion: read, fingerprint, propose mapping
-    Ingestion-->>UI: mapping proposal and 20 preview rows
-    User->>UI: Accept or edit mapping
+    User->>UI: Drop file or enter a local path
+    UI->>API: POST /imports or POST /imports/from-path
+    API->>Ingestion: receive, read, fingerprint, propose mapping
+    Ingestion-->>UI: import ID, mapping proposal, and 20 preview rows
+    User->>UI: Accept or edit mapping and time zone
     UI->>API: POST /imports/{id}/validate
-    Ingestion-->>UI: validation summary and duplicate counts
-    User->>UI: Commit (and select conflict option if needed)
+    API->>Jobs: validation job
+    Jobs-->>UI: progress events, then the validation summary and partitions with conflicts
+    User->>UI: Commit, with a conflict choice if needed
     UI->>API: POST /imports/{id}/commit
-    Ingestion->>Storage: write rows in one transaction
-    API->>Detection: start analysis run
+    API->>Jobs: commit job
+    Jobs->>Ingestion: write rows and daily rollup in one transaction
+    Ingestion->>Storage: commit
+    Jobs->>Detection: analysis run job
     Detection-->>UI: run complete, new and changed findings
 ```
 
 ### 7.3 Question to the AI assistant
 
 1. The user types a question.
-2. The AI assistant sends the question and the tool list to the provider.
-3. The model calls tools. Each call runs analytics or findings functions locally.
-4. Redaction changes each tool result before it goes to the provider.
-5. The model returns JSON.
-6. Answer validation examines the JSON and the numbers.
-7. The UI shows facts with evidence links, possible causes, unknowns, and next steps.
+2. Redaction changes known identifiers in the question to pseudonyms.
+3. In tool mode, the assistant sends the question and the tool list to the AI provider. In guided mode, the assistant classifies the question and runs the tools of its type.
+4. In tool mode, the model calls tools. Redaction changes pseudonyms in the arguments to real values. Each call runs locally.
+5. Redaction changes each tool result before it goes to the AI provider.
+6. The model returns JSON.
+7. Answer validation examines the JSON and the numbers.
+8. Redaction changes pseudonyms in the answer to real names.
+9. The UI shows facts with evidence links, possible causes, unknowns, and next steps.
 
 ## 8. API
 
-The API server binds to `127.0.0.1` by default. It serves the UI static files and a JSON API under `/api/v1`. The OpenAPI schema is at `/api/v1/openapi.json`.
+The API server serves the UI static files and a JSON API under `/api/v1`. The OpenAPI schema is at `/api/v1/openapi.json`.
+
+### 8.1 Conventions
+
+1. **Money.** The API sends each amount as an object with a decimal string and a currency code, for example `{"amount": "412.2000000000", "currency": "USD"}`. It never sends money as a JSON number.
+2. **Errors.** Errors use the Problem Details format (RFC 9457). Each error has `type`, `title`, and `detail`. The extra field `fix` contains a sentence that tells the user how to fix the problem.
+3. **Long tasks.** Endpoints that start a job return `202 Accepted` and a job ID (section 5.10).
+4. **Versions.** The UI, the CLI, and the server ship in one package, so they always have the same version. A breaking change to the API needs a new prefix, for example `/api/v2`. Plugins and scripts can then keep the old version for one minor release.
+5. **Access.** Each request needs the access token (section 10.1).
+
+### 8.2 Endpoints
 
 | Group | Endpoints |
 |---|---|
 | Workspace | `GET /workspace`, `GET /coverage` |
-| Imports | `POST /imports`, `GET /imports`, `GET /imports/{id}`, `POST /imports/{id}/mapping`, `POST /imports/{id}/validate`, `POST /imports/{id}/commit`, `DELETE /imports/{id}`, `POST /imports/sample` |
-| Mapping profiles | `GET /mappings`, `POST /mappings`, `PUT /mappings/{id}`, `DELETE /mappings/{id}` |
-| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records` |
+| Jobs | `GET /jobs`, `GET /jobs/{id}`, `GET /jobs/{id}/events`, `POST /jobs/{id}/cancel` |
+| Imports | `POST /imports`, `POST /imports/from-path`, `POST /imports/sample`, `GET /imports`, `GET /imports/{id}`, `POST /imports/{id}/mapping`, `POST /imports/{id}/validate`, `POST /imports/{id}/commit`, `POST /imports/{id}/cancel`, `DELETE /imports/{id}`, `GET /imports/{id}/rejected.csv` |
+| Mapping profiles | `GET /mappings`, `POST /mappings`, `PUT /mappings/{id}`, `DELETE /mappings/{id}`, `GET /mappings/{id}/export`, `POST /mappings/import` |
+| Resources | `GET /resources/unlinked`, `GET /resources/identity`, `PUT /resources/identity`, `DELETE /resources/identity/{alias}` |
+| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records`, `POST /query/records.csv`, `POST /query/unit-cost`, `POST /query/metric-summary` |
+| Saved views | `GET /views`, `POST /views`, `PUT /views/{id}`, `DELETE /views/{id}` |
 | Analysis | `POST /analysis-runs`, `GET /analysis-runs`, `GET /rules`, `PUT /rules/{id}/params` |
-| Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}` |
+| Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
+| Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}` |
+| Prices | `GET /prices`, `POST /prices`, `PUT /prices/{id}`, `DELETE /prices/{id}` |
 | Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download` |
-| AI | `GET /ai/status`, `POST /ai/preview`, `POST /ai/ask`, `GET /ai/log`, `DELETE /ai/log` |
+| AI | `GET /ai/status`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/log`, `DELETE /ai/log` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
-| Connectors | `GET /connectors`, `POST /connectors/{id}/test`, `POST /connectors/{id}/fetch` |
+| Plugins | `GET /plugins`, `PUT /plugins/{package}` |
+| Connectors | `GET /connectors`, `POST /connectors/{id}/test`, `POST /connectors/{id}/run` |
 
 The API has no endpoint that changes external systems.
 
 ## 9. CLI
 
-The CLI calls the same core functions as the API. Each command can write JSON with `--json`.
+The CLI calls the same core functions as the API. When the server runs, the CLI sends its commands to the server (section 5.2). Each command can write JSON with `--json`.
 
 | Command | Action |
 |---|---|
-| `ccd start` | Start the local server and open the browser. |
+| `ccd start [--host H] [--port P]` | Start the local server and open the browser. |
 | `ccd sample` | Import the synthetic sample data. |
-| `ccd import FILE [--mapping NAME] [--on-conflict replace\|skip\|cancel]` | Import a billing CSV or metrics CSV file. |
-| `ccd imports [list\|delete ID]` | List or delete imports. |
-| `ccd summary [--period P] [--by DIMENSION]` | Print a spend summary. |
-| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison. |
+| `ccd import PATH [--mapping NAME] [--time-zone TZ] [--on-conflict replace\|skip\|cancel]` | Import a file or a folder. |
+| `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. |
+| `ccd mappings [list\|export ID FILE\|import FILE]` | Manage mapping profiles. |
+| `ccd summary [--period P] [--by DIMENSION] [--measure M]` | Print a spend summary. |
+| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. |
 | `ccd analyze` | Start an analysis run. |
-| `ccd findings [--status open] [--min-confidence medium]` | List findings. |
+| `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. |
+| `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
+| `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
+| `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. |
 | `ccd report --format html\|md\|csv\|json [--out FILE] [--redact]` | Export a report. |
-| `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with a clear message if AI is off. |
-| `ccd workspace [list\|create NAME\|use NAME]` | Manage workspaces. |
+| `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with exit code 4 if AI is off. |
+| `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
+| `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. |
+
+**Exit codes.** Scripts and CI pipelines can use these codes.
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | Usage error, for example an unknown option. |
+| 2 | Data error, for example a file with no valid rows. |
+| 3 | Another process holds the workspace lock. |
+| 4 | The AI assistant is off or not available. |
+| 10 | A finding matched the `--fail-on` condition, for example `--fail-on "confidence>=high and impact>=100"`. |
 
 ## 10. Cross-cutting rules
 
 ### 10.1 Security and read-only design
 
-1. The server binds to `127.0.0.1`. If the user binds it to another address, the server needs an access token.
-2. State-changing API requests need a session token that the server gives to the UI at start.
-3. The codebase has no client library call that writes to a cloud provider. A CI test searches the dependency list and the source for write APIs of cloud SDKs and fails on a match.
-4. Connectors use credentials from the OS keychain. Logs never contain credentials.
-5. The UI shows the text "This tool does not change your infrastructure" next to each next-step list.
+1. **Access token.** The server makes a random access token at each start. It opens the browser with the token in the URL. The UI then changes the token into an `HttpOnly`, `SameSite=Strict` cookie. Each API request needs the cookie or an `Authorization: Bearer` header. The CLI reads the token from `server.json`.
+2. **Host validation.** The server rejects each request with a `Host` header other than `127.0.0.1:<port>`, `localhost:<port>`, or a host that the user configured. This stops DNS rebinding attacks from web pages.
+3. **No CORS.** The server sends no CORS headers. Other web origins cannot read API responses.
+4. **Bind address.** The server binds to `127.0.0.1` by default. If the user binds it to another address, the server shows a warning and disables imports from local paths.
+5. **No write APIs.** The codebase has no client library call that writes to a cloud provider. The operation guard (section 5.9) enforces this at run time. A CI test searches the source for write operations of cloud SDKs and fails on a match.
+6. **Secrets.** The tool keeps secrets in the OS keychain. Some computers have no keychain, for example a container or a Linux server. The tool then uses these sources in order:
+   1. Environment variables with the prefix `CCD_SECRET_`.
+   2. The file `<workspace>/secrets.yaml`. The tool refuses to read it if its permission is broader than `0600`.
+
+   The UI shows which store holds each secret. Logs never contain secrets.
+7. **Untrusted text.** The tool never trusts text from source files. This applies to every output: the UI (React escapes text), reports (section 5.7), and AI prompts (section 5.8.4).
+8. **Container.** The image binds to `0.0.0.0` inside the container. The documented command publishes the port on the host loopback only:
+
+   ```text
+   docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/<org>/cloud-cost-detective
+   ```
+
+   The container prints the URL with the token at start. Imports from local paths use paths inside the container, so the user must mount the source folder.
+9. **Notice.** The UI shows the text "This tool does not change your infrastructure" next to each next-step list.
 
 ### 10.2 Privacy
 
 1. The tool sends no telemetry.
-2. The tool makes network calls only to configured connectors and to the configured AI provider.
-3. The AI assistant is off by default. A local model provider keeps all data on the computer.
-4. The user can delete a workspace. The deletion deletes the database, the archive, and the AI log.
+2. The built-in code makes network calls only to configured connectors and to the configured AI provider.
+3. The AI assistant is off by default. A local AI provider keeps all data on the computer.
+4. The user can delete a workspace. The deletion deletes the database, the archive, the AI log, and the pseudonym map.
 
-### 10.3 Correctness and testing
+### 10.3 Money and numbers
+
+1. The backend calculates all money with `Decimal`. It rounds only when it shows a value, with the round-half-even method.
+2. Shown amounts use the minor units of ISO 4217 for each currency. For example, USD has 2 decimal places, JPY has 0, and BHD has 3. Percentages have 1 decimal place.
+3. The backend calculates totals from values that are not rounded. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
+4. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
+
+### 10.4 Correctness and testing
 
 1. **Golden data sets.** The test suite includes the sample data set and small hand-made data sets with known totals. Each analytics function has tests against these totals.
-2. **Property tests.** Hypothesis tests show that a re-import never changes totals, and that an import followed by its deletion gives the original totals.
-3. **Rule tests.** Each rule has three types of test:
+2. **Property tests.** Hypothesis tests show these properties:
+   - A re-import never changes totals.
+   - An import followed by its deletion gives the original totals, also after a replacement.
+   - Two equal rows in one file count as two charges.
+   - The sum of the price effect and the volume effect equals the total change.
+3. **Rule tests.** Each rule has four types of test:
    - A true finding.
    - A normal fluctuation that must not make a finding.
    - A short history that must give `not_enough_history`.
-4. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost, and that no sum mixes currencies.
-5. **AI tests.** Recorded model responses test answer validation. The tests do not need a live model.
-6. **UI tests.** Playwright tests run the sample-data flow from first start to report export.
+   - The same data with two different run dates must give the same findings.
+4. **Sample data tests.** The results of the sample data set must match `expected_findings.yaml`.
+5. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost, and that no sum mixes currencies.
+6. **Time tests.** Tests use sources in UTC and in `America/Los_Angeles`, and periods across a daylight saving change.
+7. **AI tests.** Recorded model responses test answer validation, redaction in both directions, and guided mode. The tests do not need a live model.
+8. **Security tests.** Tests send requests with a wrong `Host` header and with no token. Tests export billing data that contains formulas and HTML. Tests run each connector guard against a write operation.
+9. **UI tests.** Playwright tests run the sample-data flow from first start to report export.
+10. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows.
 
-### 10.4 Performance targets
+### 10.5 Performance targets
 
 | Operation | Target on a 2023 laptop |
 |---|---|
 | Import of 1 million rows | Less than 30 seconds |
 | Overview query on 5 million rows | Less than 1 second |
+| Explore query on a rollup tag key, 5 million rows | Less than 1 second |
 | Full analysis run on 5 million rows | Less than 20 seconds |
 
-### 10.5 Extensibility
+The daily rollup makes these targets possible. A query that reads cost records directly has no target. The UI warns the user before such a query.
+
+### 10.6 Extensibility and plugin trust
 
 Plugins use Python entry points. Three plugin groups exist:
 
@@ -620,7 +1065,16 @@ Plugins use Python entry points. Three plugin groups exist:
 - `ccd.rules`: new detection rules.
 - `ccd.connectors`: new connectors.
 
-The UI shows each installed plugin and its version in the settings.
+A plugin is Python code. It runs with the permissions of the user and can use the network. The tool cannot isolate it. Thus the tool applies these rules:
+
+1. A plugin in the main package is a built-in plugin. It follows all rules in this document.
+2. Each other plugin is a third-party plugin. The tool disables it after installation.
+3. The user enables each third-party plugin in the settings. The UI shows the package name, the version, and the text: "This plugin is third-party code. It runs with your user permissions and can send data over the network."
+4. The `plugin_state` table records each enablement. The tool disables each new version of a plugin until the user enables it again.
+
+### 10.7 Localization
+
+The first release has English text only. The UI keeps all text in message catalogs in ICU MessageFormat. Thus translations need no code changes. The UI formats numbers and dates with the browser `Intl` API and the number format setting.
 
 ## 11. Repository layout
 
@@ -629,37 +1083,41 @@ cloud-cost-detective/
 ├── backend/
 │   └── cloud_cost_detective/
 │       ├── cli/            # Typer commands
-│       ├── api/            # FastAPI routes and schemas
-│       ├── ingest/         # read, map, validate, normalize, deduplicate
-│       ├── storage/        # DuckDB access and migrations
-│       ├── analytics/      # summary, breakdown, trend, compare, contributors, coverage
+│       ├── api/            # FastAPI routes, schemas, access token, host check
+│       ├── jobs/           # job queue and progress events
+│       ├── ingest/         # receive, read, map, validate, normalize, deduplicate
+│       ├── identity/       # resource identity match methods
+│       ├── storage/        # DuckDB access, migrations, daily rollup, locks
+│       ├── analytics/      # measures, time rules, functions, price and volume split
 │       ├── detection/      # rule runner and rule interface
-│       │   └── rules/      # anomaly and optimization rules
-│       ├── savings/        # savings estimates and verified savings
-│       ├── findings/       # identity, priority, review
-│       ├── reports/        # snapshots and Jinja2 templates
-│       ├── ai/             # providers, tools, redaction, answer validation
-│       ├── connectors/     # read-only connectors
-│       └── sample/         # synthetic data generator
+│       │   └── rules/      # anomaly and optimization rules, next-step templates
+│       ├── savings/        # savings estimates, user prices, measured savings
+│       ├── findings/       # identity, lifecycle, priority, review, suppressions
+│       ├── reports/        # snapshots, Jinja2 templates, output safety
+│       ├── ai/             # providers, modes, tools, redaction, answer validation
+│       ├── connectors/     # read-only connectors and the operation guard
+│       ├── secrets/        # keychain, environment, and file stores
+│       └── sample/         # synthetic data generator and expected findings
 ├── frontend/               # React app (see section 13)
 ├── mappings/               # built-in mapping profiles (YAML)
 ├── docs/                   # user and developer documentation
-└── tests/                  # golden data sets, unit, property, and UI tests
+│   └── permissions/        # minimum read-only policies for each connector
+└── tests/                  # golden data sets, unit, property, security, UI tests, benchmarks
 ```
 
 ## 12. Milestones
 
-Each milestone gives a complete, usable product.
+Each milestone gives a complete tool that people can use.
 
 | Milestone | Scope |
 |---|---|
-| M1: Billing analysis | Generic CSV import with mapping, validation, and duplicate detection. Sample data. Analytics. Overview, Explore, and Data screens. CLI. |
-| M2: Findings | Anomaly rules. Findings with evidence, confidence, risk, and review. Savings component. Findings screen. |
-| M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction. |
-| M4: AI assistant | Provider adapter, tools, redaction, evidence preview, answer validation, Ask panel. |
-| M5: Metrics | Metrics CSV import and the optimization rules. Verified savings. |
-| M6: Connectors | FOCUS export, Prometheus, Kubernetes, OpenCost, and Docker connectors. |
-| Later | Budgets and notifications, forecasts with ranges, before-and-after comparisons, custom rules in YAML, optional team hosting, and approval-based change workflows. |
+| M1: Billing analysis | Import of CSV, gzip, and Parquet files by upload or local path. Mapping, time zones, tags, validation, duplicates, and replacement. Jobs, the daily rollup, and the time rules. Analytics with the price and volume split. Sample data. Access token and host validation. Overview, Explore, and Data screens. CLI. |
+| M2: Findings | Anomaly rules. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Savings component with user prices and assumption overrides. Findings screens. |
+| M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. |
+| M4: AI assistant | AI provider adapter, capability test, tool and guided modes, redaction in both directions, conversations, evidence preview, answer validation, Ask panel. |
+| M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, and measured savings. |
+| M6: Connectors | Operation guard, FOCUS export, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
+| Later | Budgets and notifications, forecasts with ranges, before-and-after comparisons, custom rules in YAML, translations, optional team hosting, and approval-based change workflows. |
 
 M1 to M3 make the "Initial scope" of the product description. M4 adds item 8 of that scope.
 
@@ -701,7 +1159,7 @@ When people investigate a bank statement, they print it, take a highlighter, and
 - **The highlighter** is the one bold element. It marks evidence: the rows, bars, and numbers that support a finding. Nothing else uses this color.
 - **The margin note** is the finding. It sits next to the data that proves it and points to it.
 
-This idea has a function. The highlighter tells the user "this is the evidence" at a glance. It connects the explanation to the data, which is the central promise of the product.
+This idea has a function. The highlighter tells the user "this is the evidence" at a glance. It connects the explanation to the data. This connection is the central promise of the tool.
 
 ### 13.3 Design tokens
 
@@ -711,7 +1169,7 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 |---|---|---|---|
 | `paper` | `#F5F6F8` | `#151A22` | Page background. A cool grey-white, like printed statement paper. |
 | `sheet` | `#FFFFFF` | `#1C222C` | Tables, the chart area, and panels. |
-| `ink` | `#1C2433` | `#E4E8EE` | Text, billed-cost bars, and primary buttons. A blue-black, like pen ink. |
+| `ink` | `#1C2433` | `#E4E8EE` | Text, actual-cost bars, and primary buttons. A blue-black, like pen ink. |
 | `graphite` | `#5B6475` | `#9AA3B2` | Secondary text, axes, and units. |
 | `rule` | `#DCE0E6` | `#2C3440` | Table lines and borders. |
 | `marker` | `#FFE45C` | `#E3C93F` | Highlighter. Evidence marks only. Text on `marker` is always `#1C2433`. |
@@ -721,25 +1179,35 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 
 Color never carries meaning alone. Each increase has a "+" sign and the word "more". Each decrease has a "−" sign and the word "less". Each evidence mark also has an evidence number, for example "E2".
 
-#### 13.3.2 Cost kinds and savings types
+#### 13.3.2 Value types and measures
 
-The product must never let an estimate look like a billed amount. The UI uses one visual rule everywhere: in charts, tables, and reports.
+The tool must never let an estimate look like an actual amount. The UI uses one visual rule everywhere: in charts, tables, and reports.
 
 | Value type | Chart mark | Number format |
 |---|---|---|
-| Billed cost | Solid `ink` fill | `4,812.40 USD` |
+| Actual cost | Solid `ink` fill | `4,812.40 USD` |
 | Estimated cost | 45° hatch in `ink` | `≈ 310.00 USD est.` |
 | Allocated cost | Dotted outline, light fill | `1,200.00 USD alloc.` |
+| Provisional day | `ink` fill at 40 % opacity with a dashed top edge | `96.10 USD provisional` |
 | Potential savings | Range bar with hatch | `120–310 USD a month, potential` |
-| Verified savings | Solid `down` fill | `214.00 USD a month, verified` |
+| Measured savings | Solid `down` fill | `214.00 USD a month, measured` |
 
 Every chart with more than one value type shows a legend with these marks.
+
+The measure (section 5.3.1) is a separate choice. The measure selector shows three options, each with one line of help text:
+
+- **Effective cost** (default): "Purchases such as reserved instances are spread over the months that they cover."
+- **Billed cost**: "The amounts on your invoice."
+- **List cost**: "The cost at public prices, with no discounts."
+
+If the data has no effective cost column, the selector shows a note: "Your file has no effective cost. Effective cost equals billed cost."
 
 #### 13.3.3 Currency rule
 
 - Every amount shows its currency code, for example `412.00 EUR`. The UI never shows an amount with only a symbol.
 - The UI never adds amounts in different currencies. If the workspace has two currencies, each summary repeats for each currency. Charts become one small chart for each currency.
 - A note explains this at the first appearance: "The tool shows EUR costs separately. It does not convert currencies."
+- Each currency uses its own number of decimal places (section 10.3), for example 0 for JPY.
 
 #### 13.3.4 Typography
 
@@ -757,7 +1225,7 @@ One type family in two cuts, both from the Braille Institute: **Atkinson Hyperle
 | Small notes | Next | 13 / 18 px | 400 |
 
 - The scale uses a ratio of about 1.25.
-- The Mono cut has one job: to align digits in columns and to show text that the user can copy into a terminal. It is not used for labels.
+- The Mono cut has one job. It aligns digits in columns and shows text that the user can copy into a terminal. Labels never use it.
 - Text columns are 72 characters wide or less.
 - Labels use sentence case. The UI has no all-caps labels.
 
@@ -771,8 +1239,8 @@ One type family in two cuts, both from the Braille Institute: **Atkinson Hyperle
 #### 13.3.6 Motion
 
 - **One orchestrated moment.** After the first import, the bridge chart on the Overview draws each contributor row in sequence, top to bottom. Then the highlighter mark sweeps across the largest contributor. The full sequence takes about 900 ms. It shows the user how the total changed, step by step.
-- **Response motion only, after that.** A drawer slides in from the right. A table row expands to show detail. A dismissed finding leaves the list and an "Undo" message appears.
-- When the system setting "reduce motion" is on, all motion stops. Elements appear in their final state.
+- **Response motion only, after that.** A drawer opens with a slide from the right. A table row expands to show detail. A dismissed finding leaves the list and an "Undo" message appears.
+- When the system setting "reduce motion" is on, all motion stops. Elements appear in their final position.
 
 #### 13.3.7 Review of the plan against generic defaults
 
@@ -793,8 +1261,8 @@ Before the screen design, we compared the plan with the default look of many gen
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Cloud Cost Detective   Overview  Explore  Findings (9)  Reports  Data          │
-│                                    Data: Jun 3 to Oct 10, 2 accounts   Ask  ⚙ │
+│ Cloud Cost Detective   Overview  Explore  Findings (9)  Reports  Data        │
+│                                    Data: Jun 3 to Oct 10, 2 accounts   Ask ⚙ │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -803,13 +1271,14 @@ Before the screen design, we compared the plan with the default look of many gen
 - **Findings.** The ranked list of things to look at.
 - **Reports.** Export a report.
 - **Data.** Imports, data coverage, and mapping profiles.
-- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color.
-- **Ask.** It opens the Ask panel. If the AI assistant is off, the panel explains the feature and links to Settings. The rest of the product works the same.
+- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional".
+- **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job.
+- **Ask.** It opens the Ask panel. If the AI assistant is off, the panel explains the feature and links to Settings. The rest of the tool works the same.
 - **⚙ Settings.** It has a text label "Settings" for screen readers and a tooltip.
 
 #### 13.4.2 Records drawer
 
-Every amount in the product is a link. A click opens the records drawer from the right.
+Every amount in the tool is a link. A click opens the records drawer from the right.
 
 ```text
                                    ┌──────────────────────────────────────────┐
@@ -831,7 +1300,7 @@ Every amount in the product is a link. A click opens the records drawer from the
                                    └──────────────────────────────────────────┘
 ```
 
-The drawer shows the query reference from analytics. A user can thus repeat the calculation.
+The drawer shows the query reference from analytics. A user can thus repeat the calculation. The drawer shows active records only. The import detail shows superseded records.
 
 #### 13.4.3 Keyboard
 
@@ -860,12 +1329,12 @@ The first screen has one job: to show value with no setup.
 │                                                                              │
 │   Everything runs on this computer. Nothing is sent anywhere.                │
 │                                                                              │
-│   [ Try with sample data ]     Import a billing CSV                          │
+│   [ Try with sample data ]     Import a billing file                         │
 │                                                                              │
 │   The sample is 120 days of made-up costs for a small team,                  │
-│   with three problems hidden in it. Can you find them?                       │
+│   with some problems hidden in it. Can you find them?                        │
 │                                                                              │
-│   ┌ Drop a CSV file here ─────────────────────────────────────────────────┐  │
+│   ┌ Drop a CSV, compressed CSV, or Parquet file here ─────────────────────┐  │
 │   │                                                                       │  │
 │   └───────────────────────────────────────────────────────────────────────┘  │
 │   Which file? See how to export your bill from AWS, Azure, or Google Cloud.  │
@@ -874,7 +1343,8 @@ The first screen has one job: to show value with no setup.
 
 - "Try with sample data" is the primary button. It imports the sample and opens the Overview with the bridge chart animation.
 - A file dropped anywhere on the page starts the import flow.
-- The export help link opens short guides for each provider.
+- The link "Import a billing file" also accepts a local file or folder path.
+- The export help link opens short guides for each cloud provider.
 
 #### 13.5.2 Import flow
 
@@ -884,7 +1354,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
  1 Choose file  ──  2 Match columns  ──  3 Review problems  ──  4 Import
 ```
 
-**Step 1: Choose file.** A drop area and a file button. If the file hash matches an earlier import, the flow stops here:
+**Step 1: Choose file.** A drop area, a file button, and a field for a local file or folder path. The tool accepts CSV, compressed CSV (`.csv.gz`), and Parquet files. A folder becomes one import. If the import fingerprint matches an earlier import, the flow stops here:
 
 > This file is already imported (Oct 2, 12,402 rows). Nothing new to add.
 > [Open that import]  [Choose another file]
@@ -893,7 +1363,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Match columns                         Saved profile: [ Detect automatically ▾ ]│
+│ Match columns                      Saved profile: [ Detect automatically ▾ ] │
 │                                                                              │
 │ Required                                                                     │
 │ Charge date       [ usage_date      ▾ ]  2026-09-01, 2026-09-01, 2026-09-02  │
@@ -906,7 +1376,9 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 │ Account           [ account_id      ▾ ]  1234-5678, 1234-5678                │
 │ Tags              [ tag:* columns   ▾ ]  env=prod, team=api                  │
 │ Charge type       [ Not in file     ▾ ]  The tool guesses from the sign.     │
-│ Cost type         [ All billed      ▾ ]                                      │
+│ Cost kind         [ All actual      ▾ ]                                      │
+│ Effective cost    [ Not in file     ▾ ]  Purchases will not be spread.       │
+│ Time zone         [ UTC             ▾ ]  Daily totals use this time zone.    │
 │ ...                                                                          │
 │                                                                              │
 │ Save as profile: [ My AWS export      ]                                      │
@@ -914,10 +1386,11 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Each field shows three sample values from the file. The user sees the result of a match before continuing.
-- If a required field has no match, the field shows an error in words: "Choose the column that holds the charge date. Without it, the tool cannot place costs in time."
-- If the file has no currency column, the field "Currency" changes to a selector for one currency for the whole file.
+- Each field shows three sample values from the file. The user sees the result of a match before the next step.
+- If a required field has no match, the field shows an error. An example is "Choose the column that holds the charge date. Without it, the tool cannot place costs in time."
+- If the file has no currency column, the field "Currency" changes to a selector. The user selects one currency for the whole file.
 - Optional fields explain what they enable, for example "Resource ID: needed for findings about single resources".
+- The time zone comes from the profile, for example `America/Los_Angeles` for Google Cloud. The user changes it only when the profile is wrong.
 
 **Step 3: Review problems.** A short summary. Each line expands to show the rows.
 
@@ -934,7 +1407,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 │                                                                              │
 │ 18 rows changed since the last import of September.             Show rows ▾  │
 │ Cloud providers sometimes restate past charges. What should happen?          │
-│   (•) Replace September with the new data                                    │
+│   (•) Replace September 2026 for account prod-main                           │
 │   ( ) Keep the old data and skip these 18 rows                               │
 │                                                                              │
 │                                          Back   [ Import 12,402 rows ]       │
@@ -942,17 +1415,18 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 ```
 
 - The button label states the exact action and the count.
+- The help text of "Replace" says: "The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them."
 - "Cancel import" is in the page header, always available.
 
-**Step 4: Import.** A progress bar, then a message: "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings".
+**Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress. At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings".
 
 #### 13.5.3 Overview
 
-The Overview answers "Where is our money going?" and "What caused the change?". The bridge chart is the memorable element of the product.
+The Overview answers "Where is our money going?" and "What caused the change?". The bridge chart is the memorable element of the tool.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [ September 2026 ▾ ] compared with [ August 2026 ▾ ]       Billed cost [▾]   │
+│ [ September 2026 ▾ ] compared with [ August 2026 ▾ ]    Effective cost [▾]   │
 │                                                                              │
 │ You spent 4,812.40 USD in September.                                         │
 │ That is 1,036.10 USD more than August (+27 %).                               │
@@ -983,26 +1457,29 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 │ By tag env     prod 71 %  staging 19 %  (no tag) 10 %                        │
 │                                                                              │
 │ Daily cost, last 90 days                                                     │
-│ ▁▁▂▁▂▂▁▂▃▂▂▃▃▂▃▃▄▃▄▄▅▄▅▅▆▅▆▆▇                                               │
+│ ▁▁▂▁▂▂▁▂▃▂▂▃▃▂▃▃▄▃▄▄▅▄▅▅▆▅▆▆▇                                                │
 │──────────────────────────────────────────────────────────────────────────────│
 │ Also in this workspace: 820.00 EUR in account eu-prod. Shown separately.     │
 │ Open EUR overview                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods.
+**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods. If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day". The sentence never counts provisional days without the note "The last 2 days can still change."
 
 **Bridge chart.** A horizontal waterfall chart from the previous total to the current total. Each row is one contributor from `analytics.contributors`.
 
 - Rows read top to bottom, like a calculation.
 - Increases use `up`, decreases use `down`, and totals use `ink`.
 - The contributor that a finding explains carries the `marker` highlight and the evidence mark "E". A click on the mark opens that finding.
-- A click on any row opens Explore, filtered to that contributor and the two periods.
-- Below the chart, a "Show as table" control shows the same values as a table for screen readers and for copying.
+- Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
+- A click on the row name opens Explore, filtered to that contributor and the two periods.
+- Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
 
 **What to look at next.** The top three open findings by priority. Each row opens the finding detail.
 
 **Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
+
+**Daily cost.** The daily trend shows provisional days with the provisional mark from section 13.3.2.
 
 **Multiple currencies.** The Overview shows the main currency (the one with the most cost). A line at the bottom links to the overview of each other currency.
 
@@ -1012,8 +1489,8 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Show [ billed cost ▾ ] by [ service ▾ ] for [ last 30 days ▾ ] per [ day ▾ ] │
-│ compared with [ previous 30 days ▾ ]   where [ + add filter ]                │
+│ Show [ effective cost ▾ ] by [ service ▾ ] for [ last 30 days ▾ ]            │
+│ per [ day ▾ ], compared with [ previous 30 days ▾ ], where [ + add filter ]  │
 │                                                                              │
 │ All costs  ›  Object Storage  ›  by resource                                 │
 │                                                                              │
@@ -1029,13 +1506,20 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Sentence parts.** Measure (billed, estimated, allocated, net, credits). Dimension (provider, account, sub-account, service category, service, resource, region, SKU, charge type, any tag key). Period (presets and a calendar). Grain (day, week, month). Comparison (none, previous period, same period last year, custom).
-- **Drill-down.** A click on a row adds it as a filter. The dimension then changes to the next useful one: service, then resource, then SKU. The breadcrumb shows each step. A click on a breadcrumb goes back.
-- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The sort order is by absolute change when a comparison is active.
+- **Sentence parts.**
+  - Measure: effective cost, billed cost, list cost, net cost, or credits.
+  - Cost kind (in the filter menu): actual, estimated, or allocated.
+  - Dimension: cloud provider, account, sub-account, service category, service, resource, region, SKU, charge type, charge frequency, pricing category, or any tag key.
+  - Period: presets and a calendar. Grain: day, week, or month.
+  - Comparison: none, previous period, same period last year, or custom.
+  - Tag values (in the filter menu): "as charged" (default) or "latest for each resource".
+- **Drill-down.** A click on a row adds it as a filter. The dimension then changes to the next useful one: service, then resource, then SKU. The breadcrumb shows each step. A click on a breadcrumb returns to that step.
+- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect".
 - **Rows with missing values.** The row "(no resource ID)" or "(no tag)" is always visible. The user can see how much cost the tool cannot assign.
 - **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data.
 - **Saved views.** Saved views appear in a menu next to the sentence.
-- **Partial periods.** If a period has missing days, the chart shows the gap, and a note under the sentence says so.
+- **Partial periods.** If a period has missing or provisional days, the chart shows them, and a note under the sentence says so.
+- **Slow views.** A tag key outside the daily rollup reads the cost records. Before the query runs, a note says "This view can be slow on large data."
 
 #### 13.5.5 Findings list
 
@@ -1046,7 +1530,7 @@ The Findings list answers "What should we investigate or change next?".
 │ Findings                                                                     │
 │ 9 open. Up to 430–780 USD a month in potential savings.  How we rank these ▾ │
 │                                                                              │
-│ [ Open 9 ] [ Acknowledged 2 ] [ Dismissed 4 ] [ Resolved 1 ]                 │
+│ [ Open 9 ] [ Acknowledged 2 ] [ Dismissed 4 ] [ Resolved 1 ] [ Ended 2 ]     │
 │ Type: [ All ▾ ]  Confidence: [ Any ▾ ]  Currency: [ USD ▾ ]                  │
 │                                                                              │
 │    Finding                               Impact a month   Confidence  Risk   │
@@ -1061,16 +1545,18 @@ The Findings list answers "What should we investigate or change next?".
 ```
 
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
-- "How we rank these" expands to show the priority formula in plain words: "Monthly impact, reduced for lower confidence and higher risk."
+- "How we rank these" expands to show the priority formula in plain words. The text is "Monthly impact, reduced for lower confidence and higher risk."
 - The potential savings total counts each resource one time.
-- Anomaly findings show a cost increase, not savings. Their impact column says "+190 USD cost".
+- Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4, for example "+190 USD, if it continues" or "+64 USD, one-time".
+- **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. If a later run detects the condition again, the finding returns to Open.
+- **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row shows the suppression and its expiry date, with the action "Delete suppression".
 - **Rules that did not run.** This section lists each rule with the status `missing_data` or `not_enough_history`. Each line says what data would let it run, with a direct action:
 
   > Idle compute: needs CPU and memory metrics. [Import a metrics file]
   > Spending outside working hours: needs hourly data and a schedule. [Set a schedule]
   > Spikes: needs 14 days of history. You have 9.
 
-- Empty state: "No open findings. The last analysis ran on Oct 10 at 09:12 on 120 days of data." with the action "Run analysis again".
+- **Empty list.** The text is "No open findings. The last analysis ran on Oct 10 at 09:12 on 120 days of data." with the action "Run analysis again".
 
 #### 13.5.6 Finding detail
 
@@ -1112,7 +1598,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 │  setting, so it cannot tell if the growth is planned.                        │
 │                                                                              │
 │ Risk: Low                                                                    │
-│  A retention rule deletes old objects. Make sure nothing reads them.       │
+│  A retention rule deletes old objects. Make sure nothing reads them.         │
 │                                                                              │
 │ Missing data                                                                 │
 │  The retention setting of logs-archive-eu.                                   │
@@ -1128,15 +1614,18 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 │ History                                                                      │
 │  Oct 2   Found by analysis run 14                                            │
 │  Oct 9   Updated by analysis run 17: growth went from 38 % to 42 %           │
+│  Oct 12  Rule updated from version 1.2 to 1.3                                │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Evidence marks.** Each evidence item has a number (E1, E2, E3). The chart and the text mark the same data with `marker` and the same number.
-- **How we estimated this.** The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default". The user can change a default assumption. The estimate then updates at once, and the finding records the change.
+- **How we estimated this.** The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default". The user can change an assumption inside its allowed range. The estimate then updates at once, and the finding records the change. "Reset" deletes the change.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
+- **Impact.** The impact line shows the label from section 5.4.4, for example "if it continues" or "one-time".
 - **Confidence and risk** are words with a reason, never color alone.
-- **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The note explains the effect: "Expected costs are not reported again for this scope."
-- **Mark resolved** records the date. The page then shows: "Verified savings appear 30 days after this date." After 30 days, the impact line shows the verified value in `down` color.
+- **Next steps** use the template for the cloud provider of the scope. If no template exists, the steps are generic, and the page says so.
+- **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The reason "Expected cost" also asks for a duration: 30 days, 90 days (default), or no expiry. The note explains the effect: "Future findings from this rule for this scope stay hidden for 90 days. You can still see them in the Dismissed list."
+- **Mark resolved** records the date. The page then shows: "Measured savings appear 37 days after this date." After that, the impact line shows the measured value in `down` color. It also shows the value for each unit of usage and the caveats. An example caveat is "Usage grew 12 % in the same period". If the tool cannot measure the result, the line says why.
 - **Undo.** Each review action shows an "Undo" message for 10 seconds. The History section can also reverse each action.
 
 #### 13.5.7 Ask panel (AI assistant)
@@ -1196,11 +1685,15 @@ The Ask panel opens from the right. It never covers the evidence that it talks a
 └──────────────────────────────────────────┘
 ```
 
-- **Four fixed sections.** "Measured", "Possible causes", "Not known", and "Next steps". They come from the answer JSON in section 5.8.4. The visual difference between facts and possible causes is constant: facts in normal text, causes in italic with a "Test it" line.
+- **Four fixed sections.** "Measured", "Possible causes", "Not known", and "Next steps". They come from the answer JSON in section 5.8.6. Facts always use normal text. Possible causes always use italic text and a "Test it" line.
 - **Evidence chips.** `[E1]` opens the evidence in the records drawer. `[F1]` opens the finding.
 - **Number validation.** A number that answer validation cannot match to the evidence has a dotted underline and the note "Not in evidence".
-- **Provider line.** The header always shows where the question goes, for example "Local model: on" or "Hosted: api.example.com".
-- **First question.** Before the first question to a new provider, a sheet shows the exact evidence bundle:
+- **AI provider line.** The header always shows where the question goes, for example "Local model: on" or "Hosted: api.example.com".
+- **Mode.** In guided mode, the panel shows the note: "This model cannot select data itself. The tool selects the data for each type of question." If the model is not available, the panel says why and links to Settings.
+- **Progress.** Until the answer is ready, the panel shows the steps "Getting evidence", "Waiting for the model", and "Validating the answer".
+- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. After 10 questions, the panel asks the user to start a new conversation.
+- **Plain text.** The panel shows answer text as plain text. It never renders links or HTML from the model.
+- **First question.** Before the first question to a new AI provider, a sheet shows the exact evidence bundle:
 
   ```text
   Before you send
@@ -1260,24 +1753,36 @@ Data answers "What data does the tool have, and where did it come from?".
 │ staging     ████████████████████░░░████████████████████  3 days missing      │
 │ eu-prod     ███████████████████████████████████████████  EUR                 │
 │ 88 % of cost has a resource ID. 66 % has an "env" tag.                       │
+│ Daily totals use dates in 2 time zones: UTC and America/Los_Angeles.         │
 │                                                                              │
 │ Imports                                                                      │
 │ File               Imported   Period          Rows     Skipped  Problems     │
 │ billing-sep.csv    Oct 2      Sep 1–30        12,402   1,204    3 rejected   │
 │ billing-aug.csv    Sep 3      Aug 1–31        11,870   0        –            │
 │ metrics-sep.csv    Oct 3      Sep 1–30        84,000   0        –            │
+│ inventory-oct.csv  Oct 3      Oct 3           1,920    0        –            │
+│                                                                              │
+│ Resource matching                                                            │
+│ 214 metric resources have a link. 6 have no link.    Match resources         │
 │                                                                              │
 │ Mapping profiles                                                             │
 │ Generic (built-in), Sample data (built-in), My AWS export                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- A click on an import opens its detail. The detail shows the source file, file hash, mapping profile, and all counts. It also shows rejected rows with reasons, and a link to Explore for that import.
-- **Delete import.** This is the only confirmation dialog in the product:
+- A click on an import opens its detail. The detail shows the source file, the fingerprint, the mapping profile, the source time zone, and all counts. It also shows these items:
+  - The source partitions.
+  - The records that a replacement superseded.
+  - Rejected rows with reasons.
+  - A link to Explore for that import.
+- **Resource matching** lists the metric and inventory resources with no link to a billing resource. The user selects the billing resource for each one, or adds a pattern to the mapping profile.
+- **Delete import.** This is the only confirmation dialog in the tool:
 
   > Delete billing-sep.csv?
   > This deletes 12,402 cost records from Sep 1 to 30. Totals for September will drop by 4,812.40 USD. Findings update after the deletion.
   > Cancel   [ Delete import ]
+
+  If the import replaced earlier records, the dialog adds: "This import replaced September 2026 for prod-main. The deletion restores the 12,380 earlier records."
 
 - Coverage gaps link to Explore so the user can see their effect.
 
@@ -1287,14 +1792,16 @@ Settings has one page with sections and a left list of anchors.
 
 | Section | Contents |
 |---|---|
-| AI assistant | On or off (off by default). Provider type: "On this computer" or "Hosted". Endpoint, model, and API key (stored in the OS keychain). What to share: account IDs (off), resource IDs (off), tag keys (allowlist). "Ask before each new provider" (on). AI log: view and delete. |
+| AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. The UI shows the secret store that holds the key. "Test model" runs the capability test and shows the mode. What to share: account IDs (off), resource IDs (off), tag keys (allowlist). "Ask before each new AI provider" (on). AI log: view and delete. |
 | Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
+| Data | Settle window (default 2 days), reporting time zone, and upload size limit (default 2 GB). |
+| Suppressions | Active suppressions with their rule, scope, and expiry date. "Delete" for each one. |
 | Prices | Optional unit prices for savings estimates when the bill has no unit rate. |
 | Connections | Connectors (later milestone). Each connector shows the read permissions it needs before the user saves it. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
-| Plugins | Installed rules, connectors, and mapping profiles, with versions. |
-| Appearance | Theme: system, light, or dark. Number format. |
+| Plugins | Installed plugins with versions. Third-party plugins are off until the user enables each one. The enable dialog shows the warning from section 10.6. |
+| Appearance | Theme: system, light, or dark. Number format. Language (English only in the first release). |
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
 
@@ -1308,18 +1815,22 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 | Finding | A result of a rule | Insight, alert, issue |
 | Rule | A test that reads the data and makes findings | Detector, alert rule |
 | Evidence | Facts that support a finding | Proof, data points |
-| Billed cost | Cost on the bill | Actual, real cost |
-| Estimated cost | Cost that the tool calculated | Projected |
+| Effective cost | Cost with purchases spread over the months that they cover | Amortized cost |
+| Billed cost | The amounts on the invoice | Invoice cost |
+| Actual cost | An amount from a bill | Real cost |
+| Estimated cost | Cost that a tool calculated | Projected |
 | Allocated cost | Cost that a tool split across workloads | Shared |
+| Provisional | A recent day that can still change | Incomplete, pending |
 | Potential savings | A savings estimate | Savings opportunity |
-| Verified savings | Measured savings after a change | Realized |
+| Measured savings | The change in cost measured after a resolved finding | Verified, realized |
+| Ended | The tool no longer detects the condition of a finding | Closed, fixed |
 | Dismiss | Hide a finding with a reason | Ignore, archive |
 
 **Writing rules for the UI.**
 
 1. Buttons name the action and the object: "Import 12,402 rows", "Export report", "Delete import". The result message uses the same verb: "Imported", "Exported", "Deleted".
 2. Error messages say what happened and how to fix it. They do not apologize.
-3. Empty states say what will appear and give the action that makes it appear.
+3. Empty screens say what will appear and give the action that makes it appear.
 4. Hedges stay. If a rule says "may be oversized", the UI says "may be oversized". The UI never makes a claim stronger than the evidence.
 5. Sentence case everywhere. No exclamation marks.
 
@@ -1346,7 +1857,14 @@ The page never scrolls horizontally.
 
 #### 13.9.1 Stack
 
-React with TypeScript and Vite. Observable Plot for charts. TanStack Table for tables. TanStack Query for server data. TanStack Router for type-safe routes and URL state. A generator makes the API client from the OpenAPI schema of the server. CSS uses CSS custom properties for the tokens in section 13.3, and CSS modules for components.
+The frontend uses these libraries:
+
+- React with TypeScript, and Vite for the build.
+- Observable Plot for charts and TanStack Table for tables.
+- TanStack Query for server data and TanStack Router for type-safe routes and URL state.
+- CSS custom properties for the tokens in section 13.3, and CSS modules for components.
+
+A generator makes the API client from the OpenAPI schema of the server. All UI text is in ICU MessageFormat catalogs (section 10.7). Money stays a decimal string from the API to the screen (section 10.3).
 
 #### 13.9.2 Routes
 
@@ -1354,29 +1872,31 @@ React with TypeScript and Vite. Observable Plot for charts. TanStack Table for t
 |---|---|
 | `/` | Overview, or First start when the workspace is empty |
 | `/explore?measure=&by=&period=&grain=&compare=&filter=` | Explore |
-| `/findings?status=&type=&confidence=&currency=` | Findings list |
+| `/findings?status=&type=&confidence=&currency=` | Findings list. The status values include `ended`. |
 | `/findings/:key` | Finding detail |
 | `/reports` | Reports |
 | `/data` | Data |
 | `/data/imports/:id` | Import detail |
+| `/data/resources` | Resource matching |
 | `/import` | Import flow |
 | `/settings#section` | Settings |
 
-The records drawer and the Ask panel are URL state too (`?records=<query_ref>`, `?ask=1`). The browser back button closes them.
+The records drawer, the Ask panel, and the job details are URL state too (`?records=<query_ref>`, `?ask=1`, `?job=<id>`). The browser back button closes them.
 
 #### 13.9.3 Shared components
 
 | Component | Job |
 |---|---|
-| `Amount` | Shows an amount with its currency, cost kind, and sign. Every amount is a link that opens the records drawer. It never accepts a number without a currency. |
-| `SavingsRange` | Shows a potential range or a verified value with the matching mark from section 13.3.2. |
+| `Amount` | Shows an amount with its currency, cost kind, and sign. It accepts the decimal string and the currency from the API, and never calculates. Every amount is a link that opens the records drawer. |
+| `SavingsRange` | Shows a potential range or a measured value with the matching mark from section 13.3.2. |
 | `EvidenceMark` | The highlighter mark with its number. It links evidence in text, charts, and lists. |
 | `QuerySentence` | The editable sentence of Explore. |
 | `BridgeChart` | The waterfall chart of the Overview. |
 | `RecordsDrawer` | Shows the cost records and provenance for a query reference. |
 | `ConfidenceRisk` | Shows confidence and risk as words with reasons. |
 | `CoverageBar` | Shows the days with data for each account. |
-| `AskPanel` | The AI panel, its evidence preview, and its answer sections. |
+| `AskPanel` | The AI panel, its evidence preview, its progress steps, and its answer sections. |
+| `JobProgress` | The progress line under the top bar and the job details. |
 
 The `Amount` component makes the currency rule and the cost-kind rule hard to break. Code that shows money must use it. A lint rule rejects formatted money outside it.
 
@@ -1390,25 +1910,25 @@ This table maps each capability and principle of the product description to the 
 
 | Product requirement | System design | User interface |
 |---|---|---|
-| 1. Billing data import, generic CSV, column mapping | 5.1, 5.1.1 | 13.5.1, 13.5.2 |
-| Provenance and no double counting | 5.1.3, `import` table | 13.4.2, 13.5.2 step 1, 13.5.9 |
-| Missing fields, credits, refunds, adjustments, billing periods, currencies | 5.1.2, 5.3 | 13.3.3, 13.5.2 step 3, 13.5.3 |
-| 2. Cost exploration by provider, account, service, resource, tags, time | 5.3 | 13.5.4 |
-| Daily and monthly trends, period comparison, top contributors | 5.3 | 13.5.3, 13.5.4 |
-| Billed versus estimated versus allocated | 5.3 rule 2 | 13.3.2 |
-| No currency mixing | 5.3 rule 1, 5.5 rule 3 | 13.3.3, 13.9.3 `Amount` |
-| 3. Anomaly detection | 5.4.1 | 13.5.5, 13.5.6 |
-| Insufficient history and normal variation | 5.4.1 limits, rule status | 13.5.5 "Rules that did not run" |
-| 4. Resource and workload optimization | 5.4.2 | 13.5.5, 13.5.6 |
-| Peaks, redundancy, missing evidence | 5.4.2 points 1 to 4 | 13.5.6 "Missing data" |
+| 1. Billing data import, generic CSV, column mapping | 5.1, 5.1.1, 5.1.3 | 13.5.1, 13.5.2 |
+| Provenance and no double counting | 5.1.7, 5.2 | 13.4.2, 13.5.2 steps 1 and 3, 13.5.9 |
+| Missing fields, credits, refunds, adjustments, billing periods, currencies | 5.1.4, 5.1.6, 5.3.3, 5.3.4 | 13.3.3, 13.5.2 step 3, 13.5.3 |
+| 2. Cost exploration by provider, account, service, resource, tags, time | 5.1.5, 5.3.2, 5.3.3 | 13.5.4 |
+| Daily and monthly trends, period comparison, top contributors, explanation of changes | 5.3.2, 5.3.4, 5.3.5 | 13.5.3, 13.5.4 |
+| Billed versus estimated versus allocated | 5.3.1 | 13.3.2 |
+| No currency mixing | 5.3.3 rule 1, 5.5 rule 3, 10.3 | 13.3.3, 13.9.3 `Amount` |
+| 3. Anomaly detection, including usage against a baseline | 5.4.2, 5.4.4 | 13.5.5, 13.5.6 |
+| Insufficient history and normal variation | 5.3.4, 5.4.2 limits, rule status | 13.5.5 "Rules that did not run" |
+| 4. Resource and workload optimization | 5.1.8 to 5.1.10, 5.4.3 | 13.5.5, 13.5.6, 13.5.9 |
+| Peaks, redundancy, missing evidence | 5.4.3 points 1 to 4 | 13.5.6 "Missing data" |
 | 5. Transparent savings estimates | 5.5 | 13.5.6 "How we estimated this" |
-| Potential versus verified savings | 5.5 | 13.3.2, 13.5.6 |
+| Potential versus verified savings | 5.5 "Measured savings" | 13.3.2, 13.5.6 |
 | 6. AI-assisted investigation | 5.8 | 13.5.7 |
-| AI optional, no invented numbers | 5.8.4, 10.2 | 13.5.7, 13.5.10 |
+| AI optional, no invented numbers | 5.8.1, 5.8.6, 10.2 | 13.5.7, 13.5.10 |
 | 7. Reports and recommendations | 5.6, 5.7 | 13.5.5, 13.5.6, 13.5.8 |
 | 8. Optional integrations, small permissions | 5.9 | 13.5.10 "Connections" |
-| Read-only by default | Section 2 goal 4, 10.1 | 13.5.6 "Next steps", 13.5.10 |
-| Privacy by design | 5.8.3, 10.2 | 13.5.1, 13.5.7 "First question", 13.5.10 |
-| Deterministic financial calculations | Section 2 goal 2, 5.3, 5.5 | 13.5.3 answer sentence, 13.5.6 |
-| Evidence before explanations | 5.3 rule 5, 5.6 | 13.4.2, 13.5.6 evidence marks |
+| Read-only by default | Section 2 goal 5, 5.9, 10.1 | 13.5.6 "Next steps", 13.5.10 |
+| Privacy by design | 5.8.3, 5.8.4, 10.2, 10.6 | 13.5.1, 13.5.7 "First question", 13.5.10 |
+| Deterministic financial calculations | Section 2 goals 2 and 3, 5.3, 5.5, 10.3 | 13.5.3 answer sentence, 13.5.6 |
+| Evidence before explanations | 5.3.3 rule 5, 5.6 | 13.4.2, 13.5.6 evidence marks |
 | Local trial without credentials | 7.1 | 13.5.1 |
