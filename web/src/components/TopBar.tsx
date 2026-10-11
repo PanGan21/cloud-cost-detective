@@ -31,6 +31,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
       setMenuOpenOn(null);
     },
     menuOpen,
+    'click',
   );
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {

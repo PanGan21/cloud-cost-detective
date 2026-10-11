@@ -16,7 +16,7 @@ export function Drawer({ title, onClose, children, footer }: DrawerProps) {
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
   useFocusTrap(panel, onClose);
-  useOutsidePress(panel, onClose);
+  useOutsidePress(panel, onClose, true, 'click');
   return (
     <aside ref={panel} className={styles.drawer} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
       <header className={styles.header}>

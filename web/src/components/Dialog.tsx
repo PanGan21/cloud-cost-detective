@@ -14,7 +14,7 @@ export function Dialog({ title, onClose, children, actions }: DialogProps) {
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(panel, onClose);
-  useOutsidePress(panel, onClose);
+  useOutsidePress(panel, onClose, true, 'click');
   return (
     <div className={styles.backdrop}>
       <div ref={panel} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
