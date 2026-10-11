@@ -72,6 +72,7 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   if (period === undefined) return null;
 
   const download = async () => {
+    if (downloading) return;
     setDownloading(true);
     try {
       const name = await api.downloadRecords({ scope: target.scope, tag_values: target.tagValues, period });
@@ -92,7 +93,8 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
           <AppLink className="button" href={exploreHref(target, period)}>
             {t('records.openInExplore')}
           </AppLink>
-          <button type="button" className="button" onClick={() => void download()} disabled={downloading}>
+          {/* aria-disabled keeps focus on the button while it waits, so the drawer keeps its keys. */}
+          <button type="button" className="button" onClick={() => void download()} aria-disabled={downloading}>
             {t('records.downloadCsv')}
           </button>
         </div>
@@ -197,7 +199,14 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
         </div>
       )}
       {records.hasNextPage ? (
-        <button type="button" className="button" onClick={() => void records.fetchNextPage()} disabled={records.isFetchingNextPage}>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            if (!records.isFetchingNextPage) void records.fetchNextPage();
+          }}
+          aria-disabled={records.isFetchingNextPage}
+        >
           {t('records.showMore')}
         </button>
       ) : null}

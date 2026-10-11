@@ -42,4 +42,33 @@ describe('RecordsDrawer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(download).toHaveBeenCalledWith({ scope, tag_values: 'as_charged', period: SEPTEMBER });
   });
+
+  test('keeps focus on Download CSV while it waits, so Escape still closes the drawer', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({
+      records: [],
+      sources: [],
+      total_count: 0,
+      query_ref: { function: 'records', params: {} },
+    });
+    const download = vi.spyOn(api, 'downloadRecords').mockReturnValue(new Promise(() => undefined));
+    const target: RecordsTarget = {
+      amount: USD,
+      costKind: 'actual',
+      context: ['Total'],
+      scope: recordsScope([], 'actual', USD),
+      periods: [SEPTEMBER],
+      measure: 'effective',
+      tagValues: 'as_charged',
+      ref: null,
+    };
+    const { router } = renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
+    const button = await screen.findByRole('button', { name: 'Download CSV' });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    await userEvent.keyboard('{Escape}');
+    expect(router.state.location.search).toEqual({});
+  });
 });
