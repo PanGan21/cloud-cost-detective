@@ -15,6 +15,7 @@ import type {
   TrendSeries,
 } from '../../api/types.ts';
 import { TrendChart } from '../../charts/TrendChart.tsx';
+import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
@@ -60,7 +61,20 @@ export function ExploreScreen() {
       </div>
     );
   }
+  if (coverage.data.empty || (coverage.data.reference_date ?? coverage.data.data_end_date) === undefined) return <EmptyExplore />;
   return <ExploreView coverage={coverage.data} query={query} />;
+}
+
+function EmptyExplore() {
+  const t = useT();
+  return (
+    <div className="page">
+      <h1 className="sr-only">{t('explore.title')}</h1>
+      <p>
+        {t('explore.noData')} <AppLink href="/import">{t('explore.importFile')}</AppLink>
+      </p>
+    </div>
+  );
 }
 
 function groupKey(group: { currency: string; cost_kind: CostKind }): string {
@@ -152,7 +166,6 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
         <QuerySentence query={query} coverage={coverage} period={period} onChange={setQuery} />
         <SavedViews />
       </div>
-      {period === undefined ? <p>{t('explore.noData')}</p> : null}
       {slow ? <p className="small-note">{t('explore.slow')}</p> : null}
       {notes.map((note) => (
         <p key={note} className="small-note">

@@ -274,7 +274,8 @@ export const messages = {
   'explore.viewName': 'Name of the view',
   'explore.downloadRecords': 'Download records',
   'explore.downloaded': 'Downloaded {name}.',
-  'explore.noData': 'No cost data yet. Import a billing file to explore it.',
+  'explore.noData': 'No cost data yet.',
+  'explore.importFile': 'Import a billing file',
   'explore.slow': 'This view can be slow on large data.',
   'explore.partial':
     '{period} is not complete: {missing, plural, =0 {all days have data} one {# day has no data} other {# days have no data}}, and {provisional, plural, =0 {no day is provisional} one {# day is provisional} other {# days are provisional}}.',
