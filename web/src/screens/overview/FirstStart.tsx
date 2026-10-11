@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { useJob, useRefreshData } from '../../api/queries.ts';
-import { AppLink } from '../../components/AppLink.tsx';
 import { FileDrop, PathForm, StartStatus } from '../../components/ImportStart.tsx';
 import { jobText } from '../../components/jobText.ts';
 import { JobErrorNote, ProblemNote } from '../../components/ProblemNote.tsx';
@@ -37,40 +36,49 @@ export function FirstStart({ localPathImports }: { localPathImports: boolean }) 
 
   return (
     <div className={cx('page', styles.page)}>
-      <div className={styles.intro}>
-        <h1 className="screen-title">{t('start.title')}</h1>
-        <p>{t('start.local')}</p>
-      </div>
-      <div className="actions">
-        <button type="button" className="button button-primary" onClick={() => void trySample()} disabled={sampleJobId !== undefined}>
-          {t('start.trySample')}
-        </button>
-        <AppLink href="/import">{t('start.importFile')}</AppLink>
-      </div>
-      <p className="text-block">{t('start.sampleText')}</p>
-      {sampleError === null ? null : <ProblemNote error={sampleError} />}
-      {sampleJobId === undefined ? null : (
-        <SampleProgress
-          jobId={sampleJobId}
-          onRetry={() => {
-            setSampleJobId(undefined);
-          }}
-        />
-      )}
-      <FileDrop onFile={(file) => void start.upload(file)} />
-      {localPathImports ? <PathForm onPath={(path) => void start.fromPath(path)} /> : null}
-      <StartStatus state={start.state} />
-      <details className={styles.guides}>
-        <summary>{t('start.whichFile')}</summary>
-        <dl>
-          {GUIDES.map((guide) => (
-            <div key={guide.provider} className={styles.guide}>
-              <dt>{t(guide.provider)}</dt>
-              <dd>{t(guide.text)}</dd>
-            </div>
-          ))}
-        </dl>
-      </details>
+      <section className={styles.sample}>
+        <h1 className={styles.title}>{t('start.title')}</h1>
+        <p className={styles.local}>{t('start.local')}</p>
+        <p className={styles.sampleText}>{t('start.sampleText')}</p>
+        <div>
+          <button
+            type="button"
+            className={cx('button', 'button-primary', styles.sampleButton)}
+            onClick={() => void trySample()}
+            disabled={sampleJobId !== undefined}
+          >
+            {t('start.trySample')}
+          </button>
+        </div>
+        {sampleError === null ? null : <ProblemNote error={sampleError} />}
+        {sampleJobId === undefined ? null : (
+          <SampleProgress
+            jobId={sampleJobId}
+            onRetry={() => {
+              setSampleJobId(undefined);
+            }}
+          />
+        )}
+      </section>
+      <section className={styles.import} aria-labelledby="import-own">
+        <h2 id="import-own" className="section-heading">
+          {t('start.importFile')}
+        </h2>
+        <FileDrop onFile={(file) => void start.upload(file)} />
+        {localPathImports ? <PathForm onPath={(path) => void start.fromPath(path)} /> : null}
+        <StartStatus state={start.state} />
+        <details className={styles.guides}>
+          <summary>{t('start.whichFile')}</summary>
+          <dl>
+            {GUIDES.map((guide) => (
+              <div key={guide.provider} className={styles.guide}>
+                <dt>{t(guide.provider)}</dt>
+                <dd>{t(guide.text)}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      </section>
     </div>
   );
 }
