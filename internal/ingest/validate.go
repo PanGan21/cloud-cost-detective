@@ -217,37 +217,52 @@ func (s *problemSet) list() []storage.Problem {
 	return out
 }
 
+// fieldWords names each field with the word of the UI (section 13.5.2), not the column name of the generic format.
+var fieldWords = map[domain.BillingField]string{
+	domain.FieldChargePeriodStart: "Charge date", domain.FieldChargePeriodEnd: "Charge end",
+	domain.FieldBilledCost: "Cost", domain.FieldEffectiveCost: "Effective cost", domain.FieldListCost: "List cost",
+	domain.FieldBillingCurrency: "Currency", domain.FieldServiceName: "Service", domain.FieldServiceCategory: "Service category",
+	domain.FieldProviderName: "Cloud provider", domain.FieldBillingAccountID: "Account", domain.FieldSubAccountID: "Sub-account",
+	domain.FieldResourceID: "Resource ID", domain.FieldResourceName: "Resource name", domain.FieldRegionID: "Region",
+	domain.FieldSkuID: "SKU", domain.FieldSkuPriceID: "SKU price ID", domain.FieldPricingCategory: "Pricing category",
+	domain.FieldConsumedQuantity: "Usage quantity", domain.FieldConsumedUnit: "Usage unit",
+	domain.FieldChargeCategory: "Charge type", domain.FieldChargeFrequency: "Charge frequency",
+	domain.FieldBillingPeriodStart: "Invoice month", domain.FieldTags: "Tags", domain.FieldLineItemID: "Line ID",
+	domain.FieldCostKind: "Cost kind", domain.FieldSourceTimeZone: "Time zone",
+}
+
 // problemMessage says what happened, in plain words.
 func problemMessage(code domain.ProblemCode, f domain.BillingField, value string) string {
+	field := fieldWords[f]
 	switch code {
 	case domain.ProblemRequiredFieldEmpty:
-		return fmt.Sprintf("%s is empty. The row is skipped.", f)
+		return fmt.Sprintf("%s is empty. The row is skipped.", field)
 	case domain.ProblemAmountInvalid:
-		return fmt.Sprintf("%s is not a number. The row is skipped.", f)
+		return fmt.Sprintf("%s is not a number. The row is skipped.", field)
 	case domain.ProblemDateInvalid:
 		if f == domain.FieldChargePeriodEnd {
-			return "ChargePeriodEnd is not a valid date, or it is not after ChargePeriodStart. The row is skipped."
+			return "Charge end is not a valid date, or it is not after the charge date. The row is skipped."
 		}
-		return fmt.Sprintf("%s is not a valid date. The row is skipped.", f)
+		return fmt.Sprintf("%s is not a valid date. The row is skipped.", field)
 	case domain.ProblemCurrencyInvalid:
-		return "BillingCurrency is not an ISO 4217 currency code. The row is skipped."
+		return "Currency is not a known currency code, for example USD. The row is skipped."
 	case domain.ProblemValueInvalid:
 		if f == "" {
 			return "The row has more values than the header has columns. The row is skipped."
 		}
-		return fmt.Sprintf("%s has a value that is not allowed. The row is skipped.", f)
+		return fmt.Sprintf("%s has a value that the tool does not know. The row is skipped.", field)
 	case domain.ProblemOptionalFieldEmpty:
-		return fmt.Sprintf("%s is empty. These rows still count in all totals.", f)
+		return fmt.Sprintf("%s is empty. These rows still count in all totals.", field)
 	case domain.ProblemChargeCategoryInferred:
-		return "ChargeCategory is empty. The tool uses usage for positive amounts and adjustment for negative amounts."
+		return "Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
 	case domain.ProblemPurchaseNotSpread:
-		return "Purchases have no effective cost. Effective cost equals billed cost, and the purchases are not spread."
+		return "Purchases have no effective cost. The tool uses the billed cost and does not spread the purchases over the months they cover."
 	case domain.ProblemChargePeriodSpread:
 		return "Charges are longer than one day. Daily totals spread them over their days."
 	case domain.ProblemMultipleCurrencies:
 		return fmt.Sprintf("The file has more than one currency: %s. They stay separate.", value)
 	case domain.ProblemTagKeysMerged:
-		return "Two tag keys became one key after normalization. The last value is kept, and both originals are in the raw tags."
+		return "Two tag keys became the same key after the tool cleaned them, for example \"Env\" and \"env\". The tool keeps the last value."
 	}
 	return string(code)
 }

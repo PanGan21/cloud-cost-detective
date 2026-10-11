@@ -107,7 +107,7 @@ func TestImportGoldenTotals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(rejected), "BilledCost is not a number") || !strings.Contains(string(rejected), ",6,") {
+	if !strings.Contains(string(rejected), "Cost is not a number") || !strings.Contains(string(rejected), ",6,") {
 		t.Fatalf("rejected rows file: %s", rejected)
 	}
 }

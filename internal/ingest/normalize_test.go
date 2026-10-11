@@ -241,6 +241,36 @@ func TestTagsAreNormalized(t *testing.T) {
 	}
 }
 
+func TestEmptyTagsAreNoProblem(t *testing.T) {
+	rec, issues := normalizeRow(t, "UTC", map[string]string{"start": "2026-09-01", "cost": "1", "currency": "USD", "service": "S"})
+	if rec == nil {
+		t.Fatalf("rejected: %v", issues)
+	}
+	for _, is := range issues {
+		if is.field == domain.FieldTags {
+			t.Errorf("an untagged row has a problem: %v", is)
+		}
+	}
+}
+
+func TestProblemMessagesUseTheWordsOfTheUI(t *testing.T) {
+	fields := domain.BillingField("").Values()
+	for _, f := range fields {
+		if fieldWords[f] == "" {
+			t.Errorf("field %s has no word", f)
+		}
+		for _, code := range domain.ProblemCode("").Values() {
+			msg := problemMessage(code, f, "")
+			for _, name := range fields {
+				// "Tags" is both a column name and a plain word.
+				if name != domain.FieldTags && strings.Contains(msg, string(name)) {
+					t.Errorf("%s of %s: the message %q has the column name %s", code, f, msg, name)
+				}
+			}
+		}
+	}
+}
+
 func TestEqualRowsGetOccurrenceNumbers(t *testing.T) {
 	n, err := newNormalizer(testMapping("UTC"), testColumns)
 	if err != nil {

@@ -147,7 +147,8 @@ func (r *rowState) rejected() bool {
 
 // text returns a field value. An empty optional field is recorded in
 // missing_fields, and as a warning when the mapping has the field. The
-// charge category and the effective cost have their own warnings. The
+// charge category and the effective cost have their own warnings. Empty
+// tags are normal for untagged resources, so they are no warning. The
 // fields of the source partition are required.
 func (r *rowState) text(f domain.BillingField) string {
 	v := r.n.value(f, r.values)
@@ -160,7 +161,7 @@ func (r *rowState) text(f domain.BillingField) string {
 	}
 	r.rec.MissingFields = append(r.rec.MissingFields, f)
 	_, mapped := r.n.columns[f]
-	if mapped && f != domain.FieldChargeCategory && f != domain.FieldEffectiveCost {
+	if mapped && f != domain.FieldChargeCategory && f != domain.FieldEffectiveCost && f != domain.FieldTags {
 		r.add(domain.ProblemOptionalFieldEmpty, f, "")
 	}
 	return ""
