@@ -2,7 +2,7 @@ import type { CompareValues, CostKind, DimensionKey, Money, Period, PriceVolumeS
 import { Sparkline } from '../../charts/Sparkline.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
-import { absDecimal, compareDecimals, decimalSign } from '../../format/decimal.ts';
+import { decimalSign } from '../../format/decimal.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { dimensionHeading, keyLabel } from '../../i18n/labels.ts';
 import { useT } from '../../i18n/t.ts';
@@ -11,9 +11,7 @@ import { recordsScope, type RecordsTarget } from '../../state/records.ts';
 import { href } from '../../state/url.ts';
 import styles from './Explore.module.css';
 import { cx } from '../../components/cx.ts';
-
-// Changes larger than this ratio get an arrow next to the amount.
-const ARROW_LIMIT = '0.1';
+import { changeArrow } from './changeArrow.ts';
 
 export interface ExploreRow {
   key: DimensionKey;
@@ -100,13 +98,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
           {rows.map((row) => {
             const label = keyLabel(query.by, row.key, t);
             const drilled = drillDown(query, row.key);
-            const relative = row.values?.relative_change;
-            const arrow =
-              relative !== undefined && compareDecimals(absDecimal(relative), ARROW_LIMIT) > 0
-                ? decimalSign(relative) > 0
-                  ? '▲'
-                  : '▼'
-                : '';
+            const arrow = row.values === undefined ? undefined : changeArrow(row.values);
             const splitAmount = (money: Money | undefined) =>
               row.split?.available === true && money !== undefined ? <Amount money={money} kind={costKind} signed mono /> : '–';
             return (
@@ -129,20 +121,21 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                       <Amount money={row.values.a} kind={costKind} mono records={target(row, row.values.a, [comparison], comparisonLabel)} />
                     </td>
                     <td className="number" data-label={t('explore.table.change')}>
-                      <Amount
-                        money={row.values.change}
-                        kind={costKind}
-                        signed
-                        tone
-                        mono
-                        records={target(row, row.values.change, [period, comparison], changeLabel)}
-                      />
-                      {arrow === '' ? null : (
-                        <span className={decimalSign(row.values.change.amount) > 0 ? 'up' : 'down'} aria-hidden="true">
-                          {' '}
-                          {arrow}
-                        </span>
-                      )}
+                      <span className={styles.change}>
+                        <Amount
+                          money={row.values.change}
+                          kind={costKind}
+                          signed
+                          tone
+                          mono
+                          records={target(row, row.values.change, [period, comparison], changeLabel)}
+                        />
+                        {arrow === undefined ? null : (
+                          <span className={decimalSign(row.values.change.amount) > 0 ? 'up' : 'down'} aria-hidden="true">
+                            {arrow}
+                          </span>
+                        )}
+                      </span>
                     </td>
                   </>
                 )}

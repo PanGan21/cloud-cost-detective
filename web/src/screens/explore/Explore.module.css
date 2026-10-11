@@ -207,6 +207,14 @@
   font-style: italic;
 }
 
+/* The arrow stays next to its amount, also in stacked rows on small screens. */
+.change {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
