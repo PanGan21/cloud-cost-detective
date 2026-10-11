@@ -105,10 +105,19 @@ function ChooseFile() {
   );
 }
 
+// The same file is imported, or waits in an unfinished import. The text names the step where it waits.
+const WAITING_TEXT: Partial<Record<ImportDetail['state'], MessageId>> = {
+  received: 'flow.waitingMatch',
+  mapped: 'flow.waitingMatch',
+  validated: 'flow.waitingReview',
+  committing: 'flow.waitingCommit',
+};
+
 function DuplicateStop({ importId }: { importId: string }) {
   const t = useT();
   const format = useFormat();
   const earlier = useImport(importId);
+  const waiting = earlier.data === undefined ? undefined : WAITING_TEXT[earlier.data.state];
   return (
     <>
       <StepHeader current={1} />
@@ -116,13 +125,21 @@ function DuplicateStop({ importId }: { importId: string }) {
         <QueryStatus query={earlier} />
         {earlier.data === undefined ? null : (
           <p className={styles.ready}>
-            {t('flow.duplicate', { date: format.instantDate(earlier.data.created_at), rows: earlier.data.record_count })}
+            {waiting === undefined
+              ? t('flow.duplicate', { date: format.instantDate(earlier.data.created_at), rows: earlier.data.record_count })
+              : t(waiting, { date: format.instantDate(earlier.data.created_at) })}
           </p>
         )}
         <div className="actions">
-          <AppLink href={`/data/imports/${encodeURIComponent(importId)}`} className="button button-primary">
-            {t('flow.openImport')}
-          </AppLink>
+          {waiting === undefined ? (
+            <AppLink href={`/data/imports/${encodeURIComponent(importId)}`} className="button button-primary">
+              {t('flow.openImport')}
+            </AppLink>
+          ) : (
+            <AppLink href={href('/import', { id: importId })} className="button button-primary">
+              {t('importDetail.continue')}
+            </AppLink>
+          )}
           <AppLink href="/import" className="button">
             {t('flow.chooseAnother')}
           </AppLink>

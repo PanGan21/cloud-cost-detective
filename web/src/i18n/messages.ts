@@ -394,6 +394,9 @@ export const messages = {
     'The tool accepts CSV, compressed CSV (.csv.gz), and Parquet files. A folder becomes one import.',
   'flow.duplicate':
     'This file is already imported ({date}, {rows, plural, one {# row} other {# rows}}). Nothing new to add.',
+  'flow.waitingMatch': 'You started to import this file on {date}. It is waiting for its column match.',
+  'flow.waitingReview': 'You started to import this file on {date}. Its rows are checked and wait for your review.',
+  'flow.waitingCommit': 'This file is importing now. It started on {date}.',
   'flow.openImport': 'Open that import',
   'flow.chooseAnother': 'Choose another file',
   'flow.stateCancelled': 'This import was cancelled. Nothing was written.',
