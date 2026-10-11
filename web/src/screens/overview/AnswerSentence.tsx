@@ -50,7 +50,9 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
   const direction = decimalSign(total.change.amount);
   const relative = total.relative_change;
   const aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
-  const unequalDays = periodA.day_count !== periodB.day_count;
+  // The API divides by calendar days, so a period with days that have no data yet would give a false daily change.
+  const complete = periodA.days_with_data === periodA.day_count && periodB.days_with_data === periodB.day_count;
+  const showDaily = complete && periodA.day_count !== periodB.day_count;
 
   const amount = <Amount money={total.b} kind={group.cost_kind} records={records.total} />;
   const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
@@ -63,7 +65,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     comparison = <Msg id="answer.same" values={{ previous: names.previous }} />;
   } else {
     const percent = format.percent(relative, true);
-    const id = comparisonId(direction, unequalDays ? decimalSign(total.daily_average_change.amount) : undefined);
+    const id = comparisonId(direction, showDaily ? decimalSign(total.daily_average_change.amount) : undefined);
     comparison = <Msg id={id} values={{ change, previous: names.previous, percent, daily }} />;
   }
 

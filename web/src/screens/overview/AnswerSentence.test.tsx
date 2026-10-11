@@ -140,6 +140,21 @@ describe('AnswerSentence', () => {
     );
   });
 
+  test('leaves out the daily change when the current month is not complete', async () => {
+    const text = await sentence({
+      periodB: status('2026-10-01', '2026-10-31', 31, 10),
+      names: { current: 'October', previous: 'September' },
+      group: group(values('4245.6', '1383.07', '-2862.53', '-0.6742', '-96.91')),
+    });
+    expect(text).toContain('That is 2,862.53 USD less than September (−67.4 %).');
+    expect(text).not.toContain('each day');
+  });
+
+  test('leaves out the daily change when the earlier period is not complete', async () => {
+    const text = await sentence({ periodA: status('2026-08-01', '2026-08-31', 31, 20), group: group(values('3776.3', '4812.4', '1036.1', '0.2743', '38.6')) });
+    expect(text).not.toContain('each day');
+  });
+
   test('says when the earlier period had no cost', async () => {
     const text = await sentence({ group: group(values('0', '190', '190', undefined)) });
     expect(text).toBe('You spent 190.00 USD in September. There was no cost in August.');
