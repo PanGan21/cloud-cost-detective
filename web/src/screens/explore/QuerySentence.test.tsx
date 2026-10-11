@@ -1,13 +1,16 @@
 import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test } from 'vitest';
-import type { Coverage } from '../../api/types.ts';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { BreakdownResponse, Coverage, Period } from '../../api/types.ts';
 import { exploreSearch, parseExploreQuery } from '../../state/exploreQuery.ts';
 import { href, parseSearch, useGo, useRawSearch } from '../../state/url.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { QuerySentence } from './QuerySentence.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const COVERAGE: Coverage = {
   empty: false,
@@ -27,14 +30,14 @@ const COVERAGE: Coverage = {
 };
 
 // Explore keeps the whole question in the URL: the sentence reads it and writes it back.
-function ExploreUrl() {
+function ExploreUrl({ period }: { period?: Period }) {
   const query = parseExploreQuery(useRawSearch());
   const go = useGo();
   return (
     <QuerySentence
       query={query}
       coverage={COVERAGE}
-      period={undefined}
+      period={period}
       onChange={(next) => {
         go(href('/explore', exploreSearch(next)));
       }}
@@ -92,4 +95,43 @@ test('moves focus to the next chip, then to "+ add filter", when the user remove
 
   await userEvent.click(screen.getByRole('button', { name: 'Remove the filter Region is eu-west-1' }));
   expect(document.activeElement).toBe(screen.getByText('+ add filter'));
+});
+
+test('reads the cost kind and tag value filters as chips that the user can remove', async () => {
+  const { router } = renderWithApp(<ExploreUrl />, { path: '/explore?kind=actual&kind=allocated&tags=latest' });
+  const search = () => parseExploreQuery(parseSearch(router.state.location.searchStr));
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove the filter Cost kind is actual or allocated' }));
+  expect(search().costKinds).toEqual([]);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove the filter Tags as latest' }));
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the filter Tags as latest' }));
+  expect(search().tagValues).toBe('as_charged');
+  expect(screen.queryByText('Tags as latest')).toBeNull();
+});
+
+test('closes the filter menu after the user adds a filter', async () => {
+  const values: BreakdownResponse = {
+    query_ref: { function: 'breakdown', params: {} },
+    measure: 'effective',
+    dimension: 'service',
+    period: { period: { from: '2026-09-01', to: '2026-09-30' }, day_count: 30, days_with_data: 30, provisional_days: 0, partial: false },
+    reads_records: false,
+    groups: [
+      { currency: 'USD', cost_kind: 'actual', total: { amount: '10', currency: 'USD' }, rows: [{ key: { kind: 'value', value: 'Compute' }, amount: { amount: '10', currency: 'USD' }, share: '1' }] },
+    ],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(JSON.stringify(values), { status: 200, headers: { 'Content-Type': 'application/json' } }))),
+  );
+  const { router } = renderWithApp(<ExploreUrl period={{ from: '2026-09-01', to: '2026-09-30' }} />, { path: '/explore' });
+  const summary = await screen.findByText('+ add filter');
+  await userEvent.click(summary);
+  await userEvent.selectOptions(await screen.findByLabelText('Value'), await screen.findByRole('option', { name: 'Compute' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+
+  expect(parseExploreQuery(parseSearch(router.state.location.searchStr)).filters).toEqual([{ dimension: 'service', values: ['Compute'], missing: false }]);
+  expect((summary.closest('details') as HTMLDetailsElement).open).toBe(false);
+  expect(document.activeElement).toBe(summary);
 });

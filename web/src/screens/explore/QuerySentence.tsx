@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
-import type { Coverage, Grain, Period } from '../../api/types.ts';
+import type { CostKind, Coverage, Grain, Period } from '../../api/types.ts';
 import { monthsBetween } from '../../format/dates.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
-import { COST_KIND_LABELS, dimensionHeading, dimensionName, keyLabel } from '../../i18n/labels.ts';
+import { dimensionHeading, dimensionName, keyLabel } from '../../i18n/labels.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, MAIN_DIMENSIONS, tagDimension } from '../../state/dimensions.ts';
@@ -30,6 +30,12 @@ const COMPARISON_LABELS: Record<(typeof COMPARISONS)[number], MessageId> = {
   none: 'explore.compare.none',
   previous: 'explore.compare.previous',
   'last-year': 'explore.compare.lastYear',
+};
+
+const COST_KIND_WORDS: Record<CostKind, MessageId> = {
+  actual: 'explore.costKind.actual',
+  estimated: 'explore.costKind.estimated',
+  allocated: 'explore.costKind.allocated',
 };
 
 const GRAIN_LABELS: Record<Grain, MessageId> = { day: 'explore.grain.day', week: 'explore.grain.week', month: 'explore.grain.month' };
@@ -186,10 +192,21 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
           />
         ))}
         {query.costKinds.length === 0 ? null : (
-          <span className={styles.chip}>
-            {t('explore.costKindChip', { kinds: query.costKinds.map((kind) => t(COST_KIND_LABELS[kind])).join(', ') })}
-          </span>
+          <Chip
+            text={t('explore.costKindChip', { kinds: query.costKinds.map((kind) => t(COST_KIND_WORDS[kind])).join(t('explore.or')) })}
+            onRemove={(button) => {
+              removeChip(button, { costKinds: [] });
+            }}
+          />
         )}
+        {query.tagValues === 'latest' ? (
+          <Chip
+            text={t('explore.tagValuesChip')}
+            onRemove={(button) => {
+              removeChip(button, { tagValues: 'as_charged' });
+            }}
+          />
+        ) : null}
         <AddFilter query={query} coverage={coverage} period={period} onChange={onChange} />
       </div>
       {customFor === null ? null : (
@@ -224,7 +241,11 @@ function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: (butt
     ...filter.values.map((value) => keyLabel(filter.dimension, { kind: 'value', value }, t)),
     ...(filter.missing ? [keyLabel(filter.dimension, { kind: 'missing' }, t)] : []),
   ].join(t('explore.or'));
-  const text = t('explore.filterChip', { dimension: dimensionHeading(filter.dimension, t), values });
+  return <Chip text={t('explore.filterChip', { dimension: dimensionHeading(filter.dimension, t), values })} onRemove={onRemove} />;
+}
+
+function Chip({ text, onRemove }: { text: string; onRemove: (button: HTMLElement) => void }) {
+  const t = useT();
   return (
     <span className={styles.chip}>
       {text}

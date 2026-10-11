@@ -8,6 +8,7 @@ import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, sameKey, tagDimension } from '../../state/dimensions.ts';
 import { COST_KINDS, filterForKey, toScope, withFilter, type ExploreQuery } from '../../state/exploreQuery.ts';
 import { Menu } from './Menu.tsx';
+import { useMenu } from './menuContext.ts';
 import styles from './Explore.module.css';
 
 const VALUE_LIMIT = 100;
@@ -71,6 +72,7 @@ function FilterForm({ query, coverage, period, onChange }: AddFilterProps) {
   const valueId = useId();
   const [dimension, setDimension] = useState<string>('service');
   const [choice, setChoice] = useState('');
+  const menu = useMenu();
   const request: BreakdownRequest | undefined =
     period === undefined
       ? undefined
@@ -97,6 +99,7 @@ function FilterForm({ query, coverage, period, onChange }: AddFilterProps) {
     if (filter === undefined) return;
     onChange({ ...query, filters: withFilter(query.filters, filter) });
     setChoice('');
+    menu.close();
   };
 
   return (
