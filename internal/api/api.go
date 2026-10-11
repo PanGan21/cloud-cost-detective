@@ -1,0 +1,156 @@
+// Package api is the local HTTP server: the JSON API under /api/v1, its
+// OpenAPI document, and the embedded web UI.
+package api
+
+import (
+	"io/fs"
+	"net/http"
+	"reflect"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
+	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// Prefix is the path of API version 1. A breaking change needs a new prefix.
+const Prefix = "/api/v1"
+
+const (
+	title   = "Cloud Cost Detective API"
+	version = "1.0.0"
+)
+
+func init() {
+	// huma reports its own errors, for example a body that is not valid, with this function.
+	huma.NewError = newHumaError
+	// Lists are never null in this API: handlers send an empty list, not a nil slice.
+	huma.DefaultArrayNullable = false
+}
+
+// Deps are the core components that the API calls.
+type Deps struct {
+	Store     *storage.Store
+	Ingest    *ingest.Ingester
+	Analytics *analytics.Engine
+	Jobs      *jobs.Queue
+	// Workspace is the name of the open workspace.
+	Workspace string
+	Version   string
+	// LocalPathImports is false when the server binds to an address other than 127.0.0.1.
+	LocalPathImports bool
+}
+
+// server holds the handlers of the API operations.
+type server struct {
+	Deps
+}
+
+// NewHandler returns the server handler: the API under Prefix and the web UI
+// from ui for all other paths, behind the access checks of section 10.1.
+func NewHandler(ui fs.FS, deps Deps, access Access) http.Handler {
+	mux := http.NewServeMux()
+	newAPI(mux, &server{Deps: deps})
+	mux.Handle(Prefix+"/", http.HandlerFunc(apiNotFound))
+	mux.Handle("/", uiHandler(ui))
+	return secure(mux, access)
+}
+
+// OpenAPI returns the OpenAPI 3.1 document of the API.
+func OpenAPI() *huma.OpenAPI {
+	return newAPI(http.NewServeMux(), nil).OpenAPI()
+}
+
+// newAPI registers the operations. With a nil server, the handlers exist
+// only for the OpenAPI document and must not run.
+func newAPI(mux *http.ServeMux, s *server) huma.API {
+	api := humago.New(mux, config())
+	registerSchemas(api.OpenAPI().Components.Schemas)
+	registerWorkspace(api, s)
+	registerJobs(api, s)
+	registerImports(api, s)
+	registerMappings(api, s)
+	registerQuery(api, s)
+	registerViews(api, s)
+	registerSettings(api, s)
+	addDefaultProblem(api)
+	return api
+}
+
+func config() huma.Config {
+	c := huma.DefaultConfig(title, version)
+	// No "$schema" links in responses, no docs page that loads scripts from the internet, no schema endpoint.
+	c.CreateHooks = nil
+	c.DocsPath = ""
+	c.SchemasPath = ""
+	c.OpenAPIPath = Prefix + "/openapi"
+	c.Info.Description = "The local API of Cloud Cost Detective. Money is always an object with a decimal string and a currency code. Errors use Problem Details (RFC 9457) with the extra field \"fix\"."
+	c.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer", Description: "The access token from server.json."},
+		"cookie": {Type: "apiKey", In: "cookie", Name: "ccd_token", Description: "The access token that the UI receives at start."},
+	}
+	c.Security = []map[string][]string{{"bearer": {}}, {"cookie": {}}}
+	return c
+}
+
+// operation describes one API operation. Each operation documents the errors
+// in errs and a default Problem response for all other errors.
+func operation(method, path, id, tag, summary, description string, errs []int) huma.Operation {
+	return huma.Operation{
+		OperationID: id,
+		Method:      method,
+		Path:        Prefix + path,
+		Summary:     summary,
+		Description: description,
+		Tags:        []string{tag},
+		Errors:      errs,
+	}
+}
+
+// accepted marks an operation that starts a job and answers 202 Accepted.
+func accepted(op huma.Operation) huma.Operation {
+	op.DefaultStatus = http.StatusAccepted
+	return op
+}
+
+// created marks an operation that makes a new item and answers 201 Created.
+func created(op huma.Operation) huma.Operation {
+	op.DefaultStatus = http.StatusCreated
+	return op
+}
+
+// download documents a streamed file response of one media type.
+func download(op huma.Operation, mediaType string) huma.Operation {
+	op.Responses = map[string]*huma.Response{
+		"200": {
+			Description: "The file. The Content-Disposition header gives its name.",
+			Headers: map[string]*huma.Header{
+				"Content-Disposition": {Schema: &huma.Schema{Type: huma.TypeString}},
+			},
+			Content: map[string]*huma.MediaType{
+				mediaType: {Schema: &huma.Schema{Type: huma.TypeString}},
+			},
+		},
+	}
+	return op
+}
+
+// addDefaultProblem documents a Problem response for the errors that an
+// operation does not list, for example 401 or 500.
+func addDefaultProblem(api huma.API) {
+	ref := api.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[Problem](), true, "Problem")
+	for _, item := range api.OpenAPI().Paths {
+		for _, op := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete} {
+			if op == nil {
+				continue
+			}
+			op.Responses["default"] = &huma.Response{
+				Description: "Error",
+				Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: ref}},
+			}
+		}
+	}
+}

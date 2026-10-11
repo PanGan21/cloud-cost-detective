@@ -1,0 +1,585 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
+	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/sample"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// ImportSummary is one import in a list.
+type ImportSummary struct {
+	ID                string                `json:"id"`
+	SourceName        string                `json:"source_name" doc:"The file or folder name."`
+	InputMethod       domain.InputMethod    `json:"input_method"`
+	State             domain.ImportState    `json:"state"`
+	CreatedAt         time.Time             `json:"created_at"`
+	Fingerprint       string                `json:"fingerprint" doc:"The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal."`
+	MappingProfileID  string                `json:"mapping_profile_id,omitempty" doc:"The saved mapping profile that the import uses, if any."`
+	SourceTimeZone    string                `json:"source_time_zone,omitempty" doc:"Set when the import has a mapping."`
+	ChargePeriod      *domain.Period        `json:"charge_period,omitempty" doc:"The first and the last charge date of the rows. Set after validation."`
+	Currencies        []domain.Currency     `json:"currencies" doc:"The currencies of the rows. Empty before validation."`
+	RowsNew           int64                 `json:"rows_new" minimum:"0"`
+	RowsDuplicate     int64                 `json:"rows_duplicate" minimum:"0"`
+	RowsConflict      int64                 `json:"rows_conflict" minimum:"0"`
+	RowsRejected      int64                 `json:"rows_rejected" minimum:"0"`
+	ConflictChoice    domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts."`
+	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import."`
+	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
+}
+
+// ImportDetail is one import with everything that the import flow and the import detail show.
+type ImportDetail struct {
+	ImportSummary
+	Files       []SourceFile       `json:"files" doc:"The source files. A folder import has more than one."`
+	Columns     []SourceColumn     `json:"columns" doc:"The columns of the source, in file order."`
+	PreviewRows [][]string         `json:"preview_rows" doc:"Up to 20 source rows. Each row has one value for each column, in the order of columns."`
+	Mapping     *domain.Mapping    `json:"mapping,omitempty" doc:"The accepted mapping, or in the received state the proposed mapping."`
+	Validation  *ValidationSummary `json:"validation,omitempty" doc:"Set after validation."`
+	Partitions  []SourcePartition  `json:"partitions" doc:"The source partitions of the rows. Set after validation."`
+	Totals      []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
+	Events      []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
+}
+
+// SourceFile is one file of an import.
+type SourceFile struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"size_bytes" minimum:"0"`
+	SHA256    string `json:"sha256"`
+	Archived  bool   `json:"archived" doc:"True while the import archive has a copy of the file."`
+}
+
+// SourceColumn is one column of the source with sample values.
+type SourceColumn struct {
+	Name    string   `json:"name"`
+	Samples []string `json:"samples" doc:"Up to 3 values from the first rows."`
+}
+
+// ValidationSummary is the result of validation (section 5.1.6). The user sees it before the commit.
+type ValidationSummary struct {
+	RowsReady  int64               `json:"rows_ready" minimum:"0" doc:"The new rows that the commit adds. It does not count conflict rows, which a replace choice also writes."`
+	Problems   []ValidationProblem `json:"problems" doc:"Errors first, then warnings, then information."`
+	Currencies []domain.Currency   `json:"currencies"`
+}
+
+// ValidationProblem is one kind of problem and the rows that have it.
+type ValidationProblem struct {
+	Code     domain.ProblemCode  `json:"code"`
+	Level    domain.ProblemLevel `json:"level" doc:"error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept."`
+	Field    domain.BillingField `json:"field,omitempty" doc:"The field with the problem, if the problem is about one field."`
+	Message  string              `json:"message" doc:"What happened, in plain words."`
+	RowCount int64               `json:"row_count" minimum:"1"`
+	Examples []ProblemExample    `json:"examples" doc:"Up to 20 rows with the problem."`
+}
+
+// ProblemExample is one source row with a problem.
+type ProblemExample struct {
+	SourceRow int64  `json:"source_row"`
+	Value     string `json:"value,omitempty" doc:"The value with the problem, as it is in the source."`
+}
+
+// SourcePartition is the rows of one cloud provider, billing account, and billing period.
+type SourcePartition struct {
+	Provider           string      `json:"provider"`
+	BillingAccountID   string      `json:"billing_account_id"`
+	BillingPeriodStart domain.Date `json:"billing_period_start" doc:"The first day of the invoice month."`
+	RowsNew            int64       `json:"rows_new" minimum:"0"`
+	RowsDuplicate      int64       `json:"rows_duplicate" minimum:"0"`
+	RowsConflict       int64       `json:"rows_conflict" minimum:"0" doc:"Rows with the same row key as an active record but a different amount."`
+	ActiveRecords      int64       `json:"active_records" minimum:"0" doc:"Active records of other imports in this partition. A replace choice supersedes them."`
+	Replaced           bool        `json:"replaced" doc:"True when the commit replaced this partition."`
+}
+
+// CostTotal is a total of one currency and one cost kind.
+type CostTotal struct {
+	CostGroup
+	Amount domain.Money `json:"amount"`
+}
+
+// ImportEvent is one state change of an import.
+type ImportEvent struct {
+	At        time.Time          `json:"at"`
+	FromState domain.ImportState `json:"from_state,omitempty" doc:"Absent for the first event."`
+	ToState   domain.ImportState `json:"to_state"`
+	Note      string             `json:"note,omitempty"`
+}
+
+// ImportList is the list of imports, newest first.
+type ImportList struct {
+	Imports []ImportSummary `json:"imports"`
+}
+
+// ReceiveOutcome tells if the server made a new import.
+type ReceiveOutcome string
+
+const (
+	ReceiveNew       ReceiveOutcome = "received"
+	ReceiveDuplicate ReceiveOutcome = "already_imported"
+)
+
+func (ReceiveOutcome) Values() []ReceiveOutcome {
+	return []ReceiveOutcome{ReceiveNew, ReceiveDuplicate}
+}
+
+// ReceiveResult is the answer to a new source file.
+type ReceiveResult struct {
+	Outcome ReceiveOutcome `json:"outcome" doc:"received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so nothing new was made."`
+	Import  ImportDetail   `json:"import" doc:"The new import, with the proposed mapping and preview rows. For already_imported: the earlier import."`
+}
+
+// ImportFromPathRequest names a local file or folder.
+type ImportFromPathRequest struct {
+	Path string `json:"path" minLength:"1" doc:"An absolute path to a file or a folder on the computer that runs the server. A folder becomes one import."`
+}
+
+// SetMappingRequest accepts a mapping for an import.
+type SetMappingRequest struct {
+	Mapping          domain.Mapping `json:"mapping"`
+	MappingProfileID string         `json:"mapping_profile_id,omitempty" doc:"The saved profile that the mapping came from, if the user selected one."`
+	SaveAsProfile    string         `json:"save_as_profile,omitempty" maxLength:"100" doc:"Save the mapping as a new profile with this name."`
+}
+
+// CommitRequest commits a validated import.
+type CommitRequest struct {
+	ConflictChoice domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"What to do with rows that conflict with active records. Required when the validation found conflicts."`
+}
+
+type importPath struct {
+	ID string `path:"id" doc:"The import ID."`
+}
+
+// uploadImportInput keeps the request body as a stream. The handler must read
+// the multipart parts one at a time and write the file to the archive in
+// chunks, so that it never holds the full file in memory (section 5.1.1).
+type uploadImportInput struct {
+	body        io.Reader
+	contentType string
+}
+
+func (in *uploadImportInput) Resolve(ctx huma.Context) []error {
+	in.body = ctx.BodyReader()
+	in.contentType = ctx.Header("Content-Type")
+	return nil
+}
+
+type importFromPathInput struct{ Body ImportFromPathRequest }
+type setMappingInput struct {
+	ID   string `path:"id" doc:"The import ID."`
+	Body SetMappingRequest
+}
+type commitInput struct {
+	ID   string `path:"id" doc:"The import ID."`
+	Body CommitRequest
+}
+type receiveOutput struct{ Body ReceiveResult }
+type importListOutput struct{ Body ImportList }
+type importOutput struct{ Body ImportDetail }
+
+func registerImports(api huma.API, s *server) {
+	notFound := []int{http.StatusNotFound}
+	stateErrs := []int{http.StatusNotFound, http.StatusConflict}
+
+	huma.Register(api, operation(http.MethodPost, "/imports", "upload-import", "Imports",
+		"Upload a file",
+		"Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
+		[]int{http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity}),
+		s.uploadImport)
+	// Only the document gets the body schema. With a body schema in the
+	// operation, huma would read and parse the whole upload itself.
+	api.OpenAPI().Paths[Prefix+"/imports"].Post.RequestBody = uploadBody()
+	huma.Register(api, operation(http.MethodPost, "/imports/from-path", "import-from-path", "Imports",
+		"Import a local file or folder",
+		"Reads a file or a folder on this computer, finds its format, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
+		[]int{http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity}),
+		s.importFromPath)
+	huma.Register(api, accepted(operation(http.MethodPost, "/imports/sample", "import-sample", "Imports",
+		"Import the sample data",
+		"Starts a job that imports the synthetic sample data set.", []int{http.StatusConflict})),
+		s.importSample)
+	huma.Register(api, operation(http.MethodGet, "/imports", "list-imports", "Imports",
+		"List imports",
+		"All imports, newest first.", nil),
+		s.listImports)
+	huma.Register(api, operation(http.MethodGet, "/imports/{id}", "get-import", "Imports",
+		"Get an import",
+		"One import with its files, columns, preview rows, mapping, validation summary, partitions, totals, and state changes.", notFound),
+		s.getImport)
+	huma.Register(api, operation(http.MethodPost, "/imports/{id}/mapping", "set-import-mapping", "Imports",
+		"Accept a mapping",
+		"Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state.",
+		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
+		s.setImportMapping)
+	huma.Register(api, accepted(operation(http.MethodPost, "/imports/{id}/validate", "validate-import", "Imports",
+		"Validate an import",
+		"Starts a job that validates and normalizes the rows and compares them with the active records. After the job, GET /imports/{id} has the validation summary and the partitions with conflicts.", stateErrs)),
+		s.validateImport)
+	huma.Register(api, accepted(operation(http.MethodPost, "/imports/{id}/commit", "commit-import", "Imports",
+		"Commit an import",
+		"Starts a job that writes the valid rows and updates the daily rollup in one transaction. A conflict choice is required when the validation found conflicts. The choice cancel cancels the import.",
+		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity})),
+		s.commitImport)
+	huma.Register(api, operation(http.MethodPost, "/imports/{id}/cancel", "cancel-import", "Imports",
+		"Cancel an import",
+		"Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written.", stateErrs),
+		s.cancelImport)
+	huma.Register(api, accepted(operation(http.MethodDelete, "/imports/{id}", "delete-import", "Imports",
+		"Delete an import",
+		"Starts a job that deletes the records of a committed import, makes the records that it replaced active again, and rebuilds the daily rollup, in one transaction.", stateErrs)),
+		s.deleteImport)
+	huma.Register(api, download(operation(http.MethodGet, "/imports/{id}/rejected.csv", "download-rejected-rows", "Imports",
+		"Download rejected rows",
+		"The rejected rows of an import with the reason for each row, as a CSV file.", notFound), "text/csv"),
+		s.downloadRejectedRows)
+}
+
+func uploadBody() *huma.RequestBody {
+	return &huma.RequestBody{
+		Required: true,
+		Content: map[string]*huma.MediaType{
+			"multipart/form-data": {
+				Schema: &huma.Schema{
+					Type: huma.TypeObject,
+					Properties: map[string]*huma.Schema{
+						"file": {Type: huma.TypeString, Format: "binary", Description: "The source file. Its name must end with .csv, .csv.gz, or .parquet."},
+					},
+					Required: []string{"file"},
+				},
+			},
+		},
+	}
+}
+
+func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSummary, error) {
+	active, superseded, err := s.Store.ImportRecordCounts(ctx, imp.ID)
+	if err != nil {
+		return ImportSummary{}, err
+	}
+	out := ImportSummary{
+		ID: imp.ID, SourceName: imp.SourceName, InputMethod: imp.InputMethod, State: imp.State, CreatedAt: imp.CreatedAt,
+		Fingerprint: imp.Fingerprint, MappingProfileID: imp.MappingProfileID, ChargePeriod: imp.ChargePeriod,
+		Currencies: imp.Currencies, RowsNew: imp.RowsNew, RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict,
+		RowsRejected: imp.RowsRejected, ConflictChoice: imp.ConflictChoice, RecordCount: active, SupersededRecords: superseded,
+	}
+	if imp.State != domain.ImportReceived {
+		out.SourceTimeZone = imp.SourceTimeZone
+	}
+	return out, nil
+}
+
+func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail, error) {
+	summary, err := s.summaryOf(ctx, imp)
+	if err != nil {
+		return ImportDetail{}, err
+	}
+	totals, err := s.Store.ImportTotals(ctx, imp.ID)
+	if err != nil {
+		return ImportDetail{}, err
+	}
+	events, err := s.Store.ImportEvents(ctx, imp.ID)
+	if err != nil {
+		return ImportDetail{}, err
+	}
+	out := ImportDetail{
+		ImportSummary: summary, Mapping: imp.Mapping, PreviewRows: imp.PreviewRows,
+		Files: make([]SourceFile, len(imp.Files)), Columns: make([]SourceColumn, len(imp.Columns)),
+		Partitions: make([]SourcePartition, len(imp.Partitions)), Totals: make([]CostTotal, len(totals)),
+		Events: make([]ImportEvent, len(events)),
+	}
+	dir := s.Store.ImportArchiveDir(imp.ID)
+	for i, f := range imp.Files {
+		_, statErr := os.Stat(filepath.Join(dir, f.Stored))
+		out.Files[i] = SourceFile{Name: f.Name, SizeBytes: f.SizeBytes, SHA256: f.SHA256, Archived: statErr == nil}
+	}
+	for i, c := range imp.Columns {
+		out.Columns[i] = SourceColumn(c)
+	}
+	for i, p := range imp.Partitions {
+		out.Partitions[i] = SourcePartition{
+			Provider: p.Provider, BillingAccountID: p.BillingAccountID, BillingPeriodStart: p.BillingPeriodStart,
+			RowsNew: p.RowsNew, RowsDuplicate: p.RowsDuplicate, RowsConflict: p.RowsConflict,
+			ActiveRecords: p.ActiveRecords, Replaced: p.Replaced,
+		}
+	}
+	for i, t := range totals {
+		out.Totals[i] = CostTotal{CostGroup: CostGroup{Currency: t.Currency, CostKind: t.CostKind}, Amount: domain.Money{Amount: t.Amount, Currency: t.Currency}}
+	}
+	for i, e := range events {
+		out.Events[i] = ImportEvent{At: e.At, FromState: e.FromState, ToState: e.ToState, Note: e.Note}
+	}
+	if imp.Validation != nil {
+		out.Validation = validationOf(*imp.Validation)
+	}
+	return out, nil
+}
+
+func validationOf(v storage.Validation) *ValidationSummary {
+	out := &ValidationSummary{RowsReady: v.RowsReady, Currencies: v.Currencies, Problems: make([]ValidationProblem, len(v.Problems))}
+	for i, p := range v.Problems {
+		vp := ValidationProblem{Code: p.Code, Level: p.Level, Field: p.Field, Message: p.Message, RowCount: p.RowCount,
+			Examples: make([]ProblemExample, len(p.Examples))}
+		for j, e := range p.Examples {
+			vp.Examples[j] = ProblemExample(e)
+		}
+		out.Problems[i] = vp
+	}
+	return out
+}
+
+func (s *server) importOutput(ctx context.Context, id string) (*importOutput, error) {
+	imp, err := s.Store.GetImport(ctx, id)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	detail, err := s.detailOf(ctx, imp)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return &importOutput{Body: detail}, nil
+}
+
+func (s *server) receiveOutput(ctx context.Context, r ingest.Received) (*receiveOutput, error) {
+	detail, err := s.detailOf(ctx, r.Import)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	outcome := ReceiveNew
+	if r.AlreadyImported {
+		outcome = ReceiveDuplicate
+	}
+	return &receiveOutput{Body: ReceiveResult{Outcome: outcome, Import: detail}}, nil
+}
+
+// uploadImport reads the multipart parts one at a time and streams the file
+// part to the archive.
+func (s *server) uploadImport(ctx context.Context, in *uploadImportInput) (*receiveOutput, error) {
+	mediaType, params, err := mime.ParseMediaType(in.contentType)
+	if err != nil || mediaType != "multipart/form-data" || params["boundary"] == "" {
+		return nil, NewProblem(http.StatusUnsupportedMediaType, "The upload is not multipart/form-data.",
+			"Send the file as multipart/form-data in the field \"file\".")
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	parts := multipart.NewReader(in.body, params["boundary"])
+	for {
+		part, err := parts.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, NewProblem(http.StatusUnprocessableEntity, "The upload has no field \"file\".",
+				"Send the file as multipart/form-data in the field \"file\".")
+		}
+		if err != nil {
+			return nil, NewProblem(http.StatusUnprocessableEntity, "The upload cannot be read: "+err.Error()+".",
+				"Send the file again.")
+		}
+		if part.FormName() != "file" {
+			continue
+		}
+		if part.FileName() == "" {
+			return nil, NewProblem(http.StatusUnprocessableEntity, "The field \"file\" has no file name.",
+				"Send the file with its name, for example billing.csv.")
+		}
+		got, err := s.Ingest.ReceiveUpload(ctx, part.FileName(), part, settings.UploadLimitBytes)
+		if err != nil {
+			return nil, problemOf(err)
+		}
+		return s.receiveOutput(ctx, got)
+	}
+}
+
+func (s *server) importFromPath(ctx context.Context, in *importFromPathInput) (*receiveOutput, error) {
+	if !s.LocalPathImports {
+		return nil, NewProblem(http.StatusForbidden, "Imports from local paths are off, because the server binds to an address other than 127.0.0.1.",
+			"Upload the file instead, or start the server on 127.0.0.1.")
+	}
+	got, err := s.Ingest.ReceivePath(ctx, in.Body.Path)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return s.receiveOutput(ctx, got)
+}
+
+func (s *server) importSample(ctx context.Context, _ *struct{}) (*jobAcceptedOutput, error) {
+	imports, err := s.Store.ListImports(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	for _, imp := range imports {
+		if imp.InputMethod == domain.InputSample && imp.State == domain.ImportCommitted {
+			return nil, NewProblem(http.StatusConflict, "The sample data is already in the workspace.",
+				"Delete the sample imports first, or use a new workspace.")
+		}
+	}
+	j, err := s.Jobs.Submit(ctx, domain.JobSampleImport, "", func(ctx context.Context, r *jobs.Run) error {
+		return sample.Import(ctx, s.Ingest, s.Store, r)
+	})
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return accepted202(j), nil
+}
+
+func (s *server) listImports(ctx context.Context, _ *struct{}) (*importListOutput, error) {
+	imports, err := s.Store.ListImports(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	out := &importListOutput{Body: ImportList{Imports: make([]ImportSummary, len(imports))}}
+	for i, imp := range imports {
+		if out.Body.Imports[i], err = s.summaryOf(ctx, imp); err != nil {
+			return nil, problemOf(err)
+		}
+	}
+	return out, nil
+}
+
+func (s *server) getImport(ctx context.Context, in *importPath) (*importOutput, error) {
+	return s.importOutput(ctx, in.ID)
+}
+
+// requireIdle fails when a job works on the import.
+func (s *server) requireIdle(id string) error {
+	if jobID, busy := s.Jobs.ActiveForImport(id); busy {
+		return NewProblem(http.StatusConflict, "Job "+jobID+" works on this import.",
+			"Wait until the job is done, or cancel it.")
+	}
+	return nil
+}
+
+func (s *server) setImportMapping(ctx context.Context, in *setMappingInput) (*importOutput, error) {
+	if err := s.requireIdle(in.ID); err != nil {
+		return nil, err
+	}
+	if _, err := s.Ingest.SetMapping(ctx, in.ID, in.Body.Mapping, in.Body.MappingProfileID, in.Body.SaveAsProfile); err != nil {
+		return nil, problemOf(err)
+	}
+	return s.importOutput(ctx, in.ID)
+}
+
+// startImportJob checks that the import is in the state and that no job
+// works on it, then starts the job.
+func (s *server) startImportJob(ctx context.Context, id string, state domain.ImportState, kind domain.JobKind, fn jobs.Func) (*jobAcceptedOutput, error) {
+	imp, err := s.Store.GetImport(ctx, id)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	if imp.State != state {
+		return nil, NewProblem(http.StatusConflict, "Import "+id+" is "+string(imp.State)+", not "+string(state)+".",
+			"Open the import to see what it needs next.")
+	}
+	if err := s.requireIdle(id); err != nil {
+		return nil, err
+	}
+	j, err := s.Jobs.Submit(ctx, kind, id, fn)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return accepted202(j), nil
+}
+
+func (s *server) validateImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
+	return s.startImportJob(ctx, in.ID, domain.ImportMapped, domain.JobImportValidate, func(ctx context.Context, r *jobs.Run) error {
+		return s.Ingest.Validate(ctx, in.ID, r.Progress)
+	})
+}
+
+func (s *server) commitImport(ctx context.Context, in *commitInput) (*jobAcceptedOutput, error) {
+	choice := in.Body.ConflictChoice
+	if err := s.Ingest.CheckCommit(ctx, in.ID, choice); err != nil {
+		return nil, problemOf(err)
+	}
+	return s.startImportJob(ctx, in.ID, domain.ImportValidated, domain.JobImportCommit, func(ctx context.Context, r *jobs.Run) error {
+		return s.Ingest.Commit(ctx, in.ID, choice, r.Progress)
+	})
+}
+
+// cancelWait is how long the cancellation of an import waits for its job to stop.
+const cancelWait = 30 * time.Second
+
+func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutput, error) {
+	if jobID, busy := s.Jobs.ActiveForImport(in.ID); busy {
+		if _, err := s.Jobs.Cancel(ctx, jobID); err != nil {
+			return nil, problemOf(err)
+		}
+		waitCtx, cancel := context.WithTimeout(ctx, cancelWait)
+		defer cancel()
+		if _, err := s.Jobs.Wait(waitCtx, jobID); err != nil {
+			return nil, NewProblem(http.StatusConflict, "Job "+jobID+" of this import did not stop in time.",
+				"Try again in a moment.")
+		}
+	}
+	imp, err := s.Store.GetImport(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	// A cancelled commit job has already cancelled the import.
+	if imp.State != domain.ImportCancelled {
+		if err := s.Ingest.Cancel(ctx, in.ID, "user cancelled the import"); err != nil {
+			return nil, problemOf(err)
+		}
+	}
+	return s.importOutput(ctx, in.ID)
+}
+
+func (s *server) deleteImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
+	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, func(ctx context.Context, r *jobs.Run) error {
+		return s.Ingest.Delete(ctx, in.ID, r.Progress)
+	})
+}
+
+func (s *server) downloadRejectedRows(ctx context.Context, in *importPath) (*huma.StreamResponse, error) {
+	imp, err := s.Store.GetImport(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	f, err := os.Open(s.Ingest.RejectedRowsPath(in.ID))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, NewProblem(http.StatusNotFound, "Import "+in.ID+" has no rejected-rows file.",
+			"Validate the import first. A deleted or cancelled import has no file.")
+	}
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		defer func() { _ = f.Close() }()
+		hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
+		hctx.SetHeader("Content-Disposition", attachment(fileStem(imp.SourceName)+"-rejected.csv"))
+		_, _ = io.Copy(hctx.BodyWriter(), f)
+	}}, nil
+}
+
+// fileStem returns a file name without its extensions, for example "billing" for "billing.csv.gz".
+func fileStem(name string) string {
+	base := path.Base(name)
+	if i := strings.Index(base, "."); i > 0 {
+		return base[:i]
+	}
+	return base
+}
+
+// attachment returns a Content-Disposition value for a download with a safe file name.
+func attachment(name string) string {
+	safe := strings.Map(func(r rune) rune {
+		if r == '"' || r == '\\' || r < 0x20 || r > 0x7e {
+			return '_'
+		}
+		return r
+	}, name)
+	return `attachment; filename="` + safe + `"`
+}
