@@ -80,6 +80,20 @@ describe('MatchColumns', () => {
     expect(setMapping).not.toHaveBeenCalled();
   });
 
+  test('puts an error under its field and links the field to it', async () => {
+    await renderMatch();
+
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Cloud provider for all rows' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const input = screen.getByRole('textbox', { name: 'Cloud provider for all rows' });
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const description = document.getElementById(input.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('Choose the column that holds the cloud provider, or type one name for all rows.');
+    // The help stays next to the field, so the row does not change its content.
+    expect(screen.getByText('All rows get this name when the file has no column for it.')).toBeDefined();
+  });
+
   test('names fields by their labels in a server error', async () => {
     vi.spyOn(api, 'setMapping').mockRejectedValue(
       new ApiError('problem', 422, {

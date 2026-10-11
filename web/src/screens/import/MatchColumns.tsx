@@ -4,6 +4,7 @@ import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useMappings } from '../../api/queries.ts';
 import type { BillingField, FieldMapping, ImportDetail, Mapping, SetMappingRequest } from '../../api/types.ts';
+import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
 import { COST_KIND_LABELS } from '../../i18n/labels.ts';
@@ -58,7 +59,7 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
   const t = useT();
   const client = useQueryClient();
   const profiles = useMappings();
-  const ids = { profile: useId(), timeZone: useId(), saveAs: useId() };
+  const ids = { profile: useId(), timeZone: useId(), timeZoneError: useId(), saveAs: useId() };
   const proposed = initialMapping(detail.mapping);
   const [mapping, setMapping] = useState<Mapping>(proposed);
   const [profileId, setProfileId] = useState(detail.mapping_profile_id ?? '');
@@ -157,6 +158,8 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
             id={ids.timeZone}
             className="select"
             value={mapping.source_time_zone}
+            aria-invalid={showErrors && !timeZoneValid}
+            aria-describedby={showErrors && !timeZoneValid ? ids.timeZoneError : undefined}
             onChange={(event) => {
               setMapping({ ...mapping, source_time_zone: event.target.value });
             }}
@@ -167,9 +170,12 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
               </option>
             ))}
           </select>
-          <span className={styles.samples}>
-            {showErrors && !timeZoneValid ? <span className="field-error">{t('mapping.error.timeZone')}</span> : t('mapping.help.timeZone')}
-          </span>
+          <span className={styles.samples}>{t('mapping.help.timeZone')}</span>
+          {showErrors && !timeZoneValid ? (
+            <p id={ids.timeZoneError} className={cx('field-error', styles.fieldError)}>
+              {t('mapping.error.timeZone')}
+            </p>
+          ) : null}
         </div>
       </fieldset>
       <details className={styles.more}>
@@ -222,7 +228,10 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
   const t = useT();
   const selectId = useId();
   const constantId = useId();
+  const errorId = useId();
   const choice = choiceOf(item);
+  // The error stays under the field and the controls name it, so that a screen reader reads it with the field.
+  const describedBy = showError && spec.error !== undefined ? errorId : undefined;
   const columns = item?.columns ?? [];
 
   const choose = (value: string) => {
@@ -258,7 +267,8 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
           id={selectId}
           className="select"
           value={choice}
-          aria-invalid={showError}
+          aria-invalid={describedBy !== undefined}
+          aria-describedby={describedBy}
           onChange={(event) => {
             choose(event.target.value);
           }}
@@ -278,6 +288,7 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
           <ConstantInput
             id={constantId}
             spec={spec}
+            describedBy={describedBy}
             value={item?.constant ?? ''}
             onChange={(constant) => {
               onChange({ field: spec.field, constant });
@@ -286,14 +297,27 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
         ) : null}
       </div>
       <span className={styles.samples}>
-        {showError && spec.error !== undefined ? <span className="field-error">{t(spec.error)}</span> : samples}
+        {samples}
         {item?.date_format === undefined ? null : <span className="small-note"> {t('mapping.dateFormat', { format: item.date_format })}</span>}
       </span>
+      {describedBy === undefined || spec.error === undefined ? null : (
+        <p id={describedBy} className={cx('field-error', styles.fieldError)}>
+          {t(spec.error)}
+        </p>
+      )}
     </div>
   );
 }
 
-function ConstantInput({ id, spec, value, onChange }: { id: string; spec: FieldSpec; value: string; onChange: (value: string) => void }) {
+interface ConstantInputProps {
+  id: string;
+  spec: FieldSpec;
+  describedBy: string | undefined;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function ConstantInput({ id, spec, describedBy, value, onChange }: ConstantInputProps) {
   const t = useT();
   if (spec.constant === 'costKind') {
     return (
@@ -305,6 +329,8 @@ function ConstantInput({ id, spec, value, onChange }: { id: string; spec: FieldS
           id={id}
           className="select"
           value={value}
+          aria-invalid={describedBy !== undefined}
+          aria-describedby={describedBy}
           onChange={(event) => {
             onChange(event.target.value);
           }}
@@ -328,6 +354,8 @@ function ConstantInput({ id, spec, value, onChange }: { id: string; spec: FieldS
           id={id}
           className="select"
           value={value}
+          aria-invalid={describedBy !== undefined}
+          aria-describedby={describedBy}
           onChange={(event) => {
             onChange(event.target.value);
           }}
@@ -351,6 +379,8 @@ function ConstantInput({ id, spec, value, onChange }: { id: string; spec: FieldS
         id={id}
         className="input"
         value={value}
+        aria-invalid={describedBy !== undefined}
+        aria-describedby={describedBy}
         onChange={(event) => {
           onChange(event.target.value);
         }}

@@ -79,6 +79,10 @@
   width: 100%;
 }
 
+.fieldError {
+  grid-column: 2 / -1;
+}
+
 .samples {
   font-size: 14px;
   line-height: 20px;
@@ -159,5 +163,9 @@
     grid-template-columns: 1fr;
     gap: var(--space-1);
     padding-bottom: var(--space-2);
+  }
+
+  .fieldError {
+    grid-column: auto;
   }
 }
