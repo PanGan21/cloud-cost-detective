@@ -15,6 +15,8 @@ import styles from './Explore.module.css';
 import { cx } from '../../components/cx.ts';
 
 const CUSTOM = 'custom';
+// A custom range with wide day and month names. The period and comparison selects keep room for it.
+const WIDE_RANGE: Period = { from: '2026-09-30', to: '2026-12-31' };
 
 const PRESET_LABELS: Record<(typeof PERIOD_PRESETS)[number], MessageId> = {
   'last-7-days': 'explore.period.last7',
@@ -107,31 +109,34 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
           </optgroup>
         </select>
         <label htmlFor={ids.period}>{t('explore.for')}</label>
-        <select
-          id={ids.period}
-          className={cx('select', styles.word)}
-          value={query.period}
-          onChange={(event) => {
-            if (event.target.value === CUSTOM) setCustomFor('period');
-            else set({ period: event.target.value });
-          }}
-        >
-          {PERIOD_PRESETS.map((preset) => (
-            <option key={preset} value={preset}>
-              {t(PRESET_LABELS[preset])}
-            </option>
-          ))}
-          {months.map((month) => (
-            <option key={month.from} value={monthToken(month)}>
-              {format.monthYear(month.from)}
-            </option>
-          ))}
-          {customPeriod === undefined ? null : <option value={query.period}>{format.period(customPeriod)}</option>}
-          {!isPeriodPreset(query.period) && customPeriod === undefined && !months.some((month) => monthToken(month) === query.period) ? (
-            <option value={query.period}>{query.period}</option>
-          ) : null}
-          <option value={CUSTOM}>{t('explore.custom')}</option>
-        </select>
+        <span className={styles.wordFrame}>
+          <select
+            id={ids.period}
+            className={cx('select', styles.word)}
+            value={query.period}
+            onChange={(event) => {
+              if (event.target.value === CUSTOM) setCustomFor('period');
+              else set({ period: event.target.value });
+            }}
+          >
+            {PERIOD_PRESETS.map((preset) => (
+              <option key={preset} value={preset}>
+                {t(PRESET_LABELS[preset])}
+              </option>
+            ))}
+            {months.map((month) => (
+              <option key={month.from} value={monthToken(month)}>
+                {format.monthYear(month.from)}
+              </option>
+            ))}
+            {customPeriod === undefined ? null : <option value={query.period}>{format.period(customPeriod)}</option>}
+            {!isPeriodPreset(query.period) && customPeriod === undefined && !months.some((month) => monthToken(month) === query.period) ? (
+              <option value={query.period}>{query.period}</option>
+            ) : null}
+            <option value={CUSTOM}>{t('explore.custom')}</option>
+          </select>
+          <RangeSizer />
+        </span>
         <label htmlFor={ids.grain}>{t('explore.per')}</label>
         <select
           id={ids.grain}
@@ -148,25 +153,28 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
           ))}
         </select>
         <label htmlFor={ids.compare}>{t('explore.comparedWith')}</label>
-        <select
-          id={ids.compare}
-          className={cx('select', styles.word)}
-          value={query.compare}
-          onChange={(event) => {
-            if (event.target.value === CUSTOM) setCustomFor('compare');
-            else set({ compare: event.target.value });
-          }}
-        >
-          {COMPARISONS.map((comparison) => (
-            <option key={comparison} value={comparison}>
-              {t(COMPARISON_LABELS[comparison])}
-            </option>
-          ))}
-          {customCompare === undefined || isComparison(query.compare) ? null : (
-            <option value={query.compare}>{format.period(customCompare)}</option>
-          )}
-          <option value={CUSTOM}>{t('explore.custom')}</option>
-        </select>
+        <span className={styles.wordFrame}>
+          <select
+            id={ids.compare}
+            className={cx('select', styles.word)}
+            value={query.compare}
+            onChange={(event) => {
+              if (event.target.value === CUSTOM) setCustomFor('compare');
+              else set({ compare: event.target.value });
+            }}
+          >
+            {COMPARISONS.map((comparison) => (
+              <option key={comparison} value={comparison}>
+                {t(COMPARISON_LABELS[comparison])}
+              </option>
+            ))}
+            {customCompare === undefined || isComparison(query.compare) ? null : (
+              <option value={query.compare}>{format.period(customCompare)}</option>
+            )}
+            <option value={CUSTOM}>{t('explore.custom')}</option>
+          </select>
+          <RangeSizer />
+        </span>
         <span>{t('explore.where')}</span>
         {query.filters.map((filter) => (
           <FilterChip
@@ -197,6 +205,16 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
         />
       )}
     </div>
+  );
+}
+
+// An invisible custom range label that sets the width of its select, so a custom range never moves the sentence.
+function RangeSizer() {
+  const format = useFormat();
+  return (
+    <span className={styles.wordSizer} aria-hidden="true">
+      {format.period(WIDE_RANGE)}
+    </span>
   );
 }
 

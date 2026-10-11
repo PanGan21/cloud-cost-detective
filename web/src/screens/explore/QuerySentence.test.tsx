@@ -74,6 +74,16 @@ test('each edit of the sentence goes into the URL, and the URL fills the sentenc
   expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Billed cost' }).checked).toBe(true);
 });
 
+test('keeps room for a custom range next to the period and comparison selects, so a custom range does not move the sentence', async () => {
+  renderWithApp(<ExploreUrl />, { path: '/explore?period=2026-09-01..2026-09-15' });
+  const sizers = await screen.findAllByText('Sep 30 to Dec 31, 2026');
+  expect(sizers.map((sizer) => sizer.parentElement?.querySelector('select')?.id)).toEqual([
+    screen.getByLabelText('for').id,
+    screen.getByLabelText('compared with').id,
+  ]);
+  expect(screen.getByRole('option', { name: 'Sep 1 to Sep 15, 2026' })).toBeDefined();
+});
+
 test('moves focus to the next chip, then to "+ add filter", when the user removes a chip', async () => {
   renderWithApp(<ExploreUrl />, { path: '/explore?filter=service%3DCompute&filter=region%3Deu-west-1' });
 
