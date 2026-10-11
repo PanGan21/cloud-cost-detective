@@ -153,7 +153,7 @@ function ImportsSection() {
               {list.map((item) => (
                 <tr key={item.id}>
                   <th scope="row" className={styles.fileCell}>
-                    <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono" data-nav-row="">
+                    <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono quiet-link" data-nav-row="">
                       {item.source_name}
                     </AppLink>
                     {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}

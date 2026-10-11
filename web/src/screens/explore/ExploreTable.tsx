@@ -121,7 +121,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                   {drilled === undefined ? (
                     label
                   ) : (
-                    <AppLink href={href('/explore', exploreSearch(drilled))} data-nav-row="">
+                    <AppLink href={href('/explore', exploreSearch(drilled))} className="quiet-link" data-nav-row="">
                       {label}
                     </AppLink>
                   )}

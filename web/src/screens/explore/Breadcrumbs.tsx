@@ -24,7 +24,9 @@ export function Breadcrumbs({ query }: { query: ExploreQuery }) {
           const current = index === steps.length - 1;
           return (
             <li key={step.filter?.dimension ?? 'all'}>
-              {current ? <span>{label}</span> : <AppLink href={href('/explore', exploreSearch(step.query))}>{label}</AppLink>}
+              {current ? <span>{label}</span> : <AppLink href={href('/explore', exploreSearch(step.query))} className="quiet-link">
+                  {label}
+                </AppLink>}
             </li>
           );
         })}
