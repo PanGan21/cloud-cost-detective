@@ -247,7 +247,7 @@ describe('the app', () => {
     renderApp('/');
     const answer = await screen.findByRole('heading', { level: 1, name: /^You spent/ });
     expect(answer.textContent).toContain('You spent 4,812.40 USD in September.');
-    expect(answer.textContent).toContain('That is 1,036.10 USD more than August (+27.4 %), or 38.59 USD more each day.');
+    expect(answer.textContent).toContain('That is 1,036.10 USD more than August (+27.4\u00a0%), or 38.59 USD more each day.');
     expect(await screen.findByText('How August became September')).toBeDefined();
     expect(screen.getByText('New: Vector DB')).toBeDefined();
     expect(screen.getByText('11 other services')).toBeDefined();

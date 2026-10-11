@@ -179,7 +179,7 @@ describe('AnswerSentence', () => {
 
   test('gives the share when the largest changes explain part of the change', async () => {
     const text = await sentence({ contributors: contributors([contributor('612.4', '0.591'), contributor('301.9', '0.2589')]) });
-    expect(text).toContain('Two changes explain 85 % of the increase.');
+    expect(text).toContain('Two changes explain 85.0 % of the increase.');
   });
 
   test('says when the month is not complete', async () => {

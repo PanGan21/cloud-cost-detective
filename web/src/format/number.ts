@@ -36,7 +36,7 @@ export function formatMoneyNumber(locale: string, amount: string, currency: stri
 }
 
 export function formatPercentNumber(locale: string, ratio: string, signed: boolean): string {
-  return formatDecimal(locale, ratioToPercent(ratio), { fractionDigits: { min: 0, max: 1 }, signed });
+  return formatDecimal(locale, ratioToPercent(ratio), { fractionDigits: { min: 1, max: 1 }, signed });
 }
 
 export function formatCount(locale: string, count: number): string {

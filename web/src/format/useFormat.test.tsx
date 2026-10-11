@@ -18,3 +18,13 @@ test('the number format changes numbers but not the language of dates', async ()
   renderWithApp(<Sample />, { locale: 'de-DE' });
   expect((await screen.findByTestId('sample')).textContent).toBe('Jun 13 to Oct 10, 2026 | 1.234,50 USD');
 });
+
+function Percents() {
+  const format = useFormat();
+  return <p data-testid="percents">{[format.percent('0.24'), format.percent('0.37349'), format.percent('-0.674', true)].join('|')}</p>;
+}
+
+test('a percent has one decimal and never breaks before the percent sign', async () => {
+  renderWithApp(<Percents />);
+  expect((await screen.findByTestId('percents')).textContent).toBe('24.0\u00a0%|37.3\u00a0%|−67.4\u00a0%');
+});

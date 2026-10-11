@@ -12,7 +12,8 @@ export const messages = {
   'common.yes': 'Yes',
 
   'format.money': '{number} {currency}',
-  'format.percent': '{number} %',
+  // A no-break space keeps the number and the percent sign on one line.
+  'format.percent': '{number}\u00a0%',
   'format.range': '{from} to {to}',
 
   'amount.estimated': '≈ {amount} est.',
