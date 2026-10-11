@@ -1,0 +1,36 @@
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 120px;
+  padding: var(--space-5);
+  border: 2px dashed var(--rule);
+  background: var(--sheet);
+}
+
+.over {
+  border-color: var(--ink);
+}
+
+.pathForm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.pathRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.pathInput {
+  flex: 1 1 280px;
+}
+
+.status {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--text-width);
+}

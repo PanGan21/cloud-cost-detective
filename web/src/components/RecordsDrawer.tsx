@@ -1,0 +1,225 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api } from '../api/endpoints.ts';
+import type { CostRecord, Measure, Money, Period, RecordsRequest } from '../api/types.ts';
+import { useFormat } from '../format/useFormat.ts';
+import { useT } from '../i18n/t.ts';
+import { useAnnounce } from '../state/announce.ts';
+import { nextDimension } from '../state/dimensions.ts';
+import { DEFAULT_EXPLORE_QUERY, exploreSearch, type QueryFilter } from '../state/exploreQuery.ts';
+import { rangeToken } from '../state/periods.ts';
+import { decodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
+import { href, useOverlayParam } from '../state/url.ts';
+import { Amount } from './Amount.tsx';
+import { AppLink } from './AppLink.tsx';
+import { Drawer } from './Drawer.tsx';
+import { explainError } from './explainError.ts';
+import { ProblemNote } from './ProblemNote.tsx';
+import styles from './RecordsDrawer.module.css';
+import { cx } from './cx.ts';
+
+const PAGE_SIZE = 100;
+
+function recordAmount(record: CostRecord, measure: Measure): Money | undefined {
+  if (measure === 'billed') return record.billed_cost;
+  if (measure === 'list') return record.list_cost;
+  return record.effective_cost;
+}
+
+function exploreHref(target: RecordsTarget, period: Period): string {
+  const filters: QueryFilter[] = (target.scope.filters ?? []).map((filter) => ({
+    dimension: filter.dimension,
+    values: filter.values ?? [],
+    missing: filter.missing === true,
+  }));
+  const by = nextDimension('', filters.map((filter) => filter.dimension)) ?? 'sku';
+  return href(
+    '/explore',
+    exploreSearch({
+      ...DEFAULT_EXPLORE_QUERY,
+      measure: target.measure,
+      by,
+      period: rangeToken(period),
+      compare: 'none',
+      filters,
+      costKinds: target.scope.cost_kinds ?? [],
+      tagValues: target.tagValues,
+    }),
+  );
+}
+
+export function RecordsDrawer() {
+  const overlay = useOverlayParam('records');
+  const target = overlay.value === undefined ? undefined : decodeRecordsTarget(overlay.value);
+  if (overlay.value === undefined) return null;
+  return <RecordsPanel key={overlay.value} target={target} onClose={overlay.close} />;
+}
+
+function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; onClose: () => void }) {
+  const t = useT();
+  const announce = useAnnounce();
+  const [periodIndex, setPeriodIndex] = useState(0);
+  const [downloading, setDownloading] = useState(false);
+
+  if (target === undefined) {
+    return (
+      <Drawer title={t('records.title')} onClose={onClose}>
+        <p>{t('records.badLink')}</p>
+      </Drawer>
+    );
+  }
+  const period = target.periods[periodIndex] ?? target.periods[0];
+  if (period === undefined) return null;
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const name = await api.downloadRecords({ scope: target.scope, tag_values: target.tagValues, period });
+      announce(t('records.downloaded', { name }));
+    } catch (error) {
+      announce(explainError(error, t).detail);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <Drawer
+      title={<Amount money={target.amount} kind={target.costKind} />}
+      onClose={onClose}
+      footer={
+        <div className="actions">
+          <AppLink className="button" href={exploreHref(target, period)}>
+            {t('records.openInExplore')}
+          </AppLink>
+          <button type="button" className="button" onClick={() => void download()} disabled={downloading}>
+            {t('records.downloadCsv')}
+          </button>
+        </div>
+      }
+    >
+      <div className={styles.context}>
+        {target.context.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      {target.periods.length > 1 ? (
+        <PeriodTabs periods={target.periods} selected={periodIndex} onSelect={setPeriodIndex} />
+      ) : null}
+      <RecordsList key={periodIndex} target={target} period={period} />
+      {target.ref === null ? null : (
+        <p className={cx('mono', styles.query)} title={JSON.stringify(target.ref.params)}>
+          {t('records.query', { query: `${target.ref.function}(${JSON.stringify(target.ref.params)})` })}
+        </p>
+      )}
+    </Drawer>
+  );
+}
+
+function PeriodTabs({ periods, selected, onSelect }: { periods: Period[]; selected: number; onSelect: (index: number) => void }) {
+  const format = useFormat();
+  const t = useT();
+  return (
+    <div className="actions" role="group" aria-label={t('records.periodChoice')}>
+      {periods.map((period, index) => (
+        <button
+          key={`${period.from}${period.to}`}
+          type="button"
+          className="button"
+          aria-pressed={index === selected}
+          onClick={() => {
+            onSelect(index);
+          }}
+        >
+          {format.period(period)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function RecordsList({ target, period }: { target: RecordsTarget; period: Period }) {
+  const t = useT();
+  const format = useFormat();
+  const request: RecordsRequest = { scope: target.scope, tag_values: target.tagValues, period, limit: PAGE_SIZE };
+  const records = useInfiniteQuery({
+    queryKey: ['analytics', 'records', request],
+    queryFn: ({ pageParam }) => api.records(pageParam === '' ? request : { ...request, cursor: pageParam }),
+    initialPageParam: '',
+    getNextPageParam: (page) => page.next_cursor,
+  });
+
+  if (records.isPending) return <p>{t('common.loading')}</p>;
+  if (records.isError) return <ProblemNote error={records.error} />;
+
+  const first = records.data.pages[0];
+  const rows = records.data.pages.flatMap((page) => page.records);
+  return (
+    <>
+      <p>{t('records.count', { count: first?.total_count ?? 0 })}</p>
+      {rows.length === 0 ? (
+        <p>{t('records.empty')}</p>
+      ) : (
+        <div className="table-frame">
+          <table className="ledger stack-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('records.date')}</th>
+                <th scope="col">{t('records.resource')}</th>
+                <th scope="col">{t('records.sku')}</th>
+                <th scope="col" className="number">
+                  {t('records.amount')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((record) => {
+                const amount = recordAmount(record, target.measure);
+                return (
+                  <tr key={record.id}>
+                    <td data-label={t('records.date')}>{format.date(record.charge_date)}</td>
+                    <td data-label={t('records.resource')} className={styles.wrap}>
+                      {record.resource_name ?? record.resource_id ?? t('records.noResource')}
+                    </td>
+                    <td data-label={t('records.sku')} className={cx('mono', styles.wrap)}>
+                      {record.sku_id ?? '–'}
+                    </td>
+                    <td data-label={t('records.amount')} className="number">
+                      {amount === undefined ? '–' : <Amount money={amount} kind={record.cost_kind} mono />}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {records.hasNextPage ? (
+        <button type="button" className="button" onClick={() => void records.fetchNextPage()} disabled={records.isFetchingNextPage}>
+          {t('records.showMore')}
+        </button>
+      ) : null}
+      <div className={styles.sources}>
+        {(first?.sources ?? []).map((source) => (
+          <div key={source.import_id}>
+            <p>
+              {t('records.source', {
+                name: source.source_name,
+                first: format.count(source.first_row),
+                last: format.count(source.last_row),
+              })}
+            </p>
+            <p className="small-note">
+              {source.mapping_profile_name === undefined
+                ? t('records.imported', { date: format.instantDate(source.imported_at) })
+                : t('records.importedWithProfile', {
+                    date: format.instantDate(source.imported_at),
+                    profile: source.mapping_profile_name,
+                  })}
+            </p>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}

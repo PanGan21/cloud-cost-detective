@@ -1,0 +1,21 @@
+.context {
+  color: var(--graphite);
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+.sources {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--rule);
+}
+
+.query {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--graphite);
+}

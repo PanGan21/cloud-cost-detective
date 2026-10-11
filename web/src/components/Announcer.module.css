@@ -1,0 +1,11 @@
+.toast {
+  position: fixed;
+  left: var(--gutter);
+  bottom: var(--space-5);
+  z-index: 50;
+  max-width: min(480px, calc(100% - 2 * var(--gutter)));
+  padding: var(--space-3) var(--space-4);
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: var(--radius-control);
+}

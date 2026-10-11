@@ -1,0 +1,8 @@
+.key {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+}

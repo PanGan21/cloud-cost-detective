@@ -1,0 +1,46 @@
+.shell {
+  min-height: 100vh;
+}
+
+.skip {
+  position: absolute;
+  left: var(--gutter);
+  top: -48px;
+  z-index: 60;
+  padding: var(--space-2) var(--space-3);
+  background: var(--sheet);
+}
+
+.skip:focus {
+  top: var(--space-2);
+}
+
+.main:focus {
+  outline: none;
+}
+
+.banner {
+  padding: var(--space-3) var(--gutter);
+  background: var(--sheet);
+  border-bottom: 1px solid var(--rule);
+}
+
+.dropOverlay {
+  position: fixed;
+  inset: var(--space-3);
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--ink);
+  background: rgb(245 246 248 / 85%);
+  pointer-events: none;
+  font-size: 20px;
+  font-weight: 600;
+  color: #1c2433;
+}
+
+@media (min-width: 1024px) {
+  .withDrawer {
+    margin-right: var(--drawer-width);
+  }
+}
