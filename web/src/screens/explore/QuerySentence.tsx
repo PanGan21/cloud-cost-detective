@@ -1,0 +1,260 @@
+import { useEffect, useId, useState, type SyntheticEvent } from 'react';
+import type { Coverage, Grain, Period } from '../../api/types.ts';
+import { monthsBetween } from '../../format/dates.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import { COST_KIND_LABELS, dimensionHeading, dimensionName, keyLabel, MEASURE_IN_SENTENCE } from '../../i18n/labels.ts';
+import type { MessageId } from '../../i18n/messages.ts';
+import { useT } from '../../i18n/t.ts';
+import { FIXED_DIMENSIONS, MAIN_DIMENSIONS, tagDimension } from '../../state/dimensions.ts';
+import { GRAINS, MEASURES, type ExploreQuery, type QueryFilter } from '../../state/exploreQuery.ts';
+import { COMPARISONS, isComparison, isPeriodPreset, monthToken, parseRange, PERIOD_PRESETS, rangeToken } from '../../state/periods.ts';
+import { SENTENCE_START_ID, takeSentenceFocusRequest } from '../../state/shortcuts.ts';
+import { AddFilter } from './AddFilter.tsx';
+import styles from './Explore.module.css';
+
+const CUSTOM = 'custom';
+
+const PRESET_LABELS: Record<(typeof PERIOD_PRESETS)[number], MessageId> = {
+  'last-7-days': 'explore.period.last7',
+  'last-30-days': 'explore.period.last30',
+  'last-90-days': 'explore.period.last90',
+  'this-month': 'explore.period.thisMonth',
+  'last-month': 'explore.period.lastMonth',
+};
+
+const COMPARISON_LABELS: Record<(typeof COMPARISONS)[number], MessageId> = {
+  none: 'explore.compare.none',
+  previous: 'explore.compare.previous',
+  'last-year': 'explore.compare.lastYear',
+};
+
+const GRAIN_LABELS: Record<Grain, MessageId> = { day: 'explore.grain.day', week: 'explore.grain.week', month: 'explore.grain.month' };
+
+interface QuerySentenceProps {
+  query: ExploreQuery;
+  coverage: Coverage;
+  period: Period | undefined;
+  onChange: (query: ExploreQuery) => void;
+}
+
+// The Explore question as an English sentence with editable parts (section 13.5.4).
+export function QuerySentence({ query, coverage, period, onChange }: QuerySentenceProps) {
+  const t = useT();
+  const format = useFormat();
+  const ids = { by: useId(), period: useId(), grain: useId(), compare: useId() };
+  const [customFor, setCustomFor] = useState<'period' | 'compare' | null>(null);
+
+  useEffect(() => {
+    if (takeSentenceFocusRequest()) document.getElementById(SENTENCE_START_ID)?.focus();
+  }, []);
+
+  const months =
+    coverage.first_date === undefined || coverage.data_end_date === undefined
+      ? []
+      : monthsBetween(coverage.first_date, coverage.data_end_date);
+  const customPeriod = parseRange(query.period);
+  const customCompare = parseRange(query.compare);
+  const set = (patch: Partial<ExploreQuery>) => {
+    onChange({ ...query, ...patch });
+  };
+
+  return (
+    <div className={styles.sentence}>
+      <div className={styles.sentenceLine}>
+        <label htmlFor={SENTENCE_START_ID}>{t('explore.show')}</label>
+        <select
+          id={SENTENCE_START_ID}
+          className="select"
+          value={query.measure}
+          onChange={(event) => {
+            set({ measure: MEASURES.find((measure) => measure === event.target.value) ?? query.measure });
+          }}
+        >
+          {MEASURES.map((measure) => (
+            <option key={measure} value={measure}>
+              {t(MEASURE_IN_SENTENCE[measure])}
+            </option>
+          ))}
+        </select>
+        <label htmlFor={ids.by}>{t('explore.by')}</label>
+        <select
+          id={ids.by}
+          className="select"
+          value={query.by}
+          onChange={(event) => {
+            set({ by: event.target.value });
+          }}
+        >
+          {MAIN_DIMENSIONS.map((dimension) => (
+            <option key={dimension} value={dimension}>
+              {dimensionName(dimension, t)}
+            </option>
+          ))}
+          <optgroup label={t('explore.moreDimensions')}>
+            {FIXED_DIMENSIONS.filter((dimension) => !MAIN_DIMENSIONS.includes(dimension)).map((dimension) => (
+              <option key={dimension} value={dimension}>
+                {dimensionName(dimension, t)}
+              </option>
+            ))}
+            {coverage.tag_keys.map((key) => (
+              <option key={key} value={tagDimension(key)}>
+                {dimensionName(tagDimension(key), t)}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+        <label htmlFor={ids.period}>{t('explore.for')}</label>
+        <select
+          id={ids.period}
+          className="select"
+          value={query.period}
+          onChange={(event) => {
+            if (event.target.value === CUSTOM) setCustomFor('period');
+            else set({ period: event.target.value });
+          }}
+        >
+          {PERIOD_PRESETS.map((preset) => (
+            <option key={preset} value={preset}>
+              {t(PRESET_LABELS[preset])}
+            </option>
+          ))}
+          {months.map((month) => (
+            <option key={month.from} value={monthToken(month)}>
+              {format.monthYear(month.from)}
+            </option>
+          ))}
+          {customPeriod === undefined ? null : <option value={query.period}>{format.period(customPeriod)}</option>}
+          {!isPeriodPreset(query.period) && customPeriod === undefined && !months.some((month) => monthToken(month) === query.period) ? (
+            <option value={query.period}>{query.period}</option>
+          ) : null}
+          <option value={CUSTOM}>{t('explore.custom')}</option>
+        </select>
+        <label htmlFor={ids.grain}>{t('explore.per')}</label>
+        <select
+          id={ids.grain}
+          className="select"
+          value={query.grain}
+          onChange={(event) => {
+            set({ grain: GRAINS.find((grain) => grain === event.target.value) ?? query.grain });
+          }}
+        >
+          {GRAINS.map((grain) => (
+            <option key={grain} value={grain}>
+              {t(GRAIN_LABELS[grain])}
+            </option>
+          ))}
+        </select>
+        <label htmlFor={ids.compare}>{t('explore.comparedWith')}</label>
+        <select
+          id={ids.compare}
+          className="select"
+          value={query.compare}
+          onChange={(event) => {
+            if (event.target.value === CUSTOM) setCustomFor('compare');
+            else set({ compare: event.target.value });
+          }}
+        >
+          {COMPARISONS.map((comparison) => (
+            <option key={comparison} value={comparison}>
+              {t(COMPARISON_LABELS[comparison])}
+            </option>
+          ))}
+          {customCompare === undefined || isComparison(query.compare) ? null : (
+            <option value={query.compare}>{format.period(customCompare)}</option>
+          )}
+          <option value={CUSTOM}>{t('explore.custom')}</option>
+        </select>
+        <span>{t('explore.where')}</span>
+        {query.filters.map((filter) => (
+          <FilterChip
+            key={filter.dimension}
+            filter={filter}
+            onRemove={() => {
+              set({ filters: query.filters.filter((item) => item.dimension !== filter.dimension) });
+            }}
+          />
+        ))}
+        {query.costKinds.length === 0 ? null : (
+          <span className={styles.chip}>
+            {t('explore.costKindChip', { kinds: query.costKinds.map((kind) => t(COST_KIND_LABELS[kind])).join(', ') })}
+          </span>
+        )}
+        <AddFilter query={query} coverage={coverage} period={period} onChange={onChange} />
+      </div>
+      {customFor === null ? null : (
+        <CustomRange
+          label={customFor === 'period' ? t('explore.customPeriod') : t('explore.customCompare')}
+          onCancel={() => {
+            setCustomFor(null);
+          }}
+          onApply={(token) => {
+            setCustomFor(null);
+            set(customFor === 'period' ? { period: token } : { compare: token });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: () => void }) {
+  const t = useT();
+  const values = [
+    ...filter.values.map((value) => keyLabel(filter.dimension, { kind: 'value', value }, t)),
+    ...(filter.missing ? [keyLabel(filter.dimension, { kind: 'missing' }, t)] : []),
+  ].join(t('explore.or'));
+  const text = t('explore.filterChip', { dimension: dimensionHeading(filter.dimension, t), values });
+  return (
+    <span className={styles.chip}>
+      {text}
+      <button type="button" className={styles.chipRemove} onClick={onRemove}>
+        <span aria-hidden="true">×</span>
+        <span className="sr-only">{t('explore.removeFilter', { filter: text })}</span>
+      </button>
+    </span>
+  );
+}
+
+function CustomRange({ label, onApply, onCancel }: { label: string; onApply: (token: string) => void; onCancel: () => void }) {
+  const t = useT();
+  const fromId = useId();
+  const toId = useId();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const valid = from !== '' && to !== '' && from <= to;
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (valid) onApply(rangeToken({ from, to }));
+  };
+  return (
+    <form className={styles.custom} onSubmit={submit} aria-label={label}>
+      <label htmlFor={fromId}>{t('explore.from')}</label>
+      <input
+        id={fromId}
+        className="input"
+        type="date"
+        value={from}
+        onChange={(event) => {
+          setFrom(event.target.value);
+        }}
+      />
+      <label htmlFor={toId}>{t('explore.to')}</label>
+      <input
+        id={toId}
+        className="input"
+        type="date"
+        value={to}
+        onChange={(event) => {
+          setTo(event.target.value);
+        }}
+      />
+      <button type="submit" className="button" disabled={!valid}>
+        {t('explore.apply')}
+      </button>
+      <button type="button" className="link-button" onClick={onCancel}>
+        {t('common.cancel')}
+      </button>
+      {from !== '' && to !== '' && from > to ? <p className="field-error">{t('explore.rangeError')}</p> : null}
+    </form>
+  );
+}

@@ -1,0 +1,269 @@
+import { useState } from 'react';
+import { useIntl } from 'react-intl';
+import { api } from '../../api/endpoints.ts';
+import { useAnalytics, useCoverage } from '../../api/queries.ts';
+import type {
+  BreakdownRequest,
+  CompareRequest,
+  ContributorsRequest,
+  CostKind,
+  Coverage,
+  PeriodStatus,
+  QueryRef,
+  TrendGroup,
+  TrendPoint,
+  TrendRequest,
+  TrendSeries,
+} from '../../api/types.ts';
+import { TrendChart } from '../../charts/TrendChart.tsx';
+import { ProblemNote } from '../../components/ProblemNote.tsx';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
+import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
+import { tagKeyOf } from '../../state/dimensions.ts';
+import { exploreSearch, filterForKey, parseExploreQuery, toScope, withFilter, type ExploreQuery } from '../../state/exploreQuery.ts';
+import { resolveComparison, resolvePeriod } from '../../state/periods.ts';
+import { recordsScope } from '../../state/records.ts';
+import { href, useGo, useRawSearch } from '../../state/url.ts';
+import { Breadcrumbs } from './Breadcrumbs.tsx';
+import styles from './Explore.module.css';
+import { ExploreActions } from './ExploreActions.tsx';
+import { ExploreTable, type OptionalColumns } from './ExploreTable.tsx';
+import { QuerySentence } from './QuerySentence.tsx';
+import { SavedViews } from './SavedViews.tsx';
+import { tableRows } from './tableRows.ts';
+
+const TABLE_ROWS = 10;
+const CHART_SERIES = 6;
+const SPARK_SERIES = 20;
+const SPLIT_LIMIT = 50;
+
+export function ExploreScreen() {
+  const t = useT();
+  const coverage = useCoverage();
+  const search = useRawSearch();
+  const query = parseExploreQuery(search);
+  if (coverage.isPending) return <p className="page">{t('common.loading')}</p>;
+  if (coverage.isError) {
+    return (
+      <div className="page">
+        <ProblemNote error={coverage.error} />
+      </div>
+    );
+  }
+  return <ExploreView coverage={coverage.data} query={query} />;
+}
+
+function groupKey(group: { currency: string; cost_kind: CostKind }): string {
+  return `${group.currency}:${group.cost_kind}`;
+}
+
+function sameGroup(a: { currency: string; cost_kind: CostKind }) {
+  return (b: { currency: string; cost_kind: CostKind }) => groupKey(a) === groupKey(b);
+}
+
+// A tag key outside the daily rollup reads the cost records, which can be slow (section 5.3.3 rule 7).
+function readsRecords(query: ExploreQuery, coverage: Coverage): boolean {
+  const dimensions = [query.by, ...query.filters.map((filter) => filter.dimension)];
+  return dimensions.some((dimension) => {
+    const key = tagKeyOf(dimension);
+    return key !== undefined && !coverage.rollup_tag_keys.includes(key);
+  });
+}
+
+function partialNote(status: PeriodStatus | undefined, label: string, t: Translate): string | undefined {
+  if (status?.partial !== true) return undefined;
+  return t('explore.partial', {
+    period: label,
+    missing: status.day_count - status.days_with_data,
+    provisional: status.provisional_days,
+  });
+}
+
+function bucketLabeler(grain: ExploreQuery['grain'], format: Formatters): (point: TrendPoint) => string {
+  if (grain === 'day') return (point) => format.date(point.start);
+  if (grain === 'month') return (point) => format.monthYear(point.start);
+  return (point) => format.period({ from: point.start, to: point.end });
+}
+
+function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQuery }) {
+  const t = useT();
+  const intl = useIntl();
+  const format = useFormat();
+  const go = useGo();
+  const [columns, setColumns] = useState<OptionalColumns>({ dailyAverage: false, usage: false, price: false });
+  const referenceDate = coverage.reference_date ?? coverage.data_end_date;
+  const period = referenceDate === undefined ? undefined : resolvePeriod(query.period, referenceDate);
+  // The URL parser accepts only valid comparison tokens, so an unknown one cannot reach this point.
+  const comparison = period === undefined ? null : (resolveComparison(query.compare, period) ?? null);
+  const scope = toScope(query.filters, query.costKinds);
+  const base = { measure: query.measure, tag_values: query.tagValues, scope };
+
+  const compareRequest: CompareRequest | undefined =
+    period === undefined || comparison === null
+      ? undefined
+      : { ...base, period_a: comparison, period_b: period, dimension: query.by, top_n: TABLE_ROWS };
+  const breakdownRequest: BreakdownRequest | undefined =
+    period === undefined ? undefined : { ...base, period, dimension: query.by, top_n: TABLE_ROWS };
+  const chartRequest: TrendRequest | undefined =
+    period === undefined ? undefined : { ...base, period, grain: query.grain, dimension: query.by, top_n: CHART_SERIES };
+  const sparkRequest: TrendRequest | undefined =
+    period === undefined ? undefined : { ...base, period, grain: query.grain, dimension: query.by, top_n: SPARK_SERIES };
+  const splitRequest: ContributorsRequest | undefined =
+    compareRequest === undefined || (!columns.usage && !columns.price)
+      ? undefined
+      : { ...base, period_a: compareRequest.period_a, period_b: compareRequest.period_b, dimension: query.by, limit: SPLIT_LIMIT };
+
+  const compare = useAnalytics('compare', api.compare, compareRequest);
+  const breakdown = useAnalytics('breakdown', api.breakdown, breakdownRequest);
+  const chart = useAnalytics('trend', api.trend, chartRequest);
+  const spark = useAnalytics('trend', api.trend, sparkRequest);
+  const splits = useAnalytics('contributors', api.contributors, splitRequest);
+
+  const setQuery = (next: ExploreQuery) => {
+    go(href('/explore', exploreSearch(next)));
+  };
+  const table = compareRequest === undefined ? breakdown : compare;
+  const slow = readsRecords(query, coverage) || compare.data?.reads_records === true || breakdown.data?.reads_records === true;
+  const notes = [
+    period === undefined ? undefined : partialNote(breakdown.data?.period, format.period(period), t),
+    comparison === null ? undefined : partialNote(compare.data?.period_a, format.period(comparison), t),
+  ].filter((note) => note !== undefined);
+
+  const groups: { currency: string; cost_kind: CostKind }[] = (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [];
+  const currencies = [...new Set(groups.map((group) => group.currency))];
+
+  return (
+    <div className="page">
+      <h1 className="sr-only">{t('explore.title')}</h1>
+      <div className={styles.top}>
+        <QuerySentence query={query} coverage={coverage} period={period} onChange={setQuery} />
+        <SavedViews />
+      </div>
+      {period === undefined ? <p>{t('explore.noData')}</p> : null}
+      {slow ? <p className="small-note">{t('explore.slow')}</p> : null}
+      {notes.map((note) => (
+        <p key={note} className="small-note">
+          {note}
+        </p>
+      ))}
+      <Breadcrumbs query={query} />
+      {compareRequest !== undefined ? (
+        <div className="actions">
+          <ColumnMenu columns={columns} onChange={setColumns} />
+        </div>
+      ) : null}
+      {table.isPending && period !== undefined ? <p>{t('common.loading')}</p> : null}
+      {table.isError ? <ProblemNote error={table.error} /> : null}
+      {chart.isError ? <ProblemNote error={chart.error} /> : null}
+      {table.data !== undefined && groups.length === 0 ? <p>{t('explore.empty')}</p> : null}
+      {currencies.length > 1 ? (
+        <p className="small-note">
+          {t('overview.currencyNote', { currencies: intl.formatList(currencies.slice(1), { type: 'conjunction' }) })}
+        </p>
+      ) : null}
+      {period === undefined
+        ? null
+        : groups.map((group) => {
+            const compareGroup = compare.data?.groups.find(sameGroup(group));
+            const breakdownGroup = breakdown.data?.groups.find(sameGroup(group));
+            const rows = tableRows(
+              compareRequest === undefined ? undefined : compareGroup,
+              breakdownGroup,
+              spark.data?.groups.find(sameGroup(group)),
+              splits.data?.groups.find(sameGroup(group)),
+            );
+            const chartGroup = chart.data?.groups.find(sameGroup(group));
+            const title =
+              group.cost_kind === 'actual'
+                ? group.currency
+                : t('explore.groupTitle', { currency: group.currency, kind: t(COST_KIND_LABELS[group.cost_kind]) });
+            return (
+              <section key={groupKey(group)} className="section" aria-label={title}>
+                {groups.length > 1 ? <h2 className="section-heading">{title}</h2> : null}
+                {chartGroup === undefined ? null : (
+                  <ExploreChart query={query} group={chartGroup} queryRef={chart.data?.query_ref ?? null} />
+                )}
+                <ExploreTable
+                  query={query}
+                  costKind={group.cost_kind}
+                  rows={rows}
+                  period={period}
+                  comparison={comparison}
+                  columns={columns}
+                  queryRef={table.data?.query_ref ?? null}
+                />
+              </section>
+            );
+          })}
+      {period === undefined ? null : <ExploreActions query={query} period={period} />}
+    </div>
+  );
+}
+
+function seriesId(series: TrendSeries, index: number): string {
+  return series.key === undefined ? String(index) : `${series.key.kind}:${series.key.value ?? ''}`;
+}
+
+function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: TrendGroup; queryRef: QueryRef | null }) {
+  const t = useT();
+  const format = useFormat();
+  const keys = new Map(group.series.map((series, index) => [seriesId(series, index), series.key]));
+  return (
+    <TrendChart
+      caption={t('explore.chartCaption', { dimension: dimensionName(query.by, t) })}
+      summary={t('explore.chartSummary', { count: group.series.length })}
+      costKind={group.cost_kind}
+      series={group.series.map((series, index) => ({
+        id: seriesId(series, index),
+        label: series.key === undefined ? t('explore.total') : keyLabel(query.by, series.key, t),
+        points: series.points,
+      }))}
+      bucketLabel={bucketLabeler(query.grain, format)}
+      records={(series, point) => {
+        const key = keys.get(series.id);
+        const filter = key === undefined ? undefined : filterForKey(query.by, key);
+        if (key !== undefined && filter === undefined) return undefined;
+        const bucket = { from: point.start, to: point.end };
+        return {
+          amount: point.amount,
+          costKind: group.cost_kind,
+          context: [series.label, format.period(bucket)],
+          scope: recordsScope(filter === undefined ? query.filters : withFilter(query.filters, filter), group.cost_kind, point.amount),
+          periods: [bucket],
+          measure: query.measure,
+          tagValues: query.tagValues,
+          ref: queryRef,
+        };
+      }}
+    />
+  );
+}
+
+function ColumnMenu({ columns, onChange }: { columns: OptionalColumns; onChange: (columns: OptionalColumns) => void }) {
+  const t = useT();
+  const options = [
+    { key: 'dailyAverage', label: t('explore.table.dailyAverage') },
+    { key: 'usage', label: t('explore.table.usage') },
+    { key: 'price', label: t('explore.table.price') },
+  ] as const;
+  return (
+    <details className={styles.filterMenu}>
+      <summary className="link-button">{t('explore.columns')}</summary>
+      <div className={styles.filterPanel}>
+        {options.map((option) => (
+          <label key={option.key} className={styles.check}>
+            <input
+              type="checkbox"
+              checked={columns[option.key]}
+              onChange={(event) => {
+                onChange({ ...columns, [option.key]: event.target.checked });
+              }}
+            />
+            {option.label}
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}

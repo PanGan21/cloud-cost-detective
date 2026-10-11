@@ -1,0 +1,74 @@
+import { cleanup, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'vitest';
+import type { Coverage } from '../../api/types.ts';
+import { exploreSearch, parseExploreQuery } from '../../state/exploreQuery.ts';
+import { href, parseSearch, useGo, useRawSearch } from '../../state/url.ts';
+import { renderWithApp } from '../../test/render.tsx';
+import { QuerySentence } from './QuerySentence.tsx';
+
+afterEach(cleanup);
+
+const COVERAGE: Coverage = {
+  empty: false,
+  first_date: '2026-06-03',
+  data_end_date: '2026-10-10',
+  reference_date: '2026-10-08',
+  settle_window_days: 2,
+  provisional_days: 2,
+  missing_days: [],
+  accounts: [],
+  currencies: [],
+  time_zones: ['UTC'],
+  tag_keys: ['env', 'team'],
+  rollup_tag_keys: ['env'],
+  purchases_not_spread: false,
+  effective_cost_missing: false,
+};
+
+// Explore keeps the whole question in the URL: the sentence reads it and writes it back.
+function ExploreUrl() {
+  const query = parseExploreQuery(useRawSearch());
+  const go = useGo();
+  return (
+    <QuerySentence
+      query={query}
+      coverage={COVERAGE}
+      period={undefined}
+      onChange={(next) => {
+        go(href('/explore', exploreSearch(next)));
+      }}
+    />
+  );
+}
+
+test('each edit of the sentence goes into the URL, and the URL fills the sentence', async () => {
+  const start = '/explore?measure=effective&by=service&period=last-30-days&grain=day&compare=previous&filter=service%3DCompute';
+  const { router } = renderWithApp(<ExploreUrl />, { path: start });
+
+  await userEvent.selectOptions(await screen.findByLabelText('Show'), 'billed cost');
+  await userEvent.selectOptions(screen.getByLabelText('by'), 'tag team');
+  await userEvent.selectOptions(screen.getByLabelText('for'), 'September 2026');
+  await userEvent.selectOptions(screen.getByLabelText('per'), 'week');
+  await userEvent.selectOptions(screen.getByLabelText('compared with'), 'same period last year');
+
+  const query = parseExploreQuery(parseSearch(router.state.location.searchStr));
+  expect(query).toEqual({
+    measure: 'billed',
+    by: 'tag:team',
+    period: '2026-09',
+    grain: 'week',
+    compare: 'last-year',
+    filters: [{ dimension: 'service', values: ['Compute'], missing: false }],
+    costKinds: [],
+    tagValues: 'as_charged',
+  });
+  expect(screen.getByText('Service is Compute')).toBeDefined();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Remove the filter Service is Compute' }));
+  expect(parseExploreQuery(parseSearch(router.state.location.searchStr)).filters).toEqual([]);
+
+  router.history.back();
+  expect(await screen.findByText('Service is Compute')).toBeDefined();
+  expect(screen.getByLabelText<HTMLSelectElement>('Show').value).toBe('billed');
+});
