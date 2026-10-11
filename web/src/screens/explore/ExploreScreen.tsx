@@ -234,6 +234,7 @@ function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: 
       caption={t('explore.chartCaption', { dimension: dimensionName(query.by, t) })}
       summary={t('explore.chartSummary', { count: group.series.length })}
       costKind={group.cost_kind}
+      grain={query.grain}
       series={group.series.map((series, index) => ({
         id: seriesId(series, index),
         label: series.key === undefined ? t('explore.total') : keyLabel(query.by, series.key, t),

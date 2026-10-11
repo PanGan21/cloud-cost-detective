@@ -39,6 +39,7 @@ function DailyChart({ state, response }: { state: OverviewState; response: Trend
       caption={t('overview.daily', { days: DAYS })}
       summary={t('overview.dailySummary', { days: series.points.length, provisional })}
       costKind={group.cost_kind}
+      grain="day"
       series={[{ id: 'total', label: t('overview.dailySeries'), points: series.points }]}
       bucketLabel={(point) => format.date(point.start)}
       records={(_, point) =>

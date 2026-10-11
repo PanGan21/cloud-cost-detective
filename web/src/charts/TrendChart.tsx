@@ -24,6 +24,8 @@ interface TrendChartProps {
   series: ChartSeries[];
   bucketLabel: (point: TrendPoint) => string;
   records: (series: ChartSeries, point: TrendPoint) => RecordsTarget | undefined;
+  // The grain of the buckets. Without it, the chart infers the grain from the longest bucket.
+  grain?: Grain;
 }
 
 const SLOT = 10;
@@ -100,7 +102,7 @@ function bucketLines(bucket: number, series: readonly ChartSeries[], money: (poi
   });
 }
 
-export function TrendChart({ caption, summary, costKind, series, bucketLabel, records }: TrendChartProps) {
+export function TrendChart({ caption, summary, costKind, series, bucketLabel, records, grain: knownGrain }: TrendChartProps) {
   const t = useT();
   const headingId = useId();
   const format = useFormat();
@@ -115,7 +117,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const stacks = buckets.map((_, index) => stack(series, index));
   const domain = domainOf(stacks.flatMap((item) => [item.top, item.bottom]));
   const width = Math.max(buckets.length, 1) * SLOT;
-  const grain = grainOf(buckets);
+  const grain = knownGrain ?? grainOf(buckets);
   const hasPartial = buckets.some((point) => isPartial(point, grain));
   const zeroY = toY(0, domain);
   const first = buckets[0];
