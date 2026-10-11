@@ -1,0 +1,14 @@
+ChargePeriodStart,BilledCost,EffectiveCost,ListCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,ResourceId,ResourceName,SkuId,ConsumedQuantity,ConsumedUnit,ChargeCategory,Tags,x_CostKind
+2026-08-01,100.00,100.00,110.00,USD,Compute,aws,acct-1,i-1,web-1,vm,100,Hours,usage,env=prod,
+2026-08-15,100.00,100.00,110.00,USD,Compute,aws,acct-1,i-1,web-1,vm,100,Hours,usage,env=prod,
+2026-08-10,50.00,50.00,,USD,Storage,aws,acct-1,b-1,,gb,1000,GB,usage,env=dev,
+2026-08-05,5.00,5.00,,USD,DNS,aws,acct-1,,,,,,usage,,
+2026-09-01,120.00,120.00,130.00,USD,Compute,aws,acct-1,i-1,web-1,vm,100,Hours,usage,env=staging,
+2026-09-15,120.00,120.00,130.00,USD,Compute,aws,acct-1,i-1,web-1,vm,100,Hours,usage,env=staging,
+2026-09-10,75.00,75.00,,USD,Storage,aws,acct-1,b-1,,gb,1500,GB,usage,env=dev,
+2026-09-20,30.00,30.00,,USD,Vector,aws,acct-1,v-1,,pod,,,usage,team=a,
+2026-09-15,-10.00,-10.00,,USD,Compute,aws,acct-1,,,,,,credit,,
+2026-09-16,-2.00,-2.00,,USD,Storage,aws,acct-1,,,,,,refund,,
+2026-09-30,4.00,4.00,,USD,Tax,aws,acct-1,,,,,,tax,,
+2026-09-05,20.00,20.00,,EUR,Compute,aws,acct-eu,i-eu,,vm,10,Hours,usage,,
+2026-09-05,7.00,7.00,,USD,Shared,aws,acct-1,,,,,,usage,,allocated
