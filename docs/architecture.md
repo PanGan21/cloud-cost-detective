@@ -1271,13 +1271,18 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 |---|---|---|---|
 | `paper` | `#F5F6F8` | `#151A22` | Page background. A cool grey-white, like printed statement paper. |
 | `sheet` | `#FFFFFF` | `#1C222C` | Tables, the chart area, and panels. |
-| `ink` | `#1C2433` | `#E4E8EE` | Text, actual-cost bars, and primary buttons. A blue-black, like pen ink. |
+| `ink` | `#1C2433` | `#E4E8EE` | Text, total bars, and primary buttons. A blue-black, like pen ink. |
+| `bar-quiet` | `#8A93A3` | `#6F7A8C` | Bars of a chart with one series, so the chart stays calm. |
 | `graphite` | `#5B6475` | `#9AA3B2` | Secondary text, axes, and units. |
 | `rule` | `#DCE0E6` | `#2C3440` | Table lines and borders. |
 | `marker` | `#FFE45C` | `#E3C93F` | Highlighter. Evidence marks only. Text on `marker` is always `#1C2433`. |
 | `up` | `#B23A2B` | `#F07F6E` | Cost increases. |
 | `down` | `#23775A` | `#5FC49C` | Cost decreases and savings. |
 | `focus` | `#2F5BD3` | `#7E9CF2` | Keyboard focus ring and text links. |
+| `series-1` to `series-6` | `#2A78D6`, `#EB6834`, `#1BAF7A`, `#6250D6`, `#E87BA4`, `#008300` | `#3987E5`, `#D95926`, `#199E70`, `#9085E9`, `#D55181`, `#008300` | Charts with more than one series. This order passed the color-blind separation test in both themes. Yellow and red are not in the set, because the highlighter and cost increases use them. |
+| `series-other` | `#B4BAC4` | `#4A5363` | The "Other" series. |
+
+A series keeps its color in every view, because the color follows the series value, not its rank. Each chart with more than one series has a legend.
 
 Color never carries meaning alone. Each increase has a "+" sign and the word "more". Each decrease has a "−" sign and the word "less". Each evidence mark also has an evidence number, for example "E2".
 
@@ -1287,22 +1292,22 @@ The tool must never let an estimate look like an actual amount. The UI uses one 
 
 | Value type | Chart mark | Number format |
 |---|---|---|
-| Actual cost | Solid `ink` fill | `4,812.40 USD` |
+| Actual cost | Solid fill: `bar-quiet` for one series, a series color for more series, `ink` for totals | `4,812.40 USD` |
 | Estimated cost | 45° hatch in `ink` | `≈ 310.00 USD est.` |
 | Allocated cost | Dotted outline, light fill | `1,200.00 USD alloc.` |
-| Provisional day | `ink` fill at 40 % opacity with a dashed top edge | `96.10 USD provisional` |
+| Provisional day | The normal fill at 45 % opacity with a dashed top edge | `96.10 USD provisional` |
 | Potential savings | Range bar with hatch | `120–310 USD a month, potential` |
 | Measured savings | Solid `down` fill | `214.00 USD a month, measured` |
 
 Every chart with more than one value type shows a legend with these marks.
 
-The measure (section 5.3.1) is a separate choice. The measure selector shows three options, each with one line of help text:
+The measure (section 5.3.1) is a separate choice. A switch shows the three options side by side, each with one line of help text. The switch has a fixed size, so a new choice never moves the controls around it:
 
 - **Effective cost** (default): "Purchases such as reserved instances are spread over the months that they cover."
 - **Billed cost**: "The amounts on your invoice."
 - **List cost**: "The cost at public prices, with no discounts."
 
-If the data has no effective cost column, the selector shows a note: "Your file has no effective cost. Effective cost equals billed cost."
+If the data has no effective cost column, the switch shows a note: "Your file has no effective cost. Effective cost equals billed cost."
 
 #### 13.3.3 Currency rule
 
@@ -1364,7 +1369,7 @@ Before the screen design, we compared the plan with the default look of many gen
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Cloud Cost Detective   Overview  Explore  Findings (9)  Reports  Data        │
-│                                    Data: Jun 3 to Oct 10, 2 accounts   Ask ⚙ │
+│                    Settings   (•) Data: Jun 3 to Oct 10, 2 accounts   Ask    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1376,7 +1381,7 @@ Before the screen design, we compared the plan with the default look of many gen
 - **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional".
 - **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job.
 - **Ask.** It opens the Ask panel. If the AI assistant is off, the panel explains the feature and links to Settings. The rest of the tool works the same.
-- **⚙ Settings.** It has a text label "Settings" for screen readers and a tooltip.
+- **Settings.** A text link at the end of the navigation.
 
 #### 13.4.2 Records drawer
 
@@ -1528,7 +1533,7 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [ September 2026 ▾ ] compared with [ August 2026 ▾ ]    Effective cost [▾]   │
+│ [ September 2026 ▾ ] compared with [ August 2026 ▾ ] [Effective|Billed|List] │
 │                                                                              │
 │ You spent 4,812.40 USD in September.                                         │
 │ That is 1,036.10 USD more than August (+27 %).                               │
@@ -1591,8 +1596,10 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Show [ effective cost ▾ ] by [ service ▾ ] for [ last 30 days ▾ ]            │
-│ per [ day ▾ ], compared with [ previous 30 days ▾ ], where [ + add filter ]  │
+│ [ Effective cost | Billed cost | List cost ]                   Saved views   │
+│                                                                              │
+│ Show cost by [ service ▾ ] for [ last 30 days ▾ ] per [ day ▾ ],             │
+│ compared with [ previous 30 days ▾ ], where [ + add filter ]                 │
 │                                                                              │
 │ All costs  ›  Object Storage  ›  by resource                                 │
 │                                                                              │
@@ -1609,7 +1616,7 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 ```
 
 - **Sentence parts.**
-  - Measure: effective cost, billed cost, list cost, net cost, or credits.
+  - Measure (the switch above the sentence): effective cost, billed cost, list cost, net cost, or credits.
   - Cost kind (in the filter menu): actual, estimated, or allocated.
   - Dimension: cloud provider, account, sub-account, service category, service, resource, region, or SKU.
   - Dimension (more): charge type, charge frequency, pricing category, or any tag key.
@@ -1953,6 +1960,8 @@ The page never scrolls horizontally.
 - Each chart has a "Show as table" control and a text summary for screen readers.
 - Cost kinds use patterns and text, not only color.
 - All drawers and dialogs trap focus and return focus to the trigger when they close.
+- Every menu, drawer, and dialog closes with Escape and with a press outside it.
+- Each word-control of the Explore sentence keeps the width of its longest option, so a new choice never moves the rest of the sentence.
 - Status messages ("Imported 12,402 rows") use an ARIA live region.
 - The UI respects "reduce motion" and the system color scheme.
 
