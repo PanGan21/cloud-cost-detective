@@ -25,6 +25,10 @@
   background: var(--bar-quiet);
 }
 
+a.segment:hover {
+  opacity: 0.8;
+}
+
 .items {
   grid-column: 2;
   display: flex;

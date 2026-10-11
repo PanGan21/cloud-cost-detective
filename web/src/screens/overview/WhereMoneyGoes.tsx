@@ -57,7 +57,8 @@ function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension
           id: `${row.key.kind}:${row.key.value ?? ''}`,
           label: keyLabel(dimension, row.key, t),
           share: row.share,
-          href: filter === undefined ? undefined : exploreHref(state, [filter]),
+          // "Other" has no filter of its own, so it opens Explore with all values.
+          href: filter !== undefined ? exploreHref(state, [filter]) : row.key.kind === 'other' ? exploreHref(state, []) : undefined,
         };
       })}
     />

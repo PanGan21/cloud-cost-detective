@@ -20,13 +20,15 @@ export function ShareBar({ title, segments }: { title: string; segments: ShareSe
     <div className={styles.row}>
       <span className={styles.title}>{title}</span>
       <div className={styles.bar} aria-hidden="true">
-        {visible.map((segment, index) => (
-          <span
-            key={segment.id}
-            className={styles.segment}
-            style={{ width: `${String(chartNumber(segment.share ?? '0') * 100)}%`, background: fills[index] }}
-          />
-        ))}
+        {visible.map((segment, index) => {
+          const style = { width: `${String(chartNumber(segment.share ?? '0') * 100)}%`, background: fills[index] };
+          // Keyboard and screen reader users take the same link in the legend, so the segment is out of the tab order.
+          return segment.href === undefined ? (
+            <span key={segment.id} className={styles.segment} style={style} />
+          ) : (
+            <AppLink key={segment.id} href={segment.href} className={styles.segment} style={style} tabIndex={-1} title={segment.label} />
+          );
+        })}
       </div>
       <ul className={styles.items}>
         {segments.map((segment) => {
