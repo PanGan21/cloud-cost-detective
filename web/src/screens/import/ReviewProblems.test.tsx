@@ -80,6 +80,38 @@ describe('ReviewProblems', () => {
   });
 });
 
+describe('ReviewProblems, restated rows', () => {
+  const september = {
+    ...detail,
+    rows_duplicate: 11982,
+    partitions: [partition('2026-09-01', { fresh: 5, duplicate: 11982, conflict: 18 })],
+    conflict_examples: [{ source_row: 12, charge_date: '2026-09-03', service: 'Compute', cost: '6.00 USD', value: '5.50 USD' }],
+  };
+
+  test('says how many records a replace takes out of the totals', async () => {
+    renderReview(september);
+    expect(
+      await screen.findByText(
+        /This replaces the 12,000 records of September 2026 for account prod-main that are in the workspace now\. Records that are not in this file no longer count in totals\./,
+      ),
+    ).toBeDefined();
+  });
+
+  test('keeps the line about rows in the workspace with both choices', async () => {
+    renderReview(september);
+    expect(await screen.findByText('11,982 rows are already in the workspace. The replace imports them again.')).toBeDefined();
+    await userEvent.click(screen.getByRole('radio', { name: /Keep the old data/ }));
+    expect(screen.getByText('11,982 rows are already in the workspace and will be skipped.')).toBeDefined();
+  });
+
+  test('shows the changed rows with the cost before', async () => {
+    renderReview(september);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show rows' }));
+    const cells = Array.from(screen.getByRole('table').querySelectorAll('th, td'), (cell) => cell.textContent);
+    expect(cells).toEqual(['Row', 'Charge date', 'Service', 'Cost', 'Cost before', '12', '2026-09-03', 'Compute', '6.00 USD', '5.50 USD']);
+  });
+});
+
 describe('ReviewProblems, example rows', () => {
   test('shows each example row with its charge date, service, cost, and the value with the problem', async () => {
     renderReview({

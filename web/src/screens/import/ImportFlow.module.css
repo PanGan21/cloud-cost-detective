@@ -127,6 +127,14 @@
   border-top: 1px solid var(--rule);
 }
 
+.choices {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .legendText {
   font-weight: 600;
 }

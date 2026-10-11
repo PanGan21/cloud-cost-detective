@@ -1,4 +1,5 @@
 import type { BillingField, ValidationProblem } from '../../api/types.ts';
+import type { MessageId } from '../../i18n/messages.ts';
 
 export type ProblemExample = ValidationProblem['examples'][number];
 
@@ -7,6 +8,8 @@ export interface ExampleRows {
   examples: ProblemExample[];
   total: number;
   field?: BillingField | undefined;
+  // The heading of the value column when the value is not the field with the problem.
+  valueLabel?: MessageId | undefined;
   // Set for rejected rows. The rows that the list does not show are in the rejected-rows file.
   rejectedOf?: string | undefined;
 }

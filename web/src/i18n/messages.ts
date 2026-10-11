@@ -500,6 +500,8 @@ export const messages = {
     '{count, plural, one {# row has errors and will be skipped.} other {# rows have errors and will be skipped.}}',
   'review.duplicates':
     '{count, plural, one {# row is already in the workspace and will be skipped.} other {# rows are already in the workspace and will be skipped.}}',
+  'review.duplicatesReplaced':
+    '{count, plural, one {# row is already in the workspace. The replace imports it again.} other {# rows are already in the workspace. The replace imports them again.}}',
   'review.noResourceId':
     '{count, plural, one {# row has no resource ID. It still counts in all totals.} other {# rows have no resource ID. They still count in all totals.}}',
   'review.currencies': '{count} currencies found: {currencies}. They stay separate.',
@@ -507,6 +509,10 @@ export const messages = {
     '{count, plural, one {# row changed since the last import of {months}.} other {# rows changed since the last import of {months}.}}',
   'review.restateQuestion': 'Cloud providers sometimes restate past charges. What should happen?',
   'review.replace': 'Replace {partitions}',
+  'review.replaceRecords': '{count, plural, one {# record} other {# records}} of {partition}',
+  'review.replaceWarning':
+    'This replaces the {records} that are in the workspace now. Records that are not in this file no longer count in totals.',
+  'review.costBefore': 'Cost before',
   'review.replaceHelp':
     'The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them.',
   'review.skip': 'Keep the old data and skip {count, plural, one {this row} other {these # rows}}',

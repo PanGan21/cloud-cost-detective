@@ -50,6 +50,10 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
   const replacedConflicts = choice === 'replace' ? detail.rows_conflict : 0;
   const rowsToImport = validation.rows_ready + replacedConflicts + replacedDuplicates;
   const skippedDuplicates = detail.rows_duplicate - replacedDuplicates;
+  const replacedRecords = intl.formatList(
+    conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
+    { type: 'conjunction' },
+  );
   const errors = validation.problems.filter((problem) => problem.level === 'error');
   const others = validation.problems.filter((problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies');
 
@@ -80,7 +84,16 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
         {errors.length > 1
           ? errors.map((problem) => <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />)
           : null}
-        {skippedDuplicates > 0 ? <ProblemLine text={t('review.duplicates', { count: skippedDuplicates })} /> : null}
+        {/* The line stays with both choices, so that the page does not move when the choice changes. */}
+        {detail.rows_duplicate > 0 ? (
+          <ProblemLine
+            text={
+              skippedDuplicates > 0
+                ? t('review.duplicates', { count: skippedDuplicates })
+                : t('review.duplicatesReplaced', { count: detail.rows_duplicate })
+            }
+          />
+        ) : null}
         {others.map((problem) => (
           <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
         ))}
@@ -93,37 +106,45 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
       {detail.rows_rejected > 0 ? <DownloadRejected importId={detail.id} /> : null}
 
       {conflicts ? (
-        <fieldset className={styles.conflicts}>
-          <legend>
-            <span className={styles.legendText}>{t('review.changed', { count: detail.rows_conflict, months })}</span>
-          </legend>
-          <p>{t('review.restateQuestion')}</p>
-          <label className={styles.radio}>
-            <input
-              type="radio"
-              name={choiceName}
-              checked={choice === 'replace'}
-              onChange={() => {
-                setChoice('replace');
-              }}
+        <div className={styles.conflicts}>
+          <ul className={styles.problemLines}>
+            <ProblemLine
+              text={<span className={styles.legendText}>{t('review.changed', { count: detail.rows_conflict, months })}</span>}
+              rows={{ examples: detail.conflict_examples ?? [], total: detail.rows_conflict, valueLabel: 'review.costBefore' }}
             />
-            <span>
-              {t('review.replace', { partitions })}
-              <span className="small-note"> {t('review.replaceHelp')}</span>
-            </span>
-          </label>
-          <label className={styles.radio}>
-            <input
-              type="radio"
-              name={choiceName}
-              checked={choice === 'skip'}
-              onChange={() => {
-                setChoice('skip');
-              }}
-            />
-            <span>{t('review.skip', { count: detail.rows_conflict })}</span>
-          </label>
-        </fieldset>
+          </ul>
+          <fieldset className={styles.choices}>
+            <legend>{t('review.restateQuestion')}</legend>
+            <label className={styles.radio}>
+              <input
+                type="radio"
+                name={choiceName}
+                checked={choice === 'replace'}
+                onChange={() => {
+                  setChoice('replace');
+                }}
+              />
+              <span>
+                {t('review.replace', { partitions })}
+                <span className="small-note">
+                  {' '}
+                  {t('review.replaceWarning', { records: replacedRecords })} {t('review.replaceHelp')}
+                </span>
+              </span>
+            </label>
+            <label className={styles.radio}>
+              <input
+                type="radio"
+                name={choiceName}
+                checked={choice === 'skip'}
+                onChange={() => {
+                  setChoice('skip');
+                }}
+              />
+              <span>{t('review.skip', { count: detail.rows_conflict })}</span>
+            </label>
+          </fieldset>
+        </div>
       ) : null}
 
       {error === null ? null : <ProblemNote error={error} />}

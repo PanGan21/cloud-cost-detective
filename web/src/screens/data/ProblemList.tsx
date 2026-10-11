@@ -61,7 +61,7 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
               <th scope="col" className="number">
                 {t('mapping.field.cost')}
               </th>
-              {showValue ? <th scope="col">{spec === undefined ? t('problems.column.value') : t(spec.label)}</th> : null}
+              {showValue ? <th scope="col">{t(rows.valueLabel ?? spec?.label ?? 'problems.column.value')}</th> : null}
             </tr>
           </thead>
           <tbody>
