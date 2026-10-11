@@ -89,3 +89,15 @@ test('names the chart with a section heading', async () => {
   const heading = await screen.findByRole('heading', { level: 2, name: 'How August became September' });
   expect(screen.getByRole('figure', { name: 'How August became September' }).contains(heading)).toBe(true);
 });
+
+test('keeps "Show as table" in one place, with or without the zoom note', async () => {
+  const zoomed = ROWS.map((row) => (row.id === 'end' ? { ...row, amount: usd('3800') } : row));
+  const first = renderChart();
+  const plain = (await screen.findByRole('button', { name: 'Show as table' })).parentElement?.firstElementChild?.textContent;
+  first.unmount();
+  renderWithApp(<BridgeChart caption="Zoomed" summary="Summary" rows={zoomed} reveal={false} />);
+  const button = await screen.findByRole('button', { name: 'Show as table' });
+  expect(screen.getByText('The bars do not start at zero, so the changes are easier to see.')).toBeDefined();
+  expect(button.parentElement?.firstElementChild).toBe(button);
+  expect(plain).toBe('Show as table');
+});

@@ -145,8 +145,8 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
           ))}
         </div>
       )}
+      {/* The control comes first, so it stays in one place with or without the note. */}
       <div className={styles.footer}>
-        {zoomed && !asTable ? <p className="small-note">{t('bridge.zoomed')}</p> : null}
         <button
           type="button"
           className="link-button"
@@ -156,6 +156,7 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
         >
           {asTable ? t('chart.showChart') : t('chart.showTable')}
         </button>
+        {zoomed && !asTable ? <p className="small-note">{t('bridge.zoomed')}</p> : null}
       </div>
     </figure>
   );
@@ -228,7 +229,7 @@ function BridgeTable({ caption, rows }: { caption: string; rows: BridgeRow[] }) 
   const effect = (row: BridgeRow, money: Money | undefined) =>
     money === undefined ? '–' : <Amount money={money} kind={row.costKind} signed mono />;
   return (
-    <div className="table-frame">
+    <div className={cx('table-frame', styles.table)}>
       <table className="ledger stack-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
