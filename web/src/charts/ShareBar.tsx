@@ -1,7 +1,7 @@
 import { AppLink } from '../components/AppLink.tsx';
 import { decimalSign } from '../format/decimal.ts';
 import { useFormat } from '../format/useFormat.ts';
-import { chartNumber, seriesOpacity } from './chartNumber.ts';
+import { chartNumber, seriesFill } from './chartNumber.ts';
 import styles from './ShareBar.module.css';
 
 interface ShareSegment {
@@ -23,7 +23,7 @@ export function ShareBar({ title, segments }: { title: string; segments: ShareSe
           <span
             key={segment.id}
             className={styles.segment}
-            style={{ width: `${String(chartNumber(segment.share ?? '0') * 100)}%`, opacity: seriesOpacity(index) }}
+            style={{ width: `${String(chartNumber(segment.share ?? '0') * 100)}%`, background: seriesFill(index, segment.id, visible.length) }}
           />
         ))}
       </div>
@@ -33,8 +33,12 @@ export function ShareBar({ title, segments }: { title: string; segments: ShareSe
           const text = segment.share === undefined ? segment.label : `${segment.label} ${format.percent(segment.share)}`;
           return (
             <li key={segment.id}>
-              {index === -1 ? null : <span className={styles.swatch} style={{ opacity: seriesOpacity(index) }} />}
-              {segment.href === undefined ? text : <AppLink href={segment.href}>{text}</AppLink>}
+              {index === -1 ? null : <span className={styles.swatch} style={{ background: seriesFill(index, segment.id, visible.length) }} />}
+              {segment.href === undefined ? text : (
+                <AppLink href={segment.href} className="quiet-link">
+                  {text}
+                </AppLink>
+              )}
             </li>
           );
         })}

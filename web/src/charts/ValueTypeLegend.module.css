@@ -11,11 +11,16 @@
 
 .swatch {
   display: inline-block;
-  width: 14px;
-  height: 14px;
-  margin-right: var(--space-2);
-  vertical-align: -2px;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: 0;
   background: var(--ink);
+}
+
+.quiet {
+  background: var(--bar-quiet);
 }
 
 .actual {
@@ -33,7 +38,7 @@
 }
 
 .provisional {
-  background: var(--ink);
-  opacity: 0.4;
+  background: var(--bar-quiet);
+  opacity: 0.45;
   border-top: 2px dashed var(--ink);
 }

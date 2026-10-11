@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
 import { useIntl } from 'react-intl';
-import type { Period } from '../api/types.ts';
+import type { Money, Period } from '../api/types.ts';
 import { isWholeMonth, parseIsoDate } from './dates.ts';
-import { formatCount, formatPercentNumber } from './number.ts';
+import { formatCount, formatMoneyNumber, formatPercentNumber } from './number.ts';
 
 export interface Formatters {
+  // Plain text for places that cannot hold the Amount component, such as chart tooltips.
+  money: (money: Money) => string;
   percent: (ratio: string, signed?: boolean) => string;
   count: (value: number) => string;
   date: (iso: string) => string;
@@ -29,6 +31,8 @@ export function useFormat(): Formatters {
     const dateWithYear = calendar({ month: 'short', day: 'numeric', year: 'numeric' });
     const monthYear = calendar({ month: 'long', year: 'numeric' });
     return {
+      money: (money) =>
+        intl.formatMessage({ id: 'format.money' }, { number: formatMoneyNumber(locale, money.amount, money.currency, false), currency: money.currency }),
       percent: (ratio, signed = false) =>
         intl.formatMessage({ id: 'format.percent' }, { number: formatPercentNumber(locale, ratio, signed) }),
       count: (value) => formatCount(locale, value),

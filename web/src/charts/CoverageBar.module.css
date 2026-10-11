@@ -1,7 +1,8 @@
 .bar {
   display: block;
   width: 100%;
-  height: 16px;
+  height: 10px;
+  border-radius: 3px;
 }
 
 .track {
@@ -9,9 +10,9 @@
 }
 
 .filled {
-  fill: var(--ink);
+  fill: var(--bar-quiet);
 }
 
 .gap {
-  fill: var(--rule);
+  fill: var(--up);
 }

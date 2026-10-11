@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from 'react';
 import type { CostKind, TrendPoint } from '../api/types.ts';
 import { Amount } from '../components/Amount.tsx';
+import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import type { RecordsTarget } from '../state/records.ts';
-import { chartNumber, domainOf, type Domain, seriesOpacity } from './chartNumber.ts';
+import { chartNumber, domainOf, type Domain, seriesFill } from './chartNumber.ts';
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
 import { cx } from '../components/cx.ts';
@@ -57,14 +58,31 @@ function toY(value: number, domain: Domain): number {
   return ((domain.max - value) / (domain.max - domain.min)) * HEIGHT;
 }
 
-function fillFor(costKind: CostKind, hatchId: string): string {
+function fillFor(costKind: CostKind, hatchId: string, series: readonly ChartSeries[], index: number): string {
   if (costKind === 'estimated') return `url(#${hatchId})`;
   if (costKind === 'allocated') return 'var(--rule)';
-  return 'var(--ink)';
+  return seriesFill(index, series[index]?.id ?? '', series.length);
+}
+
+// The hover text of one bucket: its date, then the amount of each series.
+function bucketTitle(
+  point: TrendPoint,
+  bucket: number,
+  series: readonly ChartSeries[],
+  bucketLabel: (point: TrendPoint) => string,
+  money: (money: TrendPoint['amount']) => string,
+): string {
+  if (series.length <= 1) return `${bucketLabel(point)}: ${money(point.amount)}`;
+  const lines = series.flatMap((item) => {
+    const value = item.points[bucket];
+    return value === undefined ? [] : [`${item.label}: ${money(value.amount)}`];
+  });
+  return [bucketLabel(point), ...lines].join('\n');
 }
 
 export function TrendChart({ caption, summary, costKind, series, bucketLabel, records }: TrendChartProps) {
   const t = useT();
+  const format = useFormat();
   const hatchId = useId();
   const [asTable, setAsTable] = useState(false);
   const buckets = series[0]?.points ?? [];
@@ -104,8 +122,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                         width={BAR}
                         y={toY(mark.y, domain)}
                         height={Math.max((mark.height / (domain.max - domain.min)) * HEIGHT, 0)}
-                        fill={fillFor(costKind, hatchId)}
-                        fillOpacity={costKind === 'actual' ? seriesOpacity(mark.series) : 1}
+                        fill={fillFor(costKind, hatchId, series, mark.series)}
                         stroke={costKind === 'allocated' ? 'var(--ink)' : 'var(--sheet)'}
                         strokeDasharray={costKind === 'allocated' ? '1 2' : undefined}
                         strokeWidth="1"
@@ -113,6 +130,11 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                       />
                     ))}
                   </g>
+                  {point === undefined ? null : (
+                    <rect x={bucket * SLOT} width={SLOT} y={0} height={HEIGHT} className={styles.hit}>
+                      <title>{bucketTitle(point, bucket, series, bucketLabel, format.money)}</title>
+                    </rect>
+                  )}
                   {point?.provisional === true ? (
                     <line
                       x1={x}
@@ -135,7 +157,11 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
           )}
         </div>
       )}
-      <ValueTypeLegend costKind={costKind} provisional={hasProvisional} series={series.length > 1 ? series.map((item) => item.label) : []} />
+      <ValueTypeLegend
+        costKind={costKind}
+        provisional={hasProvisional}
+        series={series.length > 1 ? series.map((item, index) => ({ label: item.label, fill: seriesFill(index, item.id, series.length) })) : []}
+      />
       <button
         type="button"
         className="link-button"

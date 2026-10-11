@@ -6,7 +6,7 @@
 
 .chart {
   width: 100%;
-  padding: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-3);
   background: var(--sheet);
   border: 1px solid var(--rule);
 }
@@ -14,12 +14,20 @@
 .svg {
   display: block;
   width: 100%;
-  height: 160px;
+  height: 180px;
 }
 
 .axis {
-  stroke: var(--graphite);
+  stroke: var(--rule);
   stroke-width: 1;
+}
+
+.hit {
+  fill: transparent;
+}
+
+.hit:hover {
+  fill: var(--hover-wash);
 }
 
 .provisionalEdge {
@@ -31,7 +39,7 @@
 .axisLabels {
   display: flex;
   justify-content: space-between;
-  padding-top: var(--space-1);
+  padding-top: var(--space-2);
   font-size: 13px;
   line-height: 18px;
   color: var(--graphite);

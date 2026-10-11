@@ -22,9 +22,12 @@ export function percentOf(value: number, domain: Domain): number {
   return ((value - domain.min) / (domain.max - domain.min)) * 100;
 }
 
-// Fills for the series of a stacked chart: the ink color at steps of opacity, largest series darkest.
-const SERIES_OPACITY = [1, 0.78, 0.6, 0.46, 0.34, 0.24, 0.16] as const;
+const SERIES_SLOTS = 6;
 
-export function seriesOpacity(index: number): number {
-  return SERIES_OPACITY[Math.min(index, SERIES_OPACITY.length - 1)] ?? 1;
+// The fill of a series. A single series stays quiet. Several series take the validated categorical slots
+// in order, and the "Other" series is always neutral.
+export function seriesFill(index: number, id: string, count: number): string {
+  if (count <= 1) return 'var(--bar-quiet)';
+  if (id.startsWith('other:') || index >= SERIES_SLOTS) return 'var(--series-other)';
+  return `var(--series-${String(index + 1)})`;
 }
