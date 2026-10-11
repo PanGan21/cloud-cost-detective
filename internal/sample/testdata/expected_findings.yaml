@@ -1,0 +1,76 @@
+# Expected findings of the sample data set (section 7.1 of docs/architecture.md).
+# The rule tests of milestone 2 compare their results with this file.
+# The settle window is 2 days, so the reference date is 2026-10-08.
+data_set:
+  first_date: 2026-06-13
+  last_date: 2026-10-10
+  reference_date: 2026-10-08
+  accounts: [prod-main, eu-prod]
+  currencies: [USD, EUR]
+
+expected:
+  - scenario: Log bucket in Object Storage grows each week
+    rule: anomaly.sustained_growth
+    scope: {billing_account: prod-main, service: Object Storage, resource: logs-archive}
+    currency: USD
+    note: The stored quantity grows by 240 GB-months (6 %) each week.
+  - scenario: Log bucket in Object Storage grows each week
+    rule: optimize.log_retention
+    scope: {billing_account: prod-main, resource: logs-archive}
+    currency: USD
+    needs: [metrics, inventory]
+  - scenario: One-day spike in data transfer
+    rule: anomaly.spike
+    scope: {billing_account: prod-main, service: Data Transfer}
+    currency: USD
+    event: {from: 2026-08-26, to: 2026-08-26}
+    impact: one_time
+  - scenario: New Vector DB service in the last month
+    rule: anomaly.new_cost
+    scope: {billing_account: prod-main, service: Vector DB}
+    currency: USD
+    first_date: 2026-09-15
+  - scenario: Price per unit of one SKU increases 15 %
+    rule: anomaly.unit_rate_change
+    scope: {billing_account: prod-main, sku: vm-standard-4}
+    currency: USD
+    first_date: 2026-09-06
+    rate_before: "0.2000"
+    rate_after: "0.2300"
+  - scenario: GPU nodes idle at night
+    rule: optimize.gpu_utilization
+    scope: {billing_account: prod-main, service: GPU Compute}
+    currency: USD
+    needs: [metrics]
+  - scenario: GPU nodes idle at night
+    rule: anomaly.off_schedule
+    scope: {billing_account: prod-main, service: GPU Compute}
+    currency: USD
+    needs: [metrics]
+  - scenario: Instance with a p95 CPU of 18 %
+    rule: optimize.oversized
+    scope: {billing_account: prod-main, resource: i-web-2}
+    currency: USD
+    needs: [metrics]
+  - scenario: Volume with no attachment
+    rule: optimize.unattached_storage
+    scope: {billing_account: prod-main, resource: vol-orphan-1}
+    currency: USD
+    needs: [inventory]
+
+not_expected:
+  - scenario: Annual commitment purchase on day 40
+    date: 2026-07-22
+    reason: The effective cost spreads the purchase of 8760.00 USD as 24.00 USD each day.
+  - scenario: Support fee on the first day of each month
+    scope: {billing_account: prod-main, service: Support}
+    reason: Analytics infers the charge frequency recurring for the fee of 150.00 USD.
+  - scenario: Lower cost on weekends
+    scope: {billing_account: prod-main, service: [Data Transfer, CDN, Kubernetes]}
+    reason: The weekly pattern is normal.
+  - scenario: Second September file with 18 restated rows
+    scope: {billing_account: prod-main, billing_period_start: 2026-09-01}
+    reason: The sample import replaces the September partition. The restated rows are not a change in usage.
+  - scenario: Last 2 days with partial data
+    dates: [2026-10-09, 2026-10-10]
+    reason: These days are provisional. Rules do not use them.
