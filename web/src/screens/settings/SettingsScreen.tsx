@@ -1,0 +1,267 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useId, useState, type SyntheticEvent } from 'react';
+import { api } from '../../api/endpoints.ts';
+import { keys, useSettings, useWorkspace } from '../../api/queries.ts';
+import type { Settings, Theme } from '../../api/types.ts';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { formatDecimal } from '../../format/number.ts';
+import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
+import type { MessageId } from '../../i18n/messages.ts';
+import { useT } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
+import styles from './Settings.module.css';
+import { cx } from '../../components/cx.ts';
+
+const MIB = 1_048_576;
+const MAX_SETTLE_DAYS = 14;
+const SECTIONS = [
+  { id: 'data', label: 'settings.data' },
+  { id: 'appearance', label: 'settings.appearance' },
+  { id: 'workspace', label: 'settings.workspace' },
+] as const satisfies readonly { id: string; label: MessageId }[];
+const THEMES: readonly { value: Theme; label: MessageId }[] = [
+  { value: 'system', label: 'settings.theme.system' },
+  { value: 'light', label: 'settings.theme.light' },
+  { value: 'dark', label: 'settings.theme.dark' },
+];
+const LOCALES = ['en-US', 'en-GB', 'en-IN', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'nl-NL', 'pt-BR', 'sv-SE', 'pl-PL', 'ja-JP', 'zh-CN', 'ko-KR'];
+const NUMBER_EXAMPLE = '-1234.5';
+
+// One page with sections and a list of anchors (section 13.5.10). This release has the Data, Appearance, and Workspace sections.
+export function SettingsScreen() {
+  const t = useT();
+  const settings = useSettings();
+  return (
+    <div className="page">
+      <h1 className="screen-title">{t('settings.title')}</h1>
+      <p className={styles.notice}>{t('settings.readOnly')}</p>
+      <div className={styles.layout}>
+        <nav aria-label={t('settings.sections')} className={styles.anchors}>
+          <ul>
+            {SECTIONS.map((section) => (
+              <li key={section.id}>
+                <a href={`#${section.id}`}>{t(section.label)}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className={styles.content}>
+          <QueryStatus query={settings} />
+          {settings.data === undefined ? null : <SettingsForm settings={settings.data} />}
+          <WorkspaceSection />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface Draft {
+  settleWindowDays: number;
+  reportingTimeZone: string;
+  uploadLimitMib: number;
+  numberFormat: string;
+  theme: Theme;
+}
+
+function draftOf(settings: Settings): Draft {
+  return {
+    settleWindowDays: settings.settle_window_days,
+    reportingTimeZone: settings.reporting_time_zone,
+    uploadLimitMib: Math.floor(settings.upload_limit_bytes / MIB),
+    numberFormat: settings.number_format,
+    theme: settings.theme,
+  };
+}
+
+function problemsOf(draft: Draft): MessageId[] {
+  const problems: MessageId[] = [];
+  if (!Number.isInteger(draft.settleWindowDays) || draft.settleWindowDays < 0 || draft.settleWindowDays > MAX_SETTLE_DAYS) {
+    problems.push('settings.error.settle');
+  }
+  if (!isTimeZone(draft.reportingTimeZone)) problems.push('settings.error.timeZone');
+  if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.push('settings.error.upload');
+  return problems;
+}
+
+function SettingsForm({ settings }: { settings: Settings }) {
+  const t = useT();
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const ids = { settle: useId(), timeZone: useId(), upload: useId(), numberFormat: useId(), language: useId(), theme: useId() };
+  const [draft, setDraft] = useState(() => draftOf(settings));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const problems = problemsOf(draft);
+  const set = (patch: Partial<Draft>) => {
+    setDraft({ ...draft, ...patch });
+  };
+
+  const save = async (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (problems.length > 0) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await api.updateSettings({
+        settle_window_days: draft.settleWindowDays,
+        reporting_time_zone: draft.reportingTimeZone,
+        upload_limit_bytes: draft.uploadLimitMib * MIB,
+        number_format: draft.numberFormat,
+        theme: draft.theme,
+      });
+      client.setQueryData(keys.settings, saved);
+      // A new settle window changes the reference date, so coverage and every analytics answer can change.
+      await client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'settings' && query.queryKey[0] !== 'jobs' });
+      announce(t('settings.saved'));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form className={styles.form} onSubmit={(event) => void save(event)} noValidate>
+      <section id="data" className="section" aria-labelledby="settings-data">
+        <h2 id="settings-data" className="section-heading">
+          {t('settings.data')}
+        </h2>
+        <div className={styles.field}>
+          <label htmlFor={ids.settle}>{t('settings.settle')}</label>
+          <input
+            id={ids.settle}
+            className={cx('input', styles.number)}
+            type="number"
+            min={0}
+            max={MAX_SETTLE_DAYS}
+            step={1}
+            value={Number.isNaN(draft.settleWindowDays) ? '' : draft.settleWindowDays}
+            onChange={(event) => {
+              set({ settleWindowDays: event.target.valueAsNumber });
+            }}
+          />
+          <p className="small-note">{t('settings.settleHelp')}</p>
+        </div>
+        <div className={styles.field}>
+          <label htmlFor={ids.timeZone}>{t('settings.timeZone')}</label>
+          <select
+            id={ids.timeZone}
+            className="select"
+            value={draft.reportingTimeZone}
+            onChange={(event) => {
+              set({ reportingTimeZone: event.target.value });
+            }}
+          >
+            {timeZoneNames(draft.reportingTimeZone).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <p className="small-note">{t('settings.timeZoneHelp')}</p>
+        </div>
+        <div className={styles.field}>
+          <label htmlFor={ids.upload}>{t('settings.upload')}</label>
+          <input
+            id={ids.upload}
+            className={cx('input', styles.number)}
+            type="number"
+            min={1}
+            step={1}
+            value={Number.isNaN(draft.uploadLimitMib) ? '' : draft.uploadLimitMib}
+            onChange={(event) => {
+              set({ uploadLimitMib: event.target.valueAsNumber });
+            }}
+          />
+          <p className="small-note">{t('settings.uploadHelp')}</p>
+        </div>
+      </section>
+
+      <section id="appearance" className="section" aria-labelledby="settings-appearance">
+        <h2 id="settings-appearance" className="section-heading">
+          {t('settings.appearance')}
+        </h2>
+        <fieldset className={styles.fieldset}>
+          <legend>{t('settings.theme')}</legend>
+          {THEMES.map((theme) => (
+            <label key={theme.value} className={styles.radio}>
+              <input
+                type="radio"
+                name={ids.theme}
+                checked={draft.theme === theme.value}
+                onChange={() => {
+                  set({ theme: theme.value });
+                }}
+              />
+              {t(theme.label)}
+            </label>
+          ))}
+        </fieldset>
+        <div className={styles.field}>
+          <label htmlFor={ids.numberFormat}>{t('settings.numberFormat')}</label>
+          <select
+            id={ids.numberFormat}
+            className="select"
+            value={draft.numberFormat}
+            onChange={(event) => {
+              set({ numberFormat: event.target.value });
+            }}
+          >
+            <option value="system">{t('settings.numberFormat.system', { example: formatDecimal(navigator.language, NUMBER_EXAMPLE, { fractionDigits: { min: 2, max: 2 }, signed: false }) })}</option>
+            {[...new Set([...LOCALES, ...(draft.numberFormat === 'system' ? [] : [draft.numberFormat])])].map((locale) => (
+              <option key={locale} value={locale}>
+                {t('settings.numberFormat.locale', {
+                  locale,
+                  example: formatDecimal(locale, NUMBER_EXAMPLE, { fractionDigits: { min: 2, max: 2 }, signed: false }),
+                })}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={styles.field}>
+          <label htmlFor={ids.language}>{t('settings.language')}</label>
+          <select id={ids.language} className="select" value="en" disabled>
+            <option value="en">{t('settings.language.english')}</option>
+          </select>
+          <p className="small-note">{t('settings.languageHelp')}</p>
+        </div>
+      </section>
+
+      {problems.map((problem) => (
+        <p key={problem} className="field-error">
+          {t(problem)}
+        </p>
+      ))}
+      {error === null ? null : <ProblemNote error={error} />}
+      <div>
+        <button type="submit" className="button button-primary" disabled={saving || problems.length > 0}>
+          {t('settings.save')}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function WorkspaceSection() {
+  const t = useT();
+  const workspace = useWorkspace();
+  return (
+    <section id="workspace" className="section" aria-labelledby="settings-workspace">
+      <h2 id="settings-workspace" className="section-heading">
+        {t('settings.workspace')}
+      </h2>
+      <QueryStatus query={workspace} />
+      {workspace.data === undefined ? null : (
+        <dl className={styles.facts}>
+          <dt>{t('settings.workspaceName')}</dt>
+          <dd>{workspace.data.name}</dd>
+          <dt>{t('settings.workspaceFolder')}</dt>
+          <dd className="mono">{workspace.data.path}</dd>
+          <dt>{t('settings.version')}</dt>
+          <dd className="mono">{workspace.data.version}</dd>
+        </dl>
+      )}
+      <p className="small-note">{t('settings.workspaceHelp')}</p>
+    </section>
+  );
+}
