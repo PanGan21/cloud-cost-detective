@@ -1,1 +1,112 @@
-# cloud-cost-detective
+# Cloud Cost Detective
+
+Cloud Cost Detective is a local tool that reads your cloud bill and explains it. It shows where your money goes, what changed from one period to the next, and which records make each number.
+
+- **Local.** It runs on your computer. Your billing data stays on your computer.
+- **Read-only.** It reads billing files. It never changes your cloud infrastructure.
+- **No account needed.** It needs no cloud credentials, no hosted service, and no AI key.
+
+## What it does
+
+- Imports billing files: CSV, compressed CSV (`.csv.gz`), and Parquet. The column names follow the FinOps Open Cost and Usage Specification (FOCUS). A mapping step matches other column names.
+- Finds duplicate rows, so a second import of the same data never counts a cost two times.
+- Shows the cost of a month, the change from the month before, and the services that explain the change.
+- Answers free cost questions in Explore, by service, account, resource, region, tag, and period.
+- Opens the billing records behind every amount, with the source file and row.
+- Keeps each currency separate. It never adds amounts in different currencies.
+
+This release covers milestone 1 (billing analysis). Findings, reports, and the optional AI assistant are later milestones. [docs/architecture.md](docs/architecture.md) describes the full design.
+
+## Requirements
+
+- Go 1.25 or later
+- Node.js 24 or later, with npm
+- A C compiler, because the DuckDB driver uses cgo. On macOS, install the Xcode command line tools. On Linux, install `gcc`.
+
+## Build and run
+
+1. Build the program. This command builds the web UI and puts it inside the program:
+
+   ```sh
+   make build
+   ```
+
+2. Start the program:
+
+   ```sh
+   ./bin/ccd start
+   ```
+
+   The program starts a server on `127.0.0.1:8740` and opens your browser. The address has an access token. Only this computer can open it.
+
+3. In the browser, select **Try with sample data**. The sample is 120 days of made-up costs for a small team.
+
+4. To use your own bill, select **Import a billing file**, or drop a file on the page.
+
+To stop the program, press `Ctrl+C` in the terminal.
+
+## Command line
+
+The program also works from the terminal. When the server runs, the commands use it. Otherwise they open the workspace directly.
+
+| Command | Action |
+|---|---|
+| `ccd start` | Start the local server and open the browser. |
+| `ccd sample` | Import the synthetic sample data. |
+| `ccd import PATH` | Import a billing file or a folder of billing files. |
+| `ccd imports` | List, show, or delete imports. |
+| `ccd summary` | Print a spend summary. |
+| `ccd compare --from P1 --to P2` | Print a period comparison. |
+| `ccd mappings` | List, export, or import mapping profiles. |
+| `ccd settings` | Show or change the workspace settings. |
+| `ccd jobs` | Show or cancel jobs. |
+| `ccd workspace` | List, create, select, or delete workspaces. |
+
+Add `--json` to a command for JSON output. Add `--help` to a command for its options.
+
+## Workspaces
+
+A workspace is a folder with one database file and the copies of your imported files. The workspaces are in `~/.cloud-cost-detective`. To use a different folder, add `--workspace PATH` to a command.
+
+## Development
+
+| Task | Command |
+|---|---|
+| Run the Go and web tests | `make test` |
+| Format and lint | `make lint` |
+| Write the API schema again after an API change | `make openapi` |
+| Run the end-to-end tests (after `make build`) | `go test -tags e2e ./e2e/` |
+
+To change the web UI with live reload, use two terminals:
+
+1. Start the server and allow the development server to use it:
+
+   ```sh
+   ./bin/ccd start --no-browser --allow-host localhost:5173
+   ```
+
+2. Start the development server:
+
+   ```sh
+   cd web && npm run dev
+   ```
+
+3. Open `http://localhost:5173/?token=TOKEN`. Use the token from the address that the first terminal shows.
+
+To run the browser smoke test:
+
+```sh
+cd e2e/browser
+npm ci
+npx playwright install chromium
+npx playwright test
+```
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md): components, data model, API, and user interface.
+- [AGENTS.md](AGENTS.md): the rules for code, comments, and commits in this repository.
+
+## License
+
+The code is under the [MIT License](LICENSE). The bundled Atkinson Hyperlegible fonts are under the SIL Open Font License. Their license texts are in [web/public/licenses](web/public/licenses).
