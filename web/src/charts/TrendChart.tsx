@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import type { CostKind, TrendPoint } from '../api/types.ts';
+import type { CostKind, Grain, TrendPoint } from '../api/types.ts';
+import { dayCount, monthOf } from '../format/dates.ts';
 import { Amount } from '../components/Amount.tsx';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
@@ -65,6 +66,23 @@ function fillFor(costKind: CostKind, hatchId: string, fills: readonly string[], 
   return fills[index] ?? 'var(--series-other)';
 }
 
+// The points do not carry their grain, so the longest bucket tells it: a week has at most 7 days.
+function grainOf(points: readonly TrendPoint[]): Grain {
+  const longest = Math.max(0, ...points.map((point) => point.day_count));
+  if (longest > 7) return 'month';
+  return longest > 1 ? 'week' : 'day';
+}
+
+function fullDays(point: TrendPoint, grain: Grain): number {
+  if (grain === 'month') return dayCount(monthOf(point.start));
+  return grain === 'week' ? 7 : 1;
+}
+
+// A bucket is partial when it has fewer days than its week or month, or when some of its days can still change.
+function isPartial(point: TrendPoint, grain: Grain): boolean {
+  return point.provisional || point.day_count < fullDays(point, grain);
+}
+
 // The point with the highest value of all series, chosen by chart numbers. Its label is the API decimal string.
 function highestPoint(series: readonly ChartSeries[]): TrendPoint | undefined {
   let highest: TrendPoint | undefined;
@@ -97,12 +115,18 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const stacks = buckets.map((_, index) => stack(series, index));
   const domain = domainOf(stacks.flatMap((item) => [item.top, item.bottom]));
   const width = Math.max(buckets.length, 1) * SLOT;
-  const hasProvisional = buckets.some((point) => point.provisional);
+  const grain = grainOf(buckets);
+  const hasPartial = buckets.some((point) => isPartial(point, grain));
   const zeroY = toY(0, domain);
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
   const highest = highestPoint(series);
   const gridY = highest === undefined ? undefined : toY(chartNumber(highest.amount.amount), domain);
+  const title = (point: TrendPoint) => {
+    const full = fullDays(point, grain);
+    const label = bucketLabel(point);
+    return point.day_count < full ? t('chart.partialBucket', { label, days: point.day_count, total: full }) : label;
+  };
   const money = (point: TrendPoint) => {
     const text = format.money(point.amount);
     return point.provisional ? t('amount.provisional', { amount: text }) : text;
@@ -159,7 +183,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                 return (
                   <g key={point?.start ?? bucket}>
                     {bucket === active ? <rect x={bucket * SLOT} width={SLOT} y={0} height={HEIGHT} className={styles.wash} /> : null}
-                    <g opacity={point?.provisional === true ? 0.4 : 1}>
+                    <g opacity={point !== undefined && isPartial(point, grain) ? 0.4 : 1}>
                       {item.marks.map((mark) => (
                         <rect
                           key={mark.series}
@@ -175,7 +199,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                         />
                       ))}
                     </g>
-                    {point?.provisional === true ? (
+                    {point !== undefined && isPartial(point, grain) ? (
                       <line
                         x1={x}
                         x2={x + BAR}
@@ -218,7 +242,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                     className={styles.bucket}
                     href={overlay.hrefFor(encoded)}
                     tabIndex={bucket === tabStop ? 0 : -1}
-                    aria-label={`${bucketLabel(point)}: ${money(point)}`}
+                    aria-label={`${title(point)}: ${money(point)}`}
                     onClick={open}
                     onMouseEnter={show}
                     onFocus={() => {
@@ -237,7 +261,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
             </div>
             {active === undefined || buckets[active] === undefined ? null : (
               <BucketTooltip
-                label={bucketLabel(buckets[active])}
+                label={title(buckets[active])}
                 lines={bucketLines(active, series, money)}
                 showLabels={series.length > 1}
                 position={(active + 0.5) / buckets.length}
@@ -254,7 +278,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
       )}
       <ValueTypeLegend
         costKind={costKind}
-        provisional={hasProvisional}
+        partial={hasPartial ? grain : undefined}
         series={series.length > 1 ? series.map((item, index) => ({ label: item.label, fill: fills[index] ?? 'var(--series-other)' })) : []}
       />
       <button

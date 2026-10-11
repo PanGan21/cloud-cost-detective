@@ -1,4 +1,4 @@
-import type { CostKind } from '../api/types.ts';
+import type { CostKind, Grain } from '../api/types.ts';
 import type { MessageId } from '../i18n/messages.ts';
 import { useT } from '../i18n/t.ts';
 import styles from './ValueTypeLegend.module.css';
@@ -10,10 +10,17 @@ const KIND_LABELS: Record<CostKind, MessageId> = {
   allocated: 'legend.allocated',
 };
 
+interface LegendProps {
+  costKind: CostKind;
+  // The grain of the chart when some buckets are partial or provisional.
+  partial: Grain | undefined;
+  series: { label: string; fill: string }[];
+}
+
 // Shown when a chart has more than one value type or more than one series (section 13.3.2).
-export function ValueTypeLegend({ costKind, provisional, series }: { costKind: CostKind; provisional: boolean; series: { label: string; fill: string }[] }) {
+export function ValueTypeLegend({ costKind, partial, series }: LegendProps) {
   const t = useT();
-  if (!provisional && series.length === 0 && costKind === 'actual') return null;
+  if (partial === undefined && series.length === 0 && costKind === 'actual') return null;
   return (
     <ul className={styles.legend} aria-label={t('legend.label')}>
       {series.map((item) => (
@@ -28,12 +35,12 @@ export function ValueTypeLegend({ costKind, provisional, series }: { costKind: C
           {t(KIND_LABELS[costKind])}
         </li>
       ) : null}
-      {provisional ? (
+      {partial === undefined ? null : (
         <li>
           <span className={cx(styles.swatch, styles.provisional)} />
-          {t('legend.provisional')}
+          {partial === 'day' ? t('legend.provisional') : t('legend.partial', { grain: partial })}
         </li>
-      ) : null}
+      )}
     </ul>
   );
 }

@@ -102,3 +102,41 @@ test('with several series a bucket shows each series in the tooltip but opens no
   fireEvent.mouseEnter(buckets[buckets.length - 1] as Element);
   expect(container.querySelector('[class*="tooltip"]')?.textContent).toBe('2026-10-09Compute: 60.00 USDOther: 6.00 USD');
 });
+
+test('marks short weeks as partial and says so in the legend', async () => {
+  const weeks = [
+    point('2026-07-11', '20', false, '2026-07-12', 2),
+    point('2026-07-13', '70', false, '2026-07-19', 7),
+    point('2026-07-20', '30', false, '2026-07-22', 3),
+  ];
+  renderWithApp(
+    <TrendChart
+      caption="Weekly cost"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Cost', points: weeks }]}
+      bucketLabel={(item) => `${item.start} to ${item.end}`}
+      records={(_, item) => target(item)}
+    />,
+  );
+  expect(await screen.findByRole('link', { name: '2026-07-11 to 2026-07-12 (2 of 7 days): 20.00 USD' })).toBeDefined();
+  expect(screen.getByRole('link', { name: '2026-07-13 to 2026-07-19: 70.00 USD' })).toBeDefined();
+  expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('Part of a week, or days that can still change');
+});
+
+test('a full month is not partial, a short month is', async () => {
+  const months = [point('2026-06-13', '20', false, '2026-06-30', 18), point('2026-07-01', '70', false, '2026-07-31', 31)];
+  renderWithApp(
+    <TrendChart
+      caption="Monthly cost"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Cost', points: months }]}
+      bucketLabel={(item) => item.start}
+      records={(_, item) => target(item)}
+    />,
+  );
+  expect(await screen.findByRole('link', { name: '2026-06-13 (18 of 30 days): 20.00 USD' })).toBeDefined();
+  expect(screen.getByRole('link', { name: '2026-07-01: 70.00 USD' })).toBeDefined();
+  expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('Part of a month');
+});

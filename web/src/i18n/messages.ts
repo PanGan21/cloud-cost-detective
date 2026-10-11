@@ -134,10 +134,12 @@ export const messages = {
   'legend.estimated': 'Estimated cost',
   'legend.allocated': 'Allocated cost',
   'legend.provisional': 'Provisional day',
+  'legend.partial': '{grain, select, week {Part of a week, or days that can still change} other {Part of a month, or days that can still change}}',
 
   'chart.showTable': 'Show as table',
   'chart.showChart': 'Show as chart',
   'chart.period': 'Period',
+  'chart.partialBucket': '{label} ({days} of {total} days)',
 
   'answer.spent': 'You spent {amount} in {period}.',
   'answer.more': 'That is {change} more than {previous} ({percent}).',
