@@ -1,0 +1,105 @@
+import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { ApiError } from './client.ts';
+import { api } from './endpoints.ts';
+import { isJobDone } from './types.ts';
+
+export function createQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        staleTime: 30_000,
+        refetchOnWindowFocus: false,
+        // A Problem answer does not change on a retry. Only a network failure can.
+        retry: (count, error) => count < 2 && error instanceof ApiError && error.kind === 'network',
+      },
+    },
+  });
+}
+
+export const keys = {
+  workspace: ['workspace'] as const,
+  coverage: ['coverage'] as const,
+  settings: ['settings'] as const,
+  activeJobs: ['jobs', 'active'] as const,
+  job: (jobId: string) => ['jobs', jobId] as const,
+  imports: ['imports'] as const,
+  import: (importId: string) => ['imports', importId] as const,
+  mappings: ['mappings'] as const,
+  views: ['views'] as const,
+  analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
+};
+
+export function useWorkspace() {
+  return useQuery({ queryKey: keys.workspace, queryFn: api.workspace });
+}
+
+export function useCoverage() {
+  return useQuery({ queryKey: keys.coverage, queryFn: api.coverage });
+}
+
+export function useSettings() {
+  return useQuery({ queryKey: keys.settings, queryFn: api.settings });
+}
+
+export function useActiveJobs() {
+  return useQuery({
+    queryKey: keys.activeJobs,
+    queryFn: () => api.jobs(['queued', 'running']),
+    refetchInterval: 2000,
+  });
+}
+
+export function useJob(jobId: string | undefined) {
+  return useQuery({
+    queryKey: keys.job(jobId ?? ''),
+    queryFn: () => api.job(jobId ?? ''),
+    enabled: jobId !== undefined,
+    refetchInterval: (query) => (query.state.data !== undefined && isJobDone(query.state.data) ? false : 1000),
+  });
+}
+
+export function useImports() {
+  return useQuery({ queryKey: keys.imports, queryFn: api.imports });
+}
+
+export function useImport(importId: string | undefined) {
+  return useQuery({
+    queryKey: keys.import(importId ?? ''),
+    queryFn: () => api.import(importId ?? ''),
+    enabled: importId !== undefined,
+  });
+}
+
+export function useMappings() {
+  return useQuery({ queryKey: keys.mappings, queryFn: api.mappings });
+}
+
+export function useViews() {
+  return useQuery({ queryKey: keys.views, queryFn: api.views });
+}
+
+// Runs one analytics function. A request of undefined waits, for example until coverage gives the dates.
+export function useAnalytics<Request, Response>(
+  name: string,
+  fetcher: (request: Request) => Promise<Response>,
+  request: Request | undefined,
+) {
+  return useQuery({
+    queryKey: keys.analytics(name, request),
+    queryFn: () => {
+      if (request === undefined) throw new Error(`The ${name} query ran before its request was ready.`);
+      return fetcher(request);
+    },
+    enabled: request !== undefined,
+  });
+}
+
+// After a job changes data, every answer can be out of date. Job queries stay, because they poll.
+export function useRefreshData(): () => Promise<void> {
+  const client = useQueryClient();
+  return useCallback(
+    () => client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'jobs' }),
+    [client],
+  );
+}

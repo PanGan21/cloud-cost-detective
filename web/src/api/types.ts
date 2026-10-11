@@ -1,0 +1,73 @@
+import type { components } from './schema';
+
+type Schemas = components['schemas'];
+
+export type BillingField = Schemas['BillingField'];
+export type BreakdownGroup = Schemas['BreakdownGroup'];
+export type BreakdownRequest = Schemas['BreakdownRequest'];
+export type BreakdownResponse = Schemas['BreakdownResponse'];
+export type CommitRequest = Schemas['CommitRequest'];
+export type CompareGroup = Schemas['CompareGroup'];
+export type CompareRequest = Schemas['CompareRequest'];
+export type CompareResponse = Schemas['CompareResponse'];
+export type CompareValues = Schemas['CompareValues'];
+export type ConflictChoice = Schemas['ConflictChoice'];
+export type Contributor = Schemas['Contributor'];
+export type ContributorsGroup = Schemas['ContributorsGroup'];
+export type ContributorsRequest = Schemas['ContributorsRequest'];
+export type ContributorsResponse = Schemas['ContributorsResponse'];
+export type CostKind = Schemas['CostKind'];
+export type CostRecord = Schemas['CostRecord'];
+export type Coverage = Schemas['Coverage'];
+export type AccountCoverage = Schemas['AccountCoverage'];
+export type DimensionKey = Schemas['DimensionKey'];
+export type FieldMapping = Schemas['FieldMapping'];
+export type Filter = Schemas['Filter'];
+export type Grain = Schemas['Grain'];
+export type ImportDetail = Schemas['ImportDetail'];
+export type ImportState = Schemas['ImportState'];
+export type ImportSummary = Schemas['ImportSummary'];
+export type Job = Schemas['Job'];
+export type JobAccepted = Schemas['JobAccepted'];
+export type JobError = Schemas['JobError'];
+export type JobList = Schemas['JobList'];
+export type JobStatus = Schemas['JobStatus'];
+export type Mapping = Schemas['Mapping'];
+export type MappingProfileList = Schemas['MappingProfileList'];
+export type Measure = Schemas['Measure'];
+export type Money = Schemas['Money'];
+export type Period = Schemas['Period'];
+export type PeriodStatus = Schemas['PeriodStatus'];
+export type PriceVolumeSplit = Schemas['PriceVolumeSplit'];
+export type Problem = Schemas['Problem'];
+export type QueryRef = Schemas['QueryRef'];
+export type ReceiveResult = Schemas['ReceiveResult'];
+export type RecordsCSVRequest = Schemas['RecordsCSVRequest'];
+export type RecordsRequest = Schemas['RecordsRequest'];
+export type RecordsResponse = Schemas['RecordsResponse'];
+export type SavedView = Schemas['SavedView'];
+export type SavedViewList = Schemas['SavedViewList'];
+export type SavedViewRequest = Schemas['SavedViewRequest'];
+export type Scope = Schemas['Scope'];
+export type SetMappingRequest = Schemas['SetMappingRequest'];
+export type Settings = Schemas['Settings'];
+export type SourcePartition = Schemas['SourcePartition'];
+export type SummaryGroup = Schemas['SummaryGroup'];
+export type SummaryRequest = Schemas['SummaryRequest'];
+export type SummaryResponse = Schemas['SummaryResponse'];
+export type TagValues = Schemas['TagValues'];
+export type Theme = Schemas['Theme'];
+export type TrendGroup = Schemas['TrendGroup'];
+export type TrendPoint = Schemas['TrendPoint'];
+export type TrendRequest = Schemas['TrendRequest'];
+export type TrendResponse = Schemas['TrendResponse'];
+export type TrendSeries = Schemas['TrendSeries'];
+export type ValidationProblem = Schemas['ValidationProblem'];
+export type Workspace = Schemas['Workspace'];
+export type ImportList = Schemas['ImportList'];
+
+const DONE_JOB_STATUSES: readonly JobStatus[] = ['succeeded', 'failed', 'cancelled'];
+
+export function isJobDone(job: Job): boolean {
+  return DONE_JOB_STATUSES.includes(job.status);
+}

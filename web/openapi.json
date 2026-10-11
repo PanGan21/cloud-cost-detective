@@ -1,0 +1,5110 @@
+{
+  "components": {
+    "schemas": {
+      "AccountCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_account_id": {
+            "type": "string"
+          },
+          "currencies": {
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "first_date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "last_date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "missing_days": {
+            "description": "Dates between the first and the last date with no data for this account.",
+            "items": {
+              "$ref": "#/components/schemas/Date"
+            },
+            "type": "array"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "billing_account_id",
+          "first_date",
+          "last_date",
+          "missing_days",
+          "currencies"
+        ],
+        "type": "object"
+      },
+      "BillingField": {
+        "enum": [
+          "ChargePeriodStart",
+          "ChargePeriodEnd",
+          "BilledCost",
+          "EffectiveCost",
+          "ListCost",
+          "BillingCurrency",
+          "ServiceName",
+          "ServiceCategory",
+          "ProviderName",
+          "BillingAccountId",
+          "SubAccountId",
+          "ResourceId",
+          "ResourceName",
+          "RegionId",
+          "SkuId",
+          "SkuPriceId",
+          "PricingCategory",
+          "ConsumedQuantity",
+          "ConsumedUnit",
+          "ChargeCategory",
+          "ChargeFrequency",
+          "BillingPeriodStart",
+          "Tags",
+          "x_LineItemId",
+          "x_CostKind",
+          "x_SourceTimeZone"
+        ],
+        "type": "string"
+      },
+      "BreakdownGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "rows": {
+            "description": "Sorted by amount, largest first. The missing and other rows are always last.",
+            "items": {
+              "$ref": "#/components/schemas/BreakdownRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "total",
+          "rows",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "BreakdownRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "default": "effective",
+            "description": "The cost column to sum."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged",
+            "description": "Use the tag values of each record on its charge date, or the latest tag values of each resource."
+          },
+          "top_n": {
+            "default": 10,
+            "description": "The number of values to show. One \"other\" row holds the rest.",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period",
+          "dimension"
+        ],
+        "type": "object"
+      },
+      "BreakdownResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/BreakdownGroup"
+            },
+            "type": "array"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "reads_records": {
+            "description": "True when the dimension is a tag key outside the daily rollup. Such a query can be slow on large data.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query_ref",
+          "measure",
+          "dimension",
+          "period",
+          "reads_records",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "BreakdownRow": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "key": {
+            "$ref": "#/components/schemas/DimensionKey"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The amount divided by the group total, from 0 to 1 for positive amounts. Absent when the total is zero."
+          }
+        },
+        "required": [
+          "key",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "ChargeCategory": {
+        "enum": [
+          "usage",
+          "purchase",
+          "tax",
+          "credit",
+          "refund",
+          "adjustment"
+        ],
+        "type": "string"
+      },
+      "ChargeFrequency": {
+        "enum": [
+          "usage_based",
+          "recurring",
+          "one_time"
+        ],
+        "type": "string"
+      },
+      "CommitRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict_choice": {
+            "$ref": "#/components/schemas/ConflictChoice",
+            "description": "What to do with rows that conflict with active records. Required when the validation found conflicts."
+          }
+        },
+        "type": "object"
+      },
+      "CompareGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "rows": {
+            "description": "Empty when the request has no dimension. Sorted by the size of the change, largest first.",
+            "items": {
+              "$ref": "#/components/schemas/CompareRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/CompareValues"
+          }
+        },
+        "required": [
+          "total",
+          "rows",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "CompareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension",
+            "description": "Compare each value of this dimension. Empty compares the totals only."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "default": "effective",
+            "description": "The cost column to sum."
+          },
+          "period_a": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The earlier period, the base of the comparison."
+          },
+          "period_b": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The later period."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged",
+            "description": "Use the tag values of each record on its charge date, or the latest tag values of each resource."
+          },
+          "top_n": {
+            "default": 10,
+            "description": "With a dimension: the number of rows. One \"other\" row holds the rest.",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_a",
+          "period_b"
+        ],
+        "type": "object"
+      },
+      "CompareResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/CompareGroup"
+            },
+            "type": "array"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "period_a": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "period_b": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "reads_records": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query_ref",
+          "measure",
+          "period_a",
+          "period_b",
+          "reads_records",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "CompareRow": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/DimensionKey"
+          },
+          "values": {
+            "$ref": "#/components/schemas/CompareValues"
+          }
+        },
+        "required": [
+          "key",
+          "values"
+        ],
+        "type": "object"
+      },
+      "CompareValues": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total in period A."
+          },
+          "b": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total in period B."
+          },
+          "change": {
+            "$ref": "#/components/schemas/Money",
+            "description": "B minus A."
+          },
+          "daily_average_a": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total in period A divided by its day count."
+          },
+          "daily_average_b": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total in period B divided by its day count."
+          },
+          "daily_average_change": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Daily average B minus daily average A. Use it when the periods have different day counts."
+          },
+          "relative_change": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Change divided by A, for example 0.27 for +27 %. Absent when A is zero."
+          },
+          "share_of_change": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Change divided by the change of the group total. Absent when the total change is zero."
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "daily_average_a",
+          "daily_average_b",
+          "change",
+          "daily_average_change"
+        ],
+        "type": "object"
+      },
+      "ConflictChoice": {
+        "enum": [
+          "replace",
+          "skip",
+          "cancel"
+        ],
+        "type": "string"
+      },
+      "Contributor": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "b": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "change": {
+            "$ref": "#/components/schemas/Money",
+            "description": "B minus A."
+          },
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "key": {
+            "$ref": "#/components/schemas/DimensionKey"
+          },
+          "share_of_change": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Change divided by the group change. Absent when the group change is zero."
+          },
+          "split": {
+            "$ref": "#/components/schemas/PriceVolumeSplit"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContributorStatus",
+            "description": "new: no cost in period A. removed: no cost in period B."
+          }
+        },
+        "required": [
+          "dimension",
+          "key",
+          "status",
+          "a",
+          "b",
+          "change",
+          "split"
+        ],
+        "type": "object"
+      },
+      "ContributorRest": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "count": {
+            "description": "The number of values.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "change"
+        ],
+        "type": "object"
+      },
+      "ContributorStatus": {
+        "enum": [
+          "changed",
+          "new",
+          "removed"
+        ],
+        "type": "string"
+      },
+      "ContributorsGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total B minus total A."
+          },
+          "contributors": {
+            "description": "Sorted by the size of the change, largest first.",
+            "items": {
+              "$ref": "#/components/schemas/Contributor"
+            },
+            "type": "array"
+          },
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "rest": {
+            "$ref": "#/components/schemas/ContributorRest",
+            "description": "The changes of all other values. Only when the request has a dimension, so that A plus all changes plus the rest equals B."
+          },
+          "total_a": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "total_b": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "total_a",
+          "total_b",
+          "change",
+          "contributors",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "ContributorsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension",
+            "description": "Take the contributors from this dimension only. They then add up to the total change together with the rest. Empty takes the largest changes across all dimensions. These overlap and do not add up."
+          },
+          "limit": {
+            "default": 5,
+            "description": "The number of contributors.",
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "default": "effective",
+            "description": "The cost column to sum."
+          },
+          "period_a": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The earlier period, the base of the comparison."
+          },
+          "period_b": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The later period."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged",
+            "description": "Use the tag values of each record on its charge date, or the latest tag values of each resource."
+          }
+        },
+        "required": [
+          "period_a",
+          "period_b"
+        ],
+        "type": "object"
+      },
+      "ContributorsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ContributorsGroup"
+            },
+            "type": "array"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "period_a": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "period_b": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          }
+        },
+        "required": [
+          "query_ref",
+          "measure",
+          "period_a",
+          "period_b",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "CostKind": {
+        "enum": [
+          "actual",
+          "estimated",
+          "allocated"
+        ],
+        "type": "string"
+      },
+      "CostRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "billed_cost": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "billing_account_id": {
+            "type": "string"
+          },
+          "billing_period_start": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "charge_category": {
+            "$ref": "#/components/schemas/ChargeCategory"
+          },
+          "charge_date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "charge_frequency": {
+            "$ref": "#/components/schemas/ChargeFrequency"
+          },
+          "charge_frequency_inferred": {
+            "description": "True when analytics inferred the charge frequency.",
+            "type": "boolean"
+          },
+          "charge_period_end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "charge_period_start": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "consumed_quantity": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "consumed_unit": {
+            "type": "string"
+          },
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "effective_cost": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "id": {
+            "type": "string"
+          },
+          "import_id": {
+            "type": "string"
+          },
+          "list_cost": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "missing_fields": {
+            "description": "The optional fields that the source row had no value for.",
+            "items": {
+              "$ref": "#/components/schemas/BillingField"
+            },
+            "type": "array"
+          },
+          "pricing_category": {
+            "$ref": "#/components/schemas/PricingCategory"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "region_id": {
+            "type": "string"
+          },
+          "resource_id": {
+            "type": "string"
+          },
+          "resource_name": {
+            "type": "string"
+          },
+          "service_category": {
+            "type": "string"
+          },
+          "service_name": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string"
+          },
+          "sku_price_id": {
+            "type": "string"
+          },
+          "source_file": {
+            "description": "The source file of the record, with its path inside the folder for a folder import.",
+            "type": "string"
+          },
+          "source_row": {
+            "description": "The row number in the source file. The header row is row 1.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sub_account_id": {
+            "type": "string"
+          },
+          "tags": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The normalized tags.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "import_id",
+          "source_file",
+          "source_row",
+          "charge_date",
+          "charge_period_start",
+          "charge_period_end",
+          "billing_period_start",
+          "provider",
+          "billing_account_id",
+          "service_name",
+          "charge_category",
+          "charge_frequency",
+          "charge_frequency_inferred",
+          "cost_kind",
+          "billed_cost",
+          "effective_cost",
+          "tags",
+          "missing_fields"
+        ],
+        "type": "object"
+      },
+      "CostTotal": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        },
+        "required": [
+          "amount",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "Coverage": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountCoverage"
+            },
+            "type": "array"
+          },
+          "currencies": {
+            "description": "One entry for each currency, the main currency first.",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyCoverage"
+            },
+            "type": "array"
+          },
+          "data_end_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last charge date with data."
+          },
+          "effective_cost_missing": {
+            "description": "True when no record has an effective cost from its source. Effective cost then equals billed cost.",
+            "type": "boolean"
+          },
+          "empty": {
+            "description": "True when the workspace has no active records. The date fields are then absent.",
+            "type": "boolean"
+          },
+          "first_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The first charge date with data."
+          },
+          "missing_days": {
+            "description": "Dates from the first date to the data end date that have no data in any account.",
+            "items": {
+              "$ref": "#/components/schemas/Date"
+            },
+            "type": "array"
+          },
+          "provisional_days": {
+            "description": "The number of days with data inside the settle window.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "purchases_not_spread": {
+            "description": "True when some purchase records have no effective cost, so commitment purchases are not spread.",
+            "type": "boolean"
+          },
+          "reference_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The data end date minus the settle window. Relative periods end on this date."
+          },
+          "rollup_tag_keys": {
+            "description": "The tag keys in the daily rollup. Queries on other tag keys read the cost records and can be slow.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "settle_window_days": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tag_keys": {
+            "description": "All normalized tag keys of the active records, most used first.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "time_zones": {
+            "description": "The source time zones of the active records. More than one means that daily totals combine days from different time zones.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "empty",
+          "settle_window_days",
+          "provisional_days",
+          "missing_days",
+          "accounts",
+          "currencies",
+          "time_zones",
+          "tag_keys",
+          "rollup_tag_keys",
+          "purchases_not_spread",
+          "effective_cost_missing"
+        ],
+        "type": "object"
+      },
+      "Currency": {
+        "description": "An ISO 4217 currency code.",
+        "examples": [
+          "USD"
+        ],
+        "pattern": "^[A-Z]{3}$",
+        "type": "string"
+      },
+      "CurrencyCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "resource_id_share": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The part of the cost that has a resource ID, from 0 to 1."
+          },
+          "tag_shares": {
+            "description": "The part of the cost that has each rollup tag key, most used first.",
+            "items": {
+              "$ref": "#/components/schemas/TagShare"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "currency",
+          "resource_id_share",
+          "tag_shares"
+        ],
+        "type": "object"
+      },
+      "Date": {
+        "description": "A calendar date with no time zone.",
+        "examples": [
+          "2026-09-30"
+        ],
+        "format": "date",
+        "type": "string"
+      },
+      "Decimal": {
+        "description": "An exact decimal number as a string, for example \"-12.5000000000\". Never change it into a floating-point number for calculations.",
+        "examples": [
+          "412.2000000000"
+        ],
+        "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+        "type": "string"
+      },
+      "Dimension": {
+        "description": "A dimension to group by or filter on. A tag key is \"tag:\u003ckey\u003e\" with the normalized (lowercase) key.",
+        "examples": [
+          "service",
+          "tag:env"
+        ],
+        "pattern": "^(provider|billing_account|sub_account|service_category|service|resource|region|sku|charge_category|charge_frequency|pricing_category|tag:.+)$",
+        "type": "string"
+      },
+      "DimensionKey": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/KeyKind",
+            "description": "value: one dimension value. missing: the records with no value, for example \"(no resource ID)\". other: all values below the top N."
+          },
+          "label": {
+            "description": "A display name for the value, for example the resource name of a resource ID.",
+            "type": "string"
+          },
+          "other_count": {
+            "description": "The number of values in the row. Only for kind other.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "description": "The dimension value. Only for kind value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "FieldMapping": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "description": "The source columns. Two or more columns are joined with the separator.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "constant": {
+            "description": "One value for all rows, for example the currency when the file has no currency column.",
+            "type": "string"
+          },
+          "date_format": {
+            "description": "The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601.",
+            "type": "string"
+          },
+          "field": {
+            "$ref": "#/components/schemas/BillingField"
+          },
+          "separator": {
+            "description": "The text between joined columns.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "type": "object"
+      },
+      "Filter": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension",
+            "description": "The dimension to filter on."
+          },
+          "missing": {
+            "description": "Also keep the records with no value for this dimension, for example costs with no resource ID.",
+            "type": "boolean"
+          },
+          "values": {
+            "description": "The values to keep. A record matches if its value is one of them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dimension"
+        ],
+        "type": "object"
+      },
+      "Grain": {
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ],
+        "type": "string"
+      },
+      "ImportDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "charge_period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The first and the last charge date of the rows. Set after validation."
+          },
+          "columns": {
+            "description": "The columns of the source, in file order.",
+            "items": {
+              "$ref": "#/components/schemas/SourceColumn"
+            },
+            "type": "array"
+          },
+          "conflict_choice": {
+            "$ref": "#/components/schemas/ConflictChoice",
+            "description": "The choice at commit. Set when the import had conflicts."
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currencies": {
+            "description": "The currencies of the rows. Empty before validation.",
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "events": {
+            "description": "The state changes, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ImportEvent"
+            },
+            "type": "array"
+          },
+          "files": {
+            "description": "The source files. A folder import has more than one.",
+            "items": {
+              "$ref": "#/components/schemas/SourceFile"
+            },
+            "type": "array"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input_method": {
+            "$ref": "#/components/schemas/InputMethod"
+          },
+          "mapping": {
+            "$ref": "#/components/schemas/Mapping",
+            "description": "The accepted mapping, or in the received state the proposed mapping."
+          },
+          "mapping_profile_id": {
+            "description": "The saved mapping profile that the import uses, if any.",
+            "type": "string"
+          },
+          "partitions": {
+            "description": "The source partitions of the rows. Set after validation.",
+            "items": {
+              "$ref": "#/components/schemas/SourcePartition"
+            },
+            "type": "array"
+          },
+          "preview_rows": {
+            "description": "Up to 20 source rows. Each row has one value for each column, in the order of columns.",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "record_count": {
+            "description": "Active cost records of this import.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_conflict": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_duplicate": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_new": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_rejected": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_name": {
+            "description": "The file or folder name.",
+            "type": "string"
+          },
+          "source_time_zone": {
+            "description": "Set when the import has a mapping.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportState"
+          },
+          "superseded_records": {
+            "description": "Earlier records that this import replaced. Deletion of this import makes them active again.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "totals": {
+            "description": "Effective cost of the active records of this import, for each currency and cost kind. Set after commit.",
+            "items": {
+              "$ref": "#/components/schemas/CostTotal"
+            },
+            "type": "array"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationSummary",
+            "description": "Set after validation."
+          }
+        },
+        "required": [
+          "files",
+          "columns",
+          "preview_rows",
+          "partitions",
+          "totals",
+          "events",
+          "id",
+          "source_name",
+          "input_method",
+          "state",
+          "created_at",
+          "fingerprint",
+          "currencies",
+          "rows_new",
+          "rows_duplicate",
+          "rows_conflict",
+          "rows_rejected",
+          "record_count",
+          "superseded_records"
+        ],
+        "type": "object"
+      },
+      "ImportEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from_state": {
+            "$ref": "#/components/schemas/ImportState",
+            "description": "Absent for the first event."
+          },
+          "note": {
+            "type": "string"
+          },
+          "to_state": {
+            "$ref": "#/components/schemas/ImportState"
+          }
+        },
+        "required": [
+          "at",
+          "to_state"
+        ],
+        "type": "object"
+      },
+      "ImportFromPathRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "An absolute path to a file or a folder on the computer that runs the server. A folder becomes one import.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "ImportList": {
+        "additionalProperties": false,
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/ImportSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "imports"
+        ],
+        "type": "object"
+      },
+      "ImportState": {
+        "enum": [
+          "received",
+          "mapped",
+          "validated",
+          "committing",
+          "committed",
+          "failed",
+          "cancelled",
+          "deleted"
+        ],
+        "type": "string"
+      },
+      "ImportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "charge_period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The first and the last charge date of the rows. Set after validation."
+          },
+          "conflict_choice": {
+            "$ref": "#/components/schemas/ConflictChoice",
+            "description": "The choice at commit. Set when the import had conflicts."
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "currencies": {
+            "description": "The currencies of the rows. Empty before validation.",
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input_method": {
+            "$ref": "#/components/schemas/InputMethod"
+          },
+          "mapping_profile_id": {
+            "description": "The saved mapping profile that the import uses, if any.",
+            "type": "string"
+          },
+          "record_count": {
+            "description": "Active cost records of this import.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_conflict": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_duplicate": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_new": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_rejected": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "source_name": {
+            "description": "The file or folder name.",
+            "type": "string"
+          },
+          "source_time_zone": {
+            "description": "Set when the import has a mapping.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportState"
+          },
+          "superseded_records": {
+            "description": "Earlier records that this import replaced. Deletion of this import makes them active again.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source_name",
+          "input_method",
+          "state",
+          "created_at",
+          "fingerprint",
+          "currencies",
+          "rows_new",
+          "rows_duplicate",
+          "rows_conflict",
+          "rows_rejected",
+          "record_count",
+          "superseded_records"
+        ],
+        "type": "object"
+      },
+      "InputMethod": {
+        "enum": [
+          "upload",
+          "path",
+          "sample"
+        ],
+        "type": "string"
+      },
+      "Job": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/JobError",
+            "description": "Why the job failed. Only when the status is failed."
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "import_id": {
+            "description": "The import that the job works on. The sample import job sets it when it creates the import.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/JobKind"
+          },
+          "message": {
+            "description": "The current step for the user, for example \"Importing billing-sep.csv\".",
+            "type": "string"
+          },
+          "progress": {
+            "description": "Percent done.",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "progress",
+          "message",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "JobAccepted": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "type": "object"
+      },
+      "JobError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "JobKind": {
+        "enum": [
+          "import_validate",
+          "import_commit",
+          "import_delete",
+          "sample_import"
+        ],
+        "type": "string"
+      },
+      "JobList": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "JobStatus": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "KeyKind": {
+        "enum": [
+          "value",
+          "missing",
+          "other"
+        ],
+        "type": "string"
+      },
+      "Mapping": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/FieldMapping"
+            },
+            "type": "array"
+          },
+          "source_time_zone": {
+            "description": "The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\".",
+            "type": "string"
+          },
+          "tag_aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Tag key aliases, for example environment to env.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields",
+          "source_time_zone"
+        ],
+        "type": "object"
+      },
+      "MappingProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "built_in": {
+            "description": "Built-in profiles cannot be changed or deleted.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mapping": {
+            "$ref": "#/components/schemas/Mapping"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "description": "Goes up by one at each change.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "built_in",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "MappingProfileImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "description": "The YAML text of an exported mapping profile.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "type": "object"
+      },
+      "MappingProfileList": {
+        "additionalProperties": false,
+        "properties": {
+          "profiles": {
+            "items": {
+              "$ref": "#/components/schemas/MappingProfile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "profiles"
+        ],
+        "type": "object"
+      },
+      "MappingProfileRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mapping": {
+            "$ref": "#/components/schemas/Mapping"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "Measure": {
+        "enum": [
+          "effective",
+          "billed",
+          "list"
+        ],
+        "type": "string"
+      },
+      "Money": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          }
+        },
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "Period": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "to": {
+            "$ref": "#/components/schemas/Date"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "PeriodStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "day_count": {
+            "description": "Calendar days in the period. Daily averages divide by this number.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "days_with_data": {
+            "description": "Days of the period that have at least one active record in the scope.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "partial": {
+            "description": "True when the period has days with no data or provisional days.",
+            "type": "boolean"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "provisional_days": {
+            "description": "Days of the period inside the settle window. Their costs can still change.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period",
+          "day_count",
+          "days_with_data",
+          "provisional_days",
+          "partial"
+        ],
+        "type": "object"
+      },
+      "PriceVolumeSplit": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "new_or_removed": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The change from SKUs that exist in only one period. Only when available is true."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The change from a different price for each unit. Only when available is true."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/SplitUnavailableReason",
+            "description": "Why the split is not available. no_quantity: a SKU has no consumed quantity in a period. unit_mismatch: a SKU has different units in the two periods. Only when available is false."
+          },
+          "volume": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The change from more or less usage. Only when available is true."
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "PricingCategory": {
+        "enum": [
+          "standard",
+          "committed",
+          "dynamic",
+          "other"
+        ],
+        "type": "string"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "What happened in this case.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "The individual errors, for example one for each request field that is not valid.",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": "array"
+          },
+          "fix": {
+            "description": "One sentence that tells the user how to fix the problem.",
+            "type": "string"
+          },
+          "instance": {
+            "description": "A URI reference to this occurrence of the problem.",
+            "format": "uri-reference",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status code.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short summary of the problem type.",
+            "type": "string"
+          },
+          "type": {
+            "description": "A URI reference that names the problem type. It is about:blank when the HTTP status says enough.",
+            "format": "uri-reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ProblemCode": {
+        "enum": [
+          "required_field_empty",
+          "amount_invalid",
+          "date_invalid",
+          "currency_invalid",
+          "value_invalid",
+          "optional_field_empty",
+          "charge_category_inferred",
+          "purchase_not_spread",
+          "charge_period_spread",
+          "multiple_currencies",
+          "tag_keys_merged"
+        ],
+        "type": "string"
+      },
+      "ProblemExample": {
+        "additionalProperties": false,
+        "properties": {
+          "source_row": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "value": {
+            "description": "The value with the problem, as it is in the source.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_row"
+        ],
+        "type": "object"
+      },
+      "ProblemLevel": {
+        "enum": [
+          "error",
+          "warning",
+          "info"
+        ],
+        "type": "string"
+      },
+      "QueryFunction": {
+        "enum": [
+          "summary",
+          "breakdown",
+          "trend",
+          "compare",
+          "contributors",
+          "records"
+        ],
+        "type": "string"
+      },
+      "QueryRef": {
+        "additionalProperties": false,
+        "properties": {
+          "function": {
+            "$ref": "#/components/schemas/QueryFunction",
+            "description": "The analytics function."
+          },
+          "params": {
+            "description": "The request body of the function, with all defaults filled in. Send it to POST /api/v1/query/\u003cfunction\u003e to repeat the query."
+          }
+        },
+        "required": [
+          "function",
+          "params"
+        ],
+        "type": "object"
+      },
+      "ReceiveOutcome": {
+        "enum": [
+          "received",
+          "already_imported"
+        ],
+        "type": "string"
+      },
+      "ReceiveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "import": {
+            "$ref": "#/components/schemas/ImportDetail",
+            "description": "The new import, with the proposed mapping and preview rows. For already_imported: the earlier import."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ReceiveOutcome",
+            "description": "received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so nothing new was made."
+          }
+        },
+        "required": [
+          "outcome",
+          "import"
+        ],
+        "type": "object"
+      },
+      "RecordSource": {
+        "additionalProperties": false,
+        "properties": {
+          "first_row": {
+            "description": "The first source row of these records.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "import_id": {
+            "type": "string"
+          },
+          "imported_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_row": {
+            "description": "The last source row of these records.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mapping_profile_name": {
+            "type": "string"
+          },
+          "record_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_name": {
+            "description": "The file or folder name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "source_name",
+          "imported_at",
+          "first_row",
+          "last_row",
+          "record_count"
+        ],
+        "type": "object"
+      },
+      "RecordsCSVRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "type": "object"
+      },
+      "RecordsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "The next_cursor of the previous page. Empty gives the first page.",
+            "type": "string"
+          },
+          "limit": {
+            "default": 100,
+            "description": "The number of records in one page.",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "type": "object"
+      },
+      "RecordsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "next_cursor": {
+            "description": "Send it as cursor to get the next page. Absent on the last page.",
+            "type": "string"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "records": {
+            "description": "Sorted by charge date, newest first, then by import and source row.",
+            "items": {
+              "$ref": "#/components/schemas/CostRecord"
+            },
+            "type": "array"
+          },
+          "sources": {
+            "description": "The imports that the records in the scope and the period come from.",
+            "items": {
+              "$ref": "#/components/schemas/RecordSource"
+            },
+            "type": "array"
+          },
+          "total_count": {
+            "description": "The number of records in the scope and the period.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query_ref",
+          "total_count",
+          "records",
+          "sources"
+        ],
+        "type": "object"
+      },
+      "SavedView": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {},
+            "description": "The Explore query as the UI keeps it in the URL. The server stores it and does not read it.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "SavedViewList": {
+        "additionalProperties": false,
+        "properties": {
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/SavedView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "type": "object"
+      },
+      "SavedViewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "query": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "query"
+        ],
+        "type": "object"
+      },
+      "Scope": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_kinds": {
+            "description": "The cost kinds to keep. Empty keeps all cost kinds.",
+            "items": {
+              "$ref": "#/components/schemas/CostKind"
+            },
+            "type": "array"
+          },
+          "currencies": {
+            "description": "The currencies to keep. Empty keeps all currencies.",
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "filters": {
+            "description": "All filters must match.",
+            "items": {
+              "$ref": "#/components/schemas/Filter"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "SetMappingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mapping": {
+            "$ref": "#/components/schemas/Mapping"
+          },
+          "mapping_profile_id": {
+            "description": "The saved profile that the mapping came from, if the user selected one.",
+            "type": "string"
+          },
+          "save_as_profile": {
+            "description": "Save the mapping as a new profile with this name.",
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mapping"
+        ],
+        "type": "object"
+      },
+      "Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "number_format": {
+            "description": "\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "reporting_time_zone": {
+            "description": "The IANA time zone that the UI shows instants in. The default is the time zone of the computer.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "settle_window_days": {
+            "description": "The last days before the data end date that can still change. The default is 2.",
+            "format": "int64",
+            "maximum": 14,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme",
+            "description": "The default is system."
+          },
+          "upload_limit_bytes": {
+            "description": "The largest file that the browser can upload. The default is 2 GB (2147483648).",
+            "format": "int64",
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "settle_window_days",
+          "reporting_time_zone",
+          "upload_limit_bytes",
+          "number_format",
+          "theme"
+        ],
+        "type": "object"
+      },
+      "SourceColumn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "samples": {
+            "description": "Up to 3 values from the first rows.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "samples"
+        ],
+        "type": "object"
+      },
+      "SourceFile": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "description": "True while the import archive has a copy of the file.",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes",
+          "sha256",
+          "archived"
+        ],
+        "type": "object"
+      },
+      "SourcePartition": {
+        "additionalProperties": false,
+        "properties": {
+          "active_records": {
+            "description": "Active records of other imports in this partition. A replace choice supersedes them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "billing_account_id": {
+            "type": "string"
+          },
+          "billing_period_start": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The first day of the invoice month."
+          },
+          "provider": {
+            "type": "string"
+          },
+          "replaced": {
+            "description": "True when the commit replaced this partition.",
+            "type": "boolean"
+          },
+          "rows_conflict": {
+            "description": "Rows with the same row key as an active record but a different amount.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_duplicate": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_new": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "provider",
+          "billing_account_id",
+          "billing_period_start",
+          "rows_new",
+          "rows_duplicate",
+          "rows_conflict",
+          "active_records",
+          "replaced"
+        ],
+        "type": "object"
+      },
+      "SplitUnavailableReason": {
+        "enum": [
+          "no_quantity",
+          "unit_mismatch"
+        ],
+        "type": "string"
+      },
+      "SummaryGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "credits": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Charges with the category credit. Usually negative."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Money",
+            "description": "All charges except credits and refunds."
+          },
+          "net": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Gross plus credits plus refunds."
+          },
+          "record_count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "refunds": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Charges with the category refund. Usually negative."
+          }
+        },
+        "required": [
+          "gross",
+          "credits",
+          "refunds",
+          "net",
+          "record_count",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "SummaryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "default": "effective",
+            "description": "The cost column to sum."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged",
+            "description": "Use the tag values of each record on its charge date, or the latest tag values of each resource."
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "type": "object"
+      },
+      "SummaryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "description": "One group for each currency and cost kind, sorted by currency and then by cost kind.",
+            "items": {
+              "$ref": "#/components/schemas/SummaryGroup"
+            },
+            "type": "array"
+          },
+          "main_currency": {
+            "$ref": "#/components/schemas/Currency",
+            "description": "The currency with the most cost. The Overview shows it first. Empty when the scope has no records."
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          }
+        },
+        "required": [
+          "query_ref",
+          "measure",
+          "period",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "TagShare": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "From 0 to 1."
+          }
+        },
+        "required": [
+          "key",
+          "share"
+        ],
+        "type": "object"
+      },
+      "TagValues": {
+        "enum": [
+          "as_charged",
+          "latest"
+        ],
+        "type": "string"
+      },
+      "Theme": {
+        "enum": [
+          "system",
+          "light",
+          "dark"
+        ],
+        "type": "string"
+      },
+      "TrendGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_kind": {
+            "$ref": "#/components/schemas/CostKind"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/TrendSeries"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "series",
+          "currency",
+          "cost_kind"
+        ],
+        "type": "object"
+      },
+      "TrendPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "day_count": {
+            "description": "Days of the bucket inside the period. The first and the last week or month can be short.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "end": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last day of the bucket inside the period."
+          },
+          "provisional": {
+            "description": "True when the bucket has one or more provisional days.",
+            "type": "boolean"
+          },
+          "start": {
+            "$ref": "#/components/schemas/Date"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "day_count",
+          "provisional",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "TrendRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension",
+            "description": "Split the trend by this dimension. Empty gives one series for each group."
+          },
+          "grain": {
+            "$ref": "#/components/schemas/Grain",
+            "default": "day"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure",
+            "default": "effective",
+            "description": "The cost column to sum."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          },
+          "tag_values": {
+            "$ref": "#/components/schemas/TagValues",
+            "default": "as_charged",
+            "description": "Use the tag values of each record on its charge date, or the latest tag values of each resource."
+          },
+          "top_n": {
+            "default": 6,
+            "description": "With a dimension: the number of series. One \"other\" series holds the rest.",
+            "format": "int64",
+            "maximum": 20,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "type": "object"
+      },
+      "TrendResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "grain": {
+            "$ref": "#/components/schemas/Grain"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/TrendGroup"
+            },
+            "type": "array"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/Measure"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "reads_records": {
+            "description": "True when the dimension is a tag key outside the daily rollup.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query_ref",
+          "measure",
+          "grain",
+          "period",
+          "reads_records",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "TrendSeries": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/DimensionKey",
+            "description": "The dimension value of the series. Absent when the request has no dimension."
+          },
+          "points": {
+            "description": "One point for each bucket of the period, in time order, also for buckets with no cost.",
+            "items": {
+              "$ref": "#/components/schemas/TrendPoint"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "type": "object"
+      },
+      "ValidationProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ProblemCode"
+          },
+          "examples": {
+            "description": "Up to 20 rows with the problem.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemExample"
+            },
+            "type": "array"
+          },
+          "field": {
+            "$ref": "#/components/schemas/BillingField",
+            "description": "The field with the problem, if the problem is about one field."
+          },
+          "level": {
+            "$ref": "#/components/schemas/ProblemLevel",
+            "description": "error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept."
+          },
+          "message": {
+            "description": "What happened, in plain words.",
+            "type": "string"
+          },
+          "row_count": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "level",
+          "message",
+          "row_count",
+          "examples"
+        ],
+        "type": "object"
+      },
+      "ValidationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "currencies": {
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "description": "Errors first, then warnings, then information.",
+            "items": {
+              "$ref": "#/components/schemas/ValidationProblem"
+            },
+            "type": "array"
+          },
+          "rows_ready": {
+            "description": "The new rows that the commit adds. It does not count conflict rows, which a replace choice also writes.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows_ready",
+          "problems",
+          "currencies"
+        ],
+        "type": "object"
+      },
+      "Workspace": {
+        "additionalProperties": false,
+        "properties": {
+          "empty": {
+            "description": "True when the workspace has no committed import. The UI then shows the first-start screen.",
+            "type": "boolean"
+          },
+          "local_path_imports": {
+            "description": "True when POST /imports/from-path is available. It is false when the server binds to an address other than 127.0.0.1.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The workspace name, for example \"default\".",
+            "type": "string"
+          },
+          "path": {
+            "description": "The workspace folder.",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the executable. The UI, the CLI, and the server always have the same version.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "version",
+          "empty",
+          "local_path_imports"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "The access token from server.json.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "cookie": {
+        "description": "The access token that the UI receives at start.",
+        "in": "cookie",
+        "name": "ccd_token",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "The local API of Cloud Cost Detective. Money is always an object with a decimal string and a currency code. Errors use Problem Details (RFC 9457) with the extra field \"fix\".",
+    "title": "Cloud Cost Detective API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/coverage": {
+      "get": {
+        "description": "First date, data end date, reference date, missing days, accounts, currencies, time zones, and the part of the cost with resource IDs and tags.",
+        "operationId": "get-coverage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coverage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get data coverage",
+        "tags": [
+          "Workspace"
+        ]
+      }
+    },
+    "/api/v1/imports": {
+      "get": {
+        "description": "All imports, newest first.",
+        "operationId": "list-imports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List imports",
+        "tags": [
+          "Imports"
+        ]
+      },
+      "post": {
+        "description": "Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
+        "operationId": "upload-import",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "contentMediaType": "application/octet-stream",
+                    "description": "The source file. Its name must end with .csv, .csv.gz, or .parquet.",
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Upload a file",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/from-path": {
+      "post": {
+        "description": "Reads a file or a folder on this computer, finds its format, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
+        "operationId": "import-from-path",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFromPathRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Import a local file or folder",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/sample": {
+      "post": {
+        "description": "Starts a job that imports the synthetic sample data set.",
+        "operationId": "import-sample",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The path of the job.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Import the sample data",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}": {
+      "delete": {
+        "description": "Starts a job that deletes the records of a committed import, makes the records that it replaced active again, and rebuilds the daily rollup, in one transaction.",
+        "operationId": "delete-import",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The path of the job.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete an import",
+        "tags": [
+          "Imports"
+        ]
+      },
+      "get": {
+        "description": "One import with its files, columns, preview rows, mapping, validation summary, partitions, totals, and state changes.",
+        "operationId": "get-import",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get an import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/cancel": {
+      "post": {
+        "description": "Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written.",
+        "operationId": "cancel-import",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel an import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/commit": {
+      "post": {
+        "description": "Starts a job that writes the valid rows and updates the daily rollup in one transaction. A conflict choice is required when the validation found conflicts. The choice cancel cancels the import.",
+        "operationId": "commit-import",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The path of the job.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Commit an import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/mapping": {
+      "post": {
+        "description": "Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state.",
+        "operationId": "set-import-mapping",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Accept a mapping",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/rejected.csv": {
+      "get": {
+        "description": "The rejected rows of an import with the reason for each row, as a CSV file.",
+        "operationId": "download-rejected-rows",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file. The Content-Disposition header gives its name.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download rejected rows",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/imports/{id}/validate": {
+      "post": {
+        "description": "Starts a job that validates and normalizes the rows and compares them with the active records. After the job, GET /imports/{id} has the validation summary and the partitions with conflicts.",
+        "operationId": "validate-import",
+        "parameters": [
+          {
+            "description": "The import ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The import ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The path of the job.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Validate an import",
+        "tags": [
+          "Imports"
+        ]
+      }
+    },
+    "/api/v1/jobs": {
+      "get": {
+        "description": "Jobs, newest first.",
+        "operationId": "list-jobs",
+        "parameters": [
+          {
+            "description": "Only jobs with one of these statuses. Empty gives all jobs.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "description": "Only jobs with one of these statuses. Empty gives all jobs.",
+              "items": {
+                "$ref": "#/components/schemas/JobStatus"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List jobs",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}": {
+      "get": {
+        "description": "The status and the progress of one job.",
+        "operationId": "get-job",
+        "parameters": [
+          {
+            "description": "The job ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The job ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}/cancel": {
+      "post": {
+        "description": "Asks the job to stop. A cancelled job writes nothing. The answer is the job, which can still be running for a short time.",
+        "operationId": "cancel-job",
+        "parameters": [
+          {
+            "description": "The job ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The job ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cancel a job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{id}/events": {
+      "get": {
+        "description": "A text/event-stream. Each event has the name \"job\" and the job as JSON data. The server sends an event at each change of status, progress, or message, and ends the stream after the job is done.",
+        "operationId": "stream-job-events",
+        "parameters": [
+          {
+            "description": "The job ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The job ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Server-sent events. Each event is \"event: job\" and \"data: \u003cJob JSON\u003e\"."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow a job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/mappings": {
+      "get": {
+        "description": "All built-in and saved mapping profiles.",
+        "operationId": "list-mappings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingProfileList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List mapping profiles",
+        "tags": [
+          "Mapping profiles"
+        ]
+      },
+      "post": {
+        "description": "Saves a new mapping profile.",
+        "operationId": "create-mapping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MappingProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingProfile"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a mapping profile",
+        "tags": [
+          "Mapping profiles"
+        ]
+      }
+    },
+    "/api/v1/mappings/import": {
+      "post": {
+        "description": "Saves a mapping profile from an exported YAML file.",
+        "operationId": "import-mapping",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MappingProfileImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingProfile"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Import a mapping profile",
+        "tags": [
+          "Mapping profiles"
+        ]
+      }
+    },
+    "/api/v1/mappings/{id}": {
+      "delete": {
+        "description": "Deletes a saved profile. Imports that used it keep their mapping. Built-in profiles cannot be deleted.",
+        "operationId": "delete-mapping",
+        "parameters": [
+          {
+            "description": "The mapping profile ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The mapping profile ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a mapping profile",
+        "tags": [
+          "Mapping profiles"
+        ]
+      },
+      "put": {
+        "description": "Replaces the name and the mapping of a saved profile. Built-in profiles cannot be changed.",
+        "operationId": "update-mapping",
+        "parameters": [
+          {
+            "description": "The mapping profile ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The mapping profile ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MappingProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MappingProfile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a mapping profile",
+        "tags": [
+          "Mapping profiles"
+        ]
+      }
+    },
+    "/api/v1/mappings/{id}/export": {
+      "get": {
+        "description": "The mapping profile as a YAML file.",
+        "operationId": "export-mapping",
+        "parameters": [
+          {
+            "description": "The mapping profile ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The mapping profile ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/yaml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file. The Content-Disposition header gives its name.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export a mapping profile",
+        "tags": [
+          "Mapping profiles"
+        ]
+      }
+    },
+    "/api/v1/query/breakdown": {
+      "post": {
+        "description": "Cost for each value of one dimension. One \"other\" row holds the values below the top N. The \"missing\" row holds the cost with no value.",
+        "operationId": "query-breakdown",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BreakdownRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Break down cost by a dimension",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/compare": {
+      "post": {
+        "description": "For each period: total, day count, and daily average. Then the absolute, relative, and daily average differences, and the share of the total change.",
+        "operationId": "query-compare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Compare two periods",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/contributors": {
+      "post": {
+        "description": "The changes of the largest size, with the price and volume split. When the split is not available, the reason says why.",
+        "operationId": "query-contributors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContributorsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributorsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Explain a change between two periods",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/records": {
+      "post": {
+        "description": "One page of the active cost records in the scope and the period, with the import and source row of each record.",
+        "operationId": "query-records",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the cost records behind a number",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/records.csv": {
+      "post": {
+        "description": "All active cost records in the scope and the period as a CSV file. Text that a spreadsheet could run as a formula is escaped.",
+        "operationId": "export-records-csv",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordsCSVRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file. The Content-Disposition header gives its name.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export cost records as CSV",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/summary": {
+      "post": {
+        "description": "Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind.",
+        "operationId": "query-summary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SummaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Summarize cost",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/trend": {
+      "post": {
+        "description": "Cost for each day, week, or month, optionally split by the top values of a dimension. Provisional buckets have a flag.",
+        "operationId": "query-trend",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cost over time",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "description": "The workspace settings.",
+        "operationId": "get-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get settings",
+        "tags": [
+          "Settings"
+        ]
+      },
+      "put": {
+        "description": "Replaces all workspace settings. A new settle window changes the reference date of the next analysis.",
+        "operationId": "update-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change settings",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/api/v1/views": {
+      "get": {
+        "description": "All saved Explore views.",
+        "operationId": "list-views",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedViewList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List saved views",
+        "tags": [
+          "Saved views"
+        ]
+      },
+      "post": {
+        "description": "Saves an Explore query with a name.",
+        "operationId": "create-view",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Save a view",
+        "tags": [
+          "Saved views"
+        ]
+      }
+    },
+    "/api/v1/views/{id}": {
+      "delete": {
+        "description": "Deletes a saved view.",
+        "operationId": "delete-view",
+        "parameters": [
+          {
+            "description": "The saved view ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The saved view ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a saved view",
+        "tags": [
+          "Saved views"
+        ]
+      },
+      "put": {
+        "description": "Replaces the name and the query of a saved view.",
+        "operationId": "update-view",
+        "parameters": [
+          {
+            "description": "The saved view ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The saved view ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedViewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a saved view",
+        "tags": [
+          "Saved views"
+        ]
+      }
+    },
+    "/api/v1/workspace": {
+      "get": {
+        "description": "The open workspace, the version, and the features that the server allows.",
+        "operationId": "get-workspace",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the workspace",
+        "tags": [
+          "Workspace"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    },
+    {
+      "cookie": []
+    }
+  ]
+}
