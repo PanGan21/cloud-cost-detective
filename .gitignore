@@ -1,0 +1,25 @@
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Node
+node_modules/
+*.tsbuildinfo
+
+# Built web UI. The placeholder lets go:embed compile before the first UI build.
+/web/dist/*
+!/web/dist/.gitkeep
+
+# Workspaces and local data
+*.duckdb
+*.duckdb.wal
+server.json
+.lock
+secrets.yaml
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
