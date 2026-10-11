@@ -52,10 +52,22 @@ describe('tableRows', () => {
       ],
     };
     const rows = tableRows(compare, breakdown, spark, undefined);
-    expect(rows.map((row) => [row.share, row.spark?.[0]?.amount.amount])).toEqual([
-      ['0.6', '600'],
-      [undefined, undefined],
-    ]);
+    expect(rows.map((row) => row.spark?.[0]?.amount.amount)).toEqual(['600', undefined]);
+  });
+
+  test('gives each compared row a share of the compared total, also for values outside the top N of the breakdown', () => {
+    const compare: CompareGroup = {
+      currency: 'USD',
+      cost_kind: 'actual',
+      total: values('1000'),
+      rows: [
+        { key: value('Test Storage'), values: values('108.90') },
+        { key: value('Compute'), values: values('600') },
+        { key: other(5), values: values('291.10') },
+      ],
+    };
+    const rows = tableRows(compare, breakdown, spark, undefined);
+    expect(rows.map((row) => row.share)).toEqual(['0.108900', '0.600000', '0.291100']);
   });
 
   test('keeps the share of the "other" row of the breakdown, which comes from the same query', () => {

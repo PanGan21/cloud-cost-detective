@@ -1,6 +1,7 @@
 import type { BreakdownGroup, CompareGroup, ContributorsGroup, DimensionKey, TrendGroup } from '../../api/types.ts';
 import { sameKey } from '../../state/dimensions.ts';
 import type { ExploreRow } from './ExploreTable.tsx';
+import { shareOf } from './share.ts';
 
 // An "other" row holds the values below a top N, and each query ranks its own top N.
 // So it never joins with a row of another query, which can hold a different set of values.
@@ -21,7 +22,8 @@ export function tableRows(
       key: row.key,
       amount: row.values.b,
       values: row.values,
-      share: findJoined(breakdownGroup?.rows, row.key)?.share,
+      // The breakdown ranks its own top N by amount, so the share comes from the same comparison.
+      share: shareOf(row.values.b.amount, compareGroup.total.b.amount),
       spark: spark(row.key),
       split: findJoined(splitGroup?.contributors, row.key)?.split,
     }));
