@@ -1,0 +1,476 @@
+package ingest
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// issue is one problem of one source row (section 5.1.6).
+type issue struct {
+	code  domain.ProblemCode
+	field domain.BillingField
+	value string
+}
+
+// normalizer turns source rows into records with one mapping.
+type normalizer struct {
+	columns     map[domain.BillingField][]int
+	constants   map[domain.BillingField]string
+	separators  map[domain.BillingField]string
+	dates       map[domain.BillingField]dateParser
+	loc         *time.Location
+	zoneName    string
+	aliases     map[string]string
+	tagColumns  []tagColumn
+	occurrences map[[sha256.Size]byte]int
+}
+
+type tagColumn struct {
+	index int
+	key   string
+}
+
+var dateFields = []domain.BillingField{domain.FieldChargePeriodStart, domain.FieldChargePeriodEnd, domain.FieldBillingPeriodStart}
+
+// newNormalizer checks that the mapping can read a table with the columns.
+func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
+	if err := m.Validate(); err != nil {
+		return nil, invalidMapping(err)
+	}
+	loc, err := time.LoadLocation(m.SourceTimeZone)
+	if err != nil {
+		return nil, invalidMapping(err)
+	}
+	index := make(map[string]int, len(columns))
+	for i, c := range columns {
+		index[c] = i
+	}
+	n := &normalizer{
+		columns: map[domain.BillingField][]int{}, constants: map[domain.BillingField]string{},
+		separators: map[domain.BillingField]string{}, dates: map[domain.BillingField]dateParser{},
+		loc: loc, zoneName: m.SourceTimeZone, aliases: normalizeAliases(m.TagAliases),
+		occurrences: map[[sha256.Size]byte]int{},
+	}
+	for _, f := range m.Fields {
+		for _, c := range f.Columns {
+			i, ok := index[c]
+			if !ok {
+				return nil, invalidMapping(fmt.Errorf("field %s uses the column %q, which the file does not have", f.Field, c))
+			}
+			n.columns[f.Field] = append(n.columns[f.Field], i)
+		}
+		n.constants[f.Field] = f.Constant
+		n.separators[f.Field] = f.Separator
+		if f.DateFormat != "" && !slices.Contains(dateFields, f.Field) {
+			return nil, invalidMapping(fmt.Errorf("field %s is not a date and cannot have a date format", f.Field))
+		}
+		p, err := newDateParser(f.DateFormat)
+		if err != nil {
+			return nil, invalidMapping(fmt.Errorf("field %s: %w", f.Field, err))
+		}
+		n.dates[f.Field] = p
+	}
+	for _, f := range domain.BillingField("").Values() {
+		if f.InPartition() && len(n.columns[f]) == 0 && strings.TrimSpace(n.constants[f]) == "" {
+			return nil, invalidMapping(fmt.Errorf("field %s has no value: choose the column that holds it, or set one value for the import", f))
+		}
+	}
+	for i, c := range columns {
+		if len(c) > len(tagColumnPrefix) && strings.EqualFold(c[:len(tagColumnPrefix)], tagColumnPrefix) {
+			n.tagColumns = append(n.tagColumns, tagColumn{index: i, key: c[len(tagColumnPrefix):]})
+		}
+	}
+	return n, nil
+}
+
+func invalidMapping(err error) error {
+	return domain.Errorf(domain.KindInvalid, "Correct the mapping and send it again.", "The mapping cannot read this file: %v.", err)
+}
+
+// value returns the text of a field in a row: one column, joined columns, or the constant.
+func (n *normalizer) value(f domain.BillingField, values []string) string {
+	cols := n.columns[f]
+	if len(cols) == 0 {
+		return strings.TrimSpace(n.constants[f])
+	}
+	if len(cols) == 1 {
+		return strings.TrimSpace(values[cols[0]])
+	}
+	parts := make([]string, len(cols))
+	for i, c := range cols {
+		parts[i] = strings.TrimSpace(values[c])
+	}
+	return strings.Join(parts, n.separators[f])
+}
+
+// row normalizes one source row. It returns the record, or nil if the row
+// has an error, and all issues of the row.
+func (n *normalizer) row(values []string) (*storage.Record, []issue) {
+	r := &rowState{n: n, values: values, rec: &storage.Record{}}
+	r.normalize()
+	if r.rejected() {
+		return nil, r.issues
+	}
+	n.setKeys(r.rec)
+	return r.rec, r.issues
+}
+
+// rowState collects the record and the issues of one row.
+type rowState struct {
+	n      *normalizer
+	values []string
+	rec    *storage.Record
+	issues []issue
+	loc    *time.Location
+}
+
+func (r *rowState) add(code domain.ProblemCode, f domain.BillingField, value string) {
+	r.issues = append(r.issues, issue{code: code, field: f, value: value})
+}
+
+func (r *rowState) rejected() bool {
+	for _, is := range r.issues {
+		if is.code.Level() == domain.LevelError {
+			return true
+		}
+	}
+	return false
+}
+
+// text returns a field value. An empty optional field is recorded in
+// missing_fields, and as a warning when the mapping has the field. The
+// charge category and the effective cost have their own warnings. The
+// fields of the source partition are required.
+func (r *rowState) text(f domain.BillingField) string {
+	v := r.n.value(f, r.values)
+	if v != "" {
+		return v
+	}
+	if f.Required() || f.InPartition() {
+		r.add(domain.ProblemRequiredFieldEmpty, f, "")
+		return ""
+	}
+	r.rec.MissingFields = append(r.rec.MissingFields, f)
+	_, mapped := r.n.columns[f]
+	if mapped && f != domain.FieldChargeCategory && f != domain.FieldEffectiveCost {
+		r.add(domain.ProblemOptionalFieldEmpty, f, "")
+	}
+	return ""
+}
+
+func (r *rowState) normalize() {
+	c := r.rec
+	c.MissingFields = []domain.BillingField{}
+	r.timeZone()
+	r.period()
+	r.amounts()
+	r.currency()
+	r.categories()
+	c.Provider = r.text(domain.FieldProviderName)
+	c.BillingAccountID = r.text(domain.FieldBillingAccountID)
+	c.SubAccountID = r.text(domain.FieldSubAccountID)
+	c.ServiceName = r.text(domain.FieldServiceName)
+	c.ServiceCategory = r.text(domain.FieldServiceCategory)
+	if c.ServiceCategory == "" && c.ServiceName != "" {
+		c.ServiceCategory = serviceCategoryOf(c.ServiceName)
+	}
+	c.ResourceID = r.text(domain.FieldResourceID)
+	c.ResourceName = r.text(domain.FieldResourceName)
+	c.RegionID = r.text(domain.FieldRegionID)
+	c.SkuID = r.text(domain.FieldSkuID)
+	c.SkuPriceID = r.text(domain.FieldSkuPriceID)
+	c.ConsumedUnit = r.text(domain.FieldConsumedUnit)
+	c.LineItemID = r.text(domain.FieldLineItemID)
+	r.tags()
+	r.billingPeriod()
+	if !r.rejected() {
+		r.spread()
+	}
+	slices.Sort(c.MissingFields)
+}
+
+func (r *rowState) timeZone() {
+	r.loc = r.n.loc
+	r.rec.SourceTimeZone = r.n.zoneName
+	name := r.text(domain.FieldSourceTimeZone)
+	if name == "" {
+		return
+	}
+	if err := domain.ValidateTimeZone(name); err != nil {
+		r.add(domain.ProblemValueInvalid, domain.FieldSourceTimeZone, name)
+		return
+	}
+	// ValidateTimeZone has loaded the zone, so this cannot fail.
+	r.loc, _ = time.LoadLocation(name)
+	r.rec.SourceTimeZone = name
+}
+
+func (r *rowState) period() {
+	start := r.text(domain.FieldChargePeriodStart)
+	if start == "" {
+		return
+	}
+	sv, ok := r.n.dates[domain.FieldChargePeriodStart].parse(start, r.loc)
+	if !ok {
+		r.add(domain.ProblemDateInvalid, domain.FieldChargePeriodStart, start)
+		return
+	}
+	r.rec.ChargePeriodStart, r.rec.ChargeDate = sv.instant, sv.date
+	r.rec.ChargePeriodEnd = sv.instant.In(r.loc).AddDate(0, 0, 1).UTC()
+	if sv.dateOnly {
+		r.rec.ChargePeriodEnd = sv.date.AddDays(1).Midnight(r.loc).UTC()
+	}
+	end := r.text(domain.FieldChargePeriodEnd)
+	if end == "" {
+		return
+	}
+	ev, ok := r.n.dates[domain.FieldChargePeriodEnd].parse(end, r.loc)
+	if !ok || !ev.instant.After(sv.instant) {
+		r.add(domain.ProblemDateInvalid, domain.FieldChargePeriodEnd, end)
+		return
+	}
+	r.rec.ChargePeriodEnd = ev.instant
+}
+
+func (r *rowState) amounts() {
+	c := r.rec
+	if v := r.text(domain.FieldBilledCost); v != "" {
+		d, ok := parseAmount(v)
+		if !ok {
+			r.add(domain.ProblemAmountInvalid, domain.FieldBilledCost, v)
+		}
+		c.BilledCost = d
+	}
+	c.EffectiveCost = c.BilledCost
+	if v := r.text(domain.FieldEffectiveCost); v != "" {
+		d, ok := parseAmount(v)
+		if !ok {
+			r.add(domain.ProblemAmountInvalid, domain.FieldEffectiveCost, v)
+		}
+		c.EffectiveCost = d
+	}
+	c.ListCost = r.optionalAmount(domain.FieldListCost)
+	c.ConsumedQuantity = r.optionalAmount(domain.FieldConsumedQuantity)
+}
+
+func (r *rowState) optionalAmount(f domain.BillingField) *domain.Decimal {
+	v := r.text(f)
+	if v == "" {
+		return nil
+	}
+	d, ok := parseAmount(v)
+	if !ok {
+		r.add(domain.ProblemAmountInvalid, f, v)
+		return nil
+	}
+	return &d
+}
+
+func (r *rowState) currency() {
+	v := r.text(domain.FieldBillingCurrency)
+	if v == "" {
+		return
+	}
+	c := domain.Currency(strings.ToUpper(v))
+	if !c.Known() {
+		r.add(domain.ProblemCurrencyInvalid, domain.FieldBillingCurrency, v)
+		return
+	}
+	r.rec.Currency = c
+}
+
+// enumText changes "One-Time" or "Usage Based" into "one_time" and "usage_based".
+func enumText(s string) string {
+	return strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(s))
+}
+
+func (r *rowState) categories() {
+	c := r.rec
+	if v := r.text(domain.FieldChargeCategory); v != "" {
+		c.ChargeCategory = domain.ChargeCategory(enumText(v))
+		if !c.ChargeCategory.Valid() {
+			r.add(domain.ProblemValueInvalid, domain.FieldChargeCategory, v)
+		}
+	} else {
+		c.ChargeCategory = domain.ChargeCategoryUsage
+		if c.BilledCost.Negative && !c.BilledCost.IsZero() {
+			c.ChargeCategory = domain.ChargeCategoryAdjustment
+		}
+		r.add(domain.ProblemChargeCategoryInferred, domain.FieldChargeCategory, "")
+	}
+	if slices.Contains(c.MissingFields, domain.FieldEffectiveCost) {
+		_, mapped := r.n.columns[domain.FieldEffectiveCost]
+		switch {
+		case c.ChargeCategory == domain.ChargeCategoryPurchase:
+			r.add(domain.ProblemPurchaseNotSpread, domain.FieldEffectiveCost, "")
+		case mapped:
+			r.add(domain.ProblemOptionalFieldEmpty, domain.FieldEffectiveCost, "")
+		}
+	}
+	if v := r.text(domain.FieldChargeFrequency); v != "" {
+		c.ChargeFrequency = domain.ChargeFrequency(enumText(v))
+		if !c.ChargeFrequency.Valid() {
+			r.add(domain.ProblemValueInvalid, domain.FieldChargeFrequency, v)
+		}
+	}
+	if v := r.text(domain.FieldPricingCategory); v != "" {
+		c.PricingCategory = domain.PricingCategory(enumText(v))
+		if !c.PricingCategory.Valid() {
+			r.add(domain.ProblemValueInvalid, domain.FieldPricingCategory, v)
+		}
+	}
+	c.CostKind = domain.CostKindActual
+	if v := r.text(domain.FieldCostKind); v != "" {
+		c.CostKind = domain.CostKind(enumText(v))
+		if !c.CostKind.Valid() {
+			r.add(domain.ProblemValueInvalid, domain.FieldCostKind, v)
+		}
+	}
+}
+
+func (r *rowState) tags() {
+	text := r.text(domain.FieldTags)
+	tags, err := parseTagText(text)
+	if err != nil {
+		r.add(domain.ProblemValueInvalid, domain.FieldTags, text)
+		return
+	}
+	for _, tc := range r.n.tagColumns {
+		if v := strings.TrimSpace(r.values[tc.index]); v != "" {
+			tags = append(tags, rawTag{tc.key, r.values[tc.index]})
+		}
+	}
+	normalized, raw, merged, err := normalizeTags(tags, r.n.aliases)
+	if err != nil {
+		r.add(domain.ProblemValueInvalid, domain.FieldTags, text)
+		return
+	}
+	r.rec.Tags, r.rec.TagsRaw = normalized, raw
+	if merged {
+		r.add(domain.ProblemTagKeysMerged, domain.FieldTags, text)
+	}
+}
+
+// billingPeriod sets the first day of the invoice month. With no value it
+// is the calendar month of the charge date.
+func (r *rowState) billingPeriod() {
+	c := r.rec
+	if c.ChargeDate.IsZero() {
+		return
+	}
+	d := c.ChargeDate
+	if v := r.text(domain.FieldBillingPeriodStart); v != "" {
+		bv, ok := r.n.dates[domain.FieldBillingPeriodStart].parse(v, r.loc)
+		if !ok {
+			r.add(domain.ProblemDateInvalid, domain.FieldBillingPeriodStart, v)
+			return
+		}
+		d = bv.date
+	}
+	t := d.Time()
+	c.BillingPeriodStart = domain.NewDate(t.Year(), t.Month(), 1)
+}
+
+// spread divides a charge that is longer than one charge date into daily
+// parts by the hours of each day in the source time zone (section 5.3.4, rule 3).
+// A purchase with no effective cost stays on its charge date (rule 4).
+func (r *rowState) spread() {
+	c := r.rec
+	c.LastChargeDate = c.ChargeDate
+	if c.ChargeCategory == domain.ChargeCategoryPurchase && slices.Contains(c.MissingFields, domain.FieldEffectiveCost) {
+		return
+	}
+	last := domain.DateOf(c.ChargePeriodEnd.Add(-time.Nanosecond).In(r.loc))
+	if last.Compare(c.ChargeDate) <= 0 {
+		return
+	}
+	c.LastChargeDate = last
+	var days []domain.Date
+	var weights []int64
+	for d := c.ChargeDate; d.Compare(last) <= 0; d = d.AddDays(1) {
+		from := maxTime(c.ChargePeriodStart, d.Midnight(r.loc))
+		to := minTime(c.ChargePeriodEnd, d.AddDays(1).Midnight(r.loc))
+		days = append(days, d)
+		weights = append(weights, int64(to.Sub(from)/time.Second))
+	}
+	billed := shares(c.BilledCost, weights)
+	effective := shares(c.EffectiveCost, weights)
+	var list, quantity []domain.Decimal
+	if c.ListCost != nil {
+		list = shares(*c.ListCost, weights)
+	}
+	if c.ConsumedQuantity != nil {
+		quantity = shares(*c.ConsumedQuantity, weights)
+	}
+	c.Spread = make([]storage.DayPart, len(days))
+	for i, d := range days {
+		p := storage.DayPart{Date: d, BilledCost: billed[i], EffectiveCost: effective[i]}
+		if list != nil {
+			p.ListCost = &list[i]
+		}
+		if quantity != nil {
+			p.ConsumedQuantity = &quantity[i]
+		}
+		c.Spread[i] = p
+	}
+	r.add(domain.ProblemChargePeriodSpread, domain.FieldChargePeriodEnd, "")
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+const keySeparator = "\x1f"
+
+// setKeys sets the row key, the occurrence number, and the row fingerprint
+// (section 5.1.7).
+func (n *normalizer) setKeys(c *storage.Record) {
+	base := naturalKey(c)
+	if c.LineItemID != "" {
+		base = strings.Join([]string{"line", c.Provider, c.BillingAccountID, instantText(c.ChargePeriodStart), c.LineItemID}, keySeparator)
+	}
+	h := sha256.Sum256([]byte(base))
+	n.occurrences[h]++
+	c.Occurrence = n.occurrences[h]
+	c.RowKey = hashText(base + keySeparator + strconv.Itoa(c.Occurrence))
+	c.RowFingerprint = hashText(c.RowKey + keySeparator + c.BilledCost.String() + keySeparator + c.EffectiveCost.String())
+}
+
+func naturalKey(c *storage.Record) string {
+	tags := make([]string, 0, len(c.Tags))
+	for k, v := range c.Tags {
+		tags = append(tags, k+"="+v)
+	}
+	slices.Sort(tags)
+	return strings.Join([]string{
+		"natural", c.Provider, c.BillingAccountID, c.SubAccountID,
+		instantText(c.ChargePeriodStart), instantText(c.ChargePeriodEnd),
+		c.ServiceName, c.SkuID, c.SkuPriceID, string(c.PricingCategory), string(c.ChargeCategory), string(c.ChargeFrequency),
+		string(c.CostKind), c.ResourceID, c.RegionID, c.ConsumedUnit, string(c.Currency), strings.Join(tags, "\x1e"),
+	}, keySeparator)
+}
+
+func instantText(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+
+func hashText(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}

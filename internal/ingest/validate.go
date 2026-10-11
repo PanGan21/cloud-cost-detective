@@ -1,0 +1,298 @@
+package ingest
+
+import (
+	"cmp"
+	"context"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// rejectedFile is the name of the rejected-rows CSV file in the archive folder of an import.
+const rejectedFile = "rejected.csv"
+
+// maxExamples is the number of example rows of each problem.
+const maxExamples = 20
+
+// Validate validates and normalizes all rows of a mapped import, stages
+// them, compares them with the active records, and writes the rejected rows
+// to a CSV file in the archive (section 5.1, steps 5 to 7).
+func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Progress) error {
+	imp, err := in.store.GetImport(ctx, id)
+	if err != nil {
+		return err
+	}
+	if imp.State != domain.ImportMapped || imp.Mapping == nil {
+		return domain.Errorf(domain.KindConflict, "Accept a mapping first.", "Import %s is %s, not mapped.", id, imp.State)
+	}
+	dir := in.store.ImportArchiveDir(id)
+	t, err := openTable(ctx, in.store.DB(), dir, imp.Files)
+	if err != nil {
+		return err
+	}
+	n, err := newNormalizer(*imp.Mapping, t.columns)
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, rejectedFile+".tmp")
+	fail := func(err error) error {
+		_ = os.Remove(tmp)
+		return errors.Join(err, in.store.DiscardStaged(context.WithoutCancel(ctx), id))
+	}
+	result, err := in.stage(ctx, id, t, n, tmp, progress)
+	if err != nil {
+		return fail(err)
+	}
+	progress(92, "Comparing rows with the workspace")
+	if _, err := in.store.FinishValidation(ctx, id, result); err != nil {
+		return fail(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(dir, rejectedFile)); err != nil {
+		return fmt.Errorf("write the rejected rows: %w", err)
+	}
+	return nil
+}
+
+// stage reads every row once, writes the staged rows and the rejected-rows
+// file, and collects the problems.
+func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalizer, rejectedPath string, progress storage.Progress) (storage.ValidationResult, error) {
+	rejected, err := newRejectedWriter(rejectedPath, t.columns)
+	if err != nil {
+		return storage.ValidationResult{}, err
+	}
+	stager, err := in.store.BeginStaging(ctx, id)
+	if err != nil {
+		return storage.ValidationResult{}, errors.Join(err, rejected.close())
+	}
+	problems := newProblemSet()
+	var result storage.ValidationResult
+	var ordinal, valid int64
+	currencies := map[domain.Currency]bool{}
+	err = t.each(ctx, func(r sourceRow, done float64) error {
+		ordinal++
+		if ordinal%1000 == 0 {
+			progress(int(done*90), "Checking rows")
+		}
+		var rec *storage.Record
+		var issues []issue
+		if r.extra > 0 {
+			issues = []issue{{code: domain.ProblemValueInvalid, value: strconv.Itoa(r.extra)}}
+		} else {
+			rec, issues = n.row(r.values)
+		}
+		problems.add(issues, r.row)
+		row := storage.StagedRow{Ordinal: ordinal, SourceFile: r.file, SourceRow: r.row, Record: rec}
+		if rec == nil {
+			result.RowsRejected++
+			row.Values, row.Problems = rowValues(t.columns, r.values), rowProblems(issues)
+			if err := rejected.write(r, row.Problems); err != nil {
+				return err
+			}
+			return stager.Add(row)
+		}
+		valid++
+		currencies[rec.Currency] = true
+		result.ChargePeriod = widen(result.ChargePeriod, rec.ChargeDate, rec.LastChargeDate)
+		return stager.Add(row)
+	})
+	err = errors.Join(err, stager.Close(), rejected.close())
+	if err != nil {
+		return storage.ValidationResult{}, err
+	}
+	result.Currencies = sortedCurrencies(currencies)
+	if len(result.Currencies) > 1 {
+		problems.addCount(issue{code: domain.ProblemMultipleCurrencies, field: domain.FieldBillingCurrency}, valid, currencyList(result.Currencies))
+	}
+	result.Problems = problems.list()
+	return result, nil
+}
+
+func widen(p *domain.Period, from, to domain.Date) *domain.Period {
+	if p == nil {
+		return &domain.Period{From: from, To: to}
+	}
+	if from.Compare(p.From) < 0 {
+		p.From = from
+	}
+	if to.Compare(p.To) > 0 {
+		p.To = to
+	}
+	return p
+}
+
+func sortedCurrencies(set map[domain.Currency]bool) []domain.Currency {
+	out := make([]domain.Currency, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func currencyList(cs []domain.Currency) string {
+	parts := make([]string, len(cs))
+	for i, c := range cs {
+		parts[i] = string(c)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func rowValues(columns, values []string) map[string]string {
+	out := make(map[string]string, len(columns))
+	for i, c := range columns {
+		out[c] = values[i]
+	}
+	return out
+}
+
+func rowProblems(issues []issue) []storage.RowProblem {
+	var out []storage.RowProblem
+	for _, is := range issues {
+		if is.code.Level() == domain.LevelError {
+			out = append(out, storage.RowProblem{Code: is.code, Field: is.field, Message: problemMessage(is.code, is.field, is.value)})
+		}
+	}
+	return out
+}
+
+// problemSet counts the rows of each problem and keeps examples.
+type problemSet struct {
+	byKey map[issue]*storage.Problem
+}
+
+func newProblemSet() *problemSet { return &problemSet{byKey: map[issue]*storage.Problem{}} }
+
+func (s *problemSet) add(issues []issue, row int64) {
+	for _, is := range issues {
+		p := s.problem(issue{code: is.code, field: is.field}, "")
+		p.RowCount++
+		if len(p.Examples) < maxExamples {
+			p.Examples = append(p.Examples, storage.ProblemExample{SourceRow: row, Value: is.value})
+		}
+	}
+}
+
+func (s *problemSet) addCount(is issue, rows int64, detail string) {
+	s.problem(is, detail).RowCount += rows
+}
+
+func (s *problemSet) problem(key issue, detail string) *storage.Problem {
+	p, ok := s.byKey[key]
+	if !ok {
+		p = &storage.Problem{
+			Code: key.code, Level: key.code.Level(), Field: key.field,
+			Message: problemMessage(key.code, key.field, detail), Examples: []storage.ProblemExample{},
+		}
+		s.byKey[key] = p
+	}
+	return p
+}
+
+// list returns the problems: errors first, then warnings, then information.
+func (s *problemSet) list() []storage.Problem {
+	out := make([]storage.Problem, 0, len(s.byKey))
+	for _, p := range s.byKey {
+		out = append(out, *p)
+	}
+	levels := domain.ProblemLevel("").Values()
+	codes := domain.ProblemCode("").Values()
+	fields := domain.BillingField("").Values()
+	slices.SortFunc(out, func(a, b storage.Problem) int {
+		if c := cmp.Compare(slices.Index(levels, a.Level), slices.Index(levels, b.Level)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(slices.Index(codes, a.Code), slices.Index(codes, b.Code)); c != 0 {
+			return c
+		}
+		return cmp.Compare(slices.Index(fields, a.Field), slices.Index(fields, b.Field))
+	})
+	return out
+}
+
+// problemMessage says what happened, in plain words.
+func problemMessage(code domain.ProblemCode, f domain.BillingField, value string) string {
+	switch code {
+	case domain.ProblemRequiredFieldEmpty:
+		return fmt.Sprintf("%s is empty. The row is skipped.", f)
+	case domain.ProblemAmountInvalid:
+		return fmt.Sprintf("%s is not a number. The row is skipped.", f)
+	case domain.ProblemDateInvalid:
+		if f == domain.FieldChargePeriodEnd {
+			return "ChargePeriodEnd is not a valid date, or it is not after ChargePeriodStart. The row is skipped."
+		}
+		return fmt.Sprintf("%s is not a valid date. The row is skipped.", f)
+	case domain.ProblemCurrencyInvalid:
+		return "BillingCurrency is not an ISO 4217 currency code. The row is skipped."
+	case domain.ProblemValueInvalid:
+		if f == "" {
+			return "The row has more values than the header has columns. The row is skipped."
+		}
+		return fmt.Sprintf("%s has a value that is not allowed. The row is skipped.", f)
+	case domain.ProblemOptionalFieldEmpty:
+		return fmt.Sprintf("%s is empty. These rows still count in all totals.", f)
+	case domain.ProblemChargeCategoryInferred:
+		return "ChargeCategory is empty. The tool uses usage for positive amounts and adjustment for negative amounts."
+	case domain.ProblemPurchaseNotSpread:
+		return "Purchases have no effective cost. Effective cost equals billed cost, and the purchases are not spread."
+	case domain.ProblemChargePeriodSpread:
+		return "Charges are longer than one day. Daily totals spread them over their days."
+	case domain.ProblemMultipleCurrencies:
+		return fmt.Sprintf("The file has more than one currency: %s. They stay separate.", value)
+	case domain.ProblemTagKeysMerged:
+		return "Two tag keys became one key after normalization. The last value is kept, and both originals are in the raw tags."
+	}
+	return string(code)
+}
+
+// rejectedWriter writes the rejected rows with their reasons as CSV.
+type rejectedWriter struct {
+	f *os.File
+	w *csv.Writer
+}
+
+func newRejectedWriter(path string, columns []string) (*rejectedWriter, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("write the rejected rows: %w", err)
+	}
+	w := csv.NewWriter(f)
+	header := append([]string{"source_file", "source_row", "reason"}, safeAll(columns)...)
+	if err := w.Write(header); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("write the rejected rows: %w", err)
+	}
+	return &rejectedWriter{f: f, w: w}, nil
+}
+
+func (r *rejectedWriter) write(row sourceRow, problems []storage.RowProblem) error {
+	reasons := make([]string, len(problems))
+	for i, p := range problems {
+		reasons[i] = p.Message
+	}
+	rec := append([]string{domain.SafeCSVText(row.file), strconv.FormatInt(row.row, 10), strings.Join(reasons, " ")}, safeAll(row.values)...)
+	if err := r.w.Write(rec); err != nil {
+		return fmt.Errorf("write the rejected rows: %w", err)
+	}
+	return nil
+}
+
+func (r *rejectedWriter) close() error {
+	r.w.Flush()
+	return errors.Join(r.w.Error(), r.f.Close())
+}
+
+func safeAll(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = domain.SafeCSVText(v)
+	}
+	return out
+}
