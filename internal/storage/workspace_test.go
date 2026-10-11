@@ -1,0 +1,230 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+func TestSecondOpenOfAWorkspaceIsLocked(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenWorkspace(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenWorkspace(context.Background(), dir); !errors.Is(err, ErrLocked) {
+		t.Fatalf("got %v, want ErrLocked", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenWorkspace(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("open after close: %v", err)
+	}
+	_ = s.Close()
+}
+
+func TestServerInfoIsPrivate(t *testing.T) {
+	dir := t.TempDir()
+	want := ServerInfo{PID: 42, Host: "127.0.0.1", Port: 8740, Token: "secret"}
+	if err := WriteServerInfo(dir, want); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dir, ServerFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("got permission %v, want 0600", info.Mode().Perm())
+	}
+	got, err := ReadServerInfo(dir)
+	if err != nil || got != want {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if err := RemoveServerInfo(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadServerInfo(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("got %v after the deletion", err)
+	}
+}
+
+func TestMigrationWritesABackupOfAnExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), DatabaseFile)
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	first := []migration{{version: 1, name: "0001_a.sql", sql: "CREATE TABLE a (x INTEGER)"}}
+	if err := runMigrations(ctx, db, path, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".v0.bak"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a new database got a backup")
+	}
+	both := append(first, migration{version: 2, name: "0002_b.sql", sql: "CREATE TABLE b (x INTEGER)"})
+	if err := runMigrations(ctx, db, path, both); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".v1.bak"); err != nil {
+		t.Fatalf("no backup before migration 2: %v", err)
+	}
+	if err := runMigrations(ctx, db, path, first); err == nil {
+		t.Fatal("an older executable opened a newer schema")
+	}
+}
+
+func TestEmbeddedMigrationsAreNumbered(t *testing.T) {
+	all, err := migrations()
+	if err != nil || len(all) == 0 || all[0].version != 1 {
+		t.Fatalf("got %+v, %v", all, err)
+	}
+}
+
+func TestWorkspaceFolders(t *testing.T) {
+	root := t.TempDir()
+	if name, err := CurrentWorkspace(root); err != nil || name != DefaultWorkspace {
+		t.Fatalf("got %q, %v", name, err)
+	}
+	if _, err := CreateWorkspace(root, "../evil"); err == nil {
+		t.Fatal("a name with a path was accepted")
+	}
+	if _, err := CreateWorkspace(root, "team"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateWorkspace(root, "team"); err == nil {
+		t.Fatal("a second workspace with the same name was made")
+	}
+	if err := UseWorkspace(root, "team"); err != nil {
+		t.Fatal(err)
+	}
+	if name, _ := CurrentWorkspace(root); name != "team" {
+		t.Fatalf("got %q", name)
+	}
+	s, err := OpenWorkspace(context.Background(), filepath.Join(root, "team"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := DeleteWorkspace(root, "team"); !errors.Is(err, ErrLocked) {
+		t.Fatalf("delete of an open workspace: got %v", err)
+	}
+	_ = s.Close()
+	if err := DeleteWorkspace(root, "team"); err != nil {
+		t.Fatal(err)
+	}
+	names, err := ListWorkspaces(root)
+	if err != nil || len(names) != 0 {
+		t.Fatalf("got %v, %v", names, err)
+	}
+	if name, _ := CurrentWorkspace(root); name != DefaultWorkspace {
+		t.Fatalf("got current %q after the deletion", name)
+	}
+}
+
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
+	s, err := OpenWorkspace(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func testImport(id string) Import {
+	m := domain.Mapping{SourceTimeZone: "UTC"}
+	return Import{
+		ID: id, SourceName: "a.csv", Fingerprint: "f-" + id, InputMethod: domain.InputUpload, Mapping: &m,
+		CreatedAt: time.Now().UTC(), Files: []SourceFile{}, Columns: []SourceColumn{}, PreviewRows: [][]string{},
+	}
+}
+
+func TestCleanupDeletesOldUnfinishedImports(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	if err := s.CreateImport(ctx, testImport("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(s.ImportArchiveDir("old"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.CleanupStaleImports(ctx, time.Now().Add(-time.Hour))
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("a new import was deleted: %v, %v", ids, err)
+	}
+	ids, err = s.CleanupStaleImports(ctx, time.Now().Add(time.Hour))
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("got %v, %v", ids, err)
+	}
+	if _, err := s.GetImport(ctx, "old"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(s.ImportArchiveDir("old")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the archive of the old import still exists")
+	}
+}
+
+func TestInterruptedWorkFailsAtStart(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	if err := s.CreateImport(ctx, testImport("i1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetImportMapping(ctx, "i1", domain.Mapping{SourceTimeZone: "UTC"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FinishValidation(ctx, "i1", ValidationResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartCommit(ctx, "i1"); err != nil {
+		t.Fatal(err)
+	}
+	j := Job{ID: "j1", Kind: domain.JobImportCommit, Status: domain.JobRunning, Message: "Writing", CreatedAt: time.Now().UTC()}
+	if err := s.SaveJob(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FailInterruptedJobs(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FailInterruptedImports(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetJob(ctx, "j1")
+	if err != nil || got.Status != domain.JobFailed || got.Error == nil || got.FinishedAt == nil {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	imp, err := s.GetImport(ctx, "i1")
+	if err != nil || imp.State != domain.ImportFailed {
+		t.Fatalf("got %+v, %v", imp.State, err)
+	}
+}
+
+func TestImportStateChangesAreChecked(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	if err := s.CreateImport(ctx, testImport("i1")); err != nil {
+		t.Fatal(err)
+	}
+	err := s.StartCommit(ctx, "i1")
+	if e, ok := domain.AsError(err); !ok || e.Kind != domain.KindConflict {
+		t.Fatalf("commit of a received import: got %v", err)
+	}
+	if err := s.CancelImport(ctx, "i1", "test"); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.ImportEvents(ctx, "i1")
+	if err != nil || len(events) != 2 || events[1].ToState != domain.ImportCancelled || events[1].FromState != domain.ImportReceived {
+		t.Fatalf("got %+v, %v", events, err)
+	}
+	if _, found, err := s.FindImportByFingerprint(ctx, "f-i1"); err != nil || found {
+		t.Fatalf("a cancelled import blocks a new import of the file: %v %v", found, err)
+	}
+}

@@ -1,0 +1,517 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// Import is one row of the import table.
+type Import struct {
+	ID               string
+	SourceName       string
+	Fingerprint      string
+	InputMethod      domain.InputMethod
+	MappingProfileID string
+	// Mapping is the accepted mapping, or in the received state the proposed one.
+	Mapping        *domain.Mapping
+	SourceTimeZone string
+	State          domain.ImportState
+	CreatedAt      time.Time
+	RowsNew        int64
+	RowsDuplicate  int64
+	RowsConflict   int64
+	RowsRejected   int64
+	ConflictChoice domain.ConflictChoice
+	Partitions     []Partition
+	Currencies     []domain.Currency
+	Files          []SourceFile
+	Columns        []SourceColumn
+	PreviewRows    [][]string
+	Validation     *Validation
+	ChargePeriod   *domain.Period
+}
+
+// SourceFile is one file of an import. Stored is the file name in the archive folder of the import.
+type SourceFile struct {
+	Name      string `json:"name"`
+	Stored    string `json:"stored"`
+	SizeBytes int64  `json:"size_bytes"`
+	SHA256    string `json:"sha256"`
+}
+
+// SourceColumn is one source column with up to 3 sample values.
+type SourceColumn struct {
+	Name    string   `json:"name"`
+	Samples []string `json:"samples"`
+}
+
+// PartitionKey identifies a source partition.
+type PartitionKey struct {
+	Provider           string      `json:"provider"`
+	BillingAccountID   string      `json:"billing_account_id"`
+	BillingPeriodStart domain.Date `json:"billing_period_start"`
+}
+
+// Partition is a source partition of an import with its row counts.
+type Partition struct {
+	PartitionKey
+	RowsNew       int64 `json:"rows_new"`
+	RowsDuplicate int64 `json:"rows_duplicate"`
+	RowsConflict  int64 `json:"rows_conflict"`
+	ActiveRecords int64 `json:"active_records"`
+	Replaced      bool  `json:"replaced"`
+}
+
+// Validation is the stored validation summary of an import.
+type Validation struct {
+	RowsReady  int64             `json:"rows_ready"`
+	Problems   []Problem         `json:"problems"`
+	Currencies []domain.Currency `json:"currencies"`
+}
+
+// Problem is one kind of validation problem with its rows.
+type Problem struct {
+	Code     domain.ProblemCode  `json:"code"`
+	Level    domain.ProblemLevel `json:"level"`
+	Field    domain.BillingField `json:"field,omitempty"`
+	Message  string              `json:"message"`
+	RowCount int64               `json:"row_count"`
+	Examples []ProblemExample    `json:"examples"`
+}
+
+// ProblemExample is one source row with a problem.
+type ProblemExample struct {
+	SourceRow int64  `json:"source_row"`
+	Value     string `json:"value,omitempty"`
+}
+
+// ImportEvent is one state change of an import.
+type ImportEvent struct {
+	At        time.Time
+	FromState domain.ImportState
+	ToState   domain.ImportState
+	Note      string
+}
+
+// ImportTotal is the effective cost of the active records of an import in one currency and cost kind.
+type ImportTotal struct {
+	Currency domain.Currency
+	CostKind domain.CostKind
+	Amount   domain.Decimal
+}
+
+const importColumns = `id, source_name, fingerprint, input_method, COALESCE(mapping_profile_id, ''),
+	CAST(mapping AS VARCHAR), COALESCE(source_time_zone, ''), state, created_at,
+	rows_new, rows_duplicate, rows_conflict, rows_rejected, COALESCE(conflict_choice, ''),
+	CAST(partitions AS VARCHAR), CAST(to_json(currency_set) AS VARCHAR), CAST(files AS VARCHAR),
+	CAST(columns AS VARCHAR), CAST(preview_rows AS VARCHAR), CAST(validation AS VARCHAR),
+	charge_period_from, charge_period_to`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanImport(r rowScanner) (Import, error) {
+	var (
+		imp                                 Import
+		mapping, partitions, currencies     sql.NullString
+		files, columns, preview, validation sql.NullString
+		from, to                            sql.NullTime
+		inputMethod, state, conflictChoice  string
+	)
+	err := r.Scan(&imp.ID, &imp.SourceName, &imp.Fingerprint, &inputMethod, &imp.MappingProfileID,
+		&mapping, &imp.SourceTimeZone, &state, &imp.CreatedAt,
+		&imp.RowsNew, &imp.RowsDuplicate, &imp.RowsConflict, &imp.RowsRejected, &conflictChoice,
+		&partitions, &currencies, &files, &columns, &preview, &validation, &from, &to)
+	if err != nil {
+		return Import{}, err
+	}
+	imp.InputMethod = domain.InputMethod(inputMethod)
+	imp.State = domain.ImportState(state)
+	imp.ConflictChoice = domain.ConflictChoice(conflictChoice)
+	imp.Partitions = []Partition{}
+	imp.Currencies = []domain.Currency{}
+	for _, f := range []struct {
+		src sql.NullString
+		dst any
+	}{
+		{mapping, &imp.Mapping}, {partitions, &imp.Partitions}, {currencies, &imp.Currencies},
+		{files, &imp.Files}, {columns, &imp.Columns}, {preview, &imp.PreviewRows}, {validation, &imp.Validation},
+	} {
+		if !f.src.Valid {
+			continue
+		}
+		if err := json.Unmarshal([]byte(f.src.String), f.dst); err != nil {
+			return Import{}, fmt.Errorf("read import %s: %w", imp.ID, err)
+		}
+	}
+	if from.Valid && to.Valid {
+		p := domain.Period{From: domain.DateOf(from.Time), To: domain.DateOf(to.Time)}
+		imp.ChargePeriod = &p
+	}
+	return imp, nil
+}
+
+func jsonText(v any) (any, error) {
+	if v == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+// CreateImport writes a new import in the received state.
+func (s *Store) CreateImport(ctx context.Context, imp Import) error {
+	mapping, err := jsonText(imp.Mapping)
+	if err != nil {
+		return fmt.Errorf("save import: %w", err)
+	}
+	files, err := jsonText(imp.Files)
+	if err != nil {
+		return fmt.Errorf("save import: %w", err)
+	}
+	columns, err := jsonText(imp.Columns)
+	if err != nil {
+		return fmt.Errorf("save import: %w", err)
+	}
+	preview, err := jsonText(imp.PreviewRows)
+	if err != nil {
+		return fmt.Errorf("save import: %w", err)
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO import (id, source_name, fingerprint, kind, input_method,
+			mapping_profile_id, mapping, source_time_zone, state, created_at, files, columns, preview_rows)
+			VALUES (?, ?, ?, 'billing', ?, ?, CAST(? AS JSON), ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+			imp.ID, imp.SourceName, imp.Fingerprint, string(imp.InputMethod), nullString(imp.MappingProfileID),
+			mapping, nullString(imp.SourceTimeZone), string(domain.ImportReceived), imp.CreatedAt, files, columns, preview)
+		if err != nil {
+			return fmt.Errorf("save import: %w", err)
+		}
+		return addEvent(ctx, tx, imp.ID, "", domain.ImportReceived, "")
+	})
+}
+
+// GetImport returns one import. It returns ErrNotFound if it does not exist.
+func (s *Store) GetImport(ctx context.Context, id string) (Import, error) {
+	return getImport(ctx, s.db, id)
+}
+
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func getImport(ctx context.Context, q queryer, id string) (Import, error) {
+	imp, err := scanImport(q.QueryRowContext(ctx, "SELECT "+importColumns+" FROM import WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Import{}, fmt.Errorf("import %s: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Import{}, fmt.Errorf("read import %s: %w", id, err)
+	}
+	return imp, nil
+}
+
+// ListImports returns all imports, newest first.
+func (s *Store) ListImports(ctx context.Context) ([]Import, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+importColumns+" FROM import ORDER BY created_at DESC, id")
+	if err != nil {
+		return nil, fmt.Errorf("list imports: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Import{}
+	for rows.Next() {
+		imp, err := scanImport(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list imports: %w", err)
+		}
+		out = append(out, imp)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list imports: %w", err)
+	}
+	return out, nil
+}
+
+// FindImportByFingerprint returns the newest import with the fingerprint that
+// is not cancelled, failed, or deleted.
+func (s *Store) FindImportByFingerprint(ctx context.Context, fingerprint string) (Import, bool, error) {
+	imp, err := scanImport(s.db.QueryRowContext(ctx, "SELECT "+importColumns+` FROM import
+		WHERE fingerprint = ? AND state NOT IN ('cancelled', 'failed', 'deleted')
+		ORDER BY created_at DESC LIMIT 1`, fingerprint))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Import{}, false, nil
+	}
+	if err != nil {
+		return Import{}, false, fmt.Errorf("find import by fingerprint: %w", err)
+	}
+	return imp, true, nil
+}
+
+// ImportEvents returns the state changes of an import, oldest first.
+func (s *Store) ImportEvents(ctx context.Context, id string) ([]ImportEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT "at", COALESCE(from_state, ''), to_state, COALESCE(note, '')
+		FROM import_event WHERE import_id = ? ORDER BY "at", rowid`, id)
+	if err != nil {
+		return nil, fmt.Errorf("read events of import %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []ImportEvent{}
+	for rows.Next() {
+		var e ImportEvent
+		var from, to string
+		if err := rows.Scan(&e.At, &from, &to, &e.Note); err != nil {
+			return nil, fmt.Errorf("read events of import %s: %w", id, err)
+		}
+		e.FromState, e.ToState = domain.ImportState(from), domain.ImportState(to)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ImportRecordCounts returns the number of active records of an import and
+// the number of earlier records that it superseded.
+func (s *Store) ImportRecordCounts(ctx context.Context, id string) (active, superseded int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT
+		count(*) FILTER (WHERE import_id = ? AND superseded_by_import IS NULL),
+		count(*) FILTER (WHERE superseded_by_import = ?)
+		FROM cost_record WHERE import_id = ? OR superseded_by_import = ?`, id, id, id, id).Scan(&active, &superseded)
+	if err != nil {
+		return 0, 0, fmt.Errorf("count records of import %s: %w", id, err)
+	}
+	return active, superseded, nil
+}
+
+// ImportTotals returns the effective cost of the active records of an import
+// for each currency and cost kind.
+func (s *Store) ImportTotals(ctx context.Context, id string) ([]ImportTotal, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT currency, cost_kind, CAST(SUM(effective_cost) AS VARCHAR)
+		FROM cost_record WHERE import_id = ? AND superseded_by_import IS NULL
+		GROUP BY currency, cost_kind ORDER BY currency, cost_kind`, id)
+	if err != nil {
+		return nil, fmt.Errorf("read totals of import %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []ImportTotal{}
+	for rows.Next() {
+		var t ImportTotal
+		var currency, kind, amount string
+		if err := rows.Scan(&currency, &kind, &amount); err != nil {
+			return nil, fmt.Errorf("read totals of import %s: %w", id, err)
+		}
+		if t.Amount, err = domain.ParseDecimal(amount); err != nil {
+			return nil, fmt.Errorf("read totals of import %s: %w", id, err)
+		}
+		t.Currency, t.CostKind = domain.Currency(currency), domain.CostKind(kind)
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func addEvent(ctx context.Context, q queryer, id string, from, to domain.ImportState, note string) error {
+	_, err := q.ExecContext(ctx, "INSERT INTO import_event VALUES (?, ?, ?, ?, ?)",
+		id, time.Now().UTC(), nullString(string(from)), string(to), nullString(note))
+	if err != nil {
+		return fmt.Errorf("record state change of import %s: %w", id, err)
+	}
+	return nil
+}
+
+// moveImport changes the state of an import and records the event. It fails
+// with a conflict error if the import cannot move from its current state.
+func moveImport(ctx context.Context, q queryer, id string, to domain.ImportState, note string) (Import, error) {
+	imp, err := getImport(ctx, q, id)
+	if err != nil {
+		return Import{}, err
+	}
+	if !imp.State.CanMoveTo(to) {
+		return Import{}, domain.Errorf(domain.KindConflict, stateFix(imp.State),
+			"Import %s is %s and cannot become %s.", id, imp.State, to)
+	}
+	if _, err := q.ExecContext(ctx, "UPDATE import SET state = ? WHERE id = ?", string(to), id); err != nil {
+		return Import{}, fmt.Errorf("change state of import %s: %w", id, err)
+	}
+	if err := addEvent(ctx, q, id, imp.State, to, note); err != nil {
+		return Import{}, err
+	}
+	imp.State = to
+	return imp, nil
+}
+
+func stateFix(s domain.ImportState) string {
+	switch s {
+	case domain.ImportReceived:
+		return "Accept a mapping first."
+	case domain.ImportMapped:
+		return "Validate the import first."
+	case domain.ImportCommitted:
+		return "The import is committed. Delete it to remove its records."
+	}
+	return "Start a new import of the file."
+}
+
+// SetImportMapping accepts a mapping. The import moves to the mapped state,
+// and an earlier validation is discarded.
+func (s *Store) SetImportMapping(ctx context.Context, id string, m domain.Mapping, profileID string) error {
+	text, err := jsonText(m)
+	if err != nil {
+		return fmt.Errorf("save mapping: %w", err)
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := moveImport(ctx, tx, id, domain.ImportMapped, "mapping accepted"); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM staged_row WHERE import_id = ?", id); err != nil {
+			return fmt.Errorf("discard staged rows: %w", err)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE import SET mapping = CAST(? AS JSON), mapping_profile_id = ?,
+			source_time_zone = ?, validation = NULL, partitions = NULL, currency_set = NULL,
+			rows_new = 0, rows_duplicate = 0, rows_conflict = 0, rows_rejected = 0,
+			charge_period_from = NULL, charge_period_to = NULL WHERE id = ?`,
+			text, nullString(profileID), m.SourceTimeZone, id)
+		if err != nil {
+			return fmt.Errorf("save mapping of import %s: %w", id, err)
+		}
+		return nil
+	})
+}
+
+// CancelImport cancels an import before its commit and deletes its staged rows.
+func (s *Store) CancelImport(ctx context.Context, id, note string) error {
+	return s.EndCommit(ctx, id, domain.ImportCancelled, note)
+}
+
+// EndCommit records that a commit did not happen: the import becomes failed
+// or cancelled, and its staged rows are deleted.
+func (s *Store) EndCommit(ctx context.Context, id string, to domain.ImportState, note string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := moveImport(ctx, tx, id, to, note); err != nil {
+			return err
+		}
+		return deleteStaged(ctx, tx, id)
+	})
+}
+
+// StartCommit moves a validated import to the committing state.
+func (s *Store) StartCommit(ctx context.Context, id string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		_, err := moveImport(ctx, tx, id, domain.ImportCommitting, "")
+		return err
+	})
+}
+
+// DiscardStaged deletes the staged rows of an import, for example after a failed validation.
+func (s *Store) DiscardStaged(ctx context.Context, id string) error {
+	return deleteStaged(ctx, s.db, id)
+}
+
+func deleteStaged(ctx context.Context, q queryer, id string) error {
+	if _, err := q.ExecContext(ctx, "DELETE FROM staged_row WHERE import_id = ?", id); err != nil {
+		return fmt.Errorf("delete staged rows of import %s: %w", id, err)
+	}
+	return nil
+}
+
+// FailInterruptedImports marks imports that stayed in the committing state,
+// because the process stopped, as failed.
+func (s *Store) FailInterruptedImports(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT id FROM import WHERE state = ?", string(domain.ImportCommitting))
+	if err != nil {
+		return fmt.Errorf("find interrupted imports: %w", err)
+	}
+	ids, err := scanStrings(rows)
+	if err != nil {
+		return fmt.Errorf("find interrupted imports: %w", err)
+	}
+	for _, id := range ids {
+		if err := s.EndCommit(ctx, id, domain.ImportFailed, "ccd stopped during the commit"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CleanupStaleImports deletes the imports that stayed in the received,
+// mapped, or validated state since before the time limit, with their staged
+// rows and archive files. It returns their IDs.
+func (s *Store) CleanupStaleImports(ctx context.Context, before time.Time) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id FROM import i
+		JOIN (SELECT import_id, MAX("at") AS last_at FROM import_event GROUP BY import_id) e ON e.import_id = i.id
+		WHERE i.state IN ('received', 'mapped', 'validated') AND e.last_at < ?`, before.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("find old unfinished imports: %w", err)
+	}
+	ids, err := scanStrings(rows)
+	if err != nil {
+		return nil, fmt.Errorf("find old unfinished imports: %w", err)
+	}
+	for _, id := range ids {
+		err := s.inTx(ctx, func(tx *sql.Tx) error {
+			for _, q := range []string{
+				"DELETE FROM staged_row WHERE import_id = ?",
+				"DELETE FROM import_event WHERE import_id = ?",
+				"DELETE FROM import WHERE id = ?",
+			} {
+				if _, err := tx.ExecContext(ctx, q, id); err != nil {
+					return fmt.Errorf("delete old import %s: %w", id, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		if err := os.RemoveAll(s.ImportArchiveDir(id)); err != nil {
+			return nil, fmt.Errorf("delete archive of import %s: %w", id, err)
+		}
+	}
+	return ids, nil
+}
+
+// ImportArchiveDir returns the archive folder of one import.
+func (s *Store) ImportArchiveDir(id string) string {
+	return filepath.Join(s.ArchiveDir(), id)
+}
+
+func scanStrings(rows *sql.Rows) ([]string, error) {
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var v string
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// partitionFilter returns an SQL condition that selects the rows of the
+// partitions, and its arguments. It is FALSE for no partitions.
+func partitionFilter(prefix string, parts []PartitionKey) (string, []any) {
+	if len(parts) == 0 {
+		return "FALSE", nil
+	}
+	values := make([]string, len(parts))
+	args := make([]any, 0, 3*len(parts))
+	for i, p := range parts {
+		values[i] = "(?, ?, CAST(? AS DATE))"
+		args = append(args, p.Provider, p.BillingAccountID, p.BillingPeriodStart.String())
+	}
+	cond := fmt.Sprintf("(%[1]sprovider, %[1]sbilling_account_id, %[1]sbilling_period_start) IN (SELECT * FROM (VALUES %s))",
+		prefix, strings.Join(values, ", "))
+	return cond, args
+}
