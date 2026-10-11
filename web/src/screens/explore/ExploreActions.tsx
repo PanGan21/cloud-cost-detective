@@ -11,7 +11,7 @@ import styles from './Explore.module.css';
 
 const NAME_LIMIT = 100;
 
-// "Save view" and "Export CSV" under the table.
+// "Save view" and "Download records" under the table. The download holds the cost records behind the table.
 export function ExploreActions({ query, period }: { query: ExploreQuery; period: Period }) {
   const t = useT();
   const announce = useAnnounce();
@@ -47,13 +47,13 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
     }
   };
 
-  const exportCsv = async () => {
+  const downloadRecords = async () => {
     if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const file = await api.downloadRecords({ scope: toScope(query.filters, query.costKinds), tag_values: query.tagValues, period });
-      announce(t('explore.exported', { name: file }));
+      announce(t('explore.downloaded', { name: file }));
     } catch (failure) {
       setError(failure);
     } finally {
@@ -105,8 +105,8 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
           {t('explore.saveView')}
         </button>
       )}
-      <button type="button" className="button" aria-disabled={busy} onClick={() => void exportCsv()}>
-        {t('explore.exportCsv')}
+      <button type="button" className="button" aria-disabled={busy} onClick={() => void downloadRecords()}>
+        {t('explore.downloadRecords')}
       </button>
       {error === null ? null : <ProblemNote error={error} />}
     </div>

@@ -272,8 +272,8 @@ export const messages = {
   'explore.saveView': 'Save view',
   'explore.saveViewSubmit': 'Save view',
   'explore.viewName': 'Name of the view',
-  'explore.exportCsv': 'Export CSV',
-  'explore.exported': 'Exported {name}.',
+  'explore.downloadRecords': 'Download records',
+  'explore.downloaded': 'Downloaded {name}.',
   'explore.noData': 'No cost data yet. Import a billing file to explore it.',
   'explore.slow': 'This view can be slow on large data.',
   'explore.partial':

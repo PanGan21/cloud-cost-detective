@@ -22,9 +22,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const PERIOD = { from: '2026-09-01', to: '2026-09-30' };
+
+test('names the download after what it holds, and says the same verb when it is done', async () => {
+  // jsdom has no object URLs.
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static override createObjectURL = () => 'blob:records';
+      static override revokeObjectURL = () => undefined;
+    },
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} />, { path: '/explore' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Download records' }));
+  expect(await screen.findByText('Downloaded cost-records.csv.')).toBeDefined();
+});
 
 test('focuses the name field when the save form opens, and the "Save view" button after the save', async () => {
   renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} />, { path: '/explore' });
