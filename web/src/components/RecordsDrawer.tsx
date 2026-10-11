@@ -177,11 +177,13 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
                 const amount = recordAmount(record, target.measure);
                 return (
                   <tr key={record.id}>
-                    <td data-label={t('records.date')}>{format.date(record.charge_date)}</td>
+                    <td data-label={t('records.date')} className={styles.nowrap}>
+                      {format.date(record.charge_date)}
+                    </td>
                     <td data-label={t('records.resource')} className={styles.wrap}>
                       {record.resource_name ?? record.resource_id ?? t('records.noResource')}
                     </td>
-                    <td data-label={t('records.sku')} className={cx('mono', styles.wrap)}>
+                    <td data-label={t('records.sku')} className={cx('mono', styles.wrap, styles.sku)}>
                       {record.sku_id ?? '–'}
                     </td>
                     <td data-label={t('records.amount')} className="number">
