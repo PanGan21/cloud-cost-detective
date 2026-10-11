@@ -1611,7 +1611,7 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 │ backups-daily          410.90       401.00     +9.90        14 %   ▄▄▄▅▅     │
 │ (no resource ID)       212.00       220.40     −8.40        7 %    ▅▅▄▅▄     │
 │ ...                                                                          │
-│                                                Save view   Export CSV        │
+│                                            Save view   Download records      │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
