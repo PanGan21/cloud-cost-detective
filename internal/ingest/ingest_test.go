@@ -110,6 +110,16 @@ func TestImportGoldenTotals(t *testing.T) {
 	if !strings.Contains(string(rejected), "Cost is not a number") || !strings.Contains(string(rejected), ",6,") {
 		t.Fatalf("rejected rows file: %s", rejected)
 	}
+	var example storage.ProblemExample
+	for _, p := range imp.Validation.Problems {
+		if p.Code == domain.ProblemAmountInvalid {
+			example = p.Examples[0]
+		}
+	}
+	wantExample := storage.ProblemExample{SourceRow: 6, Value: "not-a-number", ChargeDate: "2026-09-03", Service: "Compute", Cost: "not-a-number"}
+	if example != wantExample {
+		t.Errorf("got example %+v, want %+v", example, wantExample)
+	}
 }
 
 func TestPurchaseWithNoEffectiveCostStaysOnItsChargeDate(t *testing.T) {

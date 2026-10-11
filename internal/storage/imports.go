@@ -90,8 +90,11 @@ type Problem struct {
 
 // ProblemExample is one source row with a problem.
 type ProblemExample struct {
-	SourceRow int64  `json:"source_row"`
-	Value     string `json:"value,omitempty"`
+	SourceRow  int64  `json:"source_row"`
+	Value      string `json:"value,omitempty"`
+	ChargeDate string `json:"charge_date,omitempty"`
+	Service    string `json:"service,omitempty"`
+	Cost       string `json:"cost,omitempty"`
 }
 
 // ImportEvent is one state change of an import.

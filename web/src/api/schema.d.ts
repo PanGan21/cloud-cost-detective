@@ -1223,6 +1223,12 @@ export interface components {
         /** @enum {string} */
         ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_period_spread" | "multiple_currencies" | "tag_keys_merged";
         ProblemExample: {
+            /** @description The charge date of the row, as it is in the source. */
+            charge_date?: string;
+            /** @description The cost of the row, as it is in the source. */
+            cost?: string;
+            /** @description The service of the row, as it is in the source. */
+            service?: string;
             /** Format: int64 */
             source_row: number;
             /** @description The value with the problem, as it is in the source. */

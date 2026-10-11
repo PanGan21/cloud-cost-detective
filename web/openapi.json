@@ -1748,6 +1748,18 @@
       "ProblemExample": {
         "additionalProperties": false,
         "properties": {
+          "charge_date": {
+            "description": "The charge date of the row, as it is in the source.",
+            "type": "string"
+          },
+          "cost": {
+            "description": "The cost of the row, as it is in the source.",
+            "type": "string"
+          },
+          "service": {
+            "description": "The service of the row, as it is in the source.",
+            "type": "string"
+          },
           "source_row": {
             "format": "int64",
             "type": "integer"

@@ -88,7 +88,7 @@ func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalize
 		} else {
 			rec, issues = n.row(r.values)
 		}
-		problems.add(issues, r.row)
+		problems.add(issues, n.example(r))
 		row := storage.StagedRow{Ordinal: ordinal, SourceFile: r.file, SourceRow: r.row, Record: rec}
 		if rec == nil {
 			result.RowsRejected++
@@ -170,13 +170,22 @@ type problemSet struct {
 
 func newProblemSet() *problemSet { return &problemSet{byKey: map[issue]*storage.Problem{}} }
 
-func (s *problemSet) add(issues []issue, row int64) {
+func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	for _, is := range issues {
 		p := s.problem(issue{code: is.code, field: is.field}, "")
 		p.RowCount++
 		if len(p.Examples) < maxExamples {
-			p.Examples = append(p.Examples, storage.ProblemExample{SourceRow: row, Value: is.value})
+			example.Value = is.value
+			p.Examples = append(p.Examples, example)
 		}
+	}
+}
+
+// example is a source row as the user knows it: its row number, charge date, service, and cost as in the source.
+func (n *normalizer) example(r sourceRow) storage.ProblemExample {
+	return storage.ProblemExample{
+		SourceRow: r.row, ChargeDate: n.value(domain.FieldChargePeriodStart, r.values),
+		Service: n.value(domain.FieldServiceName, r.values), Cost: n.value(domain.FieldBilledCost, r.values),
 	}
 }
 

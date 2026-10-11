@@ -90,8 +90,11 @@ type ValidationProblem struct {
 
 // ProblemExample is one source row with a problem.
 type ProblemExample struct {
-	SourceRow int64  `json:"source_row"`
-	Value     string `json:"value,omitempty" doc:"The value with the problem, as it is in the source."`
+	SourceRow  int64  `json:"source_row"`
+	Value      string `json:"value,omitempty" doc:"The value with the problem, as it is in the source."`
+	ChargeDate string `json:"charge_date,omitempty" doc:"The charge date of the row, as it is in the source."`
+	Service    string `json:"service,omitempty" doc:"The service of the row, as it is in the source."`
+	Cost       string `json:"cost,omitempty" doc:"The cost of the row, as it is in the source."`
 }
 
 // SourcePartition is the rows of one cloud provider, billing account, and billing period.
