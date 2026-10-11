@@ -1,4 +1,4 @@
-import type { Job } from '../api/types.ts';
+import { isJobDone, type Job } from '../api/types.ts';
 import type { MessageId } from '../i18n/messages.ts';
 import type { Translate } from '../i18n/t.ts';
 
@@ -17,7 +17,8 @@ export const JOB_STATUS_LABELS: Record<Job['status'], MessageId> = {
   cancelled: 'job.status.cancelled',
 };
 
+// A running job shows its percent. A finished job shows only its message, because the percent no longer changes.
 export function jobText(job: Job, t: Translate): string {
   const message = job.message === '' ? t(JOB_KIND_LABELS[job.kind]) : job.message;
-  return t('job.line', { message, progress: job.progress });
+  return isJobDone(job) ? message : t('job.line', { message, progress: job.progress });
 }
