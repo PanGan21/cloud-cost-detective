@@ -251,8 +251,9 @@ describe('the app', () => {
     expect(await screen.findByText('How August became September')).toBeDefined();
     expect(screen.getByText('New: Vector DB')).toBeDefined();
     expect(screen.getByText('11 other services')).toBeDefined();
-    expect(await screen.findByText('Only 34 % of costs have tags. Tag views may be incomplete.')).toBeDefined();
     expect(await screen.findByText('Daily cost, last 90 days')).toBeDefined();
+    // The tag rows of the period have no "(no tag)" row, so all cost has tags, whatever the workspace share is.
+    expect(screen.queryByText(/have tags/)).toBeNull();
     expect(screen.getByText('Data: Jun 3 to Oct 10, 1 account, last 2 days provisional')).toBeDefined();
   });
 

@@ -10,18 +10,14 @@ import { dimensionName, keyLabel } from '../../i18n/labels.ts';
 import { useT } from '../../i18n/t.ts';
 import { tagDimension } from '../../state/dimensions.ts';
 import { filterForKey } from '../../state/exploreQuery.ts';
-import { exploreHref, pickGroup, type OverviewState } from './model.ts';
+import { exploreHref, pickGroup, taggedShare, type OverviewState } from './model.ts';
 
 const TOP_N = 3;
 const TAG_NOTE_LIMIT = '0.5';
 
 export function WhereMoneyGoes({ state }: { state: OverviewState }) {
   const t = useT();
-  const format = useFormat();
   const tagKey = state.coverage.tag_keys[0];
-  const tagShare = state.coverage.currencies
-    .find((item) => item.currency === state.currency)
-    ?.tag_shares.find((share) => share.key === tagKey)?.share;
   const dimensions = ['service', 'billing_account', ...(tagKey === undefined ? [] : [tagDimension(tagKey)])];
   return (
     <section className="section">
@@ -29,18 +25,16 @@ export function WhereMoneyGoes({ state }: { state: OverviewState }) {
         <h2 className="section-heading">{t('overview.whereMoneyGoes')}</h2>
         <AppLink href={exploreHref(state, [])}>{t('overview.exploreAll')}</AppLink>
       </div>
-      {dimensions.map((dimension) => (
-        <ShareRow key={dimension} state={state} dimension={dimension} />
+      {dimensions.map((dimension, index) => (
+        <ShareRow key={dimension} state={state} dimension={dimension} isTag={tagKey !== undefined && index === dimensions.length - 1} />
       ))}
-      {tagShare !== undefined && compareDecimals(tagShare, TAG_NOTE_LIMIT) < 0 ? (
-        <p className="small-note">{t('overview.tagNote', { percent: format.percent(tagShare) })}</p>
-      ) : null}
     </section>
   );
 }
 
-function ShareRow({ state, dimension }: { state: OverviewState; dimension: string }) {
+function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension: string; isTag: boolean }) {
   const t = useT();
+  const format = useFormat();
   const request: BreakdownRequest = {
     period: state.period,
     measure: state.measure,
@@ -53,7 +47,8 @@ function ShareRow({ state, dimension }: { state: OverviewState; dimension: strin
   if (breakdown.isError) return <ProblemNote error={breakdown.error} />;
   const group = pickGroup(breakdown.data.groups, state.currency);
   if (group === undefined) return null;
-  return (
+  const tagged = isTag ? taggedShare(group.rows) : undefined;
+  const bar = (
     <ShareBar
       title={t('overview.byDimension', { dimension: dimensionName(dimension, t) })}
       segments={group.rows.map((row) => {
@@ -66,5 +61,12 @@ function ShareRow({ state, dimension }: { state: OverviewState; dimension: strin
         };
       })}
     />
+  );
+  if (tagged === undefined || compareDecimals(tagged, TAG_NOTE_LIMIT) >= 0) return bar;
+  return (
+    <>
+      {bar}
+      <p className="small-note">{t('overview.tagNote', { percent: format.percent(tagged) })}</p>
+    </>
   );
 }
