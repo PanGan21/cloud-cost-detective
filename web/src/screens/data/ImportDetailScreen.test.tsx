@@ -85,4 +85,19 @@ describe('ImportDetailScreen', () => {
     expect(dialog.textContent).toContain('This deletes 120 cost records from September 2026.');
     expect(dialog.textContent).toContain('This import replaced September 2026 for account prod-main. The deletion restores the 95 earlier records.');
   });
+
+  test('tells the history in plain words', async () => {
+    renderDetail(
+      anImport({
+        state: 'mapped',
+        events: [
+          { at: '2026-10-11T10:00:00Z', to_state: 'received' },
+          { at: '2026-10-11T10:01:00Z', from_state: 'received', to_state: 'mapped', note: 'mapping accepted' },
+        ],
+      }),
+    );
+
+    expect(await screen.findByText(/Matched the columns\./)).toBeDefined();
+    expect(screen.queryByText(/mapping accepted/)).toBeNull();
+  });
 });

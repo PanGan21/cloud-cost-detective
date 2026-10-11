@@ -19,7 +19,7 @@ import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.t
 import { periodToken } from '../../state/periods.ts';
 import { href, useGo, usePathname } from '../../state/url.ts';
 import styles from './Data.module.css';
-import { IMPORT_STATE_LABELS, partitionName } from './importLabels.ts';
+import { IMPORT_EVENT_LABELS, IMPORT_STATE_LABELS, partitionName } from './importLabels.ts';
 import { ProblemList } from './ProblemList.tsx';
 
 const UNFINISHED = ['received', 'mapped', 'validated'];
@@ -197,8 +197,9 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <ol className={styles.events}>
           {detail.events.map((event) => (
             <li key={`${event.at}:${event.to_state}`}>
-              {format.instant(event.at)} {t(IMPORT_STATE_LABELS[event.to_state])}
-              {event.note === undefined ? '' : `: ${event.note}`}
+              {format.instant(event.at)} {t(IMPORT_EVENT_LABELS[event.to_state])}
+              {/* Only a failure note tells the user something that the label does not. */}
+              {event.to_state === 'failed' && event.note !== undefined ? ` ${event.note}` : ''}
             </li>
           ))}
         </ol>
