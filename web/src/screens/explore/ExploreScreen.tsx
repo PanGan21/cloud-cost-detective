@@ -1,4 +1,3 @@
-import { useIntl } from 'react-intl';
 import { api } from '../../api/endpoints.ts';
 import { useAnalytics, useCoverage } from '../../api/queries.ts';
 import type {
@@ -102,7 +101,6 @@ function bucketLabeler(grain: ExploreQuery['grain'], format: Formatters): (point
 
 function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQuery }) {
   const t = useT();
-  const intl = useIntl();
   const format = useFormat();
   const go = useGo();
   const columns = query.columns;
@@ -181,7 +179,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
       {table.data !== undefined && groups.length === 0 ? <p>{t('explore.empty')}</p> : null}
       {currencies.length > 1 ? (
         <p className="small-note">
-          {t('overview.currencyNote', { currencies: intl.formatList(currencies.slice(1), { type: 'conjunction' }) })}
+          {t('overview.currencyNote', { currencies: format.list(currencies.slice(1)) })}
         </p>
       ) : null}
       {period === undefined

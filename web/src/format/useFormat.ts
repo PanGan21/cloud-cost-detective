@@ -7,6 +7,8 @@ import { formatCount, formatMoneyNumber, formatPercentNumber } from './number.ts
 export interface Formatters {
   // Plain text for places that cannot hold the Amount component, such as chart tooltips.
   money: (money: Money) => string;
+  // A list such as "USD and EUR", in the UI language.
+  list: (items: readonly string[], type?: 'conjunction' | 'unit') => string;
   percent: (ratio: string, signed?: boolean) => string;
   count: (value: number) => string;
   date: (iso: string) => string;
@@ -37,6 +39,7 @@ export function useFormat(): Formatters {
     const dateWithYear = calendar({ month: 'short', day: 'numeric', year: 'numeric' });
     const monthYear = calendar({ month: 'long', year: 'numeric' });
     return {
+      list: (items, type = 'conjunction') => new Intl.ListFormat(language, { type }).format(items),
       money: (money) =>
         intl.formatMessage({ id: 'format.money' }, { number: formatMoneyNumber(locale, money.amount, money.currency, false), currency: money.currency }),
       percent: (ratio, signed = false) =>

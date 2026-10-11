@@ -1,4 +1,3 @@
-import { useIntl } from 'react-intl';
 import type { QueryRef, SummaryGroup } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -24,7 +23,6 @@ export function OtherCurrencies({
 }) {
   const t = useT();
   const format = useFormat();
-  const intl = useIntl();
   const pathname = usePathname();
   const others = state.coverage.currencies.map((item) => item.currency).filter((currency) => currency !== state.currency);
   if (others.length === 0) return null;
@@ -51,7 +49,7 @@ export function OtherCurrencies({
                         records={recordsTarget(state, group.net, group.cost_kind, [t('records.context.net'), format.period(state.period)], [state.period], [], queryRef)}
                       />
                     ),
-                    accounts: intl.formatList(accounts, { type: 'conjunction' }),
+                    accounts: format.list(accounts),
                     count: accounts.length,
                   }}
                 />
@@ -61,7 +59,7 @@ export function OtherCurrencies({
           </div>
         );
       })}
-      <p className="small-note">{t('overview.currencyNote', { currencies: intl.formatList(others, { type: 'conjunction' }) })}</p>
+      <p className="small-note">{t('overview.currencyNote', { currencies: format.list(others) })}</p>
     </section>
   );
 }
