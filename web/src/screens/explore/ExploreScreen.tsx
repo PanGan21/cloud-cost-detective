@@ -30,6 +30,7 @@ import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable, type OptionalColumns } from './ExploreTable.tsx';
 import { QuerySentence } from './QuerySentence.tsx';
+import { mainCurrencyFirst } from './groups.ts';
 import { SavedViews } from './SavedViews.tsx';
 import { tableRows } from './tableRows.ts';
 
@@ -130,7 +131,10 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
     comparison === null ? undefined : partialNote(compare.data?.period_a, format.period(comparison), t),
   ].filter((note) => note !== undefined);
 
-  const groups: { currency: string; cost_kind: CostKind }[] = (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [];
+  const groups = mainCurrencyFirst<{ currency: string; cost_kind: CostKind }>(
+    (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [],
+    coverage,
+  );
   const currencies = [...new Set(groups.map((group) => group.currency))];
 
   return (
