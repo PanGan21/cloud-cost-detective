@@ -9,7 +9,14 @@ export interface QueryFilter {
   missing: boolean;
 }
 
-// The Explore question. The URL holds all of it: /explore?measure=&by=&period=&grain=&compare=&filter=
+// The table columns that the column menu adds.
+export interface OptionalColumns {
+  dailyAverage: boolean;
+  usage: boolean;
+  price: boolean;
+}
+
+// The Explore question. The URL holds all of it: /explore?measure=&by=&period=&grain=&compare=&filter=&column=
 export interface ExploreQuery {
   measure: Measure;
   by: string;
@@ -19,12 +26,14 @@ export interface ExploreQuery {
   filters: QueryFilter[];
   costKinds: CostKind[];
   tagValues: TagValues;
+  columns: OptionalColumns;
 }
 
 export const MEASURES: readonly Measure[] = ['effective', 'billed', 'list'];
 export const GRAINS: readonly Grain[] = ['day', 'week', 'month'];
 export const COST_KINDS: readonly CostKind[] = ['actual', 'estimated', 'allocated'];
 const TAG_VALUES: readonly TagValues[] = ['as_charged', 'latest'];
+const COLUMN_PARAMS: Record<keyof OptionalColumns, string> = { dailyAverage: 'daily-average', usage: 'usage', price: 'price' };
 
 export const DEFAULT_EXPLORE_QUERY: ExploreQuery = {
   measure: 'effective',
@@ -35,6 +44,7 @@ export const DEFAULT_EXPLORE_QUERY: ExploreQuery = {
   filters: [],
   costKinds: [],
   tagValues: 'as_charged',
+  columns: { dailyAverage: false, usage: false, price: false },
 };
 
 function pick<T extends string>(allowed: readonly T[], value: string | undefined, fallback: T): T {
@@ -75,6 +85,7 @@ export function parseExploreQuery(search: RawSearch): ExploreQuery {
   const period = firstValue(search, 'period');
   const compare = firstValue(search, 'compare');
   const kinds = allValues(search, 'kind');
+  const columns = allValues(search, 'column');
   return {
     measure: pick(MEASURES, firstValue(search, 'measure'), DEFAULT_EXPLORE_QUERY.measure),
     by: by !== undefined && isDimension(by) ? by : DEFAULT_EXPLORE_QUERY.by,
@@ -84,6 +95,11 @@ export function parseExploreQuery(search: RawSearch): ExploreQuery {
     filters: parseFilters(allValues(search, 'filter')),
     costKinds: COST_KINDS.filter((kind) => kinds.includes(kind)),
     tagValues: pick(TAG_VALUES, firstValue(search, 'tags'), DEFAULT_EXPLORE_QUERY.tagValues),
+    columns: {
+      dailyAverage: columns.includes(COLUMN_PARAMS.dailyAverage),
+      usage: columns.includes(COLUMN_PARAMS.usage),
+      price: columns.includes(COLUMN_PARAMS.price),
+    },
   };
 }
 
@@ -99,6 +115,8 @@ export function exploreSearch(query: ExploreQuery): RawSearch {
   if (filters.length > 0) search.filter = filters;
   if (query.costKinds.length > 0) search.kind = [...query.costKinds];
   if (query.tagValues !== DEFAULT_EXPLORE_QUERY.tagValues) search.tags = query.tagValues;
+  const columns = (Object.keys(COLUMN_PARAMS) as (keyof OptionalColumns)[]).filter((key) => query.columns[key]);
+  if (columns.length > 0) search.column = columns.map((key) => COLUMN_PARAMS[key]);
   return search;
 }
 

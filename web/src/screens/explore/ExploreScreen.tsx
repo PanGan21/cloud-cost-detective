@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import { api } from '../../api/endpoints.ts';
 import { useAnalytics, useCoverage } from '../../api/queries.ts';
@@ -21,7 +20,15 @@ import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { tagKeyOf } from '../../state/dimensions.ts';
-import { exploreSearch, filterForKey, parseExploreQuery, toScope, withFilter, type ExploreQuery } from '../../state/exploreQuery.ts';
+import {
+  exploreSearch,
+  filterForKey,
+  parseExploreQuery,
+  toScope,
+  withFilter,
+  type ExploreQuery,
+  type OptionalColumns,
+} from '../../state/exploreQuery.ts';
 import { resolveComparison, resolvePeriod } from '../../state/periods.ts';
 import { recordsScope } from '../../state/records.ts';
 import { href, useGo, useRawSearch } from '../../state/url.ts';
@@ -29,7 +36,7 @@ import { Breadcrumbs } from './Breadcrumbs.tsx';
 import { Menu } from './Menu.tsx';
 import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
-import { ExploreTable, type OptionalColumns } from './ExploreTable.tsx';
+import { ExploreTable } from './ExploreTable.tsx';
 import { mainCurrencyFirst } from './groups.ts';
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
@@ -93,7 +100,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
   const intl = useIntl();
   const format = useFormat();
   const go = useGo();
-  const [columns, setColumns] = useState<OptionalColumns>({ dailyAverage: false, usage: false, price: false });
+  const columns = query.columns;
   const referenceDate = coverage.reference_date ?? coverage.data_end_date;
   const period = referenceDate === undefined ? undefined : resolvePeriod(query.period, referenceDate);
   // The URL parser accepts only valid comparison tokens, so an unknown one cannot reach this point.
@@ -154,7 +161,14 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
       ))}
       <div className={styles.toolbar}>
         <Breadcrumbs query={query} />
-        {compareRequest !== undefined ? <ColumnMenu columns={columns} onChange={setColumns} /> : null}
+        {compareRequest !== undefined ? (
+          <ColumnMenu
+            columns={columns}
+            onChange={(next) => {
+              setQuery({ ...query, columns: next });
+            }}
+          />
+        ) : null}
       </div>
       {table.isPending && period !== undefined ? <p>{t('common.loading')}</p> : null}
       {table.isError ? <ProblemNote error={table.error} /> : null}

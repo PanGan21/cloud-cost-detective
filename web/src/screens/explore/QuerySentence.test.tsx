@@ -62,6 +62,7 @@ test('each edit of the sentence goes into the URL, and the URL fills the sentenc
     filters: [{ dimension: 'service', values: ['Compute'], missing: false }],
     costKinds: [],
     tagValues: 'as_charged',
+    columns: { dailyAverage: false, usage: false, price: false },
   });
   expect(screen.getByText('Service is Compute')).toBeDefined();
 

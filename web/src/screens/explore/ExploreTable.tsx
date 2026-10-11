@@ -6,7 +6,7 @@ import { absDecimal, compareDecimals, decimalSign } from '../../format/decimal.t
 import { useFormat } from '../../format/useFormat.ts';
 import { dimensionHeading, keyLabel } from '../../i18n/labels.ts';
 import { useT } from '../../i18n/t.ts';
-import { drillDown, exploreSearch, filterForKey, withFilter, type ExploreQuery } from '../../state/exploreQuery.ts';
+import { drillDown, exploreSearch, filterForKey, withFilter, type ExploreQuery, type OptionalColumns } from '../../state/exploreQuery.ts';
 import { recordsScope, type RecordsTarget } from '../../state/records.ts';
 import { href } from '../../state/url.ts';
 import styles from './Explore.module.css';
@@ -22,12 +22,6 @@ export interface ExploreRow {
   share: string | undefined;
   spark: TrendPoint[] | undefined;
   split: PriceVolumeSplit | undefined;
-}
-
-export interface OptionalColumns {
-  dailyAverage: boolean;
-  usage: boolean;
-  price: boolean;
 }
 
 interface ExploreTableProps {

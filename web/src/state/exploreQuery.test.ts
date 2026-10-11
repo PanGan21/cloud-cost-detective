@@ -19,6 +19,7 @@ const DRILLED: ExploreQuery = {
   ],
   costKinds: ['actual', 'allocated'],
   tagValues: 'latest',
+  columns: { dailyAverage: true, usage: false, price: true },
 };
 
 describe('the Explore query in the URL', () => {
@@ -40,6 +41,18 @@ describe('the Explore query in the URL', () => {
     expect(stringifySearch(exploreSearch(DEFAULT_EXPLORE_QUERY))).toBe(
       '?measure=effective&by=service&period=last-30-days&grain=day&compare=previous',
     );
+  });
+
+  test('keeps the optional columns in the URL, and an old URL without them shows none', () => {
+    expect(stringifySearch(exploreSearch({ ...DEFAULT_EXPLORE_QUERY, columns: { dailyAverage: true, usage: true, price: false } }))).toBe(
+      '?measure=effective&by=service&period=last-30-days&grain=day&compare=previous&column=daily-average&column=usage',
+    );
+    expect(parseExploreQuery(parseSearch('?by=service&column=price&column=unknown')).columns).toEqual({
+      dailyAverage: false,
+      usage: false,
+      price: true,
+    });
+    expect(parseExploreQuery(parseSearch('?by=service')).columns).toEqual(DEFAULT_EXPLORE_QUERY.columns);
   });
 
   test('falls back to defaults for parts that are not valid', () => {
