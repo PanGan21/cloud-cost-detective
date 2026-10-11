@@ -39,3 +39,13 @@ test('closes with Escape and gives focus back to its link', async () => {
   expect(menu.open).toBe(false);
   expect(document.activeElement).toBe(screen.getByText('Columns'));
 });
+
+test('closes with Escape when focus fell out of the menu to the page', async () => {
+  const menu = renderMenu();
+  await userEvent.click(screen.getByText('Columns'));
+  (document.activeElement as HTMLElement).blur();
+  expect(document.activeElement).toBe(document.body);
+  await userEvent.keyboard('{Escape}');
+  expect(menu.open).toBe(false);
+  expect(document.activeElement).toBe(screen.getByText('Columns'));
+});

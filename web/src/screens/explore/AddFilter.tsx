@@ -139,7 +139,8 @@ function FilterForm({ query, coverage, period, onChange }: AddFilterProps) {
           </option>
         ))}
       </select>
-      <button type="submit" className="button" disabled={selected === undefined}>
+      {/* aria-disabled keeps focus on the button after it adds a filter, where disabled would drop focus to the body. */}
+      <button type="submit" className="button" aria-disabled={selected === undefined}>
         {t('explore.addFilterSubmit')}
       </button>
       {values.isError ? <ProblemNote error={values.error} /> : null}
