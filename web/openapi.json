@@ -40,6 +40,75 @@
         ],
         "type": "object"
       },
+      "AnalysisRun": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/RunCoverage"
+          },
+          "engine_version": {
+            "description": "The version of the executable that ran the rules.",
+            "type": "string"
+          },
+          "finished_at": {
+            "description": "Absent while the run is in progress.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The run number. Runs count up from 1.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "job_id": {
+            "description": "The job that ran the analysis.",
+            "type": "string"
+          },
+          "lookback": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days that the event rules examined. Each day uses the days before it as its baseline. Absent when the workspace had no cost data."
+          },
+          "reference_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last settled day. The lookback window ends on it. Absent when the workspace had no cost data."
+          },
+          "rules": {
+            "description": "Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings.",
+            "items": {
+              "$ref": "#/components/schemas/RuleRun"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "started_at",
+          "engine_version",
+          "coverage",
+          "rules"
+        ],
+        "type": "object"
+      },
+      "AnalysisRunList": {
+        "additionalProperties": false,
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisRun"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
       "BillingField": {
         "enum": [
           "ChargePeriodStart",
@@ -393,6 +462,14 @@
           "daily_average_change"
         ],
         "type": "object"
+      },
+      "Confidence": {
+        "enum": [
+          "high",
+          "medium",
+          "low"
+        ],
+        "type": "string"
       },
       "ConflictChoice": {
         "enum": [
@@ -877,6 +954,15 @@
         ],
         "type": "object"
       },
+      "DataNeed": {
+        "enum": [
+          "cost_daily",
+          "consumed_quantity",
+          "hourly_cost",
+          "schedule"
+        ],
+        "type": "string"
+      },
       "Date": {
         "description": "A calendar date with no time zone.",
         "examples": [
@@ -891,6 +977,13 @@
           "412.2000000000"
         ],
         "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+        "type": "string"
+      },
+      "DetectionState": {
+        "enum": [
+          "active",
+          "no_longer_detected"
+        ],
         "type": "string"
       },
       "Dimension": {
@@ -928,6 +1021,15 @@
         ],
         "type": "object"
       },
+      "DismissReason": {
+        "enum": [
+          "expected",
+          "not_relevant",
+          "false_positive",
+          "other"
+        ],
+        "type": "string"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -943,6 +1045,40 @@
             "description": "The value at the given location"
           }
         },
+        "type": "object"
+      },
+      "EvidenceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The evidence mark, for example \"E1\". The chart and the text use the same mark.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the value is, for example \"Weekly cost, last 6 weeks\".",
+            "type": "string"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/ObservedValue",
+            "description": "An earlier value to show before the value, as in \"291.00 → 413.20 USD\"."
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef",
+            "description": "The query that selects the records used for the value."
+          },
+          "value": {
+            "$ref": "#/components/schemas/ObservedValue"
+          },
+          "value_is_total": {
+            "description": "True when the records of query_ref add up to the value. With two periods, the records of the later period add up to the value and the records of the earlier period add up to previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "value"
+        ],
         "type": "object"
       },
       "FieldMapping": {
@@ -1000,11 +1136,436 @@
         ],
         "type": "object"
       },
+      "FindingCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "dismissed": {
+            "description": "Includes the findings that a suppression hid.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ended": {
+            "description": "Open findings that the latest run did not reproduce.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "open": {
+            "description": "Open findings that the latest run reproduced.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "resolved": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open",
+          "acknowledged",
+          "dismissed",
+          "resolved",
+          "ended"
+        ],
+        "type": "object"
+      },
+      "FindingDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "$ref": "#/components/schemas/Confidence"
+          },
+          "confidence_reasons": {
+            "description": "One plain sentence for each reason.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detection_state": {
+            "$ref": "#/components/schemas/DetectionState",
+            "description": "It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding."
+          },
+          "event_end": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last day of the event. Only for event rules."
+          },
+          "event_start": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The first day of the event. Only for event rules."
+          },
+          "evidence": {
+            "description": "In mark order: E1, E2, and so on.",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array"
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "history": {
+            "description": "The changes from analysis runs and the review actions, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/FindingHistoryEntry"
+            },
+            "type": "array"
+          },
+          "impact": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings."
+          },
+          "impact_label": {
+            "$ref": "#/components/schemas/ImpactLabel"
+          },
+          "key": {
+            "description": "The stable identity of the finding: the rule ID and a hash of the scope, and of the event start for event rules.",
+            "type": "string"
+          },
+          "missing_data": {
+            "description": "Data that would increase confidence.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "next_steps": {
+            "$ref": "#/components/schemas/NextSteps"
+          },
+          "no_longer_detected_at": {
+            "description": "When the finding became no_longer_detected.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/Observation"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Decimal"
+            },
+            "description": "The limits that the rule used, by parameter name.",
+            "type": "object"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Impact × confidence factor × risk factor. The list sorts by it, highest first."
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewEvent",
+            "description": "The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none."
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "risk_reasons": {
+            "description": "One plain sentence for each trade-off.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "description": "The rule name, for example \"Sustained growth\".",
+            "type": "string"
+          },
+          "rule_version": {
+            "description": "The rule version that last updated the finding.",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The costs that the finding is about."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus",
+            "description": "The review status. It belongs to the user."
+          },
+          "suppression": {
+            "$ref": "#/components/schemas/Suppression",
+            "description": "The suppression that hid the finding. The row shows it with its expiry date."
+          },
+          "title": {
+            "description": "One plain sentence, for example \"Object Storage grew 42 % in 3 weeks\".",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FindingType"
+          },
+          "updated_at": {
+            "description": "When an analysis run last changed the finding.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "why_it_matters": {
+            "description": "A fixed text for each rule, with the numbers inserted.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_version",
+          "rule_name",
+          "observation",
+          "why_it_matters",
+          "evidence",
+          "params",
+          "confidence_reasons",
+          "risk_reasons",
+          "missing_data",
+          "next_steps",
+          "history",
+          "key",
+          "rule_id",
+          "type",
+          "title",
+          "scope",
+          "impact",
+          "impact_label",
+          "priority",
+          "confidence",
+          "risk",
+          "status",
+          "detection_state",
+          "first_seen_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "FindingEventKind": {
+        "enum": [
+          "found",
+          "updated",
+          "rule_updated",
+          "no_longer_detected",
+          "detected_again",
+          "suppressed"
+        ],
+        "type": "string"
+      },
+      "FindingHistoryEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewEvent",
+            "description": "A review action of the user."
+          },
+          "run": {
+            "$ref": "#/components/schemas/FindingRunChange",
+            "description": "A change that an analysis run made."
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
+      "FindingList": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/FindingCounts",
+            "description": "The findings in each list that match the type, confidence, and currency filters."
+          },
+          "currencies": {
+            "description": "The currencies of all findings, for the currency filter.",
+            "items": {
+              "$ref": "#/components/schemas/Currency"
+            },
+            "type": "array"
+          },
+          "findings": {
+            "description": "At most limit findings, after the offset.",
+            "items": {
+              "$ref": "#/components/schemas/FindingSummary"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "All findings that match the filters, before the offset and the limit.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "findings",
+          "total",
+          "counts",
+          "currencies"
+        ],
+        "type": "object"
+      },
+      "FindingRunChange": {
+        "additionalProperties": false,
+        "properties": {
+          "from_version": {
+            "description": "The earlier rule version. Only for rule_updated.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FindingEventKind"
+          },
+          "note": {
+            "description": "What changed, in plain words, for example \"Growth went from 38 % to 42 %\".",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "to_version": {
+            "description": "The new rule version. Only for rule_updated.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "FindingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "$ref": "#/components/schemas/Confidence"
+          },
+          "detection_state": {
+            "$ref": "#/components/schemas/DetectionState",
+            "description": "It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding."
+          },
+          "event_end": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last day of the event. Only for event rules."
+          },
+          "event_start": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The first day of the event. Only for event rules."
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "impact": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings."
+          },
+          "impact_label": {
+            "$ref": "#/components/schemas/ImpactLabel"
+          },
+          "key": {
+            "description": "The stable identity of the finding: the rule ID and a hash of the scope, and of the event start for event rules.",
+            "type": "string"
+          },
+          "no_longer_detected_at": {
+            "description": "When the finding became no_longer_detected.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Impact × confidence factor × risk factor. The list sorts by it, highest first."
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewEvent",
+            "description": "The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none."
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The costs that the finding is about."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReviewStatus",
+            "description": "The review status. It belongs to the user."
+          },
+          "suppression": {
+            "$ref": "#/components/schemas/Suppression",
+            "description": "The suppression that hid the finding. The row shows it with its expiry date."
+          },
+          "title": {
+            "description": "One plain sentence, for example \"Object Storage grew 42 % in 3 weeks\".",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FindingType"
+          },
+          "updated_at": {
+            "description": "When an analysis run last changed the finding.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "rule_id",
+          "type",
+          "title",
+          "scope",
+          "impact",
+          "impact_label",
+          "priority",
+          "confidence",
+          "risk",
+          "status",
+          "detection_state",
+          "first_seen_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "FindingTab": {
+        "enum": [
+          "open",
+          "acknowledged",
+          "dismissed",
+          "resolved",
+          "ended"
+        ],
+        "type": "string"
+      },
+      "FindingType": {
+        "enum": [
+          "anomaly"
+        ],
+        "type": "string"
+      },
       "Grain": {
         "enum": [
           "day",
           "week",
           "month"
+        ],
+        "type": "string"
+      },
+      "ImpactLabel": {
+        "enum": [
+          "if_it_continues",
+          "one_time",
+          "added_each_month",
+          "each_month"
         ],
         "type": "string"
       },
@@ -1432,7 +1993,8 @@
           "import_validate",
           "import_commit",
           "import_delete",
-          "sample_import"
+          "sample_import",
+          "analysis_run"
         ],
         "type": "string"
       },
@@ -1598,6 +2160,119 @@
           "currency"
         ],
         "type": "object"
+      },
+      "NextSteps": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "generic": {
+            "description": "True when no template exists for the cloud provider, so the steps are generic. The page then says so.",
+            "type": "boolean"
+          },
+          "investigate": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "investigate",
+          "change",
+          "generic"
+        ],
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/ObservedValue",
+            "description": "The value that the rule expected."
+          },
+          "baseline_period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days that the baseline covers."
+          },
+          "change_ratio": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Difference divided by baseline, for example \"0.42\" for +42 %. Absent when the baseline is zero."
+          },
+          "chart": {
+            "$ref": "#/components/schemas/QueryRef",
+            "description": "The trend query of the chart. The chart marks the period of the finding."
+          },
+          "chart_baseline": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level."
+          },
+          "difference": {
+            "$ref": "#/components/schemas/ObservedValue",
+            "description": "Observed minus baseline."
+          },
+          "method": {
+            "description": "The detection method in plain words, for example \"Daily cost compared with the 28 days before\".",
+            "type": "string"
+          },
+          "observed": {
+            "$ref": "#/components/schemas/ObservedValue",
+            "description": "The value in the period of the finding."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days that the observed value covers."
+          },
+          "summary": {
+            "description": "The \"What we saw\" text: one or two plain sentences with the numbers in them.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "observed",
+          "baseline",
+          "difference",
+          "period",
+          "method"
+        ],
+        "type": "object"
+      },
+      "ObservedValue": {
+        "additionalProperties": false,
+        "properties": {
+          "money": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Set when the value is an amount of money."
+          },
+          "number": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Set when the value is a number that is not money, for example a quantity."
+          },
+          "text": {
+            "description": "Set when the value is a name, for example a resource ID.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The unit of number, shown after it, for example \"GB\", \"%\", or \"USD per GB\". With money: the time that the amount covers, shown after it, for example \"a week\".",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ParamUnit": {
+        "enum": [
+          "number",
+          "percent",
+          "currency_units",
+          "days",
+          "weeks"
+        ],
+        "type": "string"
       },
       "Period": {
         "additionalProperties": false,
@@ -1973,6 +2648,380 @@
         ],
         "type": "object"
       },
+      "ReviewAction": {
+        "enum": [
+          "acknowledge",
+          "dismiss",
+          "resolve"
+        ],
+        "type": "string"
+      },
+      "ReviewEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReviewAction"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "description": "The reason in the words of the user. Only for the reason other.",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/DismissReason",
+            "description": "Only for dismiss."
+          },
+          "suppression_id": {
+            "description": "The suppression that the dismissal made.",
+            "type": "string"
+          },
+          "undone_at": {
+            "description": "When the user undid the action.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "action"
+        ],
+        "type": "object"
+      },
+      "ReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ReviewAction"
+          },
+          "note": {
+            "description": "Required for the reason other.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/DismissReason",
+            "description": "Required for dismiss. Not allowed for other actions."
+          },
+          "suppress": {
+            "$ref": "#/components/schemas/SuppressionDuration",
+            "description": "Only for the reason expected. Hides future findings of this rule for this scope for the duration. Absent makes no suppression."
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "ReviewResult": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/ReviewEvent",
+            "description": "The new review event. Its ID undoes it."
+          },
+          "finding": {
+            "$ref": "#/components/schemas/FindingDetail",
+            "description": "The finding after the action."
+          }
+        },
+        "required": [
+          "event",
+          "finding"
+        ],
+        "type": "object"
+      },
+      "ReviewStatus": {
+        "enum": [
+          "open",
+          "acknowledged",
+          "dismissed",
+          "resolved"
+        ],
+        "type": "string"
+      },
+      "Risk": {
+        "enum": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "type": "string"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "description": "One line that says what the rule detects.",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "False when the user turned the rule off. Analysis runs skip it.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "For example \"anomaly.spike\".",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RuleKind",
+            "description": "event: each event is a new finding. continuous: a new run updates the same finding."
+          },
+          "last_run": {
+            "$ref": "#/components/schemas/RuleRun",
+            "description": "The result of the rule in the latest analysis run. Absent when no run examined the rule."
+          },
+          "name": {
+            "description": "A short name in sentence case, for example \"Spikes\".",
+            "type": "string"
+          },
+          "params": {
+            "description": "The limits of the rule, in the order that the settings show them.",
+            "items": {
+              "$ref": "#/components/schemas/RuleParam"
+            },
+            "type": "array"
+          },
+          "requires": {
+            "description": "The data that the rule needs.",
+            "items": {
+              "$ref": "#/components/schemas/DataNeed"
+            },
+            "type": "array"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FindingType"
+          },
+          "version": {
+            "description": "Changes when the logic of the rule changes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "type",
+          "name",
+          "description",
+          "enabled",
+          "requires",
+          "params"
+        ],
+        "type": "object"
+      },
+      "RuleKind": {
+        "enum": [
+          "event",
+          "continuous"
+        ],
+        "type": "string"
+      },
+      "RuleList": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "RuleParam": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "explanation": {
+            "description": "One line that explains the limit, for example \"Smaller changes are normal noise.\"",
+            "type": "string"
+          },
+          "label": {
+            "description": "A short label in sentence case, for example \"Minimum increase\".",
+            "type": "string"
+          },
+          "max": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The largest allowed value."
+          },
+          "min": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The smallest allowed value."
+          },
+          "name": {
+            "description": "The parameter name, for example \"min_increase_percent\".",
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/ParamUnit"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The current value: the user value, or the default."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "explanation",
+          "unit",
+          "default",
+          "value"
+        ],
+        "type": "object"
+      },
+      "RuleRun": {
+        "additionalProperties": false,
+        "properties": {
+          "finding_count": {
+            "description": "The findings that the rule made or reproduced in this run.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "history_days": {
+            "description": "The days of history that the data has. Set when the status is not_enough_history.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "needs": {
+            "description": "The data that would let the rule run. The UI shows an action for each one. Empty when the status is evaluated.",
+            "items": {
+              "$ref": "#/components/schemas/DataNeed"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "description": "What the rule did not examine, in plain words, for example \"Left out 2 SKUs with more than one unit: A in acct-1, B in acct-1.\" Absent when the rule examined all data.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Decimal"
+            },
+            "description": "The parameter values that the run used, by parameter name.",
+            "type": "object"
+          },
+          "reason": {
+            "description": "Why the rule did not run, in plain words, for example \"Needs 14 days of history. You have 9.\" Absent when the status is evaluated.",
+            "type": "string"
+          },
+          "required_history_days": {
+            "description": "The days of history that the rule needs. Set when the status is not_enough_history.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "run_id": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RuleStatus"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "rule_id",
+          "version",
+          "status",
+          "needs",
+          "params",
+          "finding_count"
+        ],
+        "type": "object"
+      },
+      "RuleSettingsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Decimal"
+            },
+            "description": "The values that the user sets, by parameter name. A parameter that is not in the map uses its default, so an empty map resets all limits.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "enabled",
+          "params"
+        ],
+        "type": "object"
+      },
+      "RuleStatus": {
+        "enum": [
+          "evaluated",
+          "not_enough_history",
+          "missing_data",
+          "turned_off"
+        ],
+        "type": "string"
+      },
+      "RuleUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The analysis run job that the change started. Absent when the workspace has no data."
+          },
+          "rule": {
+            "$ref": "#/components/schemas/Rule"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "type": "object"
+      },
+      "RunCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "data_days": {
+            "description": "The number of days with data, for the text \"on 120 days of data\".",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "data_end_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last charge date with data. Absent when the workspace had no cost data."
+          },
+          "first_date": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The first charge date with data. Absent when the workspace had no cost data."
+          }
+        },
+        "required": [
+          "data_days"
+        ],
+        "type": "object"
+      },
       "SavedView": {
         "additionalProperties": false,
         "properties": {
@@ -2085,6 +3134,13 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "lookback_window_days": {
+            "description": "The days that event rules examine, ending at the reference date. The default is 90.",
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 7,
+            "type": "integer"
+          },
           "number_format": {
             "description": "\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system.",
             "minLength": 1,
@@ -2118,7 +3174,60 @@
           "reporting_time_zone",
           "upload_limit_bytes",
           "number_format",
-          "theme"
+          "theme",
+          "lookback_window_days"
+        ],
+        "type": "object"
+      },
+      "SettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The analysis run job that a new settle window or lookback window started. Absent when these did not change or the workspace has no data."
+          },
+          "lookback_window_days": {
+            "description": "The days that event rules examine, ending at the reference date. The default is 90.",
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 7,
+            "type": "integer"
+          },
+          "number_format": {
+            "description": "\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "reporting_time_zone": {
+            "description": "The IANA time zone that the UI shows instants in. The default is the time zone of the computer.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "settle_window_days": {
+            "description": "The last days before the data end date that can still change. The default is 2.",
+            "format": "int64",
+            "maximum": 14,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/Theme",
+            "description": "The default is system."
+          },
+          "upload_limit_bytes": {
+            "description": "The largest file that the browser can upload. The default is 2 GB (2147483648).",
+            "format": "int64",
+            "minimum": 1048576,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "settle_window_days",
+          "reporting_time_zone",
+          "upload_limit_bytes",
+          "number_format",
+          "theme",
+          "lookback_window_days"
         ],
         "type": "object"
       },
@@ -2325,6 +3434,83 @@
           "measure",
           "period",
           "groups"
+        ],
+        "type": "object"
+      },
+      "Suppression": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "description": "Absent for a suppression with no expiry.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "hidden_count": {
+            "description": "The findings that the suppression hid.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/DismissReason"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "source_finding_key": {
+            "description": "The finding whose dismissal made the suppression.",
+            "type": "string"
+          },
+          "source_finding_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule_id",
+          "rule_name",
+          "scope",
+          "reason",
+          "created_at",
+          "source_finding_key",
+          "source_finding_title",
+          "hidden_count"
+        ],
+        "type": "object"
+      },
+      "SuppressionDuration": {
+        "enum": [
+          "30_days",
+          "90_days",
+          "no_expiry"
+        ],
+        "type": "string"
+      },
+      "SuppressionList": {
+        "additionalProperties": false,
+        "properties": {
+          "suppressions": {
+            "items": {
+              "$ref": "#/components/schemas/Suppression"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "suppressions"
         ],
         "type": "object"
       },
@@ -2646,6 +3832,130 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/analysis-runs": {
+      "get": {
+        "description": "Analysis runs, newest first, with the rule versions, parameters, statuses, and data coverage of each run.",
+        "operationId": "list-analysis-runs",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisRunList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List analysis runs",
+        "tags": [
+          "Analysis"
+        ]
+      },
+      "post": {
+        "description": "Starts a job that runs all rules that are on. The job is a write job, so it waits for other write jobs.",
+        "operationId": "start-analysis-run",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAccepted"
+                }
+              }
+            },
+            "description": "Accepted",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "description": "The path of the job.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start an analysis run",
+        "tags": [
+          "Analysis"
+        ]
+      }
+    },
     "/api/v1/coverage": {
       "get": {
         "description": "First date, data end date, reference date, missing days, accounts, currencies, time zones, and the part of the cost with resource IDs and tags.",
@@ -2675,6 +3985,391 @@
         "summary": "Get data coverage",
         "tags": [
           "Workspace"
+        ]
+      }
+    },
+    "/api/v1/findings": {
+      "get": {
+        "description": "One list of findings with the counts for each list. The open list holds only findings that the latest run reproduced.",
+        "operationId": "list-findings",
+        "parameters": [
+          {
+            "description": "The list to show.",
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "$ref": "#/components/schemas/FindingTab",
+              "default": "open",
+              "description": "The list to show."
+            }
+          },
+          {
+            "description": "Only findings of this type. Absent gives all types.",
+            "explode": false,
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "$ref": "#/components/schemas/FindingType",
+              "description": "Only findings of this type. Absent gives all types."
+            }
+          },
+          {
+            "description": "Only findings with this confidence or higher. Absent gives all.",
+            "explode": false,
+            "in": "query",
+            "name": "min_confidence",
+            "schema": {
+              "$ref": "#/components/schemas/Confidence",
+              "description": "Only findings with this confidence or higher. Absent gives all."
+            }
+          },
+          {
+            "description": "Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3.",
+            "explode": false,
+            "in": "query",
+            "name": "currency",
+            "schema": {
+              "$ref": "#/components/schemas/Currency",
+              "description": "Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3."
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 100,
+              "format": "int64",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Skips this many findings of the list, for the next page.",
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "description": "Skips this many findings of the list, for the next page.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List findings",
+        "tags": [
+          "Findings"
+        ]
+      }
+    },
+    "/api/v1/findings/{key}": {
+      "get": {
+        "description": "The observation, evidence, impact, confidence, risk, missing data, next steps, and history of one finding.",
+        "operationId": "get-finding",
+        "parameters": [
+          {
+            "description": "The finding key.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The finding key.",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a finding",
+        "tags": [
+          "Findings"
+        ]
+      }
+    },
+    "/api/v1/findings/{key}/review": {
+      "post": {
+        "description": "Acknowledges, dismisses, or resolves a finding. A dismissal needs a reason. A dismissal with the reason expected can make a suppression.",
+        "operationId": "review-finding",
+        "parameters": [
+          {
+            "description": "The finding key.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The finding key.",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewResult"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Review a finding",
+        "tags": [
+          "Findings"
+        ]
+      }
+    },
+    "/api/v1/findings/{key}/review/{event}": {
+      "delete": {
+        "description": "Restores the review status from before the action and deletes the suppression that the action made. Only the latest action that is not undone can be undone. The answer is the finding.",
+        "operationId": "undo-review",
+        "parameters": [
+          {
+            "description": "The finding key.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The finding key.",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The review event ID.",
+            "in": "path",
+            "name": "event",
+            "required": true,
+            "schema": {
+              "description": "The review event ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Undo a review action",
+        "tags": [
+          "Findings"
         ]
       }
     },
@@ -4736,6 +6431,123 @@
         ]
       }
     },
+    "/api/v1/rules": {
+      "get": {
+        "description": "All rules with their limits, defaults, and their result in the latest analysis run. A rule that did not run says what data would let it run.",
+        "operationId": "list-rules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List rules",
+        "tags": [
+          "Analysis"
+        ]
+      }
+    },
+    "/api/v1/rules/{id}/params": {
+      "put": {
+        "description": "Turns a rule on or off and replaces its limits. Each value must be inside its range. The change starts an analysis run.",
+        "operationId": "update-rule",
+        "parameters": [
+          {
+            "description": "The rule ID, for example \"anomaly.spike\".",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The rule ID, for example \"anomaly.spike\".",
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleUpdate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change rule settings",
+        "tags": [
+          "Analysis"
+        ]
+      }
+    },
     "/api/v1/settings": {
       "get": {
         "description": "The workspace settings.",
@@ -4768,7 +6580,7 @@
         ]
       },
       "put": {
-        "description": "Replaces all workspace settings. A new settle window changes the reference date of the next analysis.",
+        "description": "Replaces all workspace settings. A new settle window or lookback window starts an analysis run.",
         "operationId": "update-settings",
         "requestBody": {
           "content": {
@@ -4785,7 +6597,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Settings"
+                  "$ref": "#/components/schemas/SettingsUpdate"
                 }
               }
             },
@@ -4825,6 +6637,189 @@
         "summary": "Change settings",
         "tags": [
           "Settings"
+        ]
+      }
+    },
+    "/api/v1/suppressions": {
+      "get": {
+        "description": "Active suppressions, newest first, with their rule, scope, and expiry date.",
+        "operationId": "list-suppressions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuppressionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List suppressions",
+        "tags": [
+          "Suppressions"
+        ]
+      }
+    },
+    "/api/v1/suppressions/{id}": {
+      "delete": {
+        "description": "Deletes a suppression. The findings that it hid return to open. The finding whose dismissal made it stays dismissed.",
+        "operationId": "delete-suppression",
+        "parameters": [
+          {
+            "description": "The suppression ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The suppression ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a suppression",
+        "tags": [
+          "Suppressions"
+        ]
+      }
+    },
+    "/api/v1/suppressions/{id}/restore": {
+      "post": {
+        "description": "Undoes the delete of a suppression. The findings that the delete opened are hidden again, if they are open now. The answer is the suppression.",
+        "operationId": "restore-suppression",
+        "parameters": [
+          {
+            "description": "The suppression ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The suppression ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suppression"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore a deleted suppression",
+        "tags": [
+          "Suppressions"
         ]
       }
     },

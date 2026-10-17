@@ -19,7 +19,9 @@ import (
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
@@ -46,8 +48,10 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 		queue.Close()
 		_ = store.Close()
 	})
+	engine := analytics.New(store.DB())
 	deps := Deps{
-		Store: store, Ingest: ingest.New(store), Analytics: analytics.New(store.DB()), Jobs: queue,
+		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue,
+		Findings:  findings.New(store, engine, rules.All(), "test"),
 		Workspace: "test", Version: "test", LocalPathImports: localPaths,
 	}
 	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store}
@@ -259,7 +263,7 @@ func TestUIServesFilesAndRoutes(t *testing.T) {
 	}
 }
 
-func TestOpenAPIHasAllM1Operations(t *testing.T) {
+func TestOpenAPIHasAllOperations(t *testing.T) {
 	want := []string{
 		"get-workspace", "get-coverage",
 		"list-jobs", "get-job", "stream-job-events", "cancel-job",
@@ -271,6 +275,9 @@ func TestOpenAPIHasAllM1Operations(t *testing.T) {
 		"query-records", "export-records-csv",
 		"list-views", "create-view", "update-view", "delete-view",
 		"get-settings", "update-settings",
+		"start-analysis-run", "list-analysis-runs", "list-rules", "update-rule",
+		"list-findings", "get-finding", "review-finding", "undo-review",
+		"list-suppressions", "delete-suppression", "restore-suppression",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {
@@ -301,6 +308,7 @@ func TestJobOperationsAnswerAccepted(t *testing.T) {
 		Prefix + "/imports/{id}/validate": http.MethodPost,
 		Prefix + "/imports/{id}/commit":   http.MethodPost,
 		Prefix + "/imports/{id}":          http.MethodDelete,
+		Prefix + "/analysis-runs":         http.MethodPost,
 	} {
 		op := doc.Paths[path].Post
 		if method == http.MethodDelete {
@@ -434,6 +442,7 @@ func TestUploadErrors(t *testing.T) {
 	decodeProblem(t, s.do(t, http.MethodPost, "/api/v1/imports", ct, body), http.StatusUnsupportedMediaType)
 	s.json(t, http.MethodPut, "/api/v1/settings", Settings{
 		SettleWindowDays: 2, ReportingTimeZone: "UTC", UploadLimitBytes: 1 << 20, NumberFormat: "system", Theme: ThemeSystem,
+		LookbackWindowDays: 90,
 	}, http.StatusOK, nil)
 	body, ct = multipartBody(t, "big.csv", bytes.Repeat([]byte("a,b\n"), 1<<19))
 	decodeProblem(t, s.do(t, http.MethodPost, "/api/v1/imports", ct, body), http.StatusRequestEntityTooLarge)
@@ -530,10 +539,10 @@ func TestSettingsRoundTrip(t *testing.T) {
 	s := newTestServer(t, fstest.MapFS{}, true)
 	var got Settings
 	s.json(t, http.MethodGet, "/api/v1/settings", nil, http.StatusOK, &got)
-	if got.SettleWindowDays != 2 || got.UploadLimitBytes != 2<<30 || got.Theme != ThemeSystem || got.NumberFormat != "system" {
+	if got.SettleWindowDays != 2 || got.UploadLimitBytes != 2<<30 || got.Theme != ThemeSystem || got.NumberFormat != "system" || got.LookbackWindowDays != 90 {
 		t.Fatalf("got defaults %+v", got)
 	}
-	want := Settings{SettleWindowDays: 3, ReportingTimeZone: "America/Los_Angeles", UploadLimitBytes: 5 << 20, NumberFormat: "de-DE", Theme: ThemeDark}
+	want := Settings{SettleWindowDays: 3, ReportingTimeZone: "America/Los_Angeles", UploadLimitBytes: 5 << 20, NumberFormat: "de-DE", Theme: ThemeDark, LookbackWindowDays: 60}
 	s.json(t, http.MethodPut, "/api/v1/settings", want, http.StatusOK, &got)
 	if got != want {
 		t.Fatalf("got %+v, want %+v", got, want)

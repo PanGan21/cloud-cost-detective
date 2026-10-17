@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
@@ -36,6 +37,7 @@ type Deps struct {
 	Store     *storage.Store
 	Ingest    *ingest.Ingester
 	Analytics *analytics.Engine
+	Findings  *findings.Service
 	Jobs      *jobs.Queue
 	// Workspace is the name of the open workspace.
 	Workspace string
@@ -76,6 +78,8 @@ func newAPI(mux *http.ServeMux, s *server) huma.API {
 	registerQuery(api, s)
 	registerViews(api, s)
 	registerSettings(api, s)
+	registerAnalysis(api, s)
+	registerFindings(api, s)
 	addDefaultProblem(api)
 	return api
 }

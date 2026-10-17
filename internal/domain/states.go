@@ -31,10 +31,11 @@ const (
 	JobImportCommit   JobKind = "import_commit"
 	JobImportDelete   JobKind = "import_delete"
 	JobSampleImport   JobKind = "sample_import"
+	JobAnalysisRun    JobKind = "analysis_run"
 )
 
 func (JobKind) Values() []JobKind {
-	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport}
+	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport, JobAnalysisRun}
 }
 func (k JobKind) Valid() bool { return slices.Contains(k.Values(), k) }
 

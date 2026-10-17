@@ -443,9 +443,9 @@ func (s *server) importSample(ctx context.Context, _ *struct{}) (*jobAcceptedOut
 				"Delete the sample imports first, or use a new workspace.")
 		}
 	}
-	j, err := s.Jobs.Submit(ctx, domain.JobSampleImport, "", func(ctx context.Context, r *jobs.Run) error {
+	j, err := s.Jobs.Submit(ctx, domain.JobSampleImport, "", s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
 		return sample.Import(ctx, s.Ingest, s.Store, r)
-	})
+	}))
 	if err != nil {
 		return nil, problemOf(err)
 	}
@@ -521,9 +521,9 @@ func (s *server) commitImport(ctx context.Context, in *commitInput) (*jobAccepte
 	if err := s.Ingest.CheckCommit(ctx, in.ID, choice); err != nil {
 		return nil, problemOf(err)
 	}
-	return s.startImportJob(ctx, in.ID, domain.ImportValidated, domain.JobImportCommit, func(ctx context.Context, r *jobs.Run) error {
+	return s.startImportJob(ctx, in.ID, domain.ImportValidated, domain.JobImportCommit, s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
 		return s.Ingest.Commit(ctx, in.ID, choice, r.Progress)
-	})
+	}))
 }
 
 // cancelWait is how long the cancellation of an import waits for its job to stop.
@@ -555,9 +555,9 @@ func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutpu
 }
 
 func (s *server) deleteImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
-	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, func(ctx context.Context, r *jobs.Run) error {
+	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
 		return s.Ingest.Delete(ctx, in.ID, r.Progress)
-	})
+	}))
 }
 
 func (s *server) downloadRejectedRows(ctx context.Context, in *importPath) (*huma.StreamResponse, error) {

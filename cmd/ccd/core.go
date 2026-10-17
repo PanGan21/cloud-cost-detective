@@ -12,6 +12,8 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
+	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
@@ -59,8 +61,10 @@ func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.
 		return nil, errors.Join(err, store.Close())
 	}
 	queue := jobs.New(store, log)
+	engine := analytics.New(store.DB())
 	return &core{store: store, queue: queue, deps: api.Deps{
-		Store: store, Ingest: ingest.New(store), Analytics: analytics.New(store.DB()), Jobs: queue,
+		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue,
+		Findings:  findings.New(store, engine, rules.All(), version),
 		Workspace: name, Version: version, LocalPathImports: localPaths,
 	}}, nil
 }

@@ -21,6 +21,9 @@ type Run struct {
 	id string
 }
 
+// ID returns the ID of the job.
+func (r *Run) ID() string { return r.id }
+
 // Progress sets the percent done and the current step.
 func (r *Run) Progress(percent int, message string) {
 	r.q.update(r.id, func(j *storage.Job) {

@@ -28,17 +28,25 @@ const (
 
 func (Theme) Values() []Theme { return []Theme{ThemeSystem, ThemeLight, ThemeDark} }
 
-// Settings are the workspace settings of milestone 1. PUT replaces all of them.
+// Settings are the workspace settings. PUT replaces all of them.
 type Settings struct {
-	SettleWindowDays  int    `json:"settle_window_days" minimum:"0" maximum:"14" doc:"The last days before the data end date that can still change. The default is 2."`
-	ReportingTimeZone string `json:"reporting_time_zone" minLength:"1" doc:"The IANA time zone that the UI shows instants in. The default is the time zone of the computer."`
-	UploadLimitBytes  int64  `json:"upload_limit_bytes" minimum:"1048576" doc:"The largest file that the browser can upload. The default is 2 GB (2147483648)."`
-	NumberFormat      string `json:"number_format" minLength:"1" doc:"\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system."`
-	Theme             Theme  `json:"theme" doc:"The default is system."`
+	SettleWindowDays   int    `json:"settle_window_days" minimum:"0" maximum:"14" doc:"The last days before the data end date that can still change. The default is 2."`
+	ReportingTimeZone  string `json:"reporting_time_zone" minLength:"1" doc:"The IANA time zone that the UI shows instants in. The default is the time zone of the computer."`
+	UploadLimitBytes   int64  `json:"upload_limit_bytes" minimum:"1048576" doc:"The largest file that the browser can upload. The default is 2 GB (2147483648)."`
+	NumberFormat       string `json:"number_format" minLength:"1" doc:"\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system."`
+	Theme              Theme  `json:"theme" doc:"The default is system."`
+	LookbackWindowDays int    `json:"lookback_window_days" minimum:"7" maximum:"365" doc:"The days that event rules examine, ending at the reference date. The default is 90."`
+}
+
+// SettingsUpdate is the answer to a change of settings.
+type SettingsUpdate struct {
+	Settings
+	Job *Job `json:"job,omitempty" doc:"The analysis run job that a new settle window or lookback window started. Absent when these did not change or the workspace has no data."`
 }
 
 type settingsInput struct{ Body Settings }
 type settingsOutput struct{ Body Settings }
+type settingsUpdateOutput struct{ Body SettingsUpdate }
 
 func registerSettings(api huma.API, s *server) {
 	huma.Register(api, operation(http.MethodGet, "/settings", "get-settings", "Settings",
@@ -47,7 +55,7 @@ func registerSettings(api huma.API, s *server) {
 		s.getSettings)
 	huma.Register(api, operation(http.MethodPut, "/settings", "update-settings", "Settings",
 		"Change settings",
-		"Replaces all workspace settings. A new settle window changes the reference date of the next analysis.", []int{http.StatusUnprocessableEntity}),
+		"Replaces all workspace settings. A new settle window or lookback window starts an analysis run.", []int{http.StatusUnprocessableEntity}),
 		s.updateSettings)
 }
 
@@ -73,10 +81,12 @@ func (s *server) settings(ctx context.Context) (Settings, error) {
 	out := Settings{
 		SettleWindowDays: analytics.DefaultSettleWindowDays, ReportingTimeZone: localTimeZone(),
 		UploadLimitBytes: defaultUploadLimit, NumberFormat: "system", Theme: ThemeSystem,
+		LookbackWindowDays: domain.DefaultLookbackDays,
 	}
 	for key, dst := range map[string]any{
 		analytics.SettleWindowSetting: &out.SettleWindowDays, settingReportingTimeZone: &out.ReportingTimeZone,
 		settingUploadLimit: &out.UploadLimitBytes, settingNumberFormat: &out.NumberFormat, settingTheme: &out.Theme,
+		domain.LookbackSetting: &out.LookbackWindowDays,
 	} {
 		if raw, ok := stored[key]; ok {
 			if err := json.Unmarshal(raw, dst); err != nil {
@@ -95,7 +105,7 @@ func (s *server) getSettings(ctx context.Context, _ *struct{}) (*settingsOutput,
 	return &settingsOutput{Body: out}, nil
 }
 
-func (s *server) updateSettings(ctx context.Context, in *settingsInput) (*settingsOutput, error) {
+func (s *server) updateSettings(ctx context.Context, in *settingsInput) (*settingsUpdateOutput, error) {
 	v := in.Body
 	if err := domain.ValidateTimeZone(v.ReportingTimeZone); err != nil {
 		return nil, NewProblem(http.StatusUnprocessableEntity, err.Error(), "Choose a time zone from the list.")
@@ -104,14 +114,35 @@ func (s *server) updateSettings(ctx context.Context, in *settingsInput) (*settin
 		return nil, NewProblem(http.StatusUnprocessableEntity, strconv.Quote(v.NumberFormat)+" is not a locale.",
 			"Use \"system\" or a BCP 47 locale such as \"en-US\" or \"de-DE\".")
 	}
-	err := s.Store.PutSettings(ctx, map[string]any{
+	old, err := s.settings(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	err = s.Store.PutSettings(ctx, map[string]any{
 		analytics.SettleWindowSetting: v.SettleWindowDays, settingReportingTimeZone: v.ReportingTimeZone,
 		settingUploadLimit: v.UploadLimitBytes, settingNumberFormat: v.NumberFormat, settingTheme: v.Theme,
+		domain.LookbackSetting: v.LookbackWindowDays,
 	})
 	if err != nil {
 		return nil, problemOf(err)
 	}
-	return s.getSettings(ctx, nil)
+	stored, err := s.settings(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	out := &settingsUpdateOutput{Body: SettingsUpdate{Settings: stored}}
+	if stored.SettleWindowDays == old.SettleWindowDays && stored.LookbackWindowDays == old.LookbackWindowDays {
+		return out, nil
+	}
+	j, err := s.analyzeIfData(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	if j != nil {
+		job := jobOf(*j)
+		out.Body.Job = &job
+	}
+	return out, nil
 }
 
 // localTimeZone returns the IANA name of the time zone of the computer, or UTC if it is not known.
