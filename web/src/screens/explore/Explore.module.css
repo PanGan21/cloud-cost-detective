@@ -1,4 +1,6 @@
+/* min-width: 0 lets the page grid shrink these rows, so a long filter value never widens the page. */
 .top {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -8,7 +10,9 @@
 
 .sentence {
   position: relative;
+  min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   flex: 1 1 600px;
 }
@@ -70,7 +74,24 @@
   background-color: var(--hover-wash);
 }
 
+/* The previous answer stays, dimmed, while a changed question loads, so the page does not jump. */
+.stale {
+  opacity: 0.55;
+  transition: opacity 150ms ease-out;
+}
+
+.notes {
+  min-height: 2lh;
+}
+
+@media (max-width: 639px) {
+  .notes {
+    min-height: 5lh;
+  }
+}
+
 .toolbar {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -93,7 +114,21 @@
   align-self: center;
 }
 
+/* A long value, such as an ARN, ends with an ellipsis and shows in full on hover. */
+.chip {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.chipText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chipRemove {
+  flex: none;
   min-width: 24px;
   min-height: 24px;
   border: 0;
@@ -207,6 +242,24 @@
   gap: var(--space-2);
   padding: 0;
   list-style: none;
+}
+
+.crumbsNav {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crumbs li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.crumb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .crumbs li + li::before {

@@ -37,17 +37,26 @@ test('names the download after what it holds, and says the same verb when it is 
     },
   );
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} />, { path: '/explore' });
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords />, { path: '/explore' });
   await userEvent.click(await screen.findByRole('button', { name: 'Download records' }));
   expect(await screen.findByText('Downloaded cost-records.csv.')).toBeDefined();
 });
 
 test('focuses the name field when the save form opens, and the "Save view" button after the save', async () => {
-  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} />, { path: '/explore' });
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords />, { path: '/explore' });
   await userEvent.click(await screen.findByRole('button', { name: 'Save view' }));
   expect(document.activeElement).toBe(screen.getByLabelText('Name of the view'));
 
   await userEvent.keyboard('Mine{Enter}');
   expect(await screen.findByText('Saved the view Mine.')).toBeDefined();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save view' }));
+});
+
+test('keeps "Download records" in place but off when no records match', async () => {
+  const fetch = vi.mocked(globalThis.fetch);
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords={false} />, { path: '/explore' });
+  const button = await screen.findByRole('button', { name: 'Download records' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(button);
+  expect(fetch).not.toHaveBeenCalled();
 });

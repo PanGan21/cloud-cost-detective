@@ -248,7 +248,9 @@ function Chip({ text, onRemove }: { text: string; onRemove: (button: HTMLElement
   const t = useT();
   return (
     <span className={styles.chip}>
-      {text}
+      <span className={styles.chipText} title={text}>
+        {text}
+      </span>
       <button
         type="button"
         className={styles.chipRemove}

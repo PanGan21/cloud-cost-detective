@@ -12,7 +12,8 @@ import styles from './Explore.module.css';
 const NAME_LIMIT = 100;
 
 // "Save view" and "Download records" under the table. The download holds the cost records behind the table.
-export function ExploreActions({ query, period }: { query: ExploreQuery; period: Period }) {
+// The row always shows, so the page does not move. With no records, the download is off.
+export function ExploreActions({ query, period, hasRecords }: { query: ExploreQuery; period: Period; hasRecords: boolean }) {
   const t = useT();
   const announce = useAnnounce();
   const client = useQueryClient();
@@ -48,7 +49,7 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
   };
 
   const downloadRecords = async () => {
-    if (busy) return;
+    if (busy || !hasRecords) return;
     setBusy(true);
     setError(null);
     try {
@@ -105,7 +106,7 @@ export function ExploreActions({ query, period }: { query: ExploreQuery; period:
           {t('explore.saveView')}
         </button>
       )}
-      <button type="button" className="button" aria-disabled={busy} onClick={() => void downloadRecords()}>
+      <button type="button" className="button" aria-disabled={busy || !hasRecords} onClick={() => void downloadRecords()}>
         {t('explore.downloadRecords')}
       </button>
       {error === null ? null : <ProblemNote error={error} />}

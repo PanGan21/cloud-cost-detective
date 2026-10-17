@@ -45,6 +45,7 @@ import { comparable, dataDays, partialNote, type DataDays } from './partialNote.
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
 import { tableRows } from './tableRows.ts';
+import { cx } from '../../components/cx.ts';
 
 const TABLE_ROWS = 10;
 const CHART_SERIES = 6;
@@ -130,11 +131,11 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
       ? undefined
       : { ...base, period_a: compareRequest.period_a, period_b: compareRequest.period_b, dimension: query.by, limit: SPLIT_LIMIT };
 
-  const compare = useAnalytics('compare', api.compare, compareRequest);
-  const breakdown = useAnalytics('breakdown', api.breakdown, breakdownRequest);
-  const chart = useAnalytics('trend', api.trend, chartRequest);
-  const spark = useAnalytics('trend', api.trend, sparkRequest);
-  const splits = useAnalytics('contributors', api.contributors, splitRequest);
+  const compare = useAnalytics('compare', api.compare, compareRequest, true);
+  const breakdown = useAnalytics('breakdown', api.breakdown, breakdownRequest, true);
+  const chart = useAnalytics('trend', api.trend, chartRequest, true);
+  const spark = useAnalytics('trend', api.trend, sparkRequest, true);
+  const splits = useAnalytics('contributors', api.contributors, splitRequest, true);
 
   const setQuery = (next: ExploreQuery) => {
     go(href('/explore', exploreSearch(next)));
@@ -152,6 +153,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
     comparison === null ? undefined : partialNote(comparison, format.period(comparison), coverage, t),
     days === undefined || comparable(days.a, days.b) ? undefined : notComparableNote(days.a, days.b, t),
   ].filter((note) => note !== undefined);
+  const stale = table.isPlaceholderData || chart.isPlaceholderData;
 
   const groups = mainCurrencyFirst<{ currency: string; cost_kind: CostKind }>(
     (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [],
@@ -167,11 +169,8 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
         <SavedViews />
       </div>
       {slow ? <p className="small-note">{t('explore.slow')}</p> : null}
-      {notes.map((note) => (
-        <p key={note} className="small-note">
-          {note}
-        </p>
-      ))}
+      {/* One line of notes with a fixed room, also when it is empty, so a new period never moves the page. */}
+      <p className={cx('small-note', styles.notes)}>{notes.join(' ')}</p>
       <div className={styles.toolbar}>
         <Breadcrumbs query={query} />
         {compareRequest !== undefined ? (
@@ -183,7 +182,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
           />
         ) : null}
       </div>
-      {table.isPending && period !== undefined ? <p>{t('common.loading')}</p> : null}
+      {table.isPending && period !== undefined && table.fetchStatus !== 'idle' ? <p>{t('common.loading')}</p> : null}
       {table.isError ? <ProblemNote error={table.error} /> : null}
       {chart.isError ? <ProblemNote error={chart.error} /> : null}
       {table.data !== undefined && groups.length === 0 ? <p>{t('explore.empty')}</p> : null}
@@ -209,7 +208,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
                 ? group.currency
                 : t('explore.groupTitle', { currency: group.currency, kind: t(COST_KIND_LABELS[group.cost_kind]) });
             return (
-              <section key={groupKey(group)} className="section" aria-label={title}>
+              <section key={groupKey(group)} className={cx('section', stale && styles.stale)} aria-label={title} aria-busy={stale}>
                 {groups.length > 1 ? <h2 className="section-heading">{title}</h2> : null}
                 {chartGroup === undefined ? null : (
                   <ExploreChart query={query} group={chartGroup} queryRef={chart.data?.query_ref ?? null} />
@@ -227,7 +226,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
               </section>
             );
           })}
-      {period === undefined ? null : <ExploreActions query={query} period={period} />}
+      {period === undefined ? null : <ExploreActions query={query} period={period} hasRecords={groups.length > 0 && !stale} />}
     </div>
   );
 }

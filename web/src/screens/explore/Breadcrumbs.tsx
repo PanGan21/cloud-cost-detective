@@ -4,6 +4,7 @@ import { useT } from '../../i18n/t.ts';
 import { breadcrumbs, exploreSearch, type ExploreQuery, type QueryFilter } from '../../state/exploreQuery.ts';
 import { href } from '../../state/url.ts';
 import styles from './Explore.module.css';
+import { cx } from '../../components/cx.ts';
 
 function filterLabel(filter: QueryFilter, t: ReturnType<typeof useT>): string {
   return [
@@ -17,16 +18,22 @@ export function Breadcrumbs({ query }: { query: ExploreQuery }) {
   const t = useT();
   const steps = breadcrumbs(query);
   return (
-    <nav aria-label={t('explore.breadcrumbs')}>
+    <nav aria-label={t('explore.breadcrumbs')} className={styles.crumbsNav}>
       <ol className={styles.crumbs}>
         {steps.map((step, index) => {
           const label = step.filter === undefined ? t('explore.allCosts') : filterLabel(step.filter, t);
           const current = index === steps.length - 1;
           return (
             <li key={step.filter?.dimension ?? 'all'}>
-              {current ? <span>{label}</span> : <AppLink href={href('/explore', exploreSearch(step.query))} className="quiet-link">
+              {current ? (
+                <span className={styles.crumb} title={label}>
                   {label}
-                </AppLink>}
+                </span>
+              ) : (
+                <AppLink href={href('/explore', exploreSearch(step.query))} className={cx('quiet-link', styles.crumb)} title={label}>
+                  {label}
+                </AppLink>
+              )}
             </li>
           );
         })}
