@@ -30,6 +30,46 @@
   fill: var(--hover-wash);
 }
 
+.markBand {
+  fill: var(--marker-soft);
+}
+
+/* Room above the plot for the evidence number of the marked buckets. */
+.withMark {
+  padding-top: calc(var(--space-4) + 28px);
+}
+
+.markLabel {
+  position: absolute;
+  top: -28px;
+  display: flex;
+  pointer-events: none;
+}
+
+.markLabelEnd {
+  transform: translateX(-100%);
+}
+
+/* The usual value of one bucket: a long-dashed line, labeled at the right end so it never meets the label of the highest value. */
+.baseline {
+  stroke: var(--graphite);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.baselineLabel {
+  position: absolute;
+  right: 0;
+  transform: translateY(-100%);
+  padding: 0 var(--space-1) 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--graphite);
+  background: var(--sheet);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* One recessive reference line at the highest value, labeled with that value. */
 .grid {
   stroke: var(--rule);

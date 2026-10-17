@@ -141,6 +141,7 @@ export const messages = {
   'chart.showChart': 'Show as chart',
   'chart.period': 'Period',
   'chart.partialBucket': '{label} ({days} of {total} days)',
+  'chart.baseline': 'Usual cost {amount}',
 
   'answer.spent': 'You spent {amount} in {period}.',
   'answer.more': 'That is {change} more than {previous} ({percent}).',

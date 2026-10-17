@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import type { CostKind, Grain, TrendPoint } from '../api/types.ts';
+import type { CostKind, Grain, Money, Period, TrendPoint } from '../api/types.ts';
 import { dayCount, monthOf } from '../format/dates.ts';
 import { Amount } from '../components/Amount.tsx';
+import { EvidenceMark } from '../components/EvidenceMark.tsx';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { encodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
@@ -26,6 +27,19 @@ interface TrendChartProps {
   records: (series: ChartSeries, point: TrendPoint) => RecordsTarget | undefined;
   // The grain of the buckets. Without it, the chart infers the grain from the longest bucket.
   grain?: Grain;
+  // Evidence: the buckets of this period get the highlighter and the evidence number.
+  mark?: ChartMark | undefined;
+  // The usual value of one bucket. A dashed line labeled with its value shows it.
+  baseline?: Money | undefined;
+}
+
+interface ChartMark {
+  period: Period;
+  label: string;
+}
+
+function isMarked(point: TrendPoint, mark: ChartMark | undefined): boolean {
+  return mark !== undefined && point.start <= mark.period.to && point.end >= mark.period.from;
 }
 
 const SLOT = 10;
@@ -102,7 +116,7 @@ function bucketLines(bucket: number, series: readonly ChartSeries[], money: (poi
   });
 }
 
-export function TrendChart({ caption, summary, costKind, series, bucketLabel, records, grain: knownGrain }: TrendChartProps) {
+export function TrendChart({ caption, summary, costKind, series, bucketLabel, records, grain: knownGrain, mark, baseline }: TrendChartProps) {
   const t = useT();
   const headingId = useId();
   const format = useFormat();
@@ -115,7 +129,8 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const bucketRefs = useRef<(HTMLAnchorElement | null)[]>([]);
   const fills = seriesFills(series.map((item) => item.id));
   const stacks = buckets.map((_, index) => stack(series, index));
-  const domain = domainOf(stacks.flatMap((item) => [item.top, item.bottom]));
+  const baselineValue = baseline === undefined ? undefined : chartNumber(baseline.amount);
+  const domain = domainOf([...stacks.flatMap((item) => [item.top, item.bottom]), ...(baselineValue === undefined ? [] : [baselineValue])]);
   const width = Math.max(buckets.length, 1) * SLOT;
   const grain = knownGrain ?? grainOf(buckets);
   const hasPartial = buckets.some((point) => isPartial(point, grain));
@@ -123,7 +138,10 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
   const highest = highestPoint(series);
+  const marked = buckets.flatMap((point, index) => (isMarked(point, mark) ? [index] : []));
   const gridY = highest === undefined ? undefined : toY(chartNumber(highest.amount.amount), domain);
+  const baselineY = baselineValue === undefined ? undefined : toY(baselineValue, domain);
+  const band = markBand(marked);
   const title = (point: TrendPoint) => {
     const full = fullDays(point, grain);
     const label = bucketLabel(point);
@@ -160,9 +178,9 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
       </h2>
       <p className="sr-only">{summary}</p>
       {asTable ? (
-        <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} />
+        <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} mark={mark} />
       ) : (
-        <div className={styles.chart}>
+        <div className={cx(styles.chart, marked.length > 0 && styles.withMark)}>
           <div
             className={styles.plot}
             onMouseLeave={() => {
@@ -214,10 +232,20 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                   </g>
                 );
               })}
+              {band === undefined ? null : <rect x={band.x} width={band.width} y={0} height={HEIGHT} className={styles.markBand} />}
+              {baselineY === undefined ? null : (
+                <line x1="0" x2={width} y1={baselineY} y2={baselineY} className={styles.baseline} vectorEffect="non-scaling-stroke" />
+              )}
             </svg>
+            {mark === undefined || marked.length === 0 ? null : <MarkLabel label={mark.label} first={marked[0] ?? 0} count={buckets.length} />}
             {highest === undefined || gridY === undefined ? null : (
               <span className={styles.gridLabel} style={{ top: `${String(gridY)}%` }} aria-hidden="true">
                 {format.money(highest.amount)}
+              </span>
+            )}
+            {baseline === undefined || baselineY === undefined ? null : (
+              <span className={styles.baselineLabel} style={{ top: `${String(baselineY)}%` }} aria-hidden="true">
+                {t('chart.baseline', { amount: format.money(baseline) })}
               </span>
             )}
             <div className={styles.buckets}>
@@ -296,6 +324,25 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   );
 }
 
+// The highlighter lies over the marked buckets from top to bottom, so it shows on a tall bar as well as on a short one.
+function markBand(marked: readonly number[]): { x: number; width: number } | undefined {
+  const first = marked[0];
+  const last = marked[marked.length - 1];
+  if (first === undefined || last === undefined) return undefined;
+  return { x: first * SLOT, width: (last - first + 1) * SLOT };
+}
+
+// The evidence number sits above the first marked bucket. Near the right edge it ends there instead, so it stays inside the chart.
+function MarkLabel({ label, first, count }: { label: string; first: number; count: number }) {
+  const position = first / count;
+  const atEnd = position > 0.9;
+  return (
+    <span className={cx(styles.markLabel, atEnd && styles.markLabelEnd)} style={{ left: `${String((atEnd ? 1 : position) * 100)}%` }} aria-hidden="true">
+      <EvidenceMark label={label} />
+    </span>
+  );
+}
+
 interface TooltipProps {
   label: string;
   lines: { label: string; text: string }[];
@@ -317,7 +364,7 @@ function BucketTooltip({ label, lines, showLabels, position }: TooltipProps) {
   );
 }
 
-function TrendTable({ caption, costKind, series, bucketLabel, records }: Omit<TrendChartProps, 'summary'>) {
+function TrendTable({ caption, costKind, series, bucketLabel, records, mark }: Omit<TrendChartProps, 'summary'>) {
   const t = useT();
   const buckets = series[0]?.points ?? [];
   return (
@@ -337,7 +384,15 @@ function TrendTable({ caption, costKind, series, bucketLabel, records }: Omit<Tr
         <tbody>
           {buckets.map((bucket, index) => (
             <tr key={bucket.start}>
-              <th scope="row">{bucketLabel(bucket)}</th>
+              <th scope="row">
+                {bucketLabel(bucket)}
+                {mark !== undefined && isMarked(bucket, mark) ? (
+                  <>
+                    {' '}
+                    <EvidenceMark label={mark.label} />
+                  </>
+                ) : null}
+              </th>
               {series.map((item) => {
                 const point = item.points[index];
                 return (

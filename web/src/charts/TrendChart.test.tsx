@@ -140,3 +140,21 @@ test('a full month is not partial, a short month is', async () => {
   expect(screen.getByRole('link', { name: '2026-07-01: 70.00 USD' })).toBeDefined();
   expect(screen.getByRole('list', { name: 'Legend' }).textContent).toContain('Part of a month');
 });
+
+test('a baseline shows as a dashed line labeled with its value, and the mark covers the full height', async () => {
+  const { container } = renderWithApp(
+    <TrendChart
+      caption="Daily cost"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Cost', points: DAYS }]}
+      bucketLabel={(item) => item.start}
+      records={() => undefined}
+      mark={{ period: { from: '2026-10-09', to: '2026-10-09' }, label: 'E1' }}
+      baseline={{ amount: '90.5', currency: 'USD' }}
+    />,
+  );
+  expect(await screen.findByText('Usual cost 90.50 USD')).toBeDefined();
+  // The band spans the whole slot of the marked day, not only the space beside its bar.
+  expect(container.querySelector('svg rect[x="10"][width="10"][y="0"][height="100"]')).not.toBeNull();
+});
