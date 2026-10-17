@@ -2,17 +2,19 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
 // FieldMapping gives the value of one billing field: one source column, two
-// or more joined columns, or a constant.
+// or more joined columns, a constant, or for tags a column name prefix.
 type FieldMapping struct {
-	Field      BillingField `json:"field"`
-	Columns    []string     `json:"columns,omitempty" doc:"The source columns. Two or more columns are joined with the separator."`
-	Separator  string       `json:"separator,omitempty" doc:"The text between joined columns."`
-	Constant   string       `json:"constant,omitempty" doc:"One value for all rows, for example the currency when the file has no currency column."`
-	DateFormat string       `json:"date_format,omitempty" doc:"The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601."`
+	Field        BillingField `json:"field"`
+	Columns      []string     `json:"columns,omitempty" doc:"The source columns. Two or more columns are joined with the separator."`
+	Separator    string       `json:"separator,omitempty" doc:"The text between joined columns."`
+	Constant     string       `json:"constant,omitempty" doc:"One value for all rows, for example the currency when the file has no currency column."`
+	DateFormat   string       `json:"date_format,omitempty" doc:"The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601."`
+	ColumnPrefix string       `json:"column_prefix,omitempty" doc:"Only for Tags: each column whose name starts with this prefix holds one tag, for example \"label_team\" with the prefix \"label_\". Without it, columns with the prefix \"tag:\" are tags."`
 }
 
 // Mapping maps the columns of a source file to the generic billing format (section 5.1.3).
@@ -48,6 +50,18 @@ func (m Mapping) Validate() error {
 func (f FieldMapping) validate() error {
 	if !f.Field.Valid() {
 		return fmt.Errorf("%q is not a field of the generic billing format", f.Field)
+	}
+	if f.ColumnPrefix != "" {
+		if strings.TrimSpace(f.ColumnPrefix) == "" {
+			return fmt.Errorf("field %s has a blank column prefix: type the start of the tag column names, for example label_", f.Field)
+		}
+		if f.Field != FieldTags {
+			return fmt.Errorf("field %s cannot read a column prefix: only Tags can", f.Field)
+		}
+		if len(f.Columns) > 0 || f.Constant != "" {
+			return fmt.Errorf("field %s needs either source columns or a column prefix, not both", f.Field)
+		}
+		return nil
 	}
 	if (len(f.Columns) == 0) == (f.Constant == "") {
 		return fmt.Errorf("field %s needs either source columns or a constant, not both and not neither", f.Field)

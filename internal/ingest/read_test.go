@@ -171,11 +171,15 @@ func TestProposalFromHeaderNames(t *testing.T) {
 	m := proposeFromHeader([]string{"Usage Date", "Cost", "Currency", "Product Name", "Account ID", "Resource ID", "tag:env", "Region"})
 	got := map[string]string{}
 	for _, f := range m.Fields {
+		if f.ColumnPrefix != "" {
+			got[string(f.Field)] = f.ColumnPrefix + "*"
+			continue
+		}
 		got[string(f.Field)] = f.Columns[0]
 	}
 	want := map[string]string{
 		"ChargePeriodStart": "Usage Date", "BilledCost": "Cost", "BillingCurrency": "Currency", "ServiceName": "Product Name",
-		"BillingAccountId": "Account ID", "ResourceId": "Resource ID", "RegionId": "Region",
+		"BillingAccountId": "Account ID", "ResourceId": "Resource ID", "RegionId": "Region", "Tags": "tag:*",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)

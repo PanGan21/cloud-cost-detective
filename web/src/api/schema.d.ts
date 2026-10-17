@@ -1201,6 +1201,8 @@ export interface components {
             value_is_total?: boolean;
         };
         FieldMapping: {
+            /** @description Only for Tags: each column whose name starts with this prefix holds one tag, for example "label_team" with the prefix "label_". Without it, columns with the prefix "tag:" are tags. */
+            column_prefix?: string;
             /** @description The source columns. Two or more columns are joined with the separator. */
             columns?: string[];
             /** @description One value for all rows, for example the currency when the file has no currency column. */

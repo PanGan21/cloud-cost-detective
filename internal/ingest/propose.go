@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"slices"
 	"strings"
 	"unicode"
 
@@ -56,8 +57,10 @@ func normalizeHeader(name string) string {
 // is used once. The time zone is UTC, the default of the generic profile.
 func proposeFromHeader(columns []string) domain.Mapping {
 	byName := map[string]string{}
+	tagColumns := false
 	for _, c := range columns {
 		if strings.HasPrefix(strings.ToLower(c), tagColumnPrefix) {
+			tagColumns = true
 			continue
 		}
 		n := normalizeHeader(c)
@@ -76,6 +79,9 @@ func proposeFromHeader(columns []string) domain.Mapping {
 				break
 			}
 		}
+	}
+	if tagColumns && !slices.ContainsFunc(m.Fields, func(f domain.FieldMapping) bool { return f.Field == domain.FieldTags }) {
+		m.Fields = append(m.Fields, domain.FieldMapping{Field: domain.FieldTags, ColumnPrefix: tagColumnPrefix})
 	}
 	return m
 }

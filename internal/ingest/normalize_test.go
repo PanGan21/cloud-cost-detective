@@ -253,6 +253,32 @@ func TestEmptyTagsAreNoProblem(t *testing.T) {
 	}
 }
 
+func TestTagColumnPrefixReplacesTheTagColumn(t *testing.T) {
+	m := testMapping("UTC")
+	for i, f := range m.Fields {
+		if f.Field == domain.FieldTags {
+			m.Fields[i] = domain.FieldMapping{Field: domain.FieldTags, ColumnPrefix: " label_ "}
+		}
+	}
+	columns := append(slices.Clone(testColumns), "label_Team", "label_env")
+	n, err := newNormalizer(m, columns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]string{"start": "2026-09-01", "cost": "1", "currency": "USD", "service": "S", "tags": "a=1", "tag:Team": "web", "label_Team": "api"}
+	row := make([]string, len(columns))
+	for i, c := range columns {
+		row[i] = values[c]
+	}
+	rec, issues := n.row(row)
+	if rec == nil {
+		t.Fatalf("rejected: %v", issues)
+	}
+	if len(rec.Tags) != 1 || rec.Tags["team"] != "api" {
+		t.Fatalf("got tags %v, want only team=api: an empty value, the tags column, and other prefixes are no tags", rec.Tags)
+	}
+}
+
 func TestProblemMessagesUseTheWordsOfTheUI(t *testing.T) {
 	fields := domain.BillingField("").Values()
 	for _, f := range fields {

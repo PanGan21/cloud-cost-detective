@@ -83,9 +83,10 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 			return nil, invalidMapping(fmt.Errorf("field %s has no value: choose the column that holds it, or set one value for the import", f))
 		}
 	}
+	prefix := tagPrefixOf(m)
 	for i, c := range columns {
-		if len(c) > len(tagColumnPrefix) && strings.EqualFold(c[:len(tagColumnPrefix)], tagColumnPrefix) {
-			n.tagColumns = append(n.tagColumns, tagColumn{index: i, key: c[len(tagColumnPrefix):]})
+		if len(c) > len(prefix) && strings.EqualFold(c[:len(prefix)], prefix) {
+			n.tagColumns = append(n.tagColumns, tagColumn{index: i, key: c[len(prefix):]})
 		}
 	}
 	return n, nil

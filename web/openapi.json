@@ -1084,6 +1084,10 @@
       "FieldMapping": {
         "additionalProperties": false,
         "properties": {
+          "column_prefix": {
+            "description": "Only for Tags: each column whose name starts with this prefix holds one tag, for example \"label_team\" with the prefix \"label_\". Without it, columns with the prefix \"tag:\" are tags.",
+            "type": "string"
+          },
           "columns": {
             "description": "The source columns. Two or more columns are joined with the separator.",
             "items": {

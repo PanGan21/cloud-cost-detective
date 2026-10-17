@@ -4,13 +4,27 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
 // emptyTagValue is the stored form of a tag with an empty value (section 5.1.5).
 const emptyTagValue = "(empty)"
 
-// tagColumnPrefix starts each source column that holds one tag, for example "tag:env".
+// tagColumnPrefix starts each source column that holds one tag, for example
+// "tag:env", unless the mapping sets another prefix for Tags.
 const tagColumnPrefix = "tag:"
+
+// tagPrefixOf returns the prefix of the columns that hold one tag each.
+// Spaces around the prefix of the mapping do not count.
+func tagPrefixOf(m domain.Mapping) string {
+	for _, f := range m.Fields {
+		if p := strings.TrimSpace(f.ColumnPrefix); f.Field == domain.FieldTags && p != "" {
+			return p
+		}
+	}
+	return tagColumnPrefix
+}
 
 // rawTag is one tag as the source has it.
 type rawTag struct {

@@ -18,6 +18,11 @@ func TestMappingValidate(t *testing.T) {
 	if err := validMapping().Validate(); err != nil {
 		t.Fatal(err)
 	}
+	withPrefix := validMapping()
+	withPrefix.Fields = append(withPrefix.Fields, FieldMapping{Field: FieldTags, ColumnPrefix: "label_"})
+	if err := withPrefix.Validate(); err != nil {
+		t.Fatalf("tags with a column prefix: %v", err)
+	}
 	cases := map[string]func(*Mapping){
 		"no time zone":      func(m *Mapping) { m.SourceTimeZone = "" },
 		"local time zone":   func(m *Mapping) { m.SourceTimeZone = "Local" },
@@ -30,6 +35,11 @@ func TestMappingValidate(t *testing.T) {
 		"column and constant": func(m *Mapping) { m.Fields[1].Constant = "1" },
 		"no source":           func(m *Mapping) { m.Fields[1].Columns = nil },
 		"empty column name":   func(m *Mapping) { m.Fields[1].Columns = []string{""} },
+		"blank prefix":        func(m *Mapping) { m.Fields = append(m.Fields, FieldMapping{Field: FieldTags, ColumnPrefix: "  "}) },
+		"prefix not on tags":  func(m *Mapping) { m.Fields[1] = FieldMapping{Field: FieldBilledCost, ColumnPrefix: "c_"} },
+		"prefix and column": func(m *Mapping) {
+			m.Fields = append(m.Fields, FieldMapping{Field: FieldTags, Columns: []string{"tags"}, ColumnPrefix: "label_"})
+		},
 	}
 	for name, change := range cases {
 		m := validMapping()

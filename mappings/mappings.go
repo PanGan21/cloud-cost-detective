@@ -26,11 +26,12 @@ type Profile struct {
 }
 
 type fileField struct {
-	Field      domain.BillingField `yaml:"field"`
-	Columns    []string            `yaml:"columns,omitempty,flow"`
-	Separator  string              `yaml:"separator,omitempty"`
-	Constant   string              `yaml:"constant,omitempty"`
-	DateFormat string              `yaml:"date_format,omitempty"`
+	Field        domain.BillingField `yaml:"field"`
+	Columns      []string            `yaml:"columns,omitempty,flow"`
+	Separator    string              `yaml:"separator,omitempty"`
+	Constant     string              `yaml:"constant,omitempty"`
+	DateFormat   string              `yaml:"date_format,omitempty"`
+	ColumnPrefix string              `yaml:"column_prefix,omitempty"`
 }
 
 type file struct {

@@ -59,3 +59,25 @@ func TestParseRejectsBadProfiles(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTagColumnPrefixSurvivesYAML(t *testing.T) {
+	text := "name: x\nsource_time_zone: UTC\nfields:\n" +
+		"  - field: ChargePeriodStart\n    columns: [d]\n  - field: BilledCost\n    columns: [c]\n" +
+		"  - field: BillingCurrency\n    constant: USD\n  - field: ServiceName\n    columns: [s]\n" +
+		"  - field: Tags\n    column_prefix: label_\n"
+	p, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Format(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := back.Mapping.Fields[4].ColumnPrefix; got != "label_" {
+		t.Fatalf("got prefix %q\n%s", got, out)
+	}
+}
