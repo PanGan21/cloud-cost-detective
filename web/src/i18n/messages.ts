@@ -546,7 +546,7 @@ export const messages = {
   'need.name':
     '{need, select, cost_daily {daily cost data} consumed_quantity {a usage quantity column} hourly_cost {hourly cost data} schedule {a schedule of working hours} other {{need}}}',
   // A limit in money uses the currency of the finding, or the bill currency where no finding gives one.
-  'param.unit': '{unit, select, percent {%} currency_units {{currency}} days {days} weeks {weeks} other {}}',
+  'param.unit': '{unit, select, percent {%} times {times the normal ups and downs} currency_units {{currency}} days {days} weeks {weeks} other {}}',
   'param.billCurrency': 'in the bill currency',
   'param.default': 'Default: {value}',
   'suppression.deleted':

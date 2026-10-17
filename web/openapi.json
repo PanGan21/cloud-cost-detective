@@ -2279,6 +2279,7 @@
         "enum": [
           "number",
           "percent",
+          "times",
           "currency_units",
           "days",
           "weeks"

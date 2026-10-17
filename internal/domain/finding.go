@@ -62,6 +62,8 @@ const (
 	ParamNumber ParamUnit = "number"
 	// ParamPercent is a percentage: 20 means 20 %.
 	ParamPercent ParamUnit = "percent"
+	// ParamTimes is a multiple of the normal ups and downs of a series, for example 3.5.
+	ParamTimes ParamUnit = "times"
 	// ParamCurrencyUnits is an amount in the currency of the data, for example 5.
 	ParamCurrencyUnits ParamUnit = "currency_units"
 	ParamDays          ParamUnit = "days"
@@ -69,7 +71,7 @@ const (
 )
 
 func (ParamUnit) Values() []ParamUnit {
-	return []ParamUnit{ParamNumber, ParamPercent, ParamCurrencyUnits, ParamDays, ParamWeeks}
+	return []ParamUnit{ParamNumber, ParamPercent, ParamTimes, ParamCurrencyUnits, ParamDays, ParamWeeks}
 }
 func (u ParamUnit) Valid() bool { return slices.Contains(u.Values(), u) }
 

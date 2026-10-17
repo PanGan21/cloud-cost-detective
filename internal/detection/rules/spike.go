@@ -25,8 +25,9 @@ func (spike) DefaultParams() []detection.Param { return spikeParams() }
 
 func spikeParams() []detection.Param {
 	return []detection.Param{
-		param("min_z", "Minimum rise", "How far above its usual level a day must be, in times its usual day-to-day variation.",
-			domain.ParamNumber, "3.5", "1", "20"),
+		param("min_z", "Minimum rise", "How far above its usual level a day must be, compared with the normal ups and downs "+
+			"of the days before.",
+			domain.ParamTimes, "3.5", "1", "20"),
 		param("min_increase_percent", "Minimum increase", "Smaller changes are normal noise.",
 			domain.ParamPercent, "20", "1", "1000"),
 		minShareParam("1"), minAmountParam("5"), minHistoryParam,
@@ -322,25 +323,25 @@ func baselinePeriod(d days, c dayCheck) *domain.Period {
 
 func spikeMethod(c dayCheck, what string) string {
 	if c.sameWeekday {
-		return fmt.Sprintf("The %s compared with its usual level and usual day-to-day variation on the same weekday of the %d weeks before",
+		return fmt.Sprintf("The %s compared with its usual level and its normal ups and downs on the same weekday of the %d weeks before",
 			what, weekdayWeeks)
 	}
-	return fmt.Sprintf("The %s compared with its usual level and usual day-to-day variation in the %d days before", what, baselineDays)
+	return fmt.Sprintf("The %s compared with its usual level and its normal ups and downs in the %d days before", what, baselineDays)
 }
 
 func scoreText(s stats.Score, what string) string {
 	if s.Unbounded {
 		return fmt.Sprintf("The %s was the same on each day of the baseline, so the increase stands out clearly.", what)
 	}
-	return fmt.Sprintf("The %s rose about %s times its usual day-to-day variation above its usual level.", what, timesText(s.Value))
+	return fmt.Sprintf("The %s rose above its usual level by about %s times its normal ups and downs.", what, timesText(s.Value))
 }
 
 // scoreLabel is the label of the evidence of the highest score of an event.
-const scoreLabel = "Largest rise, in times the usual day-to-day variation"
+const scoreLabel = "Largest rise, compared with the normal ups and downs"
 
 func scoreValue(s stats.Score) domain.ObservedValue {
 	if s.Unbounded {
-		return textValue("No day-to-day variation before")
+		return textValue("No ups and downs before")
 	}
 	return numberValue(s.Value.Round(1), "times")
 }

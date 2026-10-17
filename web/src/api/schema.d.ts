@@ -1621,7 +1621,7 @@ export interface components {
             unit?: string;
         };
         /** @enum {string} */
-        ParamUnit: "number" | "percent" | "currency_units" | "days" | "weeks";
+        ParamUnit: "number" | "percent" | "times" | "currency_units" | "days" | "weeks";
         Period: {
             from: components["schemas"]["Date"];
             to: components["schemas"]["Date"];

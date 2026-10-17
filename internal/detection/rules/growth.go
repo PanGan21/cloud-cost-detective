@@ -162,8 +162,8 @@ func (sustainedGrowth) draft(g group, fit trendFit) (draft, error) {
 		group: g, label: domain.ImpactAddedEachMonth, impact: g.money(fit.impact), riskPeriod: lastWeek,
 		baseRisk:   domain.RiskMedium,
 		riskReason: "A retention or lifecycle rule deletes old data. Make sure that nothing reads it.",
-		title: fmt.Sprintf("Cost of %s in %s grew %s each week for %s", g.subject(), g.account(),
-			percentText(fit.growth), plural(n, "week")),
+		title: fmt.Sprintf("Cost of %s in %s grew about %s each week for %s", g.subject(), g.account(),
+			moneyText(g.money(fit.slope)), plural(n, "week")),
 		why: fmt.Sprintf("Storage, logs, and data transfer often keep growing until someone sets a retention or lifecycle rule. "+
 			"At this rate the cost grows by about %s each week.", moneyText(g.money(fit.slope))),
 		strength: fmt.Sprintf("The cost grew in %d of the last %s.", fit.growing, plural(fit.counted, "week")),
@@ -184,7 +184,7 @@ func (sustainedGrowth) draft(g group, fit trendFit) (draft, error) {
 		{ID: "E1", Label: "Weekly cost, first and last week", Value: moneyValue(g.money(lastCost)),
 			Previous: ptr(moneyValue(g.money(firstCost))), QueryRef: rf.compare(g.query, firstWeek, lastWeek), ValueIsTotal: true},
 		{ID: "E2", Label: "Growth each week", Value: slope, QueryRef: rf.records(g.query, window)},
-		{ID: "E3", Label: fmt.Sprintf("Weeks with growth, last %s", plural(fit.counted, "week")),
+		{ID: "E3", Label: fmt.Sprintf("Weeks with growth, each against the week before, in the last %s", plural(fit.counted+1, "week")),
 			Value: numberValue(domain.DecimalOf(int64(fit.growing)), "weeks"), QueryRef: rf.records(g.query, recent)},
 	}
 	if n < 2*recentWeeks {
