@@ -1,0 +1,652 @@
+package rules
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/detection"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+func weekend(day int) bool {
+	w := start.AddDays(day).Time().Weekday()
+	return w == time.Saturday || w == time.Sunday
+}
+
+// transfer is a service with a weekly pattern: weekends cost 40 % less.
+func transfer(d *data, days int, spikeDay int) {
+	d.daily(0, days-1, charge{service: "Data Transfer"}, func(day int) int64 {
+		v := wobble(10000, day, 5)
+		if weekend(day) {
+			v = v * 6 / 10
+		}
+		if day == spikeDay {
+			v = 40000
+		}
+		return v
+	})
+	d.daily(0, days-1, charge{service: "Compute", resource: "vm-1"}, func(int) int64 { return 50000 })
+}
+
+func TestSpike(t *testing.T) {
+	d := &data{}
+	transfer(d, 70, 60)
+	e := d.workspace(t)
+	found := evaluated(t, evaluate(t, e, spike{}, domain.Date{}))
+	if len(found) != 1 {
+		t.Fatalf("got %d findings, want 1: %+v", len(found), found)
+	}
+	f := found[0]
+	if filterValue(f.Scope, domain.DimensionService) != "Data Transfer" || f.EventStart.Compare(start.AddDays(60)) != 0 ||
+		f.EventEnd.Compare(start.AddDays(60)) != 0 || f.ImpactLabel != domain.ImpactOneTime || f.Impact.Amount.CmpTo(domain.DecimalOf(250)) < 0 {
+		t.Fatalf("got %+v", f)
+	}
+	if f.Confidence != domain.ConfidenceHigh || len(f.Evidence) != 3 || f.Observation.Chart == nil || len(f.NextSteps.Investigate) == 0 {
+		t.Fatalf("got confidence %s, evidence %+v", f.Confidence, f.Evidence)
+	}
+	base := *f.Observation.BaselinePeriod
+	if chart := refPeriod(t, f.Observation.Chart); chart.From != base.From {
+		t.Errorf("the chart must start at the baseline %v: got %v", base, chart)
+	}
+	if !f.Evidence[0].ValueIsTotal || refPeriod(t, f.Evidence[0].QueryRef) != (domain.Period{From: *f.EventStart, To: *f.EventEnd}) {
+		t.Errorf("E1 must select the records of the event: got %+v", f.Evidence[0])
+	}
+	if e := f.Evidence[1]; e.ValueIsTotal || refPeriod(t, e.QueryRef) != base {
+		t.Errorf("the score must select the records of the baseline: got %+v", e)
+	}
+	checkTotals(t, e, f)
+}
+
+// checkTotals runs the query of each evidence item whose records add up to
+// its value, and checks that the totals equal the value and the previous value.
+func checkTotals(t *testing.T, e *analytics.Engine, f detection.Finding) {
+	t.Helper()
+	checked := 0
+	for _, ev := range f.Evidence {
+		if !ev.ValueIsTotal {
+			continue
+		}
+		checked++
+		got, previous := queryTotals(t, e, ev.QueryRef)
+		if got.CmpTo(ev.Value.Money.Amount) != 0 {
+			t.Errorf("%s %s: the records add up to %s, the value is %s", ev.ID, ev.Label, got, ev.Value.Money.Amount)
+		}
+		if previous != nil && (ev.Previous == nil || previous.CmpTo(ev.Previous.Money.Amount) != 0) {
+			t.Errorf("%s %s: the earlier records add up to %s, the previous value is %+v", ev.ID, ev.Label, previous, ev.Previous)
+		}
+	}
+	if checked == 0 {
+		t.Errorf("%s has no evidence whose records add up to its value", f.Title)
+	}
+}
+
+// queryTotals returns the net total of a records or summary query, or the
+// totals of the later and the earlier period of a compare query.
+func queryTotals(t *testing.T, e *analytics.Engine, ref *domain.QueryRef) (domain.Decimal, *domain.Decimal) {
+	t.Helper()
+	ctx := t.Context()
+	switch ref.Function {
+	case domain.QueryRecords, domain.QuerySummary:
+		var req analytics.SummaryRequest
+		if err := json.Unmarshal(ref.Params, &req); err != nil {
+			t.Fatal(err)
+		}
+		req.Measure = domain.MeasureEffective
+		res, err := e.Summary(ctx, req)
+		if err != nil || len(res.Groups) != 1 {
+			t.Fatalf("summary of %s: %v, groups %+v", ref.Params, err, res.Groups)
+		}
+		return res.Groups[0].Net.Amount, nil
+	case domain.QueryCompare:
+		var req analytics.CompareRequest
+		if err := json.Unmarshal(ref.Params, &req); err != nil {
+			t.Fatal(err)
+		}
+		res, err := e.Compare(ctx, req)
+		if err != nil || len(res.Groups) != 1 {
+			t.Fatalf("compare of %s: %v, groups %+v", ref.Params, err, res.Groups)
+		}
+		return res.Groups[0].Total.B.Amount, &res.Groups[0].Total.A.Amount
+	}
+	t.Fatalf("query %s has no total", ref.Function)
+	return domain.Decimal{}, nil
+}
+
+// refPeriod returns the period of a query reference.
+func refPeriod(t *testing.T, ref *domain.QueryRef) domain.Period {
+	t.Helper()
+	var params struct{ Period domain.Period }
+	if err := json.Unmarshal(ref.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	return params.Period
+}
+
+// A spike spread over 10 services is too small in each service, but not in the account total.
+func TestSpikeOfTheAccountTotal(t *testing.T) {
+	d := &data{}
+	for i := range 10 {
+		d.daily(0, 69, charge{service: fmt.Sprintf("Service %d", i)}, func(day int) int64 {
+			if day == 60 {
+				return 1400
+			}
+			return wobble(1000, day, 5)
+		})
+	}
+	found := evaluated(t, evaluate(t, d.workspace(t), spike{}, domain.Date{}))
+	if len(found) != 1 {
+		t.Fatalf("got %d findings, want 1: %+v", len(found), found)
+	}
+	f := found[0]
+	if filterValue(f.Scope, domain.DimensionService) != "" || filterValue(f.Scope, domain.DimensionBillingAccount) != "acct-1" ||
+		f.EventStart.Compare(start.AddDays(60)) != 0 || f.Title != "Cost in acct-1 spiked on Mar 6" {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+func TestSpikeIgnoresNormalFluctuation(t *testing.T) {
+	d := &data{}
+	transfer(d, 100, -1)
+	if found := evaluated(t, evaluate(t, d.workspace(t), spike{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestSpikeNeedsHistory(t *testing.T) {
+	d := &data{}
+	transfer(d, 12, -1)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), spike{}, domain.Date{}), 14)
+}
+
+func TestSpikeIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	transfer(d, 70, 60)
+	e := d.workspace(t)
+	ref := start.AddDays(67)
+	a := evaluated(t, evaluate(t, e, spike{}, ref))
+	b := evaluated(t, evaluate(t, e, spike{}, ref.AddDays(-4)))
+	sameFindings(t, a, b)
+	if a[0].Impact != b[0].Impact {
+		t.Fatalf("the impact of a past event changed: %s and %s", a[0].Impact, b[0].Impact)
+	}
+}
+
+// A lookback window that starts inside an event must not move the start of the event.
+func TestSpikeStartDoesNotDependOnTheLookback(t *testing.T) {
+	d := &data{}
+	d.daily(0, 69, charge{service: "Data Transfer"}, func(day int) int64 {
+		if day >= 60 && day <= 64 {
+			return 40000
+		}
+		return wobble(10000, day, 5)
+	})
+	e := d.workspace(t)
+	ref := start.AddDays(69)
+	for _, from := range []int{38, 61, 63} {
+		found := evaluated(t, evaluateLookback(t, e, spike{}, ref, 69-from+1))
+		if len(found) != 1 || found[0].EventStart.Compare(start.AddDays(60)) != 0 || found[0].EventEnd.Compare(start.AddDays(64)) != 0 {
+			t.Fatalf("lookback from day %d: got %+v", from, found)
+		}
+	}
+	if found := evaluated(t, evaluateLookback(t, e, spike{}, ref, 69-65+1)); len(found) != 0 {
+		t.Fatalf("an event that ends before the lookback window: got %+v", found)
+	}
+}
+
+func TestSpikeLeavesOutRecurringCharges(t *testing.T) {
+	d := &data{}
+	transfer(d, 70, -1)
+	for _, day := range []int{26, 55} {
+		d.add(charge{day: day, service: "Data Transfer", cents: 200000, frequency: "recurring"})
+	}
+	if found := evaluated(t, evaluate(t, d.workspace(t), spike{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// usage is one SKU with 1000 hours each day at 0.10 for each hour. Another
+// SKU of the service changes its cost by up to 50 % each day, so that the
+// extra usage is not a cost spike of the service.
+func usage(d *data, days, spikeDay int) {
+	usageOnly(d, days, spikeDay)
+	d.daily(0, days-1, charge{service: "Compute", sku: "vm-spot"}, func(day int) int64 { return wobble(50000, day, 50) })
+}
+
+// usageOnly is the SKU of usage, alone in its service.
+func usageOnly(d *data, days, spikeDay int) {
+	for day := range days {
+		q := wobble(1000, day, 5)
+		if day == spikeDay {
+			q = 4000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: q, cents: q * 10})
+	}
+}
+
+func TestUsageChange(t *testing.T) {
+	d := &data{}
+	usage(d, 70, 50)
+	found := evaluated(t, evaluate(t, d.workspace(t), usageChange{}, domain.Date{}))
+	if len(found) != 1 || filterValue(found[0].Scope, domain.DimensionSKU) != "vm-4" ||
+		found[0].EventStart.Compare(start.AddDays(50)) != 0 || found[0].Observation.Observed.Unit != "hours" {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// The extra usage is also a cost spike of the service. When the spike rule
+// finds it in the same run, the spike finding already shows it.
+func TestUsageChangeLeavesOutACostSpikeOfTheService(t *testing.T) {
+	d := &data{}
+	usageOnly(d, 70, 50)
+	e := d.workspace(t)
+	// The usage on day 50 is not a cost spike of the service, but day 60 is.
+	d = &data{}
+	usage(d, 70, 50)
+	d.add(charge{day: 60, service: "Compute", sku: "vm-extra", cents: 500000})
+	otherDay := d.workspace(t)
+	spikeID, usageID := spike{}.ID(), usageChange{}.ID()
+	stricter := detection.Params{"min_z": domain.MustDecimal("20"), "min_increase_percent": domain.MustDecimal("1000")}
+	for name, c := range map[string]struct {
+		e           *analytics.Engine
+		spike       detection.Setting
+		spikes, use int
+	}{
+		"spike rule on":        {e, detection.Setting{Enabled: true}, 1, 0},
+		"spike rule off":       {e, detection.Setting{}, 0, 1},
+		"stricter spike rule":  {e, detection.Setting{Enabled: true, Params: stricter}, 0, 1},
+		"spike on another day": {otherDay, detection.Setting{Enabled: true}, 1, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			found := runSpikeAndUsage(t, c.e, map[string]detection.Setting{spikeID: c.spike})
+			if len(found[spikeID]) != c.spikes || len(found[usageID]) != c.use {
+				t.Fatalf("got %d spikes and %d usage changes, want %d and %d", len(found[spikeID]), len(found[usageID]), c.spikes, c.use)
+			}
+			if c.use == 1 && found[usageID][0].EventStart.Compare(start.AddDays(50)) != 0 {
+				t.Fatalf("got %+v", found[usageID][0])
+			}
+		})
+	}
+}
+
+// A spike of another service on the same day does not show the extra usage.
+func TestUsageChangeKeepsASpikeOfAnotherService(t *testing.T) {
+	d := &data{}
+	usage(d, 70, 50)
+	d.daily(0, 69, charge{service: "Storage", sku: "disk"}, func(day int) int64 {
+		if day == 50 {
+			return 100000
+		}
+		return wobble(10000, day, 5)
+	})
+	found := runSpikeAndUsage(t, d.workspace(t), map[string]detection.Setting{})
+	if spikes := found[spike{}.ID()]; len(spikes) != 1 || filterValue(spikes[0].Scope, domain.DimensionService) != "Storage" {
+		t.Fatalf("got spikes %+v", spikes)
+	}
+	if len(found[usageChange{}.ID()]) != 1 {
+		t.Fatalf("got %+v", found[usageChange{}.ID()])
+	}
+}
+
+// secondUnit adds the charges of the SKU vm-4 again in the unit GB, so that the SKU has two units.
+func secondUnit(d *data) {
+	for _, c := range d.charges {
+		if c.sku == "vm-4" {
+			c.unit = "GB"
+			d.add(c)
+		}
+	}
+}
+
+// A SKU with two units would give two findings with the same key, so the rule leaves it out.
+func TestUsageChangeLeavesOutASKUWithTwoUnits(t *testing.T) {
+	d := &data{}
+	usage(d, 70, 50)
+	secondUnit(d)
+	res := evaluate(t, d.workspace(t), usageChange{}, domain.Date{})
+	if found := evaluated(t, res); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+	if want := []string{"Left out 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
+		t.Fatalf("got notes %q, want %q", res.Notes, want)
+	}
+}
+
+func TestUsageChangeIgnoresNormalFluctuation(t *testing.T) {
+	d := &data{}
+	usage(d, 70, -1)
+	if found := evaluated(t, evaluate(t, d.workspace(t), usageChange{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestUsageChangeNeedsHistory(t *testing.T) {
+	d := &data{}
+	usage(d, 12, -1)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), usageChange{}, domain.Date{}), 14)
+}
+
+func TestUsageChangeIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	usage(d, 70, 50)
+	e := d.workspace(t)
+	ref := start.AddDays(67)
+	sameFindings(t, evaluated(t, evaluate(t, e, usageChange{}, ref)), evaluated(t, evaluate(t, e, usageChange{}, ref.AddDays(-5))))
+}
+
+// newService adds a service that starts on day first, or no new service when first is negative.
+func newService(d *data, days, first int) {
+	d.daily(0, days-1, charge{service: "Compute", resource: "vm-1"}, func(day int) int64 { return wobble(50000, day, 5) })
+	if first >= 0 {
+		d.daily(first, days-1, charge{service: "Vector DB", resource: "vdb-1", tags: "env=prod"}, func(int) int64 { return 4000 })
+	}
+}
+
+func TestNewCost(t *testing.T) {
+	d := &data{}
+	newService(d, 70, 55)
+	e := d.workspace(t)
+	found := evaluated(t, evaluate(t, e, newCost{}, domain.Date{}))
+	if len(found) != 1 {
+		t.Fatalf("got %d findings, want 1 for the service and none for its resource: %+v", len(found), found)
+	}
+	checkTotals(t, e, found[0])
+	f := found[0]
+	if filterValue(f.Scope, domain.DimensionService) != "Vector DB" || filterValue(f.Scope, domain.DimensionResource) != "" ||
+		f.EventStart.Compare(start.AddDays(55)) != 0 || f.ImpactLabel != domain.ImpactIfItContinues ||
+		f.Impact.Amount.CmpTo(domain.MustDecimal("1217.6")) != 0 {
+		t.Fatalf("got %+v", f)
+	}
+	// Base risk medium, raised by the production tag.
+	if f.Risk != domain.RiskHigh || len(f.RiskReasons) != 2 {
+		t.Fatalf("got risk %s %v", f.Risk, f.RiskReasons)
+	}
+}
+
+func TestNewCostIgnoresCostsFromTheStart(t *testing.T) {
+	d := &data{}
+	newService(d, 70, -1)
+	if found := evaluated(t, evaluate(t, d.workspace(t), newCost{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestNewCostNeedsHistory(t *testing.T) {
+	d := &data{}
+	newService(d, 12, 5)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), newCost{}, domain.Date{}), 15)
+}
+
+func TestNewCostIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	newService(d, 70, 55)
+	e := d.workspace(t)
+	ref := start.AddDays(67)
+	sameFindings(t, evaluated(t, evaluate(t, e, newCost{}, ref)), evaluated(t, evaluate(t, e, newCost{}, ref.AddDays(-3))))
+}
+
+// buckets adds a log bucket that grows by 8 % of its first week each week,
+// when grows is true, and a flat bucket in the same service.
+func buckets(d *data, days int, grows bool) {
+	d.daily(0, days-1, charge{service: "Object Storage", resource: "logs"}, func(day int) int64 {
+		if grows {
+			return 1000 + int64(day/7)*80
+		}
+		return wobble(1000, day, 5)
+	})
+	d.daily(0, days-1, charge{service: "Object Storage", resource: "media"}, func(day int) int64 { return wobble(5000, day, 2) })
+}
+
+func TestSustainedGrowth(t *testing.T) {
+	d := &data{}
+	buckets(d, 72, true)
+	e := d.workspace(t)
+	found := evaluated(t, evaluate(t, e, sustainedGrowth{}, domain.Date{}))
+	if len(found) != 1 || filterValue(found[0].Scope, domain.DimensionResource) != "logs" || found[0].EventStart != nil ||
+		found[0].ImpactLabel != domain.ImpactAddedEachMonth || found[0].Impact.Amount.Sign() <= 0 {
+		t.Fatalf("got %+v", found)
+	}
+	f := found[0]
+	var chart analytics.TrendRequest
+	if err := json.Unmarshal(f.Observation.Chart.Params, &chart); err != nil {
+		t.Fatal(err)
+	}
+	// The chart shows the weeks that the rule sums: 7-day weeks that end at the reference date.
+	if !chart.RollingWeeks || chart.Period.From != f.Observation.BaselinePeriod.From || chart.Period.To != f.Observation.Period.To {
+		t.Errorf("got chart %+v", chart)
+	}
+	if recent := refPeriod(t, f.Evidence[2].QueryRef); recent.Days() != 7*(recentWeeks+1) || recent.To != f.Observation.Period.To {
+		t.Errorf("E3 must select the 7 weeks that its 6 comparisons read: got %v", recent)
+	}
+	checkTotals(t, e, f)
+}
+
+// An earlier version allowed a shorter minimum history than the 6 weeks that the rule reads.
+func TestSustainedGrowthWithAShortMinimumHistory(t *testing.T) {
+	d := &data{}
+	buckets(d, 40, true)
+	res := evaluateWith(t, d.workspace(t), sustainedGrowth{}, domain.Date{}, domain.DefaultLookbackDays,
+		detection.Params{"min_history_weeks": domain.DecimalOf(4)})
+	if found := evaluated(t, res); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestSustainedGrowthIgnoresNormalFluctuation(t *testing.T) {
+	d := &data{}
+	buckets(d, 72, false)
+	if found := evaluated(t, evaluate(t, d.workspace(t), sustainedGrowth{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestSustainedGrowthNeedsHistory(t *testing.T) {
+	d := &data{}
+	buckets(d, 30, true)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), sustainedGrowth{}, domain.Date{}), 49)
+}
+
+// The minimum history is the current week and 6 weeks before it, so that the
+// rule counts the growth of 6 weeks and the impact compares with 6 weeks ago.
+func TestSustainedGrowthAtTheMinimumHistory(t *testing.T) {
+	d := &data{}
+	// The last 2 days are not settled.
+	buckets(d, 50, true)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), sustainedGrowth{}, domain.Date{}), 49)
+
+	d = &data{}
+	buckets(d, 51, true)
+	all := detection.Params{"min_growth_weeks": domain.DecimalOf(6)}
+	found := evaluated(t, evaluateWith(t, d.workspace(t), sustainedGrowth{}, domain.Date{}, domain.DefaultLookbackDays, all))
+	// The daily cost rose from 10.00 to 14.80 in 6 weeks: 4.80 × 30.44.
+	if len(found) != 1 || found[0].Impact.Amount.CmpTo(domain.MustDecimal("146.112")) != 0 ||
+		found[0].ConfidenceReasons[0] != "The cost grew in 6 of the last 6 weeks." {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestSustainedGrowthIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	buckets(d, 72, true)
+	e := d.workspace(t)
+	ref := start.AddDays(69)
+	sameFindings(t, evaluated(t, evaluate(t, e, sustainedGrowth{}, ref)), evaluated(t, evaluate(t, e, sustainedGrowth{}, ref.AddDays(-3))))
+}
+
+// monthlyCompute adds a service that costs 100.00 each day, and 150.00 from March when rises is true.
+func monthlyCompute(d *data, days int, rises bool) {
+	d.daily(0, days-1, charge{service: "Compute", resource: "vm-1"}, func(day int) int64 {
+		if rises && start.AddDays(day).Time().Month() >= time.March {
+			return 15000
+		}
+		return wobble(10000, day, 3)
+	})
+}
+
+// The data runs from Jan 5 to Apr 5, so the reference date is Apr 3 and the last full month is March.
+const throughApril5 = 91
+
+func TestPeriodChange(t *testing.T) {
+	d := &data{}
+	monthlyCompute(d, throughApril5, true)
+	e := d.workspace(t)
+	found := evaluated(t, evaluate(t, e, periodChange{}, domain.Date{}))
+	if len(found) != 1 {
+		t.Fatalf("got %d findings, want 1 for the service and none for the account: %+v", len(found), found)
+	}
+	checkTotals(t, e, found[0])
+	f := found[0]
+	if filterValue(f.Scope, domain.DimensionService) != "Compute" || f.EventStart.String() != "2026-03-01" ||
+		f.EventEnd.String() != "2026-03-31" || f.Observation.BaselinePeriod.From.String() != "2026-02-01" {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+func TestPeriodChangeIgnoresNormalFluctuation(t *testing.T) {
+	d := &data{}
+	monthlyCompute(d, throughApril5, false)
+	if found := evaluated(t, evaluate(t, d.workspace(t), periodChange{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestPeriodChangeNeedsHistory(t *testing.T) {
+	d := &data{}
+	monthlyCompute(d, 12, false)
+	res := evaluate(t, d.workspace(t), periodChange{}, domain.Date{})
+	if res.Status != domain.RuleNotEnoughHistory || res.HistoryDays >= res.RequiredHistoryDays {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestPeriodChangeIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	monthlyCompute(d, throughApril5, true)
+	e := d.workspace(t)
+	sameFindings(t, evaluated(t, evaluate(t, e, periodChange{}, domain.MustDate("2026-04-03"))),
+		evaluated(t, evaluate(t, e, periodChange{}, domain.MustDate("2026-04-02"))))
+}
+
+// price adds a SKU with 1000 hours each day at 0.20 an hour, and 0.24 from day rise.
+func price(d *data, days, rise int, pct int) {
+	for day := range days {
+		cents := wobble(20000, day, pct)
+		if rise >= 0 && day >= rise {
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+}
+
+func TestUnitRateChange(t *testing.T) {
+	d := &data{}
+	price(d, 93, 50, 0)
+	found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}))
+	if len(found) != 1 {
+		t.Fatalf("got %d findings, want 1: %+v", len(found), found)
+	}
+	f := found[0]
+	if filterValue(f.Scope, domain.DimensionSKU) != "vm-4" || f.EventStart.Compare(start.AddDays(50)) != 0 ||
+		f.Observation.Baseline.Number.CmpTo(domain.MustDecimal("0.2")) != 0 || f.Observation.Observed.Number.CmpTo(domain.MustDecimal("0.24")) != 0 ||
+		f.Impact.Amount.CmpTo(domain.MustDecimal("1200")) != 0 {
+		t.Fatalf("got %+v", f)
+	}
+	if v := f.Evidence[0].Value; v.Number.String() != "0.2400" || f.Observation.Baseline.Number.String() != "0.2000" {
+		t.Fatalf("rates must have 4 decimal places: got %+v and %+v", v, f.Observation.Baseline)
+	}
+}
+
+func TestSingularUnit(t *testing.T) {
+	for unit, want := range map[string]string{"Hours": "hour", "hours": "hour", "GB": "GB", "GB-Mo": "GB-Mo", "1K Requests": "1K request", "Class": "class"} {
+		if got := singularUnit(unit); got != want {
+			t.Errorf("%q: got %q, want %q", unit, got, want)
+		}
+	}
+	if got := lowerUnit("Hours"); got != "hours" {
+		t.Errorf("got %q, want hours", got)
+	}
+}
+
+func TestUnitRateChangeLeavesOutASKUWithTwoUnits(t *testing.T) {
+	d := &data{}
+	price(d, 93, 50, 0)
+	secondUnit(d)
+	res := evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{})
+	if found := evaluated(t, res); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+	if want := []string{"Left out 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
+		t.Fatalf("got notes %q, want %q", res.Notes, want)
+	}
+}
+
+func TestUnitRateChangeIgnoresNormalFluctuation(t *testing.T) {
+	d := &data{}
+	price(d, 93, -1, 3)
+	if found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestUnitRateChangeIgnoresLowerPrices(t *testing.T) {
+	d := &data{}
+	for day := range 93 {
+		cents := int64(20000)
+		if day >= 50 {
+			cents = 15000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+	if found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{})); len(found) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+func TestUnitRateChangeNeedsHistory(t *testing.T) {
+	d := &data{}
+	price(d, 20, -1, 0)
+	notEnoughHistory(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}), 35)
+}
+
+func TestUnitRateChangeIsTheSameOnTwoRunDates(t *testing.T) {
+	d := &data{}
+	price(d, 93, 50, 0)
+	e := d.workspace(t)
+	ref := start.AddDays(90)
+	a := evaluated(t, evaluate(t, e, unitRateChange{}, ref))
+	b := evaluated(t, evaluate(t, e, unitRateChange{}, ref.AddDays(-3)))
+	sameFindings(t, a, b)
+	if a[0].EventEnd.Compare(*b[0].EventEnd) != 0 {
+		t.Fatalf("the end of a past event changed: %s and %s", a[0].EventEnd, b[0].EventEnd)
+	}
+}
+
+func TestUnitRateChangeStartDoesNotDependOnTheLookback(t *testing.T) {
+	d := &data{}
+	price(d, 93, 50, 0)
+	e := d.workspace(t)
+	ref := start.AddDays(92)
+	for _, from := range []int{40, 55, 57} {
+		found := evaluated(t, evaluateLookback(t, e, unitRateChange{}, ref, 92-from+1))
+		if len(found) != 1 || found[0].EventStart.Compare(start.AddDays(50)) != 0 {
+			t.Fatalf("lookback from day %d: got %+v", from, found)
+		}
+	}
+}
+
+func TestOffScheduleNeedsHourlyDataAndASchedule(t *testing.T) {
+	rc := detection.RuleContext{Available: []domain.DataNeed{domain.NeedCostDaily}}
+	out, err := detection.Run(t.Context(), All(), map[string]detection.Setting{"anomaly.off_schedule": {Enabled: true}}, rc,
+		func(int, int, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(out, func(o detection.Outcome) bool { return o.Rule.ID() == "anomaly.off_schedule" })
+	if i < 0 || out[i].Result.Status != domain.RuleMissingData ||
+		len(out[i].Result.Needs) != 2 || out[i].Result.Reason != "Needs hourly cost data and a schedule of working hours." {
+		t.Fatalf("got %+v", out)
+	}
+}
