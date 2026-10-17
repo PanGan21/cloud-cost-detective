@@ -1,0 +1,69 @@
+package api
+
+import (
+	"compress/gzip"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestUIAssetsAreCompressedAndKept(t *testing.T) {
+	ui := fstest.MapFS{
+		"index.html":            {Data: []byte("<html>app</html>")},
+		"assets/app-1a2b.js":    {Data: []byte("console.log(1)")},
+		"assets/font-1a2.woff2": {Data: []byte("font")},
+	}
+	s := newTestServer(t, ui, true)
+	send := func(method, path, encoding string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, nil)
+		req.Host = testHost
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("Accept-Encoding", encoding)
+		rec := httptest.NewRecorder()
+		s.h.ServeHTTP(rec, req)
+		return rec
+	}
+	get := func(path, encoding string) *httptest.ResponseRecorder { return send(http.MethodGet, path, encoding) }
+
+	rec := get("/assets/app-1a2b.js", "gzip, br")
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("got %d with encoding %q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("got Cache-Control %q", got)
+	}
+	if got := rec.Header().Get("Content-Type"); !strings.Contains(got, "javascript") {
+		t.Errorf("got Content-Type %q", got)
+	}
+	zr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(zr)
+	if err != nil || string(body) != "console.log(1)" {
+		t.Fatalf("got %q, %v", body, err)
+	}
+
+	if rec := get("/assets/app-1a2b.js", ""); rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "console.log(1)" {
+		t.Errorf("without gzip: got encoding %q and body %q", rec.Header().Get("Content-Encoding"), rec.Body)
+	}
+	if rec := get("/assets/font-1a2.woff2", "gzip"); rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "font" {
+		t.Errorf("font: got encoding %q and body %q", rec.Header().Get("Content-Encoding"), rec.Body)
+	}
+	if rec := get("/findings", "gzip"); rec.Header().Get("Cache-Control") != "no-cache" || rec.Body.String() != "<html>app</html>" {
+		t.Errorf("index: got Cache-Control %q and body %q", rec.Header().Get("Cache-Control"), rec.Body)
+	}
+
+	head := send(http.MethodHead, "/assets/app-1a2b.js", "gzip")
+	if head.Code != http.StatusOK || head.Header().Get("Content-Encoding") != "gzip" || head.Body.Len() != 0 {
+		t.Errorf("HEAD: got %d with encoding %q and %d body bytes", head.Code, head.Header().Get("Content-Encoding"), head.Body.Len())
+	}
+	for _, path := range []string{"/assets/app-old.js", "/assets/", "/favicon.ico"} {
+		if rec := get(path, "gzip"); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", path, rec.Code)
+		}
+	}
+}

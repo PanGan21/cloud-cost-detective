@@ -4,9 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Cloud Cost Detective</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- The first paint before the app loads. The colors are the paper, sheet, ink, graphite, and rule tokens.
+         The sizes match the top bar, so nothing moves when the app takes its place. The app font is not loaded yet. -->
+    <style>
+      body {
+        margin: 0;
+      }
+      .boot {
+        min-height: 100vh;
+        background: #f5f6f8;
+        color: #1c2433;
+        font: 16px/24px system-ui, sans-serif;
+      }
+      .boot-bar {
+        display: flex;
+        align-items: center;
+        min-height: 56px;
+        padding: 0 24px;
+        background: #ffffff;
+        border-bottom: 1px solid #dce0e6;
+        font-weight: 700;
+      }
+      .boot-text {
+        margin: 0;
+        padding: 32px 24px;
+        color: #5b6475;
+      }
+      @media (max-width: 799px) {
+        .boot-bar {
+          min-height: 78px;
+        }
+      }
+      @media (max-width: 639px) {
+        .boot-bar,
+        .boot-text {
+          padding-inline: 16px;
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        .boot {
+          background: #151a22;
+          color: #e4e8ee;
+        }
+        .boot-bar {
+          background: #1c222c;
+          border-color: #2c3440;
+        }
+        .boot-text {
+          color: #9aa3b2;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot">
+        <div class="boot-bar">Cloud Cost Detective</div>
+        <p class="boot-text">Loading…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
