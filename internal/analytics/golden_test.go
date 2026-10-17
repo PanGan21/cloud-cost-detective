@@ -213,6 +213,22 @@ func TestGoldenCompare(t *testing.T) {
 	}
 }
 
+func TestGoldenCompareKeepsTheLargestCosts(t *testing.T) {
+	e := golden(t)
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{QueryOptions: usdActual, PeriodA: august, PeriodB: september, Dimension: domain.DimensionService, TopN: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Vector changes more than Storage, but Storage costs more, so Storage is a row and Vector is in "other".
+	var keys []string
+	for _, r := range res.Groups[0].Rows {
+		keys = append(keys, string(r.Key.Kind)+":"+r.Key.Value)
+	}
+	if strings.Join(keys, ",") != "value:Compute,value:Storage,other:" {
+		t.Fatalf("got rows %v", keys)
+	}
+}
+
 func TestGoldenContributors(t *testing.T) {
 	e := golden(t)
 	res, err := e.Contributors(context.Background(), analytics.ContributorsRequest{

@@ -350,7 +350,7 @@
           },
           "top_n": {
             "default": 10,
-            "description": "With a dimension: the number of rows. One \"other\" row holds the rest.",
+            "description": "With a dimension: the number of rows. The rows are the values with the largest amount in either period. One \"other\" row holds the rest.",
             "format": "int64",
             "maximum": 100,
             "minimum": 1,

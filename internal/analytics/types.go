@@ -154,7 +154,7 @@ type CompareRequest struct {
 	PeriodA   domain.Period    `json:"period_a" doc:"The earlier period, the base of the comparison."`
 	PeriodB   domain.Period    `json:"period_b" doc:"The later period."`
 	Dimension domain.Dimension `json:"dimension,omitempty" doc:"Compare each value of this dimension. Empty compares the totals only."`
-	TopN      int              `json:"top_n,omitempty" default:"10" minimum:"1" maximum:"100" doc:"With a dimension: the number of rows. One \"other\" row holds the rest."`
+	TopN      int              `json:"top_n,omitempty" default:"10" minimum:"1" maximum:"100" doc:"With a dimension: the number of rows. The rows are the values with the largest amount in either period. One \"other\" row holds the rest."`
 }
 
 // CompareResponse compares two periods.

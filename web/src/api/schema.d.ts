@@ -939,7 +939,7 @@ export interface components {
             tag_values: components["schemas"]["TagValues"];
             /**
              * Format: int64
-             * @description With a dimension: the number of rows. One "other" row holds the rest.
+             * @description With a dimension: the number of rows. The rows are the values with the largest amount in either period. One "other" row holds the rest.
              * @default 10
              */
             top_n: number;

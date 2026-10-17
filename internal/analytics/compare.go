@@ -103,8 +103,29 @@ func compareValues(g groupKey, a, b domain.Decimal, daysA, daysB int, groupChang
 	return v
 }
 
-// rankByChange sorts by the size of the change, largest first, and splits
-// into the top n values, the rest, and the key with no value.
+// size is the larger of the two amounts of a pair, by absolute value.
+func (p pair) size() domain.Decimal {
+	a, b := absolute(p.a), absolute(p.b)
+	if a.Cmp(&b.Decimal) > 0 {
+		return a
+	}
+	return b
+}
+
+// byLargest sorts by a size, largest first, then by value.
+func byLargest(size func(pair) domain.Decimal) func(x, y pair) int {
+	return func(x, y pair) int {
+		sx, sy := size(x), size(y)
+		if c := sy.Cmp(&sx.Decimal); c != 0 {
+			return c
+		}
+		return cmp.Compare(x.key.value, y.key.value)
+	}
+}
+
+// rankByChange keeps the top n values by the larger of their two amounts, so
+// the largest costs never hide in the rest. It sorts them by the size of the
+// change, largest first, and also returns the rest and the key with no value.
 func rankByChange(items []pair, n int) (top, rest []pair, missing *pair) {
 	var values []pair
 	for i := range items {
@@ -114,17 +135,12 @@ func rankByChange(items []pair, n int) (top, rest []pair, missing *pair) {
 		}
 		values = append(values, items[i])
 	}
-	slices.SortFunc(values, func(x, y pair) int {
-		cx, cy := absolute(x.change()), absolute(y.change())
-		if c := cy.Cmp(&cx.Decimal); c != 0 {
-			return c
-		}
-		return cmp.Compare(x.key.value, y.key.value)
-	})
-	if len(values) <= n {
-		return values, nil, missing
+	slices.SortFunc(values, byLargest(pair.size))
+	if len(values) > n {
+		values, rest = values[:n], values[n:]
 	}
-	return values[:n], values[n:], missing
+	slices.SortFunc(values, byLargest(func(p pair) domain.Decimal { return absolute(p.change()) }))
+	return values, rest, missing
 }
 
 func compareRows(g groupKey, items []pair, n, daysA, daysB int, groupChange domain.Decimal) []CompareRow {
