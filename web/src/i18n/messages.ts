@@ -329,6 +329,7 @@ export const messages = {
   'explore.table.dailyAverage': 'Daily average',
   'explore.table.usage': 'Usage effect',
   'explore.table.price': 'Price effect',
+  'explore.table.newOrRemoved': 'New or removed',
   'explore.table.trend': 'Trend',
 
   'data.title': 'Data',

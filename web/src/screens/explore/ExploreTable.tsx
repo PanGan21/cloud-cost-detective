@@ -64,6 +64,8 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
   const periodLabel = format.period(period);
   const comparisonLabel = comparison === null ? '' : format.period(comparison);
   const changeLabel = t('records.context.minus', { b: periodLabel, a: comparisonLabel });
+  // Usage and price leave out the items that exist in only one period, so that part shows next to them.
+  const showSplit = comparison !== null && (columns.usage || columns.price);
 
   return (
     <div className="table-frame">
@@ -100,6 +102,11 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
             {comparison !== null && columns.price ? (
               <th scope="col" className="number">
                 {t('explore.table.price')}
+              </th>
+            ) : null}
+            {showSplit ? (
+              <th scope="col" className="number">
+                {t('explore.table.newOrRemoved')}
               </th>
             ) : null}
             <th scope="col">{t('explore.table.trend')}</th>
@@ -166,6 +173,11 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                 {comparison !== null && columns.price ? (
                   <td className="number" data-label={t('explore.table.price')}>
                     {splitAmount(row.split?.price)}
+                  </td>
+                ) : null}
+                {showSplit ? (
+                  <td className="number" data-label={t('explore.table.newOrRemoved')}>
+                    {splitAmount(row.split?.new_or_removed)}
                   </td>
                 ) : null}
                 <td data-label={t('explore.table.trend')}>
