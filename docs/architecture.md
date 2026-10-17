@@ -469,14 +469,20 @@ All anomaly rules use effective cost and explainable statistics. They ignore `pu
 | Rule ID | Kind | It detects | Method | Default limits |
 |---|---|---|---|---|
 | `anomaly.spike` | event | A sudden increase in total or service cost | Modified z-score of daily cost against the trailing 28-day median and median absolute deviation (MAD). If 8 or more weeks of history exist, the baseline uses the same weekday only. Recurring charges are not part of the series. Consecutive spike days make one event. | z ≥ 3.5, increase ≥ 20 %, increase ≥ 1 % of monthly spend and ≥ 5 currency units. Minimum history 14 days. |
-| `anomaly.new_cost` | event | A new service or resource with significant cost | First date with cost for the service or resource, inside the 30 days that end at the reference date | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
+| `anomaly.new_cost` | event | A new service or resource with significant cost | First date with cost for the service or resource, inside the lookback window | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
 | `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The rule also counts the weeks with growth. | ≥ 6 weeks of history, growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
 | `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
 | `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
-| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in the last 7 days against the 28 days before | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
+| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
 | `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
+
+**History.** Event rules examine each settled day of the lookback window, not only the newest days. Thus an event that started weeks ago also becomes a finding. The default lookback window is the 90 days that end at the reference date. The user can change it in the settings.
+
+1. For each day, the rule uses the baseline of the days before that day. A day never uses later days as its baseline.
+2. Consecutive days that pass the limits make one event. The event starts on its first day and ends on its last day.
+3. `anomaly.period_change` is the exception. It compares only the last full month or week with the period before it.
 
 #### 5.4.3 Optimization rules (need metrics or inventory)
 
@@ -1273,10 +1279,10 @@ Each milestone gives a complete tool that people can use.
 | Milestone | Scope |
 |---|---|
 | M1: Billing analysis | Import of CSV, gzip, and Parquet files by upload or local path. Mapping, time zones, tags, validation, duplicates, and replacement. Jobs, the daily rollup, and the time rules. Analytics with the price and volume split. Sample data. Access token and host validation. Overview, Explore, and Data screens. CLI. |
-| M2: Findings | Anomaly rules. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Savings component with user prices and assumption overrides. Findings screens. |
+| M2: Findings | Anomaly rules with the history scan. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Findings screens, and "What to look at next" on the Overview. |
 | M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. |
 | M4: AI assistant | AI provider adapter, capability test, tool and guided modes, redaction in both directions, conversations, evidence preview, answer validation, Ask panel. |
-| M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, and measured savings. |
+| M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, the savings component with user prices and assumption overrides, and measured savings. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
 | M6: Connectors | Operation guard, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
 | M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
 | M8: Automatic billing sync | Setup helper for AWS, Azure, and Google Cloud. FOCUS export and AWS Cost and Usage Report readers for S3 and Azure Storage, and a BigQuery reader. `ccd sync`, the server schedule, and the Sources section in Settings and on the Data screen (section 5.12). Optional: quick start from cost APIs. |
