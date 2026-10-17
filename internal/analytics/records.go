@@ -45,23 +45,48 @@ const recordColumns = `id, import_id, source_file, source_row, charge_date, char
 	charge_frequency_inferred, cost_kind, CAST(billed_cost AS VARCHAR), CAST(effective_cost AS VARCHAR),
 	CAST(list_cost AS VARCHAR), currency, CAST(to_json(tags) AS VARCHAR), CAST(to_json(missing_fields) AS VARCHAR)`
 
+// periodColumns are the parts of the billed, effective, and list cost of each
+// record inside the period. They add the same daily parts that the daily
+// rollup adds (section 5.3.4, rule 3), so the records of a number add up to it.
+var periodColumns = `, CAST(` + periodPart("billed_cost") + ` AS VARCHAR), CAST(` + periodPart("effective_cost") +
+	` AS VARCHAR), CAST(` + periodPart("list_cost") + ` AS VARCHAR)`
+
+func periodPart(column string) string {
+	return "CASE WHEN spread IS NULL THEN " + column + " ELSE list_sum(list_transform(list_filter(spread, " +
+		"p -> p.charge_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)), p -> p." + column + ")) END"
+}
+
+func periodArgs(p domain.Period) []any {
+	var args []any
+	for range 3 {
+		args = append(args, p.From.String(), p.To.String())
+	}
+	return args
+}
+
 const recordOrder = " ORDER BY charge_date DESC, import_id, source_file, source_row, id"
 
-func scanRecord(r *sql.Rows) (CostRecord, error) {
+// scanRecord reads the record columns, and the period columns when inPeriod is not nil.
+func scanRecord(r *sql.Rows, inPeriod *RecordPeriodCost) (CostRecord, error) {
 	var c CostRecord
 	var chargeDate, billingStart time.Time
 	var pricing, chargeCategory, frequency, kind, currency, billed, effective, tags, missing string
 	var quantity, list sql.NullString
-	err := r.Scan(&c.ID, &c.ImportID, &c.SourceFile, &c.SourceRow, &chargeDate, &c.ChargePeriodStart, &c.ChargePeriodEnd,
+	var periodBilled, periodEffective, periodList sql.NullString
+	dest := []any{&c.ID, &c.ImportID, &c.SourceFile, &c.SourceRow, &chargeDate, &c.ChargePeriodStart, &c.ChargePeriodEnd,
 		&billingStart, &c.Provider, &c.BillingAccountID, &c.SubAccountID, &c.ServiceCategory,
 		&c.ServiceName, &c.ResourceID, &c.ResourceName, &c.RegionID,
 		&c.SkuID, &c.SkuPriceID, &pricing,
 		&quantity, &c.ConsumedUnit, &chargeCategory, &frequency,
 		&c.ChargeFrequencyInferred, &kind, &billed, &effective,
-		&list, &currency, &tags, &missing)
-	if err != nil {
+		&list, &currency, &tags, &missing}
+	if inPeriod != nil {
+		dest = append(dest, &periodBilled, &periodEffective, &periodList)
+	}
+	if err := r.Scan(dest...); err != nil {
 		return CostRecord{}, fmt.Errorf("read cost record: %w", err)
 	}
+	var err error
 	c.ChargeDate, c.BillingPeriodStart = domain.DateOf(chargeDate), domain.DateOf(billingStart)
 	c.PricingCategory, c.ChargeCategory = domain.PricingCategory(pricing), domain.ChargeCategory(chargeCategory)
 	c.ChargeFrequency, c.CostKind = domain.ChargeFrequency(frequency), domain.CostKind(kind)
@@ -99,7 +124,40 @@ func scanRecord(r *sql.Rows) (CostRecord, error) {
 	if c.MissingFields == nil {
 		c.MissingFields = []domain.BillingField{}
 	}
+	if inPeriod != nil {
+		if *inPeriod, err = scanPeriodCost(cur, periodBilled, periodEffective, periodList); err != nil {
+			return CostRecord{}, err
+		}
+	}
 	return c, nil
+}
+
+func scanPeriodCost(cur domain.Currency, billed, effective, list sql.NullString) (RecordPeriodCost, error) {
+	money := func(s sql.NullString) (*domain.Money, error) {
+		if !s.Valid {
+			return nil, nil
+		}
+		d, err := parseDecimal(s.String)
+		if err != nil {
+			return nil, err
+		}
+		return &domain.Money{Amount: d, Currency: cur}, nil
+	}
+	var p RecordPeriodCost
+	b, err := money(billed)
+	if err != nil {
+		return p, err
+	}
+	e, err := money(effective)
+	if err != nil {
+		return p, err
+	}
+	if b == nil || e == nil {
+		return p, fmt.Errorf("read cost record: the record has no cost in the period")
+	}
+	p.BilledCost, p.EffectiveCost = *b, *e
+	p.ListCost, err = money(list)
+	return p, err
 }
 
 // cursor is the position after the last record of a page.
@@ -174,17 +232,20 @@ func (e *Engine) Records(ctx context.Context, req RecordsRequest) (RecordsRespon
 		cond, args := afterCursor(c)
 		page.add(cond, args...)
 	}
-	rows, err := e.db.QueryContext(ctx, "SELECT "+recordColumns+" FROM "+src.from+page.sql()+recordOrder+" LIMIT ?",
-		append(page.args, req.Limit+1)...)
+	args := append(periodArgs(req.Period), page.args...)
+	rows, err := e.db.QueryContext(ctx, "SELECT "+recordColumns+periodColumns+" FROM "+src.from+page.sql()+recordOrder+" LIMIT ?",
+		append(args, req.Limit+1)...)
 	if err != nil {
 		return RecordsResponse{}, fmt.Errorf("read cost records: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		c, err := scanRecord(rows)
+		var inPeriod RecordPeriodCost
+		c, err := scanRecord(rows, &inPeriod)
 		if err != nil {
 			return RecordsResponse{}, err
 		}
+		c.PeriodCost = &inPeriod
 		resp.Records = append(resp.Records, c)
 	}
 	if err := rows.Err(); err != nil {
@@ -249,7 +310,7 @@ func (e *Engine) WriteRecordsCSV(ctx context.Context, req RecordsCSVRequest, out
 		return err
 	}
 	for rows.Next() {
-		c, err := scanRecord(rows)
+		c, err := scanRecord(rows, nil)
 		if err != nil {
 			return err
 		}

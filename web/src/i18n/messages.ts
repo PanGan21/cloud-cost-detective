@@ -240,6 +240,8 @@ export const messages = {
   'records.noResource': '(no resource ID)',
   'records.showMore': 'Show more records',
   'records.source': 'Source: {name}, rows {first} to {last}',
+  'records.sourceRow': 'Source: {name}, row {row}',
+  'records.ofFull': 'of {amount}',
   'records.imported': 'Imported {date}',
   'records.importedWithProfile': 'Imported {date} with profile "{profile}"',
   'records.context.total': 'Total',

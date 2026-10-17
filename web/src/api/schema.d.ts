@@ -1074,6 +1074,8 @@ export interface components {
             list_cost?: components["schemas"]["Money"];
             /** @description The optional fields that the source row had no value for. */
             missing_fields: components["schemas"]["BillingField"][];
+            /** @description The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. The records of a number add up to it. */
+            period_cost?: components["schemas"]["RecordPeriodCost"];
             pricing_category?: components["schemas"]["PricingCategory"];
             provider: string;
             region_id?: string;
@@ -1733,6 +1735,11 @@ export interface components {
             import: components["schemas"]["ImportDetail"];
             /** @description received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so nothing new was made. */
             outcome: components["schemas"]["ReceiveOutcome"];
+        };
+        RecordPeriodCost: {
+            billed_cost: components["schemas"]["Money"];
+            effective_cost: components["schemas"]["Money"];
+            list_cost?: components["schemas"]["Money"];
         };
         RecordSource: {
             /**

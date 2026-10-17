@@ -740,6 +740,10 @@
             },
             "type": "array"
           },
+          "period_cost": {
+            "$ref": "#/components/schemas/RecordPeriodCost",
+            "description": "The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. The records of a number add up to it."
+          },
           "pricing_category": {
             "$ref": "#/components/schemas/PricingCategory"
           },
@@ -2569,6 +2573,25 @@
         "required": [
           "outcome",
           "import"
+        ],
+        "type": "object"
+      },
+      "RecordPeriodCost": {
+        "additionalProperties": false,
+        "properties": {
+          "billed_cost": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "effective_cost": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "list_cost": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "billed_cost",
+          "effective_cost"
         ],
         "type": "object"
       },

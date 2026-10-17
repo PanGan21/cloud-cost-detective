@@ -352,6 +352,14 @@ type CostRecord struct {
 	ListCost                *domain.Money          `json:"list_cost,omitempty"`
 	Tags                    map[string]string      `json:"tags" doc:"The normalized tags."`
 	MissingFields           []domain.BillingField  `json:"missing_fields" doc:"The optional fields that the source row had no value for."`
+	PeriodCost              *RecordPeriodCost      `json:"period_cost,omitempty" doc:"The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. The records of a number add up to it."`
+}
+
+// RecordPeriodCost is the part of the cost of one record inside a period.
+type RecordPeriodCost struct {
+	BilledCost    domain.Money  `json:"billed_cost"`
+	EffectiveCost domain.Money  `json:"effective_cost"`
+	ListCost      *domain.Money `json:"list_cost,omitempty"`
 }
 
 // Coverage describes the data in the workspace: coverage(scope) for all records.

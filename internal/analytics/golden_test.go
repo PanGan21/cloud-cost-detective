@@ -16,16 +16,22 @@ import (
 // the file by hand.
 func golden(t *testing.T) *analytics.Engine {
 	t.Helper()
+	data, err := os.ReadFile("testdata/golden.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engineWith(t, data)
+}
+
+// engineWith imports one CSV file into a new workspace.
+func engineWith(t *testing.T, data []byte) *analytics.Engine {
+	t.Helper()
 	ctx := context.Background()
 	store, err := storage.OpenWorkspace(ctx, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	data, err := os.ReadFile("testdata/golden.csv")
-	if err != nil {
-		t.Fatal(err)
-	}
 	in := ingest.New(store)
 	got, err := in.ReceiveFiles(ctx, domain.InputUpload, "golden.csv", map[string][]byte{"golden.csv": data})
 	if err != nil {

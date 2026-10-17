@@ -144,3 +144,58 @@ describe('RecordsDrawer', () => {
     expect(screen.getByText('compare({"service":"Object Storage","period_b":"2026-09-01/2026-09-30"})')).toBeDefined();
   });
 });
+
+describe('RecordsDrawer amounts in the period', () => {
+  const usd = (amount: string) => ({ amount, currency: 'USD' });
+  const record = {
+    id: 'r1',
+    import_id: 'imp-1',
+    source_file: 'bill.csv',
+    source_row: 1576,
+    charge_date: '2026-09-01',
+    charge_period_start: '2026-09-01T00:00:00Z',
+    charge_period_end: '2026-10-01T00:00:00Z',
+    billing_period_start: '2026-09-01',
+    provider: 'aws',
+    billing_account_id: 'acct-1',
+    service_name: 'DNS',
+    charge_category: 'usage' as const,
+    charge_frequency: 'recurring' as const,
+    charge_frequency_inferred: false,
+    cost_kind: 'actual' as const,
+    billed_cost: usd('15'),
+    effective_cost: usd('15'),
+    tags: {},
+    missing_fields: [],
+    period_cost: { billed_cost: usd('0.5'), effective_cost: usd('0.5') },
+  };
+  const day = { from: '2026-09-15', to: '2026-09-15' };
+
+  function target(scope: RecordsTarget['scope']): RecordsTarget {
+    return { amount: usd('0.5'), costKind: 'actual', context: ['DNS'], scope, periods: [day], measure: 'effective', tagValues: 'as_charged', ref: null };
+  }
+
+  test('shows the part of a long charge inside the period next to its full amount, and a single source row', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({
+      records: [record],
+      sources: [{ import_id: 'imp-1', source_name: 'bill.csv', imported_at: '2026-10-02T09:00:00Z', first_row: 1576, last_row: 1576, record_count: 1 }],
+      total_count: 1,
+      query_ref: { function: 'records', params: {} },
+    });
+    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target({}))}` });
+    const cell = await screen.findByText('of 15.00 USD');
+    expect(cell.parentElement?.textContent).toBe('0.50 USDof 15.00 USD');
+    expect(screen.getByText('Source: bill.csv, row 1,576')).toBeDefined();
+  });
+
+  test('opens Explore by the dimension of an exclude filter, without the filter', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({ records: [], sources: [], total_count: 0, query_ref: { function: 'records', params: {} } });
+    const scope = { filters: [{ dimension: 'provider', values: ['aws'] }, { dimension: 'sku', values: ['vm'], missing: true, exclude: true }] };
+    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target(scope))}` });
+    const link = await screen.findByRole('link', { name: 'Open in Explore' });
+    const href = decodeURIComponent(link.getAttribute('href') ?? '');
+    expect(href).toContain('by=sku');
+    expect(href).toContain('filter=provider=aws');
+    expect(href).not.toContain('filter=sku');
+  });
+});

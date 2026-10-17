@@ -2,8 +2,21 @@
   color: var(--graphite);
 }
 
-.nowrap {
+/* The date and the amount keep their full width. The text columns share the rest and end with an ellipsis. */
+.fit {
+  width: 1%;
   white-space: nowrap;
+}
+
+.amount {
+  display: grid;
+  justify-items: end;
+}
+
+.full {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
 }
 
 .sku {
@@ -19,10 +32,16 @@
 
 .id {
   display: block;
-  max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A width of 0 lets a text column shrink below its content, so the table never grows past the drawer. */
+@media (min-width: 640px) {
+  .text {
+    max-width: 0;
+  }
 }
 
 .query {

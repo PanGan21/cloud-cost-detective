@@ -20,10 +20,17 @@ import { cx } from './cx.ts';
 
 const PAGE_SIZE = 100;
 
-function recordAmount(record: CostRecord, measure: Measure): Money | undefined {
-  if (measure === 'billed') return record.billed_cost;
-  if (measure === 'list') return record.list_cost;
-  return record.effective_cost;
+function costOf(cost: Pick<CostRecord, 'billed_cost' | 'effective_cost' | 'list_cost'>, measure: Measure): Money | undefined {
+  if (measure === 'billed') return cost.billed_cost;
+  if (measure === 'list') return cost.list_cost;
+  return cost.effective_cost;
+}
+
+// A charge longer than one day counts only its days inside the period, so the records add up to the amount in the heading.
+function recordAmounts(record: CostRecord, measure: Measure): { part: Money | undefined; full: Money | undefined } {
+  const full = costOf(record, measure);
+  const part = record.period_cost === undefined ? full : costOf(record.period_cost, measure);
+  return { part, full: part?.amount === full?.amount ? undefined : full };
 }
 
 // Explore has no filter that excludes values. The records of an "other" row open Explore by that dimension instead.
@@ -182,30 +189,45 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
           <table className="ledger stack-table">
             <thead>
               <tr>
-                <th scope="col">{t('records.date')}</th>
-                <th scope="col">{t('records.resource')}</th>
-                <th scope="col">{t('records.sku')}</th>
-                <th scope="col" className="number">
+                <th scope="col" className={styles.fit}>
+                  {t('records.date')}
+                </th>
+                <th scope="col" className={styles.text}>
+                  {t('records.resource')}
+                </th>
+                <th scope="col" className={styles.text}>
+                  {t('records.sku')}
+                </th>
+                <th scope="col" className={cx('number', styles.fit)}>
                   {t('records.amount')}
                 </th>
               </tr>
             </thead>
             <tbody>
               {rows.map((record) => {
-                const amount = recordAmount(record, target.measure);
+                const { part, full } = recordAmounts(record, target.measure);
                 return (
                   <tr key={record.id}>
-                    <td data-label={t('records.date')} className={styles.nowrap}>
+                    <td data-label={t('records.date')} className={styles.fit}>
                       {format.date(record.charge_date)}
                     </td>
-                    <td data-label={t('records.resource')}>
+                    <td data-label={t('records.resource')} className={styles.text}>
                       <IdText text={record.resource_name ?? record.resource_id ?? t('records.noResource')} />
                     </td>
-                    <td data-label={t('records.sku')} className={cx('mono', styles.sku)}>
+                    <td data-label={t('records.sku')} className={cx('mono', styles.sku, styles.text)}>
                       <IdText text={record.sku_id ?? '–'} />
                     </td>
-                    <td data-label={t('records.amount')} className="number">
-                      {amount === undefined ? '–' : <Amount money={amount} kind={record.cost_kind} mono />}
+                    <td data-label={t('records.amount')} className={cx('number', styles.fit)}>
+                      {part === undefined ? (
+                        '–'
+                      ) : (
+                        <span className={styles.amount}>
+                          <Amount money={part} kind={record.cost_kind} mono />
+                          {full === undefined ? null : (
+                            <span className={styles.full}>{t('records.ofFull', { amount: format.money(full) })}</span>
+                          )}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -230,11 +252,13 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
         {(first?.sources ?? []).map((source) => (
           <div key={source.import_id}>
             <p>
-              {t('records.source', {
-                name: source.source_name,
-                first: format.count(source.first_row),
-                last: format.count(source.last_row),
-              })}
+              {source.first_row === source.last_row
+                ? t('records.sourceRow', { name: source.source_name, row: format.count(source.first_row) })
+                : t('records.source', {
+                    name: source.source_name,
+                    first: format.count(source.first_row),
+                    last: format.count(source.last_row),
+                  })}
             </p>
             <p className="small-note">
               {source.mapping_profile_name === undefined
