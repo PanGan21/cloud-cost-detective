@@ -37,6 +37,10 @@ export function TopBar({ minimal }: { minimal: boolean }) {
     'click',
   );
   const menuButton = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const inMenu = (target: Node) =>
+    [menuButton.current, nav.current, status.current].some((part) => part?.contains(target) === true);
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -51,7 +55,14 @@ export function TopBar({ minimal }: { minimal: boolean }) {
     };
   }, [menuOpen]);
   return (
-    <header ref={bar} className={styles.bar}>
+    <header
+      ref={bar}
+      className={styles.bar}
+      onBlur={(event) => {
+        // Focus that leaves the menu and its button closes the menu, as a press outside does. The brand link is outside.
+        if (menuOpen && event.relatedTarget !== null && !inMenu(event.relatedTarget)) setMenuOpenOn(null);
+      }}
+    >
       <div className={styles.row}>
         <AppLink href="/" className={styles.brand}>
           {t('app.name')}
@@ -70,7 +81,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
             >
               {t('nav.menu')}
             </button>
-            <nav id="main-navigation" aria-label={t('nav.label')} className={cx(styles.nav, menuOpen && styles.open)}>
+            <nav ref={nav} id="main-navigation" aria-label={t('nav.label')} className={cx(styles.nav, menuOpen && styles.open)}>
               {SECTIONS.map((section) => (
                 <AppLink
                   key={section.href}
@@ -78,7 +89,9 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                   className={styles.navLink}
                   aria-current={isCurrent(pathname, section.href) ? 'page' : undefined}
                 >
-                  {t(section.label)}
+                  <span className={styles.label} data-label={t(section.label)}>
+                    {t(section.label)}
+                  </span>
                   {section.href === '/findings' ? (
                     <>
                       {' '}
@@ -92,10 +105,12 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                 className={cx(styles.navLink, styles.settings)}
                 aria-current={isCurrent(pathname, '/settings') ? 'page' : undefined}
               >
-                {t('nav.settings')}
+                <span className={styles.label} data-label={t('nav.settings')}>
+                  {t('nav.settings')}
+                </span>
               </AppLink>
             </nav>
-            <div className={cx(styles.status, menuOpen && styles.open)} data-testid="coverage-status">
+            <div ref={status} className={cx(styles.status, menuOpen && styles.open)} data-testid="coverage-status">
               <CoverageLine />
             </div>
           </>
@@ -105,6 +120,9 @@ export function TopBar({ minimal }: { minimal: boolean }) {
   );
 }
 
+// A larger count shows as "99+", so the count keeps a fixed width.
+const MAX_SHOWN_COUNT = 99;
+
 // The open count next to Findings. Its space is kept while it loads, so the links after it do not move.
 function OpenCount() {
   const t = useT();
@@ -112,9 +130,9 @@ function OpenCount() {
   const open = useFindings({ status: 'open', limit: 1 }).data?.counts.open;
   return (
     <span className={styles.count}>
-      {open === undefined ? null : (
+      {open === undefined || open === 0 ? null : (
         <>
-          <span aria-hidden="true">({format.count(open)})</span>
+          <span aria-hidden="true">({open > MAX_SHOWN_COUNT ? `${format.count(MAX_SHOWN_COUNT)}+` : format.count(open)})</span>
           <span className="sr-only">{t('nav.openFindings', { count: open })}</span>
         </>
       )}

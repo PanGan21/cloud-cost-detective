@@ -45,6 +45,8 @@ export const messages = {
 
   'coverage.range': 'Data: {from} to {to}, {accounts, plural, one {# account} other {# accounts}}',
   'coverage.missing': 'Data: {count, plural, one {# day missing} other {# days missing}}',
+  'coverage.empty': 'No data yet',
+  'coverage.short': 'Data to {to}',
   'coverage.provisional': ', {count, plural, one {last day provisional} other {last # days provisional}}',
 
   'job.line': '{message}, {progress} %',

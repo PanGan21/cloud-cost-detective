@@ -1,7 +1,8 @@
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../api/endpoints.ts';
+import { findingList } from '../test/findings.ts';
 import { renderWithApp } from '../test/render.tsx';
 import { TopBar } from './TopBar.tsx';
 
@@ -34,4 +35,67 @@ test('on narrow screens the coverage line shows only with the open menu', async 
   const openClass = nav.className.split(' ')[1];
   expect(openClass).toMatch(/open/);
   expect(status.className.split(' ')).toContain(openClass);
+});
+
+test('Tab out of the open menu closes it', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(
+    <>
+      <TopBar minimal={false} />
+      <button type="button">After the bar</button>
+    </>,
+  );
+  const menu = await screen.findByRole('button', { name: 'Menu' });
+  await userEvent.click(menu);
+  act(() => {
+    screen.getByRole('button', { name: 'After the bar' }).focus();
+  });
+  expect(menu.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('with no data, the coverage line links to the import flow', async () => {
+  vi.spyOn(api, 'coverage').mockResolvedValue({
+    empty: true,
+    settle_window_days: 2,
+    provisional_days: 0,
+    missing_days: [],
+    accounts: [],
+    currencies: [],
+    time_zones: [],
+    tag_keys: [],
+    rollup_tag_keys: [],
+    purchases_not_spread: false,
+    effective_cost_missing: false,
+  });
+  renderWithApp(<TopBar minimal={false} />);
+  expect((await screen.findByRole('link', { name: 'No data yet' })).getAttribute('href')).toBe('/import');
+});
+
+test('a count above 99 shows as 99+ and keeps the full count for screen readers', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 1234));
+  renderWithApp(<TopBar minimal={false} />);
+  const link = await screen.findByRole('link', { name: 'Findings 1,234 open findings' });
+  expect(link.textContent).toContain('(99+)');
+});
+
+test('focus that moves from the menu button to the brand closes the menu', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<TopBar minimal={false} />);
+  const menu = await screen.findByRole('button', { name: 'Menu' });
+  await userEvent.click(menu);
+  await userEvent.tab({ shift: true });
+  expect(document.activeElement?.textContent).toBe('Cloud Cost Detective');
+  expect(menu.getAttribute('aria-expanded')).toBe('false');
+});
+
+test('no open findings shows no count', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 0));
+  renderWithApp(<TopBar minimal={false} />);
+  await waitFor(() => {
+    expect(api.findings).toHaveBeenCalled();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(screen.getByRole('link', { name: 'Findings' }).textContent).not.toContain('(');
 });

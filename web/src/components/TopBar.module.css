@@ -9,7 +9,8 @@
 
 .row {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  /* The coverage line takes the space that is left, so it never moves the links. */
+  grid-template-columns: auto auto minmax(0, 1fr);
   grid-template-areas: 'brand nav status';
   align-items: center;
   column-gap: var(--space-7);
@@ -22,6 +23,7 @@
   letter-spacing: -0.01em;
   color: var(--ink);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .nav {
@@ -39,6 +41,20 @@
   text-decoration: none;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
+  white-space: nowrap;
+}
+
+/* A hidden bold copy of the label keeps its width, so the current link does not move the links after it. */
+.label {
+  display: inline-grid;
+}
+
+.label::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
 }
 
 .navLink:hover {
@@ -47,7 +63,8 @@
 
 .count {
   display: inline-block;
-  min-width: 4ch;
+  /* Fits "(9)" while the count loads, so the links after it do not move for the usual count. */
+  min-width: 2.6ch;
   margin-left: var(--space-1);
   font-size: 13px;
   font-weight: 400;
@@ -61,13 +78,16 @@
   font-weight: 600;
 }
 
-/* Settings sits apart from the three sections, at the end of the navigation. */
+/* Settings sits apart from the sections, at the end of the navigation. */
 .settings {
-  margin-left: auto;
+  margin-left: var(--space-5);
 }
 
 .status {
   grid-area: status;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
 }
 
 .coverage {
@@ -82,6 +102,20 @@
   color: var(--graphite);
   text-decoration: none;
   white-space: nowrap;
+  min-width: 0;
+}
+
+.coverageText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coverageShort {
+  display: none;
+}
+
+.coverageStale {
+  opacity: 0.6;
 }
 
 .coverage:hover {
@@ -90,6 +124,7 @@
 }
 
 .dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -100,11 +135,38 @@
   background: var(--up);
 }
 
+.dotEmpty {
+  background: var(--graphite);
+}
+
 .menuButton {
   display: none;
 }
 
-@media (max-width: 899px) {
+/* The coverage line gets more room before it must cut its text. */
+@media (max-width: 1099px) {
+  .row {
+    column-gap: var(--space-5);
+  }
+
+  .nav {
+    gap: var(--space-4);
+  }
+}
+
+/* Next to the links, the full coverage line does not fit, so it shows the short text. */
+@media (min-width: 800px) and (max-width: 1199px) {
+  .coverageFull {
+    display: none;
+  }
+
+  .coverageShort {
+    display: inline;
+  }
+}
+
+/* Below this width, the links and a readable coverage line do not fit in one row (section 13.7). */
+@media (max-width: 799px) {
   .row {
     grid-template-columns: 1fr auto;
     grid-template-areas:
