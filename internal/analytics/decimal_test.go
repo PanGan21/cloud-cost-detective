@@ -38,7 +38,7 @@ func genDecimal(t *rapid.T, label string, minUnits, maxUnits int64) domain.Decim
 	return domain.MustDecimal(fmt.Sprintf("%s%d.%04d", sign, v/10000, v%10000))
 }
 
-// The sum of the volume effect, the price effect, and the new or deleted
+// The sum of the volume effect, the price effect, and the new or removed
 // items equals the total change exactly (section 10.4).
 func TestPropertySplitAddsUpToTheChange(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {

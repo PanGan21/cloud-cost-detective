@@ -73,11 +73,18 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimens
 		fmt.Fprintln(out, "\nNo cost in these periods.")
 		return nil
 	}
+	pa, pb := res.Compare.PeriodA, res.Compare.PeriodB
+	// With missing days the totals do not compare, so the daily averages use the days with data only, as the UI does.
+	partial := pa.DaysWithData < pa.DayCount || pb.DaysWithData < pb.DayCount
 	for _, g := range res.Compare.Groups {
 		v := g.Total
-		fmt.Fprintf(out, "\n%s, %s: %s, then %s. Change %s (%s).\n", g.Currency, g.CostKind, money(v.A), money(v.B), money(v.Change), percent(v.RelativeChange))
-		if a.Days() != b.Days() {
-			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(v.DailyAverageChange))
+		fmt.Fprintf(out, "\n%s, %s: %s, then %s. Change %s%s.\n", g.Currency, g.CostKind, money(v.A), money(v.B), money(shownChange(v.A, v.B)), changeRatio(v.A, v.RelativeChange))
+		switch {
+		case partial && g.DataDayAverages != nil:
+			d := g.DataDayAverages
+			fmt.Fprintf(out, "Each day with data: %s, then %s. Change %s%s.\n", money(d.A), money(d.B), money(shownChange(d.A, d.B)), changeRatio(d.A, d.RelativeChange))
+		case !partial && a.Days() != b.Days():
+			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(shownChange(v.DailyAverageA, v.DailyAverageB)))
 		}
 		for _, cg := range res.Contributors.Groups {
 			if cg.CostGroup == g.CostGroup {
@@ -87,8 +94,22 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimens
 			}
 		}
 	}
-	periodNote(out, res.Compare.PeriodB)
+	periodNote(out, pb)
+	if pa.DaysWithData < pa.DayCount {
+		fmt.Fprintf(out, "The earlier period has data on %d of %d days.\n", pa.DaysWithData, pa.DayCount)
+	}
 	return nil
+}
+
+// changeRatio shows the relative change in parentheses. Without an earlier amount there is no ratio, and a cost is new.
+func changeRatio(a domain.Money, ratio *domain.Decimal) string {
+	if ratio != nil {
+		return " (" + percent(ratio) + ")"
+	}
+	if a.Amount.IsZero() {
+		return " (new)"
+	}
+	return ""
 }
 
 func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup) error {
@@ -115,7 +136,7 @@ func splitText(s analytics.PriceVolumeSplit) string {
 	}
 	text := "Usage " + money(*s.Volume) + ", price " + money(*s.Price)
 	if !s.NewOrRemoved.Amount.IsZero() {
-		text += ", new or deleted items " + money(*s.NewOrRemoved)
+		text += ", new or removed items " + money(*s.NewOrRemoved)
 	}
 	return text
 }
