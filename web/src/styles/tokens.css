@@ -16,13 +16,14 @@
   --bar-quiet: #8a93a3;
   --hover-wash: rgb(28 36 51 / 4%);
   --scrim: rgb(21 26 34 / 28%);
-  /* Categorical series, validated for color-blind separation in this order (blue, orange, aqua, violet, magenta, green). */
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #6250d6;
-  --series-5: #e87ba4;
-  --series-6: #008300;
+  /* Categorical series. A hash of the series value picks the slot, so any two can sit side by side.
+     All pairs pass the color-blind and normal-vision separation test and 3:1 contrast, in both themes. */
+  --series-1: #0576bd;
+  --series-2: #f5637d;
+  --series-3: #719901;
+  --series-4: #4918cc;
+  --series-5: #911470;
+  --series-6: #bc42f7;
   --series-other: #b4bac4;
   color-scheme: light;
 
@@ -61,17 +62,16 @@
     --on-ink: #151a22;
     --shadow: 0 12px 32px rgb(0 0 0 / 50%);
     --marker-soft: rgb(227 201 63 / 30%);
-  --marker-cover: 100%;
     --marker-cover: 100%;
     --bar-quiet: #6f7a8c;
     --hover-wash: rgb(228 232 238 / 5%);
     --scrim: rgb(0 0 0 / 45%);
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #9085e9;
-    --series-5: #d55181;
-    --series-6: #008300;
+    --series-1: #1f98ed;
+    --series-2: #b74b5e;
+    --series-3: #8c9510;
+    --series-4: #684ff9;
+    --series-5: #fe1f9d;
+    --series-6: #af33bb;
     --series-other: #4a5363;
     color-scheme: dark;
   }
@@ -90,15 +90,16 @@
   --on-ink: #151a22;
   --shadow: 0 12px 32px rgb(0 0 0 / 50%);
   --marker-soft: rgb(227 201 63 / 30%);
+  --marker-cover: 100%;
   --bar-quiet: #6f7a8c;
   --hover-wash: rgb(228 232 238 / 5%);
   --scrim: rgb(0 0 0 / 45%);
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  --series-3: #199e70;
-  --series-4: #9085e9;
-  --series-5: #d55181;
-  --series-6: #008300;
+  --series-1: #1f98ed;
+  --series-2: #b74b5e;
+  --series-3: #8c9510;
+  --series-4: #684ff9;
+  --series-5: #fe1f9d;
+  --series-6: #af33bb;
   --series-other: #4a5363;
   color-scheme: dark;
 }
