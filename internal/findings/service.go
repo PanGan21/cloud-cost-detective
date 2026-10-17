@@ -1,0 +1,151 @@
+// Package findings stores the findings of the rules, gives them a stable
+// identity, follows their lifecycle, sorts them by priority, and keeps the
+// review actions and suppressions of the user (section 5.6).
+package findings
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/detection"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// Service runs the analysis and keeps the findings of one workspace.
+type Service struct {
+	store   *storage.Store
+	engine  *analytics.Engine
+	rules   []detection.Rule
+	version string
+	now     func() time.Time
+	// mu makes the save of an analysis run and the review actions take turns,
+	// so that neither writes over a change of the other.
+	mu sync.Mutex
+}
+
+// New returns the findings service of a workspace. version is the engine
+// version that each analysis run records.
+func New(store *storage.Store, engine *analytics.Engine, rules []detection.Rule, version string) *Service {
+	return &Service{store: store, engine: engine, rules: rules, version: version, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// ErrNoData is the error of a request to analyze a workspace with no cost data.
+var ErrNoData = domain.Errorf(domain.KindConflict, "Import a billing file or the sample data first.",
+	"The workspace has no cost data to analyze.")
+
+// HasData reports whether the workspace has cost data that an analysis run can read.
+func (s *Service) HasData(ctx context.Context) (bool, error) { return s.engine.HasData(ctx) }
+
+// Analyze runs all rules that are on and saves the run and the findings.
+// On a workspace with no cost data, no rule runs and the run ends all
+// active findings. progress receives the percent done and the current step.
+func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, string)) (storage.AnalysisRun, error) {
+	started := s.now()
+	progress(5, "Reading the data coverage")
+	cov, err := s.engine.Coverage(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	stored, err := s.store.Settings(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	lookback, err := lookbackDays(stored)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	if cov.Empty {
+		progress(90, "Saving the findings")
+		return s.save(ctx, storage.AnalysisRun{JobID: jobID, StartedAt: started, LookbackDays: lookback, EngineVersion: s.version}, nil)
+	}
+	settings, err := detection.LoadSettings(s.rules, stored)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	available, err := s.available(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	ref := *cov.ReferenceDate
+	rc := detection.RuleContext{
+		ReferenceDate: ref, FirstDate: *cov.FirstDate, Lookback: domain.Period{From: ref.AddDays(1 - lookback), To: ref},
+		MissingDays: cov.MissingDays, Analytics: s.engine, Available: available,
+	}
+	outcomes, err := detection.Run(ctx, s.rules, settings, rc, func(done, total int, name string) {
+		progress(10+80*done/max(total, 1), "Running the rule "+name)
+	})
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	progress(90, "Saving the findings")
+	return s.save(ctx, storage.AnalysisRun{
+		JobID: jobID, StartedAt: started, ReferenceDate: &ref, LookbackDays: lookback, EngineVersion: s.version,
+		Coverage: storage.RunCoverage{
+			FirstDate: cov.FirstDate, DataEndDate: cov.DataEndDate,
+			DataDays: cov.FirstDate.DaysUntil(*cov.DataEndDate) + 1 - len(cov.MissingDays),
+		},
+	}, outcomes)
+}
+
+// save gives the run its ID and writes it with the findings of its outcomes.
+func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []detection.Outcome) (storage.AnalysisRun, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var err error
+	if run.ID, err = s.store.NextRunID(ctx); err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	current, err := s.store.Findings(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	sups, err := s.store.Suppressions(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	run.FinishedAt = s.now()
+	changes, err := reconcile(run, outcomes, current, sups)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	if err := s.store.SaveAnalysis(ctx, changes); err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	return changes.Run, nil
+}
+
+// available returns the data needs that the workspace has. Hourly costs and
+// schedules do not exist yet.
+func (s *Service) available(ctx context.Context) ([]domain.DataNeed, error) {
+	out := []domain.DataNeed{domain.NeedCostDaily}
+	quantity, err := s.engine.HasQuantity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if quantity {
+		out = append(out, domain.NeedConsumedQuantity)
+	}
+	return out, nil
+}
+
+func lookbackDays(stored map[string]json.RawMessage) (int, error) {
+	raw, ok := stored[domain.LookbackSetting]
+	if !ok {
+		return domain.DefaultLookbackDays, nil
+	}
+	var days int
+	if err := json.Unmarshal(raw, &days); err != nil {
+		return 0, fmt.Errorf("read setting %s: %w", domain.LookbackSetting, err)
+	}
+	return days, nil
+}
+
+// Runs returns up to limit analysis runs, newest first.
+func (s *Service) Runs(ctx context.Context, limit int) ([]storage.AnalysisRun, error) {
+	return s.store.AnalysisRuns(ctx, limit)
+}

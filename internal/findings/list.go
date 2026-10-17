@@ -1,0 +1,221 @@
+package findings
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// Filter selects one list of findings.
+type Filter struct {
+	Tab  domain.FindingTab
+	Type domain.FindingType
+	// MinConfidence keeps findings with this confidence or higher. Empty keeps all.
+	MinConfidence domain.Confidence
+	Currency      domain.Currency
+	Limit         int
+	// Offset skips this many findings of the list, for the next page.
+	Offset int
+}
+
+// List is one list of findings with the counts of all lists.
+type List struct {
+	Findings []storage.Finding
+	// Total is the number of findings in the list before the limit.
+	Total int
+	// Counts ignores the tab but applies the other filters.
+	Counts     map[domain.FindingTab]int
+	Currencies []domain.Currency
+	// Suppressions holds the suppressions that hid findings of the list, by ID.
+	Suppressions map[string]SuppressionInfo
+	// Reviews holds the latest review action that is not undone of the findings of the list, by finding key.
+	Reviews map[string]storage.ReviewEvent
+}
+
+// SuppressionInfo is a suppression with the names that the UI shows.
+type SuppressionInfo struct {
+	storage.Suppression
+	RuleName    string
+	SourceTitle string
+	HiddenCount int
+}
+
+// Detail is one finding with its rule name, its suppression, and its history.
+type Detail struct {
+	Finding     storage.Finding
+	RuleName    string
+	Suppression *SuppressionInfo
+	Runs        []storage.FindingEvent
+	Reviews     []storage.ReviewEvent
+}
+
+// TabOf returns the list that a finding is in. An open finding that the
+// latest run did not reproduce is in the ended list.
+func TabOf(f storage.Finding) domain.FindingTab {
+	if f.Status == domain.ReviewOpen && f.DetectionState == domain.DetectionNoLongerDetected {
+		return domain.TabEnded
+	}
+	return domain.FindingTab(f.Status)
+}
+
+// atLeast reports whether confidence c is min or higher.
+func atLeast(c, min domain.Confidence) bool {
+	levels := domain.Confidence("").Values()
+	return min == "" || slices.Index(levels, c) <= slices.Index(levels, min)
+}
+
+// List returns the findings of one list, sorted by currency and then by
+// priority, highest first (section 5.6).
+func (s *Service) List(ctx context.Context, f Filter) (List, error) {
+	all, err := s.store.Findings(ctx)
+	if err != nil {
+		return List{}, err
+	}
+	out := List{Counts: map[domain.FindingTab]int{}, Currencies: []domain.Currency{}, Findings: []storage.Finding{}}
+	for _, x := range all {
+		if !slices.Contains(out.Currencies, x.Impact.Currency) {
+			out.Currencies = append(out.Currencies, x.Impact.Currency)
+		}
+		t, err := domain.FindingTypeOf(x.RuleID)
+		if err != nil {
+			return List{}, err
+		}
+		if (f.Type != "" && t != f.Type) || !atLeast(x.Confidence, f.MinConfidence) || (f.Currency != "" && x.Impact.Currency != f.Currency) {
+			continue
+		}
+		tab := TabOf(x)
+		out.Counts[tab]++
+		if tab == f.Tab {
+			out.Findings = append(out.Findings, x)
+		}
+	}
+	slices.Sort(out.Currencies)
+	slices.SortFunc(out.Findings, byPriority)
+	out.Total = len(out.Findings)
+	out.Findings = out.Findings[min(f.Offset, len(out.Findings)):]
+	if f.Limit > 0 && len(out.Findings) > f.Limit {
+		out.Findings = out.Findings[:f.Limit]
+	}
+	infos, err := s.suppressionInfos(ctx, all)
+	if err != nil {
+		return List{}, err
+	}
+	reviews, err := s.store.LatestReviews(ctx)
+	if err != nil {
+		return List{}, err
+	}
+	out.Suppressions, out.Reviews = map[string]SuppressionInfo{}, map[string]storage.ReviewEvent{}
+	for _, x := range out.Findings {
+		if info, ok := infos[x.SuppressionID]; ok {
+			out.Suppressions[x.SuppressionID] = info
+		}
+		if r, ok := reviews[x.Key]; ok {
+			out.Reviews[x.Key] = r
+		}
+	}
+	return out, nil
+}
+
+// byPriority sorts by currency, then by priority and impact, highest first.
+func byPriority(a, b storage.Finding) int {
+	if c := cmp.Compare(a.Impact.Currency, b.Impact.Currency); c != 0 {
+		return c
+	}
+	if c := b.Priority.CmpTo(a.Priority); c != 0 {
+		return c
+	}
+	if c := b.Impact.Amount.CmpTo(a.Impact.Amount); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Key, b.Key)
+}
+
+// Get returns one finding with its evidence and its history.
+func (s *Service) Get(ctx context.Context, key string) (Detail, error) {
+	f, err := s.store.GetFinding(ctx, key)
+	if err != nil {
+		return Detail{}, err
+	}
+	d := Detail{Finding: f, RuleName: s.ruleName(f.RuleID)}
+	if d.Runs, err = s.store.FindingEvents(ctx, key); err != nil {
+		return Detail{}, err
+	}
+	if d.Reviews, err = s.store.ReviewEvents(ctx, key); err != nil {
+		return Detail{}, err
+	}
+	if f.SuppressionID == "" {
+		return d, nil
+	}
+	all, err := s.store.Findings(ctx)
+	if err != nil {
+		return Detail{}, err
+	}
+	infos, err := s.suppressionInfos(ctx, all)
+	if err != nil {
+		return Detail{}, err
+	}
+	if info, ok := infos[f.SuppressionID]; ok {
+		d.Suppression = &info
+	}
+	return d, nil
+}
+
+// Suppressions returns the suppressions that hide new findings now, newest first.
+func (s *Service) Suppressions(ctx context.Context) ([]SuppressionInfo, error) {
+	all, err := s.store.Findings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	infos, err := s.suppressionInfos(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	sups, err := s.store.Suppressions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	out := []SuppressionInfo{}
+	for _, sup := range sups {
+		if sup.Active(now) {
+			out = append(out, infos[sup.ID])
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) suppressionInfos(ctx context.Context, all []storage.Finding) (map[string]SuppressionInfo, error) {
+	sups, err := s.store.Suppressions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	titles := make(map[string]string, len(all))
+	hidden := map[string]int{}
+	for _, f := range all {
+		titles[f.Key] = f.Title
+		if f.SuppressionID != "" {
+			hidden[f.SuppressionID]++
+		}
+	}
+	out := make(map[string]SuppressionInfo, len(sups))
+	for _, sup := range sups {
+		out[sup.ID] = SuppressionInfo{
+			Suppression: sup, RuleName: s.ruleName(sup.RuleID), SourceTitle: titles[sup.SourceFindingKey], HiddenCount: hidden[sup.ID],
+		}
+	}
+	return out, nil
+}
+
+// ruleName returns the name of a rule, or its ID when the rule no longer exists.
+func (s *Service) ruleName(id string) string {
+	for _, r := range s.rules {
+		if r.ID() == id {
+			return r.Name()
+		}
+	}
+	return id
+}
