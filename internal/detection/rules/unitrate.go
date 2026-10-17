@@ -14,7 +14,7 @@ import (
 type unitRateChange struct{}
 
 func (unitRateChange) ID() string            { return "anomaly.unit_rate_change" }
-func (unitRateChange) Version() string       { return "1.0" }
+func (unitRateChange) Version() string       { return "1.1" }
 func (unitRateChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (unitRateChange) Name() string          { return "Unit price changes" }
 func (unitRateChange) Description() string {
@@ -72,22 +72,37 @@ func (r unitRateChange) Evaluate(ctx context.Context, rc detection.RuleContext) 
 		for i, c := range checks {
 			pass[i] = c.pass
 		}
+		ss := spans(pass)
 		prevEnd := -1
-		for _, s := range spans(pass) {
-			start := changeStart(g.days, checks[s.start], s.start, minChange, prevEnd)
-			prevEnd = s.end
-			if !inLookback(rc, g.days, s.end) {
-				continue
-			}
-			dr, ok, err := r.draft(g, start, s.end, checks[s.start], minChange)
-			if err != nil {
-				return detection.Result{}, err
-			}
-			if !ok {
-				continue
-			}
-			if err := addFinding(ctx, rc, r.ID(), &res, dr); err != nil {
-				return detection.Result{}, err
+		for k, sp := range ss {
+			// After an event, the rest of its span can hold a new start.
+			for i := max(sp.start, prevEnd+1); i <= sp.end; {
+				start := changeStart(g.days, checks[i], i, minChange, prevEnd)
+				// The next span starts the next change, so the event ends on the day before it.
+				limit := g.days.len() - 1
+				if k+1 < len(ss) {
+					next := ss[k+1].start
+					limit = max(start, changeStart(g.days, checks[next], next, minChange, start)-1)
+				}
+				before, ok := rate(g.days, start-rateBaseline, start-1)
+				end := start
+				if ok && before.Sign() > 0 {
+					end = priceEnd(g.days, start, limit, before, minChange)
+				}
+				prevEnd, i = end, end+1
+				if !ok || before.Sign() <= 0 || !inLookback(rc, g.days, end) {
+					continue
+				}
+				dr, ok, err := r.draft(g, start, end, before, minChange)
+				if err != nil {
+					return detection.Result{}, err
+				}
+				if !ok {
+					continue
+				}
+				if err := addFinding(ctx, rc, r.ID(), &res, dr); err != nil {
+					return detection.Result{}, err
+				}
 			}
 		}
 	}
@@ -147,23 +162,44 @@ func changeStart(d days, first rateCheck, i int, minChange domain.Decimal, after
 	return i
 }
 
-func (unitRateChange) draft(g group, start, end int, first rateCheck, minChange domain.Decimal) (draft, bool, error) {
+// priceEnd returns the last day from start to limit whose own rate is at
+// least minChange percent above before. A dip of fewer than 7 days with usage
+// does not end the event: one cheaper day is noise in a price that holds. A
+// day with no usage does not count.
+func priceEnd(d days, start, limit int, before, minChange domain.Decimal) int {
+	end, dip := start, 0
+	for j := start + 1; j <= limit && dip < rateWindow; j++ {
+		if _, ok := rate(d, j, j); !ok {
+			continue
+		}
+		if risenOn(d, j, before, minChange) {
+			end, dip = j, 0
+			continue
+		}
+		dip++
+	}
+	return end
+}
+
+// draft compares the days from start to end with the 28 days just before start.
+func (unitRateChange) draft(g group, start, end int, before, minChange domain.Decimal) (draft, bool, error) {
 	d := g.days
 	p := d.period(start, end)
 	after, ok := rate(d, start, end)
 	after = after.Round(scale)
-	if !ok || after.CmpTo(first.before) <= 0 {
+	if !ok || after.CmpTo(before) <= 0 {
 		return draft{}, false, nil
 	}
 	last := d.len() - 1
 	quantity := sum(d.quantity, last-impactDays+1, last)
-	impact := after.Sub(first.before).Mul(quantity)
+	impact := after.Sub(before).Mul(quantity)
 	unit := g.series.Unit
-	rel := after.Sub(first.before).Quo(first.before).Round(scale)
-	base := d.period(first.baseFrom, first.to)
+	rel := after.Sub(before).Quo(before).Round(scale)
+	baseFrom := start - rateBaseline
+	base := d.period(baseFrom, start-1)
 	held := 0
-	for j := start; j <= last; j++ {
-		if risenOn(d, j, first.before, minChange) {
+	for j := start; j <= end; j++ {
+		if risenOn(d, j, before, minChange) {
 			held++
 		}
 	}
@@ -183,19 +219,21 @@ func (unitRateChange) draft(g group, start, end int, first rateCheck, minChange 
 	}
 	dr.observation = domain.Observation{
 		Summary: fmt.Sprintf("%s in %s cost %s %s. In the %d days before, it cost %s.", g.subject(), g.account(),
-			rateText(after, g.currency(), unit), fullSpanText(p), rateBaseline, rateText(first.before, g.currency(), unit)),
-		Observed: rateValue(after), Baseline: rateValue(first.before), Difference: rateValue(after.Sub(first.before)), ChangeRatio: &rel,
+			rateText(after, g.currency(), unit), fullSpanText(p), rateBaseline, rateText(before, g.currency(), unit)),
+		Observed: rateValue(after), Baseline: rateValue(before), Difference: rateValue(after.Sub(before)), ChangeRatio: &rel,
 		Period: p, BaselinePeriod: &base,
-		Method: fmt.Sprintf("Effective cost for each unit in each %d-day window against the %d days before that window", rateWindow, rateBaseline),
-		Chart:  rf.trend(g.query, domain.Period{From: base.From, To: d.date(last)}, domain.GrainDay),
+		Method: fmt.Sprintf("Effective cost for each unit in each %d-day window against the %d days before that window. "+
+			"The change lasts while the cost for each unit of each day stays above the limit.", rateWindow, rateBaseline),
+		Chart:         rf.trend(g.query, domain.Period{From: base.From, To: d.date(last)}, domain.GrainDay),
+		ChartBaseline: ptr(g.money(sum(d.cost, baseFrom, start-1).Quo(domain.DecimalOf(rateBaseline)))),
 	}
 	dr.evidence = []domain.EvidenceItem{
-		{ID: "E1", Label: "Cost for each unit", Value: rateValue(after), Previous: ptr(rateValue(first.before)), QueryRef: rf.records(g.query, p)},
+		{ID: "E1", Label: "Cost for each unit", Value: rateValue(after), Previous: ptr(rateValue(before)), QueryRef: rf.records(g.query, p)},
 		{ID: "E2", Label: "Usage in the last 30 days", Value: numberValue(quantity, lowerUnit(unit)),
 			QueryRef: rf.records(g.query, d.period(last-impactDays+1, last))},
 		{ID: "E3", Label: "Extra cost in the last 30 days at the new price", Value: moneyValue(g.money(impact)),
 			QueryRef: rf.trend(g.query, d.period(last-impactDays+1, last), domain.GrainDay)},
 	}
-	dr.daysWithNoData(d.gaps(first.baseFrom, end), "around the change")
+	dr.daysWithNoData(d.gaps(baseFrom, end), "around the change")
 	return dr, true, rf.err
 }

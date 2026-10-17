@@ -35,6 +35,7 @@ expected:
     scope: {billing_account: prod-main, sku: vm-standard-4}
     currency: USD
     first_date: 2026-09-06
+    event: {from: 2026-09-06, to: 2026-10-08}
     rate_before: "0.2000"
     rate_after: "0.2300"
   - scenario: GPU nodes idle at night

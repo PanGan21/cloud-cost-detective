@@ -557,6 +557,80 @@ func TestUnitRateChange(t *testing.T) {
 	if v := f.Evidence[0].Value; v.Number.String() != "0.2400" || f.Observation.Baseline.Number.String() != "0.2000" {
 		t.Fatalf("rates must have 4 decimal places: got %+v and %+v", v, f.Observation.Baseline)
 	}
+	// The new price holds to the reference date, and the baseline is the 28 days just before the change.
+	if f.EventEnd.Compare(start.AddDays(90)) != 0 || f.Observation.BaselinePeriod.From.Compare(start.AddDays(22)) != 0 ||
+		f.Observation.BaselinePeriod.To.Compare(start.AddDays(49)) != 0 {
+		t.Fatalf("got event to %s and baseline %+v", f.EventEnd, f.Observation.BaselinePeriod)
+	}
+}
+
+// The event ends on the last day of the new price.
+func TestUnitRateChangeEndsWhenThePriceReturns(t *testing.T) {
+	d := &data{}
+	for day := range 93 {
+		cents := int64(20000)
+		if day >= 50 && day <= 70 {
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+	found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}))
+	if len(found) != 1 || found[0].EventStart.Compare(start.AddDays(50)) != 0 || found[0].EventEnd.Compare(start.AddDays(70)) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// One cheaper day does not end the event, so the whole rise is one finding.
+func TestUnitRateChangeKeepsTheEventOverADip(t *testing.T) {
+	d := &data{}
+	for day := range 93 {
+		cents := int64(20000)
+		if day >= 50 && day != 53 {
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+	found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}))
+	if len(found) != 1 || found[0].EventStart.Compare(start.AddDays(50)) != 0 || found[0].EventEnd.Compare(start.AddDays(90)) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// A drop of a week or more ends the event, and the rise after it is a new event.
+func TestUnitRateChangeRisesAgainAfterADrop(t *testing.T) {
+	d := &data{}
+	for day := range 93 {
+		cents := int64(20000)
+		if day >= 50 && (day < 60 || day >= 70) {
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+	found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}))
+	if len(found) != 2 || found[0].EventEnd.Compare(start.AddDays(59)) != 0 || found[1].EventStart.Compare(start.AddDays(70)) != 0 ||
+		found[1].EventEnd.Compare(start.AddDays(90)) != 0 {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// A second rise after the first one makes a second event.
+func TestUnitRateChangeTwoRises(t *testing.T) {
+	d := &data{}
+	for day := range 120 {
+		cents := int64(20000)
+		switch {
+		case day >= 85:
+			cents = 30000
+		case day >= 40:
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
+	found := evaluated(t, evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{}))
+	if len(found) != 2 || found[0].EventStart.Compare(start.AddDays(40)) != 0 || found[0].EventEnd.Compare(start.AddDays(84)) != 0 ||
+		found[1].EventStart.Compare(start.AddDays(85)) != 0 || found[1].Observation.Baseline.Number.String() != "0.2400" {
+		t.Fatalf("got %+v", found)
+	}
 }
 
 func TestSingularUnit(t *testing.T) {
@@ -613,7 +687,14 @@ func TestUnitRateChangeNeedsHistory(t *testing.T) {
 
 func TestUnitRateChangeIsTheSameOnTwoRunDates(t *testing.T) {
 	d := &data{}
-	price(d, 93, 50, 0)
+	// The price returns to 0.20 on day 80, so the event is in the past on both run dates.
+	for day := range 93 {
+		cents := int64(20000)
+		if day >= 50 && day < 80 {
+			cents = 24000
+		}
+		d.add(charge{day: day, service: "Compute", sku: "vm-4", quantity: 1000, cents: cents})
+	}
 	e := d.workspace(t)
 	ref := start.AddDays(90)
 	a := evaluated(t, evaluate(t, e, unitRateChange{}, ref))
