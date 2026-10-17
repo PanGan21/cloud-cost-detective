@@ -4,7 +4,12 @@ import { toScope, type QueryFilter } from './exploreQuery.ts';
 
 // Everything the records drawer needs to list the cost records behind one amount. It lives in ?records=.
 export interface RecordsTarget {
-  amount: Money;
+  // Null when the value behind the records is not money, for example a resource name in an evidence item.
+  amount: Money | null;
+  // The total of each period, when a target with two periods shows two totals instead of one change.
+  periodAmounts?: Money[];
+  // The heading when the value is not money, for example the label of an evidence item. Without it, the heading is "Cost records".
+  title?: string;
   costKind: CostKind;
   context: string[];
   scope: Scope;
@@ -34,11 +39,11 @@ export function encodeRecordsTarget(target: RecordsTarget): string {
   return toBase64Url(JSON.stringify(target));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPeriod(value: unknown): value is Period {
+export function isPeriod(value: unknown): value is Period {
   return (
     isRecord(value) &&
     typeof value.from === 'string' &&
@@ -49,13 +54,17 @@ function isPeriod(value: unknown): value is Period {
   );
 }
 
+function isMoney(value: unknown): boolean {
+  return isRecord(value) && typeof value.amount === 'string' && typeof value.currency === 'string';
+}
+
 function isTarget(value: unknown): value is RecordsTarget {
   if (!isRecord(value)) return false;
   const { amount, context, scope, periods } = value;
   return (
-    isRecord(amount) &&
-    typeof amount.amount === 'string' &&
-    typeof amount.currency === 'string' &&
+    (amount === null || isMoney(amount)) &&
+    (value.title === undefined || typeof value.title === 'string') &&
+    (value.periodAmounts === undefined || (Array.isArray(value.periodAmounts) && value.periodAmounts.every(isMoney))) &&
     typeof value.costKind === 'string' &&
     Array.isArray(context) &&
     context.every((line) => typeof line === 'string') &&

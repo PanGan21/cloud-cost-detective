@@ -78,8 +78,9 @@ describe('Amount', () => {
   });
 
   test('links to the records drawer with the records behind the amount', async () => {
+    const amount = money('612.4', 'USD');
     const target: RecordsTarget = {
-      amount: money('612.4', 'USD'),
+      amount,
       costKind: 'actual',
       context: ['Object Storage'],
       scope: { filters: [{ dimension: 'service', values: ['Object Storage'] }] },
@@ -88,7 +89,7 @@ describe('Amount', () => {
       tagValues: 'as_charged',
       ref: null,
     };
-    const { router } = renderWithApp(<Amount money={target.amount} records={target} />);
+    const { router } = renderWithApp(<Amount money={amount} records={target} />);
     await userEvent.click(await screen.findByRole('link', { name: '612.40 USD' }));
     const encoded = firstValue(parseSearch(router.state.location.searchStr), 'records');
     expect(encoded === undefined ? undefined : decodeRecordsTarget(encoded)).toEqual(target);

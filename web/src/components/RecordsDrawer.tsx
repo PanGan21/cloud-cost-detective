@@ -70,6 +70,7 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   }
   const period = target.periods[periodIndex] ?? target.periods[0];
   if (period === undefined) return null;
+  const periodAmount = target.periodAmounts?.[periodIndex];
 
   const download = async () => {
     if (downloading) return;
@@ -87,7 +88,15 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   return (
     <Drawer
       // A target with two periods is a change, so it keeps its "+" or "−".
-      title={<Amount money={target.amount} kind={target.costKind} signed={target.periods.length > 1} />}
+      title={
+        periodAmount !== undefined ? (
+          <Amount money={periodAmount} kind={target.costKind} />
+        ) : target.amount === null ? (
+          (target.title ?? t('records.title'))
+        ) : (
+          <Amount money={target.amount} kind={target.costKind} signed={target.periods.length > 1} />
+        )
+      }
       onClose={onClose}
       footer={
         <div className="actions">
