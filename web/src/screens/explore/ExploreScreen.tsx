@@ -6,7 +6,10 @@ import type {
   ContributorsRequest,
   CostKind,
   Coverage,
+  DimensionKey,
+  Money,
   QueryRef,
+  Scope,
   TrendGroup,
   TrendPoint,
   TrendRequest,
@@ -37,6 +40,7 @@ import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable } from './ExploreTable.tsx';
 import { mainCurrencyFirst } from './groups.ts';
+import { otherScope } from './otherScope.ts';
 import { comparable, dataDays, partialNote, type DataDays } from './partialNote.ts';
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
@@ -236,6 +240,7 @@ function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: 
   const t = useT();
   const format = useFormat();
   const keys = new Map(group.series.map((series, index) => [seriesId(series, index), series.key]));
+  const shown = group.series.flatMap((series) => (series.key === undefined ? [] : [series.key]));
   return (
     <TrendChart
       caption={t('explore.chartCaption', { dimension: dimensionName(query.by, t) })}
@@ -250,14 +255,14 @@ function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: 
       bucketLabel={bucketLabeler(query.grain, format)}
       records={(series, point) => {
         const key = keys.get(series.id);
-        const filter = key === undefined ? undefined : filterForKey(query.by, key);
-        if (key !== undefined && filter === undefined) return undefined;
         const bucket = { from: point.start, to: point.end };
+        const scope = seriesScope(query, key, shown, group.cost_kind, point.amount);
+        if (scope === undefined) return undefined;
         return {
           amount: point.amount,
           costKind: group.cost_kind,
           context: [series.label, format.period(bucket)],
-          scope: recordsScope(filter === undefined ? query.filters : withFilter(query.filters, filter), group.cost_kind, point.amount),
+          scope,
           periods: [bucket],
           measure: query.measure,
           tagValues: query.tagValues,
@@ -266,6 +271,14 @@ function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: 
       }}
     />
   );
+}
+
+// The records of one series: its value, the "other" values, or all values when the chart has no dimension.
+function seriesScope(query: ExploreQuery, key: DimensionKey | undefined, shown: DimensionKey[], costKind: CostKind, amount: Money): Scope | undefined {
+  if (key === undefined) return recordsScope(query.filters, costKind, amount);
+  if (key.kind === 'other') return otherScope(query.filters, query.by, shown, costKind, amount);
+  const filter = filterForKey(query.by, key);
+  return filter === undefined ? undefined : recordsScope(withFilter(query.filters, filter), costKind, amount);
 }
 
 // It follows the notes of the periods. Those already say when the current period is not over yet.

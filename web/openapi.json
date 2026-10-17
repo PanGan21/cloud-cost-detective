@@ -1154,6 +1154,10 @@
             "$ref": "#/components/schemas/Dimension",
             "description": "The dimension to filter on."
           },
+          "exclude": {
+            "description": "Keep all other records instead: the records whose value is not in values, and, unless missing is true, the records with no value. The \"other\" row of a result uses it.",
+            "type": "boolean"
+          },
           "missing": {
             "description": "Also keep the records with no value for this dimension, for example costs with no resource ID.",
             "type": "boolean"

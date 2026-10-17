@@ -7,11 +7,13 @@ import (
 )
 
 // Filter selects the records whose value of one dimension is in Values. If
-// Missing is true, it also selects the records that have no value.
+// Missing is true, it also selects the records that have no value. If
+// Exclude is true, it selects all other records instead.
 type Filter struct {
 	Dimension Dimension `json:"dimension" doc:"The dimension to filter on."`
 	Values    []string  `json:"values,omitempty" doc:"The values to keep. A record matches if its value is one of them."`
 	Missing   bool      `json:"missing,omitempty" doc:"Also keep the records with no value for this dimension, for example costs with no resource ID."`
+	Exclude   bool      `json:"exclude,omitempty" doc:"Keep all other records instead: the records whose value is not in values, and, unless missing is true, the records with no value. The \"other\" row of a result uses it."`
 }
 
 // Validate reports why a filter cannot select records.

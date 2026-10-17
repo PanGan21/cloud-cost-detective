@@ -1,4 +1,6 @@
-import type { CompareValues, CostKind, DimensionKey, Money, Period, PriceVolumeSplit, QueryRef, TrendPoint } from '../../api/types.ts';
+import { api } from '../../api/endpoints.ts';
+import { useAnalytics } from '../../api/queries.ts';
+import type { CompareValues, CostKind, DimensionKey, Money, Period, PriceVolumeSplit, QueryRef, Scope, TrendPoint } from '../../api/types.ts';
 import { Sparkline } from '../../charts/Sparkline.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -12,6 +14,7 @@ import { href } from '../../state/url.ts';
 import styles from './Explore.module.css';
 import { cx } from '../../components/cx.ts';
 import { changeArrow } from './changeArrow.ts';
+import { otherScope } from './otherScope.ts';
 
 export interface ExploreRow {
   key: DimensionKey;
@@ -38,14 +41,20 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
   const t = useT();
   const format = useFormat();
   const heading = dimensionHeading(query.by, t);
+  const keys = rows.map((row) => row.key);
+  const scopeOf = (key: DimensionKey, money: Money): Scope | undefined => {
+    if (key.kind === 'other') return otherScope(query.filters, query.by, keys, costKind, money);
+    const filter = filterForKey(query.by, key);
+    return filter === undefined ? undefined : recordsScope(withFilter(query.filters, filter), costKind, money);
+  };
   const target = (row: ExploreRow, money: Money, periods: Period[], label: string): RecordsTarget | undefined => {
-    const filter = filterForKey(query.by, row.key);
-    if (filter === undefined) return undefined;
+    const scope = scopeOf(row.key, money);
+    if (scope === undefined) return undefined;
     return {
       amount: money,
       costKind,
       context: [keyLabel(query.by, row.key, t), label],
-      scope: recordsScope(withFilter(query.filters, filter), costKind, money),
+      scope,
       periods,
       measure: query.measure,
       tagValues: query.tagValues,
@@ -159,7 +168,15 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                     {splitAmount(row.split?.price)}
                   </td>
                 ) : null}
-                <td data-label={t('explore.table.trend')}>{row.spark === undefined ? '–' : <Sparkline points={row.spark} />}</td>
+                <td data-label={t('explore.table.trend')}>
+                  {row.key.kind === 'other' ? (
+                    <OtherTrend query={query} period={period} scope={scopeOf(row.key, row.amount)} />
+                  ) : row.spark === undefined ? (
+                    '–'
+                  ) : (
+                    <Sparkline points={row.spark} />
+                  )}
+                </td>
               </tr>
             );
           })}
@@ -167,4 +184,15 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
       </table>
     </div>
   );
+}
+
+// The trend of the "other" row needs its own query, because each query ranks its own top values.
+function OtherTrend({ query, period, scope }: { query: ExploreQuery; period: Period; scope: Scope | undefined }) {
+  const trend = useAnalytics(
+    'trend',
+    api.trend,
+    scope === undefined ? undefined : { scope, period, grain: query.grain, measure: query.measure, tag_values: query.tagValues, top_n: 1 },
+  );
+  const points = trend.data?.groups[0]?.series[0]?.points;
+  return points === undefined ? '–' : <Sparkline points={points} />;
 }

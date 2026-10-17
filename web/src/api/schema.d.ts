@@ -1228,6 +1228,8 @@ export interface components {
         Filter: {
             /** @description The dimension to filter on. */
             dimension: components["schemas"]["Dimension"];
+            /** @description Keep all other records instead: the records whose value is not in values, and, unless missing is true, the records with no value. The "other" row of a result uses it. */
+            exclude?: boolean;
             /** @description Also keep the records with no value for this dimension, for example costs with no resource ID. */
             missing?: boolean;
             /** @description The values to keep. A record matches if its value is one of them. */

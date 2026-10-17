@@ -321,7 +321,7 @@ func ScopeKey(s Scope) (string, error) {
 		Currencies: sortedUnique(s.Currencies),
 	}
 	for i, f := range s.Filters {
-		c.Filters[i] = Filter{Dimension: f.Dimension, Values: sortedUnique(f.Values), Missing: f.Missing}
+		c.Filters[i] = Filter{Dimension: f.Dimension, Values: sortedUnique(f.Values), Missing: f.Missing, Exclude: f.Exclude}
 	}
 	slices.SortFunc(c.Filters, func(a, b Filter) int { return cmp.Compare(a.Dimension, b.Dimension) })
 	b, err := json.Marshal(c)

@@ -166,7 +166,12 @@ func (w *where) scope(s source, sc domain.Scope) {
 		for i, v := range f.Values {
 			args[i] = v
 		}
-		w.add("("+strings.Join(parts, " OR ")+")", args...)
+		cond := "(" + strings.Join(parts, " OR ") + ")"
+		if f.Exclude {
+			// A record with no value has a NULL comparison, so COALESCE keeps it unless missing is set.
+			cond = "NOT COALESCE(" + cond + ", false)"
+		}
+		w.add(cond, args...)
 	}
 	if len(sc.CostKinds) > 0 {
 		args := make([]any, len(sc.CostKinds))

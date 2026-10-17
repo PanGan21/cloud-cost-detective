@@ -26,13 +26,18 @@ function recordAmount(record: CostRecord, measure: Measure): Money | undefined {
   return record.effective_cost;
 }
 
+// Explore has no filter that excludes values. The records of an "other" row open Explore by that dimension instead.
 function exploreHref(target: RecordsTarget, period: Period): string {
-  const filters: QueryFilter[] = (target.scope.filters ?? []).map((filter) => ({
-    dimension: filter.dimension,
-    values: filter.values ?? [],
-    missing: filter.missing === true,
-  }));
-  const by = nextDimension('', filters.map((filter) => filter.dimension)) ?? 'sku';
+  const all = target.scope.filters ?? [];
+  const excluded = all.find((filter) => filter.exclude === true);
+  const filters: QueryFilter[] = all
+    .filter((filter) => filter.exclude !== true)
+    .map((filter) => ({
+      dimension: filter.dimension,
+      values: filter.values ?? [],
+      missing: filter.missing === true,
+    }));
+  const by = excluded?.dimension ?? nextDimension('', filters.map((filter) => filter.dimension)) ?? 'sku';
   return href(
     '/explore',
     exploreSearch({
