@@ -289,10 +289,13 @@ describe('the app', () => {
     expect(within(section).getByText('+190.00 USD').parentElement?.textContent).toBe('+190.00 USD, if it continues');
     expect(within(section).getByText('Medium confidence')).toBeDefined();
     expect(within(section).getByRole('link', { name: 'See all 2 findings' }).getAttribute('href')).toBe('/findings?currency=USD');
-    // The Vector DB finding is in September, so its bridge row carries the evidence mark. The Aug 26 spike is not.
+    // The Vector DB finding is in September and the Aug 26 spike is in August, so both bridge rows carry the evidence mark.
     const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
-    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: New service: Vector DB, 190 USD']);
-    expect(marks[0]?.getAttribute('href')).toBe('/findings/anomaly.new_cost.fedcba9876543210');
+    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual([
+      'Open the finding: Object Storage cost increased 42 % on Aug 26',
+      'Open the finding: New service: Vector DB, 190 USD',
+    ]);
+    expect(marks[1]?.getAttribute('href')).toBe('/findings/anomaly.new_cost.fedcba9876543210');
     expect(await screen.findByRole('link', { name: 'Findings 9 open findings' })).toBeDefined();
   });
 
@@ -306,7 +309,7 @@ describe('the app', () => {
     expect(within(section).queryByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeNull();
     expect(within(section).getByRole('link', { name: 'See all 4 findings' })).toBeDefined();
     const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
-    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: New service: Vector DB, 190 USD']);
+    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: Spike 1', 'Open the finding: New service: Vector DB, 190 USD']);
   });
 
   test('shows the Explore table with the row for missing values', async () => {

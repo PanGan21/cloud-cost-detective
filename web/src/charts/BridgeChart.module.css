@@ -1,4 +1,6 @@
+/* The figure is a size container, so a narrow place, such as next to the records drawer, gets the stacked rows. */
 .figure {
+  container-type: inline-size;
   --row-height: 44px;
   --bar-height: 18px;
   display: grid;
@@ -183,6 +185,7 @@
 
 .table {
   width: 100%;
+  overflow-y: auto;
 }
 
 .reveal .bar {
@@ -222,7 +225,7 @@
   }
 }
 
-@media (max-width: 639px) {
+@container (max-width: 639px) {
   .rows {
     padding: var(--space-1) var(--space-3);
   }

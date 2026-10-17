@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import type { CostKind, Money, PriceVolumeSplit } from '../api/types.ts';
 import { Amount } from '../components/Amount.tsx';
 import { AppLink } from '../components/AppLink.tsx';
 import { EvidenceMark } from '../components/EvidenceMark.tsx';
-import { absDecimal, compareDecimals, decimalSign } from '../format/decimal.ts';
+import { decimalSign } from '../format/decimal.ts';
 import { Msg } from '../i18n/Msg.tsx';
 import { useT } from '../i18n/t.ts';
 import type { RecordsTarget } from '../state/records.ts';
@@ -79,18 +79,6 @@ function geometry(rows: readonly BridgeRow[]): { bars: Geometry[]; zoomed: boole
   return { bars, zoomed };
 }
 
-// The change row with the largest size gets the highlighter.
-function largestChange(rows: readonly BridgeRow[]): string | undefined {
-  let largest: BridgeRow | undefined;
-  for (const row of rows) {
-    if (row.type !== 'change' || decimalSign(row.amount.amount) === 0) continue;
-    if (largest === undefined || compareDecimals(absDecimal(row.amount.amount), absDecimal(largest.amount.amount)) > 0) {
-      largest = row;
-    }
-  }
-  return largest?.id;
-}
-
 function barClass(row: BridgeRow): string | undefined {
   if (row.type === 'total') return styles.total;
   return decimalSign(row.amount.amount) < 0 ? styles.decrease : styles.increase;
@@ -122,8 +110,10 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
   const t = useT();
   const headingId = useId();
   const [asTable, setAsTable] = useState(false);
+  // The table takes the height of the chart and scrolls inside it, so nothing below the chart moves.
+  const rowsRef = useRef<HTMLDivElement>(null);
+  const [chartHeight, setChartHeight] = useState<number | undefined>(undefined);
   const { bars, zoomed } = geometry(rows);
-  const highlighted = largestChange(rows);
   const markerDelay = (rows.length - 1) * ROW_DELAY_MS + BAR_MS;
 
   return (
@@ -133,9 +123,9 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
       </h2>
       <p className="sr-only">{summary}</p>
       {asTable ? (
-        <BridgeTable caption={caption} rows={rows} />
+        <BridgeTable caption={caption} rows={rows} height={chartHeight} />
       ) : (
-        <div className={cx(styles.rows, reveal && styles.reveal)}>
+        <div ref={rowsRef} className={cx(styles.rows, reveal && styles.reveal)}>
           {rows.map((row, index) => (
             <BridgeChartRow
               key={row.id}
@@ -143,7 +133,6 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
               bar={bars[index] ?? { left: 0, width: 0, end: 'right' }}
               broken={zoomed && row.type === 'total'}
               last={index === rows.length - 1}
-              highlighted={row.id === highlighted}
               delay={index * ROW_DELAY_MS}
               markerDelay={markerDelay}
             />
@@ -156,12 +145,18 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
           type="button"
           className="link-button"
           onClick={() => {
+            if (!asTable) setChartHeight(rowsRef.current?.offsetHeight);
             setAsTable(!asTable);
           }}
         >
           {asTable ? t('chart.showChart') : t('chart.showTable')}
         </button>
-        {zoomed && !asTable ? <p className="small-note">{t('bridge.zoomed')}</p> : null}
+        {/* The note keeps its place in the table view, so the page does not move. */}
+        {zoomed ? (
+          <p className="small-note" style={asTable ? { visibility: 'hidden' } : undefined}>
+            {t('bridge.zoomed')}
+          </p>
+        ) : null}
       </div>
     </figure>
   );
@@ -172,17 +167,17 @@ interface RowProps {
   bar: Geometry;
   broken: boolean;
   last: boolean;
-  highlighted: boolean;
   delay: number;
   markerDelay: number;
 }
 
-function BridgeChartRow({ row, bar, broken, last, highlighted, delay, markerDelay }: RowProps) {
+function BridgeChartRow({ row, bar, broken, last, delay, markerDelay }: RowProps) {
   const t = useT();
   const splitId = useId();
   const [expanded, setExpanded] = useState(false);
   const decrease = row.type === 'change' && decimalSign(row.amount.amount) < 0;
-  const marked = highlighted || row.finding !== undefined;
+  // The highlighter marks evidence only: a contributor that a finding explains (section 13.5.3).
+  const marked = row.finding !== undefined;
   return (
     <div className={cx(styles.row, row.type === 'total' && styles.totalRow, last && styles.lastRow, expanded && styles.expandedRow)}>
       <span className={styles.expand}>
@@ -239,12 +234,12 @@ function FindingMark({ row }: { row: BridgeRow }) {
   return <EvidenceMark label={FINDING_MARK} href={row.finding.href} title={t('bridge.openFinding', { title: row.finding.title })} />;
 }
 
-function BridgeTable({ caption, rows }: { caption: string; rows: BridgeRow[] }) {
+function BridgeTable({ caption, rows, height }: { caption: string; rows: BridgeRow[]; height: number | undefined }) {
   const t = useT();
   const effect = (row: BridgeRow, money: Money | undefined) =>
     money === undefined ? '–' : <Amount money={money} kind={row.costKind} signed mono />;
   return (
-    <div className={cx('table-frame', styles.table)}>
+    <div className={cx('table-frame', styles.table)} style={height === undefined ? undefined : { height }}>
       <table className="ledger stack-table">
         <caption className="sr-only">{caption}</caption>
         <thead>

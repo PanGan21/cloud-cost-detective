@@ -101,3 +101,11 @@ test('keeps "Show as table" in one place, with or without the zoom note', async 
   expect(button.parentElement?.firstElementChild).toBe(button);
   expect(plain).toBe('Show as table');
 });
+
+test('marks only the rows that a finding explains, not simply the largest change', async () => {
+  const rows = ROWS.map((row) => (row.id === 'credits' ? { ...row, finding: { href: '/findings/a.b.0000000000000000', title: 'Credits ended' } } : row));
+  const { container } = renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={rows} reveal={false} />);
+  await screen.findByText('Compute credits');
+  const marked = [...container.querySelectorAll('[class*="marker"]')].map((element) => element.textContent);
+  expect(marked).toEqual(['Compute credits']);
+});

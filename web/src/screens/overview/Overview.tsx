@@ -279,7 +279,7 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, findin
           : name;
     const filter = filterForKey(contributor.dimension, contributor.key);
     const filters = filter === undefined ? [] : [filter];
-    const finding = filter === undefined ? undefined : explainingFinding(findings, filter, state.period);
+    const finding = filter === undefined ? undefined : explainingFinding(findings, filter, both);
     rows.push({
       id: `${contributor.dimension}:${contributor.key.kind}:${contributor.key.value ?? ''}`,
       type: 'change',

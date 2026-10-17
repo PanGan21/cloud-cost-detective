@@ -90,11 +90,14 @@ function explainsFilter(finding: FindingSummary, filter: QueryFilter): boolean {
   );
 }
 
-// The finding that explains a bridge contributor: its scope is that contributor, and its event, if any, is in the period.
-export function explainingFinding(findings: readonly FindingSummary[], filter: QueryFilter, period: Period): FindingSummary | undefined {
+// The finding that explains a bridge contributor: its scope is that contributor, and its event, if any, is in one
+// of the compared periods. A spike in the earlier period explains a decrease as well as a spike in the later one.
+export function explainingFinding(findings: readonly FindingSummary[], filter: QueryFilter, periods: readonly Period[]): FindingSummary | undefined {
   return findings.find((finding) => {
     if (!explainsFilter(finding, filter)) return false;
-    if (finding.event_start === undefined) return true;
-    return finding.event_start <= period.to && (finding.event_end ?? finding.event_start) >= period.from;
+    const start = finding.event_start;
+    if (start === undefined) return true;
+    const end = finding.event_end ?? start;
+    return periods.some((period) => start <= period.to && end >= period.from);
   });
 }
