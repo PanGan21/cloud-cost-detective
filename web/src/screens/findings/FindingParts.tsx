@@ -1,0 +1,54 @@
+import type { FindingSummary, Suppression } from '../../api/types.ts';
+import { Amount } from '../../components/Amount.tsx';
+import { UndoMessage } from '../../components/UndoMessage.tsx';
+import { useFormat } from '../../format/useFormat.ts';
+import { Msg } from '../../i18n/Msg.tsx';
+import { useT } from '../../i18n/t.ts';
+import type { SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
+import styles from './Findings.module.css';
+
+// The impact with its label from section 5.4.4. Anomaly impacts are cost increases, so they carry a "+".
+// A table shows the amount in Mono, so the digits of the rows line up (section 13.3.4).
+export function ImpactText({ finding, stacked = false, mono = false }: { finding: Pick<FindingSummary, 'impact' | 'impact_label'>; stacked?: boolean; mono?: boolean }) {
+  const t = useT();
+  const amount = <Amount money={finding.impact} signed tone mono={mono} />;
+  const label = t('impact.label', { label: finding.impact_label });
+  if (!stacked) return <Msg id="impact.value" values={{ amount, label }} />;
+  return (
+    <>
+      {amount}
+      <span className={styles.impactLabel}>{label}</span>
+    </>
+  );
+}
+
+// The expiry of the suppression that hides a finding, and "Delete suppression".
+export function SuppressionNote({ suppression, deletion }: { suppression: Suppression; deletion: SuppressionDeletion }) {
+  const t = useT();
+  const format = useFormat();
+  return (
+    <span className={styles.secondary}>
+      {suppression.expires_at === undefined
+        ? t('findings.hiddenNoExpiry')
+        : t('findings.hiddenUntil', { date: format.instantDate(suppression.expires_at) })}{' '}
+      <button type="button" className="link-button" onClick={() => void deletion.remove(suppression)} aria-disabled={deletion.deleting !== undefined}>
+        {t('findings.deleteSuppression')}
+      </button>
+    </span>
+  );
+}
+
+// "Deleted the suppression. 5 findings are open again. Undo", like the message of a review action.
+export function SuppressionUndo({ deletion }: { deletion: SuppressionDeletion }) {
+  const t = useT();
+  const deleted = deletion.deleted;
+  if (deleted === null) return null;
+  return (
+    <UndoMessage
+      key={deleted.id}
+      message={t('suppression.deleted', { count: deleted.count })}
+      onUndo={() => void deletion.restore()}
+      onTimeout={deletion.end}
+    />
+  );
+}

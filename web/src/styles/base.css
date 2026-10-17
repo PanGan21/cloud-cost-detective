@@ -6,6 +6,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* An anchor such as /settings#rules scrolls its section clear of the sticky top bar. */
+  scroll-padding-top: calc(var(--bar-height) + var(--space-4));
 }
 
 body {
@@ -140,7 +142,9 @@ textarea {
 }
 
 .button:disabled,
-.button[aria-disabled='true'] {
+.button[aria-disabled='true'],
+.link-button[aria-disabled='true'],
+input[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
 }

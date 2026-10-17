@@ -1,0 +1,334 @@
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { api } from '../../api/endpoints.ts';
+import type { AnalysisRun, Job } from '../../api/types.ts';
+import { findingList, newCostSummary, spikeRule, spikeSummary } from '../../test/findings.ts';
+import { renderWithApp } from '../../test/render.tsx';
+import { FindingsScreen } from './FindingsScreen.tsx';
+
+const run: AnalysisRun = {
+  id: 14,
+  started_at: '2026-10-10T09:11:00Z',
+  finished_at: '2026-10-10T09:12:00Z',
+  reference_date: '2026-10-08',
+  lookback: { from: '2026-07-11', to: '2026-10-08' },
+  engine_version: '0.2.0',
+  coverage: { first_date: '2026-06-03', data_end_date: '2026-10-10', data_days: 120 },
+  rules: [],
+};
+const job: Job = { id: 'job-1', kind: 'analysis_run', status: 'queued', progress: 0, message: '', created_at: '2026-10-10T09:13:00Z' };
+
+beforeEach(() => {
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
+  vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+  vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [run] });
+  vi.spyOn(api, 'suppressions').mockResolvedValue({ suppressions: [] });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+test('ranks open findings with impact, confidence, and risk as words', async () => {
+  const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([newCostSummary, spikeSummary]));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  expect(await screen.findByText('2 open findings.')).toBeDefined();
+  expect(findings).toHaveBeenCalledWith({ status: 'open', limit: 100 });
+  const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+  expect(rows.map((row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
+    ['1', 'New service: Vector DB, 190 USDSep 4, 2026', '+190.00 USDif it continues', 'Medium', 'Medium'],
+    ['2', 'Object Storage cost increased 42 % on Aug 26Aug 26 to Aug 28, 2026', '+64.00 USDone-time', 'High', 'Low'],
+  ]);
+  expect(screen.getByRole('link', { name: 'Object Storage cost increased 42 % on Aug 26' }).getAttribute('href')).toBe(
+    '/findings/anomaly.spike.0123456789abcdef',
+  );
+});
+
+test('shows each list with its count and keeps the filters in the URL', async () => {
+  const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  const { router } = renderWithApp(<FindingsScreen />, { path: '/findings?status=ended&currency=USD' });
+
+  const lists = await screen.findByRole('navigation', { name: 'Finding lists' });
+  const ended = await within(lists).findByRole('link', { name: 'Ended 3' });
+  expect(ended.getAttribute('aria-current')).toBe('page');
+  expect(within(lists).getByRole('link', { name: 'Open 1' }).getAttribute('href')).toBe('/findings?currency=USD');
+  expect(findings).toHaveBeenCalledWith({ status: 'ended', currency: 'USD', limit: 100 });
+
+  await userEvent.selectOptions(screen.getByLabelText('Confidence'), 'Medium or higher');
+  expect(router.state.location.search).toEqual({ status: 'ended', confidence: 'medium', currency: 'USD' });
+});
+
+test('explains the rank formula in plain words', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  const label = await screen.findByText('How we rank these');
+  await userEvent.click(label);
+  expect(screen.getByText('Monthly impact, reduced for lower confidence and higher risk.')).toBeDefined();
+  const popover = label.closest('details');
+  expect(popover?.open).toBe(true);
+  await userEvent.keyboard('{Escape}');
+  expect(popover?.open).toBe(false);
+  await userEvent.click(label);
+  await userEvent.click(screen.getByRole('heading', { level: 1, name: 'Findings' }));
+  expect(popover?.open).toBe(false);
+});
+
+test('only the Open list shows the rank', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([{ ...spikeSummary, status: 'acknowledged' }], 0));
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=acknowledged' });
+  await screen.findByRole('link', { name: spikeSummary.title });
+  expect(screen.queryByRole('columnheader', { name: 'Rank' })).toBeNull();
+});
+
+test('a dismissed finding shows its reason, and the expiry of the suppression that it made', async () => {
+  const review = { id: 'rev-1', at: '2026-10-12T08:00:00Z', action: 'dismiss' as const, reason: 'expected' as const, suppression_id: 'sup-1' };
+  const other = { ...newCostSummary, status: 'dismissed' as const, review: { id: 'rev-2', at: '2026-10-12T08:00:00Z', action: 'dismiss' as const, reason: 'other' as const, note: 'Load test' } };
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([{ ...spikeSummary, status: 'dismissed', review }, other], 0));
+  vi.spyOn(api, 'suppressions').mockResolvedValue({
+    suppressions: [
+      {
+        id: 'sup-1',
+        rule_id: 'anomaly.spike',
+        rule_name: 'Spikes',
+        scope: spikeSummary.scope,
+        reason: 'expected',
+        created_at: '2026-10-02T10:00:00Z',
+        expires_at: '2027-01-15T10:00:00Z',
+        source_finding_key: spikeSummary.key,
+        source_finding_title: spikeSummary.title,
+        hidden_count: 2,
+      },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
+  expect(await screen.findByText('Dismissed: expected cost. Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
+  expect(screen.getByText('Dismissed: Load test.')).toBeDefined();
+});
+
+test('an empty Dismissed list says what appears there and links to the open findings', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 3));
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
+  expect(await screen.findByText('No dismissed findings. Findings that you dismiss appear here.')).toBeDefined();
+  expect(screen.getByRole('link', { name: 'See open findings' }).getAttribute('href')).toBe('/findings');
+});
+
+test('shows a suppressed finding with its expiry, deletes the suppression, and undo restores it', async () => {
+  const suppression = {
+    id: 'sup-1',
+    rule_id: 'anomaly.spike',
+    rule_name: 'Spikes',
+    scope: spikeSummary.scope,
+    reason: 'expected' as const,
+    created_at: '2026-10-02T10:00:00Z',
+    expires_at: '2026-12-31T10:00:00Z',
+    source_finding_key: spikeSummary.key,
+    source_finding_title: spikeSummary.title,
+    hidden_count: 1,
+  };
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([{ ...spikeSummary, status: 'dismissed', suppression }], 0));
+  const remove = vi.spyOn(api, 'deleteSuppression').mockResolvedValue();
+  const restore = vi.spyOn(api, 'restoreSuppression').mockResolvedValue(suppression);
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
+
+  expect(await screen.findByText(/Hidden by suppression until Dec 31, 2026/)).toBeDefined();
+  await userEvent.click(screen.getByRole('button', { name: 'Delete suppression' }));
+  expect(remove).toHaveBeenCalledWith('sup-1');
+  const message = (await screen.findByText('Deleted the suppression. 1 finding is open again.')).parentElement ?? document.body;
+  await userEvent.click(within(message).getByRole('button', { name: 'Undo' }));
+  expect(restore).toHaveBeenCalledWith('sup-1');
+  expect(await screen.findByText('Restored the suppression. Its findings are hidden again.')).toBeDefined();
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Findings' }));
+  });
+});
+
+test('focus goes to undo when a deleted suppression takes its finding out of the list', async () => {
+  const suppression = {
+    id: 'sup-1',
+    rule_id: 'anomaly.spike',
+    rule_name: 'Spikes',
+    scope: spikeSummary.scope,
+    reason: 'expected' as const,
+    created_at: '2026-10-02T10:00:00Z',
+    source_finding_key: spikeSummary.key,
+    source_finding_title: spikeSummary.title,
+    hidden_count: 1,
+  };
+  vi.spyOn(api, 'findings')
+    .mockResolvedValueOnce(findingList([{ ...spikeSummary, status: 'dismissed', suppression }], 0))
+    .mockResolvedValue(findingList([], 1));
+  vi.spyOn(api, 'deleteSuppression').mockResolvedValue();
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete suppression' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('link', { name: spikeSummary.title })).toBeNull();
+  });
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' }));
+  });
+});
+
+test('focus goes to the first new row when the last "Show more" shows all findings', async () => {
+  const second = { ...newCostSummary, key: 'anomaly.new_cost.0000000000000002', title: 'New service: Queue, 90 USD' };
+  vi.spyOn(api, 'findings').mockImplementation((query) =>
+    Promise.resolve(
+      query.limit === 100
+        ? { ...findingList([newCostSummary]), total: 2 }
+        : { ...findingList([newCostSummary, second]), total: 2 },
+    ),
+  );
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Show more findings' }));
+  const row = await screen.findByRole('link', { name: second.title });
+  expect(screen.queryByRole('button', { name: 'Show more findings' })).toBeNull();
+  await waitFor(() => {
+    expect(document.activeElement).toBe(row);
+  });
+});
+
+test('focus goes to the first finding when an analysis run finds some', async () => {
+  const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 0));
+  vi.spyOn(api, 'startAnalysisRun').mockResolvedValue({ job });
+  vi.spyOn(api, 'job').mockResolvedValue({ ...job, status: 'succeeded', progress: 100 });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  const run = await screen.findByRole('button', { name: 'Run analysis again' });
+  findings.mockResolvedValue(findingList([spikeSummary]));
+  await userEvent.click(run);
+  const row = await screen.findByRole('link', { name: spikeSummary.title });
+  await waitFor(() => {
+    expect(document.activeElement).toBe(row);
+  });
+});
+
+test('the empty open list says when the analysis ran and runs it again', async () => {
+  const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 0));
+  const start = vi.spyOn(api, 'startAnalysisRun').mockResolvedValue({ job });
+  // The run ends before the list of active jobs can show it.
+  vi.spyOn(api, 'job').mockResolvedValue({ ...job, status: 'succeeded', progress: 100 });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  expect(await screen.findByText('No open findings. The last analysis ran on Oct 10, 9:12 AM on 120 days of data.')).toBeDefined();
+  const before = findings.mock.calls.length;
+  await userEvent.click(screen.getByRole('button', { name: 'Run analysis again' }));
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('Started the analysis.')).toBeDefined();
+  expect(api.job).toHaveBeenCalledWith('job-1');
+  await waitFor(() => {
+    expect(findings.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
+test('lists the rules that did not run with what data would let them run', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      spikeRule,
+      {
+        ...spikeRule,
+        id: 'anomaly.usage_change',
+        name: 'Usage changes',
+        last_run: { run_id: 14, rule_id: 'anomaly.usage_change', version: '1.0', status: 'missing_data', needs: ['consumed_quantity'], params: {}, finding_count: 0 },
+      },
+      {
+        ...spikeRule,
+        id: 'anomaly.sustained_growth',
+        name: 'Sustained growth',
+        last_run: {
+          run_id: 14,
+          rule_id: 'anomaly.sustained_growth',
+          version: '1.0',
+          status: 'not_enough_history',
+          reason: 'Needs 42 days of history. You have 9.',
+          needs: [],
+          params: {},
+          finding_count: 0,
+          history_days: 9,
+          required_history_days: 42,
+        },
+      },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  await userEvent.click(await screen.findByText('2 rules did not run. Add data to run them.'));
+  expect(screen.getByText(/^Usage changes: needs a usage quantity column\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Import a file' }).getAttribute('href')).toBe('/import');
+  expect(screen.getByText('Sustained growth: needs 42 days of history. You have 9.')).toBeDefined();
+});
+
+test('lists a turned-off rule with a link to the rule settings', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      {
+        ...spikeRule,
+        enabled: false,
+        last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'turned_off', reason: 'Turned off in Settings.', needs: [], params: {}, finding_count: 0 },
+      },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  await userEvent.click(await screen.findByText('1 rule did not run.'));
+  expect(screen.getByText(/^Spikes: turned off in Settings\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Open rule settings' }).getAttribute('href')).toBe('/settings#rules');
+});
+
+test('lists the data that an evaluated rule left out', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  const note = 'Left out 1 SKU with more than one unit: Requests in acct-1.';
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      {
+        ...spikeRule,
+        id: 'anomaly.usage_change',
+        name: 'Usage changes',
+        last_run: { run_id: 14, rule_id: 'anomaly.usage_change', version: '1.0', status: 'evaluated', needs: [], notes: [note], params: {}, finding_count: 0 },
+      },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  await userEvent.click(await screen.findByText('1 rule did not run or left out some data.'));
+  expect(screen.getByText('Usage changes: left out 1 SKU with more than one unit: Requests in acct-1.')).toBeDefined();
+});
+
+test('keeps focus and the shown rows while a new list or filter loads', async () => {
+  let resolveFiltered: (list: ReturnType<typeof findingList>) => void = () => undefined;
+  const findings = vi.spyOn(api, 'findings').mockImplementation((query) =>
+    query.min_confidence === undefined && query.status === 'open'
+      ? Promise.resolve(findingList([spikeSummary]))
+      : new Promise((resolve) => {
+          resolveFiltered = resolve;
+        }),
+  );
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  await screen.findByRole('link', { name: spikeSummary.title });
+
+  const confidence = screen.getByLabelText('Confidence');
+  await userEvent.selectOptions(confidence, 'Medium or higher');
+  expect(findings).toHaveBeenLastCalledWith({ status: 'open', min_confidence: 'medium', limit: 100 });
+  expect(document.activeElement).toBe(confidence);
+  expect(screen.getByRole('link', { name: spikeSummary.title })).toBeDefined();
+  expect(screen.queryByText('Loading…')).toBeNull();
+  // The old rows are marked busy until the new list comes.
+  expect(screen.getByRole('table').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+
+  resolveFiltered(findingList([newCostSummary]));
+  expect(await screen.findByRole('link', { name: newCostSummary.title })).toBeDefined();
+  expect(document.activeElement).toBe(confidence);
+  expect(screen.getByRole('table').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('false');
+
+  const ended = within(screen.getByRole('navigation', { name: 'Finding lists' })).getByRole('link', { name: /^Ended/ });
+  await userEvent.click(ended);
+  expect(findings).toHaveBeenLastCalledWith({ status: 'ended', min_confidence: 'medium', limit: 100 });
+  expect(document.activeElement).toBe(ended);
+  expect(ended.getAttribute('aria-current')).toBe('page');
+  expect(screen.getByRole('link', { name: newCostSummary.title })).toBeDefined();
+});

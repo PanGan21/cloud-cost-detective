@@ -1,0 +1,130 @@
+import type { FindingDetail, FindingList, FindingSummary, Rule } from '../api/types.ts';
+
+export const usd = (amount: string) => ({ amount, currency: 'USD' });
+
+// The scope that the detection rules build for a finding on one service.
+const serviceScope = (service: string): FindingSummary['scope'] => ({
+  filters: [
+    { dimension: 'provider', values: ['aws'] },
+    { dimension: 'billing_account', values: ['prod-main'] },
+    { dimension: 'service', values: [service] },
+  ],
+  currencies: ['USD'],
+  cost_kinds: ['actual'],
+});
+
+export const spikeSummary: FindingSummary = {
+  key: 'anomaly.spike.0123456789abcdef',
+  rule_id: 'anomaly.spike',
+  type: 'anomaly',
+  title: 'Object Storage cost increased 42 % on Aug 26',
+  scope: serviceScope('Object Storage'),
+  event_start: '2026-08-26',
+  event_end: '2026-08-28',
+  impact: usd('64.0000000000'),
+  impact_label: 'one_time',
+  priority: '64.0000000000',
+  confidence: 'high',
+  risk: 'low',
+  status: 'open',
+  detection_state: 'active',
+  first_seen_at: '2026-10-02T09:12:00Z',
+  updated_at: '2026-10-09T09:12:00Z',
+};
+
+export const newCostSummary: FindingSummary = {
+  ...spikeSummary,
+  key: 'anomaly.new_cost.fedcba9876543210',
+  rule_id: 'anomaly.new_cost',
+  title: 'New service: Vector DB, 190 USD',
+  scope: serviceScope('Vector DB'),
+  event_start: '2026-09-04',
+  event_end: '2026-09-04',
+  impact: usd('190'),
+  impact_label: 'if_it_continues',
+  priority: '114',
+  confidence: 'medium',
+  risk: 'medium',
+};
+
+export const findingList = (findings: FindingSummary[], open = findings.length): FindingList => ({
+  findings,
+  total: findings.length,
+  counts: { open, acknowledged: 2, dismissed: 4, resolved: 1, ended: 3 },
+  currencies: ['USD'],
+});
+
+export const spikeDetail: FindingDetail = {
+  ...spikeSummary,
+  rule_version: '1.0',
+  rule_name: 'Spikes',
+  observation: {
+    summary: 'Daily Object Storage cost rose from 45.00 USD to 66.33 USD.',
+    observed: { money: usd('199') },
+    baseline: { money: usd('135') },
+    difference: { money: usd('64') },
+    change_ratio: '0.4741',
+    period: { from: '2026-08-26', to: '2026-08-28' },
+    baseline_period: { from: '2026-07-29', to: '2026-08-25' },
+    method: 'Modified z-score against the 28 days before',
+    chart: {
+      function: 'trend',
+      params: { period: { from: '2026-08-25', to: '2026-08-29' }, grain: 'day', measure: 'effective', tag_values: 'as_charged', top_n: 6 },
+    },
+  },
+  why_it_matters: 'A spike that repeats adds about 64 USD each time.',
+  evidence: [
+    {
+      id: 'E1',
+      label: 'Cost on the spike days',
+      value: { money: usd('199') },
+      previous: { money: usd('135') },
+      value_is_total: true,
+      query_ref: {
+        function: 'summary',
+        params: { period: { from: '2026-08-26', to: '2026-08-28' }, measure: 'effective', tag_values: 'as_charged', scope: { filters: [{ dimension: 'service', values: ['Object Storage'] }] } },
+      },
+    },
+    { id: 'E2', label: 'Largest resource', value: { text: 'logs-archive-eu' } },
+  ],
+  params: { min_increase_percent: '20.0000000000' },
+  confidence_reasons: ['The history has 120 days.'],
+  risk_reasons: ['Investigating changes nothing.'],
+  missing_data: ['The retention setting of logs-archive-eu.'],
+  next_steps: { investigate: ['Open logs-archive-eu.'], change: ['Add a lifecycle rule.'], generic: true },
+  history: [{ at: '2026-10-02T09:12:00Z', run: { run_id: 14, kind: 'found' } }],
+};
+
+export const spikeRule: Rule = {
+  id: 'anomaly.spike',
+  version: '1.0',
+  kind: 'event',
+  type: 'anomaly',
+  name: 'Spikes',
+  description: 'A sudden increase in total or service cost.',
+  enabled: true,
+  requires: ['cost_daily'],
+  params: [
+    {
+      name: 'min_increase_percent',
+      label: 'Minimum rise',
+      explanation: 'Smaller changes are normal noise.',
+      unit: 'percent',
+      default: '20.0000000000',
+      value: '20.0000000000',
+      min: '1',
+      max: '1000',
+    },
+    {
+      name: 'min_history_days',
+      label: 'Minimum history',
+      explanation: 'Less history gives an unstable baseline.',
+      unit: 'days',
+      default: '14',
+      value: '21',
+      min: '7',
+      max: '365',
+    },
+  ],
+  last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'evaluated', needs: [], params: {}, finding_count: 1 },
+};

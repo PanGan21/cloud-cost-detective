@@ -1,0 +1,206 @@
+.header {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.summaryLine {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* The line keeps its height while the counts load, so the tabs below do not move. */
+.summary {
+  min-height: 26px;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+/* The panel hangs from the left edge of the line, so it stays on the page wherever the line wraps. */
+.rank details {
+  position: static;
+}
+
+/* Absolute at every width, so the panel covers the tabs instead of pushing them down. */
+.rank details > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: 420px;
+}
+
+.rank summary::after {
+  content: ' ▾';
+}
+
+.rank details[open] summary::after {
+  content: ' ▴';
+}
+
+.rankText {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The current tab has a line and ink color but the same weight, so a new choice never moves the tabs. */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--graphite);
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-current='page'] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.tabCount {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+}
+
+.filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--graphite);
+}
+
+.currencySelect {
+  min-width: 10.5rem;
+}
+
+.groups {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.busy {
+  opacity: 0.6;
+}
+
+/* The doubled class wins over the padding of ".ledger caption" in base.css. */
+.caption.caption {
+  padding: var(--space-3);
+  font-weight: 600;
+  background: var(--sheet);
+}
+
+/* Fixed column widths, so the columns stay in place when the list changes. */
+@media (min-width: 640px) {
+  .table {
+    table-layout: fixed;
+  }
+}
+
+.table .rankCell {
+  width: 4rem;
+  color: var(--graphite);
+}
+
+.wordCell {
+  width: 8rem;
+}
+
+.findingCell {
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.secondary {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
+}
+
+.impactCell {
+  width: 12rem;
+}
+
+.impact {
+  display: inline-grid;
+  justify-items: end;
+}
+
+.impactLabel {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
+  white-space: normal;
+}
+
+.empty {
+  max-width: var(--text-width);
+}
+
+.emptyState {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--text-width);
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.notRun {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
+}
+
+.notRun summary {
+  cursor: pointer;
+  color: var(--graphite);
+}
+
+.notRunList {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--text-width);
+  margin-top: var(--space-3);
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .table .rankCell,
+  .impactCell {
+    width: 100%;
+  }
+
+  .impact {
+    justify-items: end;
+    text-align: right;
+  }
+}

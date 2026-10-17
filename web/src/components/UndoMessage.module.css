@@ -1,0 +1,33 @@
+.message {
+  position: fixed;
+  left: var(--gutter);
+  bottom: var(--space-5);
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: min(480px, calc(100% - 2 * var(--gutter)));
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--ink);
+  color: var(--on-ink);
+  border-radius: var(--radius-control);
+}
+
+.undo {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.undo:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.undo:focus-visible {
+  outline-color: var(--marker);
+}

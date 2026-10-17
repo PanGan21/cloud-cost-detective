@@ -1,0 +1,394 @@
+import { useId, useRef, useState } from 'react';
+import { useFindings, useLatestAnalysisRun, useSuppressions } from '../../api/queries.ts';
+import type { FindingList, FindingSummary, Suppression } from '../../api/types.ts';
+import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import type { MessageId } from '../../i18n/messages.ts';
+import { useT } from '../../i18n/t.ts';
+import { href, useGo, useRawSearch } from '../../state/url.ts';
+import { useDeleteSuppression, type SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
+import { useStartAnalysis } from '../../state/useStartAnalysis.ts';
+import { Menu } from '../explore/Menu.tsx';
+import { eventText, FINDING_TABS, findingHref, hiddenText, reasonText } from './findingText.ts';
+import { ImpactText, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
+import styles from './Findings.module.css';
+import {
+  CONFIDENCE_FILTERS,
+  FINDING_TYPES,
+  hasFilters,
+  listSearch,
+  parseListState,
+  toFindingsQuery,
+  type FindingsListState,
+} from './listQuery.ts';
+import { RulesNotRun } from './RulesNotRun.tsx';
+
+const PAGE_SIZE = 100;
+const MAX_LIMIT = 500;
+
+const CONFIDENCE_FILTER_LABELS: Record<(typeof CONFIDENCE_FILTERS)[number], MessageId> = {
+  medium: 'findings.confidence.medium',
+  high: 'findings.confidence.high',
+};
+
+// The Findings list answers "What should we investigate or change next?" (section 13.5.5).
+export function FindingsScreen() {
+  const t = useT();
+  const state = parseListState(useRawSearch());
+  const listKey = JSON.stringify(listSearch(state));
+  // A new list or filter starts again with the first page. The page stays, so focus and the shown rows stay too.
+  const [paging, setPaging] = useState({ listKey, limit: PAGE_SIZE });
+  const limit = paging.listKey === listKey ? paging.limit : PAGE_SIZE;
+  const list = useFindings(toFindingsQuery(state, limit));
+  const data = list.data;
+  const page = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAfterChange = useFocusAfterChange(data);
+  // The row at the index takes focus when a new list removed the control that had it. With no such row, the heading does.
+  const rowAt = (index: number) => () => page.current?.querySelectorAll<HTMLElement>('[data-nav-row]')[index] ?? heading.current;
+  const deletion = useDeleteSuppression(() => heading.current);
+  // The suppressions give the expiry of the suppression that a dismissal made.
+  const suppressions = useSuppressions().data?.suppressions;
+  const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
+  return (
+    <div ref={page} className="page">
+      <div className={styles.header}>
+        <h1 ref={heading} className="screen-title" tabIndex={-1}>
+          {t('findings.title')}
+        </h1>
+        <div className={styles.summaryLine}>
+          <p className={styles.summary}>
+            {data === undefined
+              ? null
+              : state.currency === undefined
+                ? t('findings.summary', { count: data.counts.open })
+                : t('findings.summaryCurrency', { count: data.counts.open, currency: state.currency })}
+          </p>
+          {/* A popover, so the tabs and the list below stay in place when it opens. */}
+          <span className={styles.rank}>
+            <Menu label={t('findings.howWeRank')}>
+              <div className={styles.rankText}>
+                <p>{t('findings.rankText')}</p>
+                <p className="small-note">{t('findings.rankFormula')}</p>
+                <p className="small-note">{t('findings.rankCurrency')}</p>
+              </div>
+            </Menu>
+          </span>
+        </div>
+      </div>
+      <ListTabs state={state} counts={data?.counts} />
+      <ListFilters state={state} currencies={data?.currencies ?? []} />
+      {data === undefined ? (
+        <QueryStatus query={list} />
+      ) : (
+        <>
+          {list.isError ? <ProblemNote error={list.error} /> : null}
+          {data.findings.length === 0 ? (
+            <EmptyList
+              state={state}
+              onRun={() => {
+                focusAfterChange(rowAt(0));
+              }}
+            />
+          ) : (
+            <FindingsTables
+              findings={data.findings}
+              ranked={state.tab === 'open'}
+              madeBy={madeBy}
+              busy={list.isPlaceholderData}
+              deletion={deletion}
+            />
+          )}
+          {deletion.error === null ? null : <ProblemNote error={deletion.error} />}
+          <MoreFindings
+            list={data}
+            canGrow={limit < MAX_LIMIT}
+            onMore={() => {
+              focusAfterChange(rowAt(data.findings.length));
+              setPaging({ listKey, limit: Math.min(limit + PAGE_SIZE, MAX_LIMIT) });
+            }}
+          />
+        </>
+      )}
+      <RulesNotRun />
+      <SuppressionUndo deletion={deletion} />
+    </div>
+  );
+}
+
+function ListTabs({ state, counts }: { state: FindingsListState; counts: FindingList['counts'] | undefined }) {
+  const t = useT();
+  const format = useFormat();
+  return (
+    <nav aria-label={t('findings.lists')} className={styles.tabs}>
+      {FINDING_TABS.map((tab) => (
+        <AppLink
+          key={tab}
+          href={href('/findings', listSearch({ ...state, tab }))}
+          className={styles.tab}
+          aria-current={tab === state.tab ? 'page' : undefined}
+        >
+          {t('findings.tab', { tab })}{' '}
+          <span className={styles.tabCount}>{counts === undefined ? '' : format.count(counts[tab])}</span>
+        </AppLink>
+      ))}
+    </nav>
+  );
+}
+
+function ListFilters({ state, currencies }: { state: FindingsListState; currencies: readonly string[] }) {
+  const t = useT();
+  const go = useGo();
+  const ids = { type: useId(), confidence: useId(), currency: useId() };
+  const set = (patch: Partial<FindingsListState>) => {
+    go(href('/findings', listSearch({ ...state, ...patch })));
+  };
+  const currencyOptions = state.currency === undefined || currencies.includes(state.currency) ? currencies : [state.currency, ...currencies];
+  return (
+    <div className={styles.filters} role="group" aria-label={t('findings.filters')}>
+      <div className={styles.filter}>
+        <label htmlFor={ids.type}>{t('findings.type')}</label>
+        <select
+          id={ids.type}
+          className="select"
+          value={state.type ?? ''}
+          onChange={(event) => {
+            set({ type: FINDING_TYPES.find((type) => type === event.target.value) });
+          }}
+        >
+          <option value="">{t('findings.type.all')}</option>
+          {FINDING_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {t('findings.type.value', { type })}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className={styles.filter}>
+        <label htmlFor={ids.confidence}>{t('findings.confidence')}</label>
+        <select
+          id={ids.confidence}
+          className="select"
+          value={state.confidence ?? ''}
+          onChange={(event) => {
+            set({ confidence: CONFIDENCE_FILTERS.find((level) => level === event.target.value) });
+          }}
+        >
+          <option value="">{t('findings.confidence.any')}</option>
+          {CONFIDENCE_FILTERS.map((level) => (
+            <option key={level} value={level}>
+              {t(CONFIDENCE_FILTER_LABELS[level])}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className={styles.filter}>
+        <label htmlFor={ids.currency}>{t('findings.currency')}</label>
+        <select
+          id={ids.currency}
+          className={cx('select', styles.currencySelect)}
+          value={state.currency ?? ''}
+          onChange={(event) => {
+            set({ currency: event.target.value === '' ? undefined : event.target.value });
+          }}
+        >
+          <option value="">{t('findings.currency.all')}</option>
+          {currencyOptions.map((currency) => (
+            <option key={currency} value={currency}>
+              {currency}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+// The API sorts by currency, then by priority. Ranks restart in each currency, because impacts in different currencies do not compare.
+function currencyGroups(findings: readonly FindingSummary[]): { currency: string; findings: FindingSummary[] }[] {
+  const groups: { currency: string; findings: FindingSummary[] }[] = [];
+  for (const finding of findings) {
+    const last = groups[groups.length - 1];
+    if (last?.currency === finding.impact.currency) {
+      last.findings.push(finding);
+    } else {
+      groups.push({ currency: finding.impact.currency, findings: [finding] });
+    }
+  }
+  return groups;
+}
+
+// While a new tab or filter loads, the old rows stay in place, dimmed and marked busy.
+// The priority rank applies only to open findings, so only the Open list shows it.
+interface FindingsTablesProps {
+  findings: readonly FindingSummary[];
+  ranked: boolean;
+  // The active suppressions by their ID.
+  madeBy: ReadonlyMap<string, Suppression>;
+  busy: boolean;
+  deletion: SuppressionDeletion;
+}
+
+function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTablesProps) {
+  const t = useT();
+  const groups = currencyGroups(findings);
+  return (
+    <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
+      {groups.map((group) => (
+        <div key={group.currency} className="table-frame">
+          <table className={cx('ledger stack-table', styles.table)}>
+            <caption className={groups.length > 1 ? styles.caption : 'sr-only'}>{t('findings.group', { currency: group.currency })}</caption>
+            <thead>
+              <tr>
+                {ranked ? (
+                  <th scope="col" className={cx('number', styles.rankCell)}>
+                    {t('findings.column.rank')}
+                  </th>
+                ) : null}
+                <th scope="col">{t('findings.column.finding')}</th>
+                <th scope="col" className={cx('number', styles.impactCell)}>
+                  {t('findings.column.impact')}
+                </th>
+                <th scope="col" className={styles.wordCell}>
+                  {t('findings.column.confidence')}
+                </th>
+                <th scope="col" className={styles.wordCell}>
+                  {t('findings.column.risk')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {group.findings.map((finding, index) => (
+                <FindingRow
+                  key={finding.key}
+                  finding={finding}
+                  rank={ranked ? index + 1 : undefined}
+                  made={finding.review?.suppression_id === undefined ? undefined : madeBy.get(finding.review.suppression_id)}
+                  deletion={deletion}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface FindingRowProps {
+  finding: FindingSummary;
+  rank: number | undefined;
+  made: Suppression | undefined;
+  deletion: SuppressionDeletion;
+}
+
+function FindingRow({ finding, rank, made, deletion }: FindingRowProps) {
+  const t = useT();
+  const format = useFormat();
+  const event = eventText(finding, format);
+  const reason = finding.status === 'dismissed' && finding.review !== undefined ? reasonText(finding.review, t) : undefined;
+  return (
+    <tr>
+      {rank === undefined ? null : (
+        <td className={cx('number', styles.rankCell)} data-label={t('findings.column.rank')}>
+          {format.count(rank)}
+        </td>
+      )}
+      <th scope="row" className={styles.findingCell}>
+        <AppLink href={findingHref(finding.key)} className={cx('quiet-link', styles.title)} data-nav-row>
+          {finding.title}
+        </AppLink>
+        {event === undefined ? null : <span className={styles.secondary}>{event}</span>}
+        {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined ? (
+          <span className={styles.secondary}>{t('findings.endedSince', { date: format.instantDate(finding.no_longer_detected_at) })}</span>
+        ) : null}
+        {reason === undefined ? null : (
+          <span className={styles.secondary}>
+            {t('findings.dismissedReason', { reason })}
+            {made === undefined ? null : ` ${hiddenText(made, t, format)}`}
+          </span>
+        )}
+        {finding.suppression === undefined ? null : <SuppressionNote suppression={finding.suppression} deletion={deletion} />}
+      </th>
+      <td className={cx('number', styles.impactCell)} data-label={t('findings.column.impact')}>
+        <span className={styles.impact}>
+          <ImpactText finding={finding} stacked mono />
+        </span>
+      </td>
+      <td data-label={t('findings.column.confidence')}>{t('confidence.word', { value: finding.confidence })}</td>
+      <td data-label={t('findings.column.risk')}>{t('risk.word', { value: finding.risk })}</td>
+    </tr>
+  );
+}
+
+function MoreFindings({ list, canGrow, onMore }: { list: FindingList; canGrow: boolean; onMore: () => void }) {
+  const t = useT();
+  if (list.total <= list.findings.length) return null;
+  return (
+    <div className="actions">
+      <p className="small-note">{t('findings.shown', { shown: list.findings.length, total: list.total })}</p>
+      {canGrow ? (
+        <button type="button" className="button" onClick={onMore}>
+          {t('findings.showMore')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function EmptyList({ state, onRun }: { state: FindingsListState; onRun: () => void }) {
+  const t = useT();
+  if (hasFilters(state)) return <p className={styles.empty}>{t('findings.empty.filtered')}</p>;
+  if (state.tab !== 'open') {
+    return (
+      <div className={styles.emptyState}>
+        <p>{t('findings.empty.tab', { tab: state.tab })}</p>
+        <div>
+          <AppLink href={href('/findings', listSearch({ ...state, tab: 'open' }))}>{t('findings.seeOpen')}</AppLink>
+        </div>
+      </div>
+    );
+  }
+  return <NoOpenFindings onRun={onRun} />;
+}
+
+// The empty Open list says when the analysis last ran, and offers to run it again.
+// New findings remove this button, so `onRun` lets the screen move focus.
+function NoOpenFindings({ onRun }: { onRun: () => void }) {
+  const t = useT();
+  const format = useFormat();
+  const run = useLatestAnalysisRun();
+  const analysis = useStartAnalysis();
+  const latest = run.data;
+  let text = t('findings.noRun');
+  if (analysis.running) {
+    text = t('findings.running');
+  } else if (latest !== undefined) {
+    text = t('findings.lastRun', { when: format.instant(latest.finished_at ?? latest.started_at), days: latest.coverage.data_days });
+  }
+  return (
+    <div className={styles.emptyState}>
+      <p>
+        {t('findings.empty.open')} {run.isPending ? '' : text}
+      </p>
+      {run.isError ? <ProblemNote error={run.error} /> : null}
+      <div>
+        <button
+          type="button"
+          className="button button-primary"
+          onClick={() => {
+            onRun();
+            void analysis.start();
+          }}
+          aria-disabled={analysis.running}
+        >
+          {latest === undefined ? t('findings.run') : t('findings.runAgain')}
+        </button>
+      </div>
+      {analysis.error === null ? null : <ProblemNote error={analysis.error} />}
+    </div>
+  );
+}

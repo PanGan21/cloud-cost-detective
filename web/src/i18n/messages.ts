@@ -10,6 +10,7 @@ export const messages = {
   'common.continue': 'Continue',
   'common.delete': 'Delete',
   'common.yes': 'Yes',
+  'common.undo': 'Undo',
 
   'format.money': '{number} {currency}',
   // A no-break space keeps the number and the percent sign on one line.
@@ -519,6 +520,85 @@ export const messages = {
     'The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them.',
   'review.skip': 'Keep the old data and skip {count, plural, one {this row} other {these # rows}}',
   'review.import': 'Import {count, plural, one {# row} other {# rows}}',
+
+  'confidence.word': '{value, select, high {High} medium {Medium} low {Low} other {{value}}}',
+  'risk.word': '{value, select, low {Low} medium {Medium} high {High} other {{value}}}',
+  'impact.label':
+    '{label, select, if_it_continues {if it continues} one_time {one-time} added_each_month {added each month} each_month {each month} other {{label}}}',
+  'impact.value': '{amount}, {label}',
+  'scope.all': 'All costs',
+  'scope.filter': '{dimension} is {values}',
+  'need.name':
+    '{need, select, cost_daily {daily cost data} consumed_quantity {a usage quantity column} hourly_cost {hourly cost data} schedule {a schedule of working hours} other {{need}}}',
+  // A limit in money uses the currency of the finding, or the bill currency where no finding gives one.
+  'param.unit': '{unit, select, percent {%} currency_units {{currency}} days {days} weeks {weeks} other {}}',
+  'param.billCurrency': 'in the bill currency',
+  'param.default': 'Default: {value}',
+  'suppression.deleted':
+    '{count, plural, =0 {Deleted the suppression.} one {Deleted the suppression. # finding is open again.} other {Deleted the suppression. # findings are open again.}}',
+  'suppression.restored': 'Restored the suppression. Its findings are hidden again.',
+
+  'findings.title': 'Findings',
+  'findings.summary': '{count, plural, =0 {No open findings.} one {# open finding.} other {# open findings.}}',
+  'findings.summaryCurrency':
+    '{count, plural, =0 {No open findings in {currency}.} one {# open finding in {currency}.} other {# open findings in {currency}.}}',
+  'findings.howWeRank': 'How we rank these',
+  'findings.rankText': 'Monthly impact, reduced for lower confidence and higher risk.',
+  'findings.rankFormula':
+    'Priority = impact × confidence factor × risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Risk: low 1.0, medium 0.7, high 0.4.',
+  'findings.rankCurrency': 'Findings in different currencies have separate ranks.',
+  'findings.lists': 'Finding lists',
+  'findings.tab': '{tab, select, open {Open} acknowledged {Acknowledged} dismissed {Dismissed} resolved {Resolved} ended {Ended} other {{tab}}}',
+  'findings.filters': 'Filters',
+  'findings.type': 'Type',
+  'findings.type.all': 'All',
+  'findings.type.value': '{type, select, anomaly {Anomalies} other {{type}}}',
+  'findings.confidence': 'Confidence',
+  'findings.confidence.any': 'Any',
+  'findings.confidence.medium': 'Medium or higher',
+  'findings.confidence.high': 'High',
+  'findings.currency': 'Currency',
+  'findings.currency.all': 'All currencies',
+  'findings.group': 'Findings in {currency}',
+  'findings.column.rank': 'Rank',
+  'findings.column.finding': 'Finding',
+  'findings.column.impact': 'Impact',
+  'findings.column.confidence': 'Confidence',
+  'findings.column.risk': 'Risk',
+  'findings.endedSince': 'Not detected since {date}',
+  'findings.hiddenUntil': 'Hidden by suppression until {date}',
+  'findings.hiddenNoExpiry': 'Hidden by suppression with no expiry',
+  'findings.deleteSuppression': 'Delete suppression',
+  'findings.dismissedReason': 'Dismissed: {reason}.',
+  'findings.shown': 'Showing {shown, number} of {total, number} findings.',
+  'findings.showMore': 'Show more findings',
+  'findings.empty.open': 'No open findings.',
+  'findings.empty.filtered': 'No findings in this list match the filters. Change or remove a filter.',
+  'findings.empty.tab':
+    '{tab, select, acknowledged {No acknowledged findings. Findings that you acknowledge appear here.} dismissed {No dismissed findings. Findings that you dismiss appear here.} resolved {No resolved findings. Findings that you mark resolved appear here.} ended {No ended findings. A finding moves here when the latest analysis no longer detects it.} other {No findings.}}',
+  'findings.seeOpen': 'See open findings',
+  'findings.lastRun': 'The last analysis ran on {when} on {days, plural, one {# day} other {# days}} of data.',
+  'findings.noRun': 'The analysis has not run yet.',
+  'findings.run': 'Run analysis',
+  'findings.runAgain': 'Run analysis again',
+  'findings.running': 'The analysis is running. The list updates when it ends.',
+  'findings.runStarted': 'Started the analysis.',
+  'findings.notRun':
+    '{count, plural, one {# rule did not run.} other {# rules did not run.}} Add data to run {count, plural, one {it} other {them}}.',
+  'findings.notRunPlain': '{count, plural, one {# rule did not run.} other {# rules did not run.}}',
+  'findings.notRunOrSkipped': '{count, plural, one {# rule} other {# rules}} did not run or left out some data.',
+  'findings.notRun.line': '{name}: {reason}',
+  'findings.notRun.history': 'needs {required, plural, one {# day} other {# days}} of history. You have {have, number}.',
+  'findings.notRun.needs': 'needs {needs}.',
+  'findings.notRun.import': 'Import a file',
+  'findings.notRun.turnOn': 'Open rule settings',
+
+  'finding.hidden': 'Future findings for this scope are hidden.',
+  'finding.hiddenUntil': 'Future findings for this scope are hidden until {date}.',
+  'finding.hiddenNoExpiry': 'Future findings for this scope are hidden. The suppression does not expire.',
+
+  'dismiss.reason.word':
+    '{reason, select, expected {expected cost} not_relevant {not relevant} false_positive {wrong finding} other {other}}',
 
   'settings.title': 'Settings',
   'settings.readOnly': 'This tool reads data only. It never changes your cloud infrastructure.',
