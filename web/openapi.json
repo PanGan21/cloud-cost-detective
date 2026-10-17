@@ -4129,13 +4129,12 @@
         "operationId": "get-finding",
         "parameters": [
           {
-            "description": "The finding key.",
+            "description": "The finding key. A key that names no finding gives 404.",
             "in": "path",
             "name": "key",
             "required": true,
             "schema": {
-              "description": "The finding key.",
-              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "description": "The finding key. A key that names no finding gives 404.",
               "type": "string"
             }
           }
@@ -4204,13 +4203,12 @@
         "operationId": "review-finding",
         "parameters": [
           {
-            "description": "The finding key.",
+            "description": "The finding key. A key that names no finding gives 404.",
             "in": "path",
             "name": "key",
             "required": true,
             "schema": {
-              "description": "The finding key.",
-              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "description": "The finding key. A key that names no finding gives 404.",
               "type": "string"
             }
           }
@@ -4299,13 +4297,12 @@
         "operationId": "undo-review",
         "parameters": [
           {
-            "description": "The finding key.",
+            "description": "The finding key. A key that names no finding gives 404.",
             "in": "path",
             "name": "key",
             "required": true,
             "schema": {
-              "description": "The finding key.",
-              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$",
+              "description": "The finding key. A key that names no finding gives 404.",
               "type": "string"
             }
           },

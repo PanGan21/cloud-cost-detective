@@ -130,7 +130,7 @@ type SuppressionList struct {
 }
 
 type findingPath struct {
-	Key string `path:"key" pattern:"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$" doc:"The finding key."`
+	Key string `path:"key" doc:"The finding key. A key that names no finding gives 404."`
 }
 
 type listFindingsInput struct {
@@ -143,12 +143,12 @@ type listFindingsInput struct {
 }
 
 type reviewInput struct {
-	Key  string `path:"key" pattern:"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$" doc:"The finding key."`
+	Key  string `path:"key" doc:"The finding key. A key that names no finding gives 404."`
 	Body ReviewRequest
 }
 
 type undoReviewInput struct {
-	Key   string `path:"key" pattern:"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+\\.[0-9a-f]{16}$" doc:"The finding key."`
+	Key   string `path:"key" doc:"The finding key. A key that names no finding gives 404."`
 	Event string `path:"event" doc:"The review event ID."`
 }
 

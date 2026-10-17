@@ -75,7 +75,7 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	f, err := s.store.GetFinding(ctx, key)
+	f, err := s.finding(ctx, key)
 	if err != nil {
 		return storage.ReviewEvent{}, err
 	}
@@ -111,7 +111,7 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 func (s *Service) Undo(ctx context.Context, key, eventID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.store.GetFinding(ctx, key); err != nil {
+	if _, err := s.finding(ctx, key); err != nil {
 		return err
 	}
 	events, err := s.store.ReviewEvents(ctx, key)

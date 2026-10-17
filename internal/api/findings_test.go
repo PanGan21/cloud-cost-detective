@@ -65,9 +65,9 @@ func TestM2InputIsValidated(t *testing.T) {
 	}{
 		{http.MethodGet, "/api/v1/findings?status=closed", "", http.StatusUnprocessableEntity},
 		{http.MethodGet, "/api/v1/findings?currency=usd", "", http.StatusUnprocessableEntity},
-		{http.MethodGet, "/api/v1/findings/not-a-key", "", http.StatusUnprocessableEntity},
-		{http.MethodPost, "/api/v1/findings/not-a-key/review", `{"action":"resolve"}`, http.StatusUnprocessableEntity},
-		{http.MethodDelete, "/api/v1/findings/not-a-key/review/event-1", "", http.StatusUnprocessableEntity},
+		{http.MethodGet, "/api/v1/findings/not-a-key", "", http.StatusNotFound},
+		{http.MethodPost, "/api/v1/findings/not-a-key/review", `{"action":"resolve"}`, http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/findings/not-a-key/review/event-1", "", http.StatusNotFound},
 		{http.MethodPost, key + "/review", `{"action":"ignore"}`, http.StatusUnprocessableEntity},
 		{http.MethodPost, key + "/review", `{"action":"dismiss","reason":"expected","suppress":"forever"}`, http.StatusUnprocessableEntity},
 		{http.MethodPost, key + "/review", `{"action":"dismiss"}`, http.StatusUnprocessableEntity},
@@ -92,6 +92,12 @@ func TestM2InputIsValidated(t *testing.T) {
 		rec := s.do(t, c.method, c.path, ct, strings.NewReader(c.body))
 		if rec.Code != c.status {
 			t.Errorf("%s %s %s: got %d, want %d: %s", c.method, c.path, c.body, rec.Code, c.status, rec.Body)
+		}
+	}
+	// A key that names no finding, well formed or not, says so in plain words.
+	for _, path := range []string{key, "/api/v1/findings/not-a-key"} {
+		if p := decodeProblem(t, s.do(t, http.MethodGet, path, "", nil), http.StatusNotFound); p.Detail != "This finding does not exist." {
+			t.Errorf("%s: got %q", path, p.Detail)
 		}
 	}
 }

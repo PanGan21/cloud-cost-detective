@@ -3,6 +3,7 @@ package findings
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -136,7 +137,7 @@ func byPriority(a, b storage.Finding) int {
 
 // Get returns one finding with its evidence and its history.
 func (s *Service) Get(ctx context.Context, key string) (Detail, error) {
-	f, err := s.store.GetFinding(ctx, key)
+	f, err := s.finding(ctx, key)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -218,4 +219,18 @@ func (s *Service) ruleName(id string) string {
 		}
 	}
 	return id
+}
+
+// errNoFinding is the error of a key that names no finding. It does not show
+// the key, because a user follows a link and does not type the key.
+var errNoFinding = domain.Errorf(domain.KindNotFound, "Open the Findings list to see the findings that exist.",
+	"This finding does not exist.")
+
+// finding returns one finding with its evidence, or errNoFinding.
+func (s *Service) finding(ctx context.Context, key string) (storage.Finding, error) {
+	f, err := s.store.GetFinding(ctx, key)
+	if errors.Is(err, storage.ErrNotFound) {
+		return storage.Finding{}, errNoFinding
+	}
+	return f, err
 }

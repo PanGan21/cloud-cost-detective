@@ -2397,7 +2397,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The finding key. */
+                /** @description The finding key. A key that names no finding gives 404. */
                 key: string;
             };
             cookie?: never;
@@ -2456,7 +2456,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The finding key. */
+                /** @description The finding key. A key that names no finding gives 404. */
                 key: string;
             };
             cookie?: never;
@@ -2528,7 +2528,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The finding key. */
+                /** @description The finding key. A key that names no finding gives 404. */
                 key: string;
                 /** @description The review event ID. */
                 event: string;
