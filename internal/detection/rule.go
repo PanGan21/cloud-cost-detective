@@ -1,0 +1,114 @@
+// Package detection runs rules (section 5.4): the rule interface, the rule
+// settings, and the runner that evaluates the rules of one analysis run.
+package detection
+
+import (
+	"context"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// Rule is a deterministic function that reads data and makes zero or more findings.
+type Rule interface {
+	// ID is for example "anomaly.spike". A change to the finding key format needs a new ID.
+	ID() string
+	// Version changes when the logic changes.
+	Version() string
+	Kind() domain.RuleKind
+	// Name is a short name in sentence case, for example "Spikes".
+	Name() string
+	// Description is one line that says what the rule detects.
+	Description() string
+	Requires() []domain.DataNeed
+	// DefaultParams are the limits of the rule, in the order that the settings show them.
+	DefaultParams() []Param
+	Evaluate(ctx context.Context, rc RuleContext) (Result, error)
+}
+
+// Param is one limit of a rule.
+type Param struct {
+	Name        string
+	Label       string
+	Explanation string
+	Unit        domain.ParamUnit
+	Default     domain.Decimal
+	Min, Max    *domain.Decimal
+}
+
+// Params are the values of the limits of a rule, by name.
+type Params map[string]domain.Decimal
+
+// RuleContext is what a rule reads. Each rule gets its numbers from Analytics.
+type RuleContext struct {
+	// ReferenceDate is "today": the data end date minus the settle window.
+	ReferenceDate domain.Date
+	// FirstDate is the first charge date with data.
+	FirstDate domain.Date
+	// Lookback holds the days that event rules examine. It ends at the reference date.
+	Lookback domain.Period
+	// MissingDays are the days from the first date to the reference date with no data in any account.
+	MissingDays []domain.Date
+	Params      Params
+	Analytics   *analytics.Engine
+	Available   []domain.DataNeed
+}
+
+// HistoryDays returns the number of settled days with data: from the first date to the reference date.
+func (rc RuleContext) HistoryDays() int {
+	return max(0, rc.FirstDate.DaysUntil(rc.ReferenceDate)+1)
+}
+
+// Result is what a rule found in one analysis run.
+type Result struct {
+	Status domain.RuleStatus
+	// Reason says in plain words why the rule did not run. Empty when the status is evaluated.
+	Reason string
+	// Notes say in plain words what an evaluated rule did not examine, so that the user knows it.
+	Notes []string
+	// Needs is the data that would let the rule run. Only for missing_data.
+	Needs []domain.DataNeed
+	// HistoryDays and RequiredHistoryDays are set for not_enough_history.
+	HistoryDays         int
+	RequiredHistoryDays int
+	Findings            []Finding
+}
+
+// NotEnoughHistory is the result of a rule that needs more days of data.
+func NotEnoughHistory(have, need int) Result {
+	return Result{
+		Status: domain.RuleNotEnoughHistory, HistoryDays: have, RequiredHistoryDays: need,
+		Reason: notEnoughHistoryText(have, need),
+	}
+}
+
+// Finding is one result of a rule, before the findings component gives it
+// its key, its priority, and its lifecycle.
+type Finding struct {
+	Scope domain.Scope
+	// EventStart and EventEnd are set for event rules only.
+	EventStart        *domain.Date
+	EventEnd          *domain.Date
+	Title             string
+	Observation       domain.Observation
+	WhyItMatters      string
+	Evidence          []domain.EvidenceItem
+	Impact            domain.Money
+	ImpactLabel       domain.ImpactLabel
+	Confidence        domain.Confidence
+	ConfidenceReasons []string
+	Risk              domain.Risk
+	RiskReasons       []string
+	MissingData       []string
+	NextSteps         domain.NextSteps
+	// SameEventAs are the findings of other rules that would show the same
+	// event. The runner leaves out this finding when one of them is in the
+	// run and shares a day with it.
+	SameEventAs []Ref
+}
+
+// Ref names the finding of a rule on a scope.
+type Ref struct {
+	RuleID string
+	Scope  domain.Scope
+}
