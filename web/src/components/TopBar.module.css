@@ -45,6 +45,16 @@
   color: var(--ink);
 }
 
+.count {
+  display: inline-block;
+  min-width: 4ch;
+  margin-left: var(--space-1);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--graphite);
+}
+
 .navLink[aria-current='page'] {
   color: var(--ink);
   border-bottom-color: var(--ink);

@@ -12,7 +12,7 @@ export function takeSentenceFocusRequest(): boolean {
   return pending;
 }
 
-const GO_TARGETS: Record<string, string> = { o: '/', e: '/explore', d: '/data' };
+const GO_TARGETS: Record<string, string> = { o: '/', e: '/explore', f: '/findings', d: '/data' };
 const SEQUENCE_MS = 1500;
 
 function isTyping(target: EventTarget | null): boolean {

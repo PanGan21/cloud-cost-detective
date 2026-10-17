@@ -32,6 +32,8 @@ export const messages = {
   'nav.menu': 'Menu',
   'nav.overview': 'Overview',
   'nav.explore': 'Explore',
+  'nav.findings': 'Findings',
+  'nav.openFindings': '{count, plural, one {# open finding} other {# open findings}}',
   'nav.data': 'Data',
   'nav.settings': 'Settings',
 
@@ -61,6 +63,7 @@ export const messages = {
   'shortcuts.sentence': 'Go to the Explore query sentence.',
   'shortcuts.overview': 'Go to Overview.',
   'shortcuts.explore': 'Go to Explore.',
+  'shortcuts.findings': 'Go to Findings.',
   'shortcuts.data': 'Go to Data.',
   'shortcuts.rows': 'Next or previous row in a list.',
   'shortcuts.open': 'Open the selected row.',

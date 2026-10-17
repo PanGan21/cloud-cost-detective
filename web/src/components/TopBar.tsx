@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useFindings } from '../api/queries.ts';
+import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { usePathname } from '../state/url.ts';
 import { AppLink } from './AppLink.tsx';
@@ -10,6 +12,7 @@ import { useOutsidePress } from './useOutsidePress.ts';
 const SECTIONS = [
   { href: '/', label: 'nav.overview' },
   { href: '/explore', label: 'nav.explore' },
+  { href: '/findings', label: 'nav.findings' },
   { href: '/data', label: 'nav.data' },
 ] as const;
 
@@ -76,6 +79,12 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                   aria-current={isCurrent(pathname, section.href) ? 'page' : undefined}
                 >
                   {t(section.label)}
+                  {section.href === '/findings' ? (
+                    <>
+                      {' '}
+                      <OpenCount />
+                    </>
+                  ) : null}
                 </AppLink>
               ))}
               <AppLink
@@ -93,5 +102,22 @@ export function TopBar({ minimal }: { minimal: boolean }) {
         )}
       </div>
     </header>
+  );
+}
+
+// The open count next to Findings. Its space is kept while it loads, so the links after it do not move.
+function OpenCount() {
+  const t = useT();
+  const format = useFormat();
+  const open = useFindings({ status: 'open', limit: 1 }).data?.counts.open;
+  return (
+    <span className={styles.count}>
+      {open === undefined ? null : (
+        <>
+          <span aria-hidden="true">({format.count(open)})</span>
+          <span className="sr-only">{t('nav.openFindings', { count: open })}</span>
+        </>
+      )}
+    </span>
   );
 }
