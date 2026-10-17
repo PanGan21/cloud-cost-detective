@@ -2435,6 +2435,10 @@
           "period": {
             "$ref": "#/components/schemas/Period"
           },
+          "rolling_weeks": {
+            "description": "With the grain week: 7-day weeks from the first day of the period, not ISO weeks (Monday to Sunday).",
+            "type": "boolean"
+          },
           "scope": {
             "$ref": "#/components/schemas/Scope",
             "description": "The records to include. An empty scope includes all active records."

@@ -97,15 +97,23 @@ func TestBuckets(t *testing.T) {
 		domain.GrainMonth: {"2026-09-01..2026-09-30", "2026-10-01..2026-10-03"},
 	} {
 		var got []string
-		for _, b := range buckets(p, grain) {
+		for _, b := range buckets(p, grain, false) {
 			got = append(got, b.start.String()+".."+b.end.String())
 		}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s: got %v, want %v", grain, got, want)
 		}
 	}
-	if n := len(buckets(p, domain.GrainDay)); n != 33 {
+	if n := len(buckets(p, domain.GrainDay, false)); n != 33 {
 		t.Errorf("got %d day buckets, want 33", n)
+	}
+	var rolling []string
+	for _, b := range buckets(p, domain.GrainWeek, true) {
+		rolling = append(rolling, b.start.String()+".."+b.end.String())
+	}
+	want := []string{"2026-09-01..2026-09-07", "2026-09-08..2026-09-14", "2026-09-15..2026-09-21", "2026-09-22..2026-09-28", "2026-09-29..2026-10-03"}
+	if fmt.Sprint(rolling) != fmt.Sprint(want) {
+		t.Errorf("rolling weeks: got %v, want %v", rolling, want)
 	}
 }
 

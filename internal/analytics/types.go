@@ -109,10 +109,11 @@ type BreakdownRow struct {
 // optional dimension splits each bucket into its top values.
 type TrendRequest struct {
 	QueryOptions
-	Period    domain.Period    `json:"period"`
-	Grain     domain.Grain     `json:"grain,omitempty" default:"day"`
-	Dimension domain.Dimension `json:"dimension,omitempty" doc:"Split the trend by this dimension. Empty gives one series for each group."`
-	TopN      int              `json:"top_n,omitempty" default:"6" minimum:"1" maximum:"20" doc:"With a dimension: the number of series. One \"other\" series holds the rest."`
+	Period       domain.Period    `json:"period"`
+	Grain        domain.Grain     `json:"grain,omitempty" default:"day"`
+	RollingWeeks bool             `json:"rolling_weeks,omitempty" doc:"With the grain week: 7-day weeks from the first day of the period, not ISO weeks (Monday to Sunday)."`
+	Dimension    domain.Dimension `json:"dimension,omitempty" doc:"Split the trend by this dimension. Empty gives one series for each group."`
+	TopN         int              `json:"top_n,omitempty" default:"6" minimum:"1" maximum:"20" doc:"With a dimension: the number of series. One \"other\" series holds the rest."`
 }
 
 // TrendResponse has the cost for each time bucket.

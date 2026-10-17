@@ -14,11 +14,15 @@ type bucket struct {
 	start, end domain.Date
 }
 
-// buckets splits a period into days, ISO weeks (Monday to Sunday), or calendar months.
-func buckets(p domain.Period, g domain.Grain) []bucket {
+// buckets splits a period into days, ISO weeks (Monday to Sunday), or
+// calendar months. With rolling, weeks are 7-day buckets from the first day of the period.
+func buckets(p domain.Period, g domain.Grain, rolling bool) []bucket {
 	var out []bucket
 	for start := p.From; start.Compare(p.To) <= 0; {
 		end := bucketEnd(start, g)
+		if rolling {
+			end = start.AddDays(6)
+		}
 		if end.Compare(p.To) > 0 {
 			end = p.To
 		}
@@ -78,6 +82,10 @@ func (e *Engine) Trend(ctx context.Context, req TrendRequest) (TrendResponse, er
 	if err := validateOptionalDimension(req.Dimension); err != nil {
 		return TrendResponse{}, err
 	}
+	if req.RollingWeeks && req.Grain != domain.GrainWeek {
+		return TrendResponse{}, domain.Errorf(domain.KindInvalid, "Use rolling_weeks only with the grain week.",
+			"The grain %s has no rolling weeks.", req.Grain)
+	}
 	ref, err := domain.NewQueryRef(domain.QueryTrend, req)
 	if err != nil {
 		return TrendResponse{}, err
@@ -98,7 +106,7 @@ func (e *Engine) Trend(ctx context.Context, req TrendRequest) (TrendResponse, er
 	if err != nil {
 		return TrendResponse{}, err
 	}
-	bs := buckets(req.Period, req.Grain)
+	bs := buckets(req.Period, req.Grain, req.RollingWeeks)
 	groups := make([]TrendGroup, 0, len(daily))
 	for _, g := range sortedGroups(daily) {
 		var list []*series
