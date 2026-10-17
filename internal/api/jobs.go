@@ -26,6 +26,7 @@ type Job struct {
 	StartedAt  *time.Time       `json:"started_at,omitempty"`
 	FinishedAt *time.Time       `json:"finished_at,omitempty"`
 	Error      *JobError        `json:"error,omitempty" doc:"Why the job failed. Only when the status is failed."`
+	NextJobID  string           `json:"next_job_id,omitempty" doc:"The job that this job started when it ended, for example the analysis run after an import commit."`
 }
 
 // JobError tells the user why a job failed and how to fix it.
@@ -99,7 +100,7 @@ func jobEventsOperation(api huma.API) huma.Operation {
 func jobOf(j storage.Job) Job {
 	out := Job{
 		ID: j.ID, Kind: j.Kind, Status: j.Status, Progress: j.Progress, Message: j.Message, ImportID: j.ImportID,
-		CreatedAt: j.CreatedAt, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt,
+		CreatedAt: j.CreatedAt, StartedAt: j.StartedAt, FinishedAt: j.FinishedAt, NextJobID: j.NextJobID,
 	}
 	if j.Error != nil {
 		out.Error = &JobError{Title: j.Error.Title, Detail: j.Error.Detail, Fix: j.Error.Fix}

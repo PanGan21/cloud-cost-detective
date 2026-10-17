@@ -27,6 +27,7 @@ type AnalysisRun struct {
 	EngineVersion string         `json:"engine_version" doc:"The version of the executable that ran the rules."`
 	Coverage      RunCoverage    `json:"coverage"`
 	Rules         []RuleRun      `json:"rules" doc:"Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings."`
+	NewFindings   int            `json:"new_findings" required:"false" minimum:"0" doc:"The findings that the run found for the first time, for the text \"3 new findings\" after an import."`
 }
 
 // RunCoverage is the data that an analysis run read.
@@ -177,9 +178,11 @@ func (s *server) thenAnalyze(fn jobs.Func) jobs.Func {
 		if err := fn(ctx, r); err != nil {
 			return err
 		}
-		if _, err := s.submitAnalysis(ctx); err != nil {
+		next, err := s.submitAnalysis(ctx)
+		if err != nil {
 			return fmt.Errorf("the data changed, but the analysis did not start: %w. Start an analysis run again", err)
 		}
+		r.SetNext(next.ID)
 		return nil
 	}
 }
@@ -203,6 +206,7 @@ func analysisRunOf(r storage.AnalysisRun) AnalysisRun {
 		EngineVersion: r.EngineVersion,
 		Coverage:      RunCoverage{FirstDate: r.Coverage.FirstDate, DataEndDate: r.Coverage.DataEndDate, DataDays: r.Coverage.DataDays},
 		Rules:         make([]RuleRun, len(r.Rules)),
+		NewFindings:   r.NewFindings,
 	}
 	if ref := r.ReferenceDate; ref != nil {
 		out.Lookback = &domain.Period{From: ref.AddDays(1 - r.LookbackDays), To: *ref}

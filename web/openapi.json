@@ -69,6 +69,12 @@
             "$ref": "#/components/schemas/Period",
             "description": "The days that the event rules examined. Each day uses the days before it as its baseline. Absent when the workspace had no cost data."
           },
+          "new_findings": {
+            "description": "The findings that the run found for the first time, for the text \"3 new findings\" after an import.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "reference_date": {
             "$ref": "#/components/schemas/Date",
             "description": "The last settled day. The lookback window ends on it. Absent when the workspace had no cost data."
@@ -1988,6 +1994,10 @@
           },
           "message": {
             "description": "The current step for the user, for example \"Importing billing-sep.csv\".",
+            "type": "string"
+          },
+          "next_job_id": {
+            "description": "The job that this job started when it ended, for example the analysis run after an import commit.",
             "type": "string"
           },
           "progress": {

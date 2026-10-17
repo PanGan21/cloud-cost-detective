@@ -362,8 +362,10 @@ func importFlow(t *testing.T, s testServer, name string, data []byte) ImportDeta
 		t.Fatalf("validation job: %+v", j)
 	}
 	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/commit", CommitRequest{}, http.StatusAccepted, &accepted)
-	if j := s.waitJob(t, accepted.Job.ID); j.Status != domain.JobSucceeded {
-		t.Fatalf("commit job: %+v", j)
+	if j := s.waitJob(t, accepted.Job.ID); j.Status != domain.JobSucceeded || j.NextJobID == "" {
+		t.Fatalf("commit job, with the analysis job that it started: %+v", j)
+	} else if next := s.waitJob(t, j.NextJobID); next.Kind != domain.JobAnalysisRun {
+		t.Fatalf("next job: %+v", next)
 	}
 	var detail ImportDetail
 	s.json(t, http.MethodGet, "/api/v1/imports/"+id, nil, http.StatusOK, &detail)
@@ -633,6 +635,25 @@ func TestRecordsScopeKeepsOneCurrency(t *testing.T) {
 
 	bad := `{"period":{"from":"2026-09-01","to":"2026-09-30"},"scope":{"currencies":["XYZ"]}}`
 	decodeProblem(t, s.do(t, http.MethodPost, "/api/v1/query/records", "application/json", strings.NewReader(bad)), http.StatusUnprocessableEntity)
+}
+
+func TestAnalysisRunCountsNewFindings(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	analyzeSample(t, s)
+	var list FindingList
+	s.json(t, http.MethodGet, "/api/v1/findings", nil, http.StatusOK, &list)
+	var runs AnalysisRunList
+	s.json(t, http.MethodGet, "/api/v1/analysis-runs", nil, http.StatusOK, &runs)
+	if list.Total == 0 || runs.Runs[0].NewFindings != list.Total {
+		t.Fatalf("got %d new findings, want %d", runs.Runs[0].NewFindings, list.Total)
+	}
+	var accepted JobAccepted
+	s.json(t, http.MethodPost, "/api/v1/analysis-runs", nil, http.StatusAccepted, &accepted)
+	s.waitJob(t, accepted.Job.ID)
+	s.json(t, http.MethodGet, "/api/v1/analysis-runs", nil, http.StatusOK, &runs)
+	if runs.Runs[0].NewFindings != 0 {
+		t.Fatalf("a second run found %d new findings, want 0", runs.Runs[0].NewFindings)
+	}
 }
 
 func TestCancelAfterTheCommitKeepsTheImport(t *testing.T) {

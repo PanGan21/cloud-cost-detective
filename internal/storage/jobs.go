@@ -24,6 +24,8 @@ type Job struct {
 	StartedAt  *time.Time
 	FinishedAt *time.Time
 	Error      *JobError
+	// NextJobID is the job that this job started when it ended, for example the analysis run after an import.
+	NextJobID string
 }
 
 // JobError tells why a job failed. The job table keeps it in the result column.
@@ -34,7 +36,8 @@ type JobError struct {
 }
 
 type jobResult struct {
-	Error *JobError `json:"error,omitempty"`
+	Error     *JobError `json:"error,omitempty"`
+	NextJobID string    `json:"next_job_id,omitempty"`
 }
 
 const jobColumns = "id, kind, status, progress, message, COALESCE(import_id, ''), created_at, started_at, finished_at, CAST(result AS VARCHAR)"
@@ -59,14 +62,14 @@ func scanJob(r rowScanner) (Job, error) {
 		if err := json.Unmarshal([]byte(result.String), &res); err != nil {
 			return Job{}, fmt.Errorf("read job %s: %w", j.ID, err)
 		}
-		j.Error = res.Error
+		j.Error, j.NextJobID = res.Error, res.NextJobID
 	}
 	return j, nil
 }
 
 // SaveJob writes the job, as a new row or over the row with the same ID.
 func (s *Store) SaveJob(ctx context.Context, j Job) error {
-	result, err := jsonText(jobResult{Error: j.Error})
+	result, err := jsonText(jobResult{Error: j.Error, NextJobID: j.NextJobID})
 	if err != nil {
 		return fmt.Errorf("save job %s: %w", j.ID, err)
 	}

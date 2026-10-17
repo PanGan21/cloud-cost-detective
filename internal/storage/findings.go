@@ -23,6 +23,9 @@ type AnalysisRun struct {
 	EngineVersion string
 	Rules         []RuleRun
 	Coverage      RunCoverage
+	// NewFindings counts the findings that the run found for the first time and that no suppression hid.
+	// Only AnalysisRuns sets it.
+	NewFindings int
 }
 
 // RuleRun is the result of one rule in one analysis run.
@@ -707,7 +710,9 @@ func (s *Store) Suppressions(ctx context.Context) ([]Suppression, error) {
 }
 
 const runColumns = `id, COALESCE(job_id, ''), started_at, finished_at, reference_date, lookback_days, engine_version,
-	CAST(rules AS VARCHAR), CAST(coverage AS VARCHAR)`
+	CAST(rules AS VARCHAR), CAST(coverage AS VARCHAR),
+	(SELECT count(*) FROM finding_event e WHERE e.run_id = analysis_run.id AND e.kind = 'found'
+		AND NOT EXISTS (SELECT 1 FROM finding_event h WHERE h.run_id = e.run_id AND h.finding_key = e.finding_key AND h.kind = 'suppressed'))`
 
 // AnalysisRuns returns up to limit analysis runs, newest first.
 func (s *Store) AnalysisRuns(ctx context.Context, limit int) ([]AnalysisRun, error) {
@@ -722,7 +727,7 @@ func (s *Store) AnalysisRuns(ctx context.Context, limit int) ([]AnalysisRun, err
 		var finished sql.NullTime
 		var ref sql.NullTime
 		var rules, coverage string
-		if err := rows.Scan(&r.ID, &r.JobID, &r.StartedAt, &finished, &ref, &r.LookbackDays, &r.EngineVersion, &rules, &coverage); err != nil {
+		if err := rows.Scan(&r.ID, &r.JobID, &r.StartedAt, &finished, &ref, &r.LookbackDays, &r.EngineVersion, &rules, &coverage, &r.NewFindings); err != nil {
 			return nil, fmt.Errorf("list analysis runs: %w", err)
 		}
 		r.FinishedAt, r.ReferenceDate = finished.Time, datePointer(ref)

@@ -847,6 +847,11 @@ export interface components {
             job_id?: string;
             /** @description The days that the event rules examined. Each day uses the days before it as its baseline. Absent when the workspace had no cost data. */
             lookback?: components["schemas"]["Period"];
+            /**
+             * Format: int64
+             * @description The findings that the run found for the first time, for the text "3 new findings" after an import.
+             */
+            new_findings?: number;
             /** @description The last settled day. The lookback window ends on it. Absent when the workspace had no cost data. */
             reference_date?: components["schemas"]["Date"];
             /** @description Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings. */
@@ -1538,6 +1543,8 @@ export interface components {
             kind: components["schemas"]["JobKind"];
             /** @description The current step for the user, for example "Importing billing-sep.csv". */
             message: string;
+            /** @description The job that this job started when it ended, for example the analysis run after an import commit. */
+            next_job_id?: string;
             /**
              * Format: int64
              * @description Percent done.

@@ -32,6 +32,11 @@ func (r *Run) Progress(percent int, message string) {
 	})
 }
 
+// SetNext records the job that this job started for the work after it.
+func (r *Run) SetNext(jobID string) {
+	r.q.update(r.id, func(j *storage.Job) { j.NextJobID = jobID })
+}
+
 // SetImport records the import that the job works on.
 func (r *Run) SetImport(importID string) {
 	r.q.update(r.id, func(j *storage.Job) { j.ImportID = importID })
