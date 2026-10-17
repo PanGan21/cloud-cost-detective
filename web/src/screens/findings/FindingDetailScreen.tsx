@@ -1,0 +1,490 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Fragment, useRef, useState, type Ref } from 'react';
+import { api } from '../../api/endpoints.ts';
+import { keys, useFinding, useRules, useSuppressions } from '../../api/queries.ts';
+import type { EvidenceItem, FindingDetail, ObservedValue, ReviewEvent, ReviewRequest, Suppression } from '../../api/types.ts';
+import { Amount } from '../../components/Amount.tsx';
+import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
+import { EvidenceMark } from '../../components/EvidenceMark.tsx';
+import { isPlainClick } from '../../components/plainClick.ts';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { UndoMessage } from '../../components/UndoMessage.tsx';
+import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
+import { withUnit } from '../../format/number.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import { Msg } from '../../i18n/Msg.tsx';
+import { useT, type Translate } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
+import { encodeRecordsTarget } from '../../state/records.ts';
+import { useDeleteSuppression } from '../../state/useDeleteSuppression.ts';
+import { useOverlayParam, usePathname } from '../../state/url.ts';
+import { DismissMenu } from './DismissMenu.tsx';
+import { evidenceTarget } from './evidence.ts';
+import { FindingChart } from './FindingChart.tsx';
+import styles from './FindingDetail.module.css';
+import { FindingHistory } from './FindingHistory.tsx';
+import { ImpactText, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
+import { hiddenText, latestReview, reasonText, scopeText } from './findingText.ts';
+
+const DETAIL_PATH = /^\/findings\/([^/]+)$/;
+// A cost for each unit has a unit such as "USD per hour".
+const RATE_UNIT = /^([A-Z]{3}) per /;
+
+export function FindingDetailScreen() {
+  const t = useT();
+  const match = DETAIL_PATH.exec(usePathname());
+  const key = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  const finding = useFinding(key);
+  return (
+    <div className="page">
+      <AppLink href="/findings">{t('finding.back')}</AppLink>
+      <QueryStatus query={finding} />
+      {finding.data === undefined ? null : <FindingView finding={finding.data} />}
+    </div>
+  );
+}
+
+interface Undo {
+  eventId: string;
+  message: string;
+}
+
+// A main column with the explanation and a margin column with the review actions (section 13.5.6).
+function FindingView({ finding }: { finding: FindingDetail }) {
+  const t = useT();
+  const format = useFormat();
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const focusAfterChange = useFocusAfterChange(finding);
+  const focusAfterTimeout = useFocusAfterChange(undo);
+  // An undo, a deleted suppression, or the end of the undo message removes the control that had focus.
+  const reviewStart = () => actions.current?.querySelector<HTMLElement>('button, summary') ?? heading.current;
+  // One undo message at a time: a delete ends the message of a review, and a review ends the message of a delete.
+  const deletion = useDeleteSuppression(reviewStart, () => {
+    setUndo(null);
+  });
+  const suppressions = useSuppressions().data?.suppressions ?? [];
+
+  const afterChange = (next: FindingDetail) => {
+    client.setQueryData(keys.finding(finding.key), next);
+    void client.invalidateQueries({ queryKey: keys.findingLists });
+    void client.invalidateQueries({ queryKey: keys.suppressions });
+  };
+
+  const review = async (request: ReviewRequest) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.reviewFinding(finding.key, request);
+      afterChange(result.finding);
+      if (deletion.deleted !== null) deletion.end();
+      setUndo({ eventId: result.event.id, message: t('finding.done', { action: request.action }) });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Reopen" says the status after the undo, because the finding can go back to acknowledged instead of open.
+  const undoReview = async (eventId: string, reopen = false) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const restored = await api.undoReview(finding.key, eventId);
+      focusAfterChange(reviewStart);
+      setUndo(null);
+      afterChange(restored);
+      announce(reopen ? t('finding.reopened', { status: restored.status }) : t('finding.undone'));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const latest = latestReview(finding.history);
+  return (
+    <>
+      <div className={styles.layout}>
+        <header className={styles.head}>
+          <h1 ref={heading} className="screen-title" tabIndex={-1}>
+            {finding.title}
+          </h1>
+          <p className={styles.meta}>
+            {t('finding.subtitle', { rule: finding.rule_name, date: format.instantDate(finding.first_seen_at) })}{' '}
+            {statusText(finding, latest, t, format.instantDate)}
+            {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined
+              ? ` ${t('finding.notDetected', { date: format.instantDate(finding.no_longer_detected_at) })}`
+              : ''}
+          </p>
+          <p className={styles.meta}>{t('finding.scope', { scope: scopeText(finding.scope, t, format) })}</p>
+        </header>
+
+        <aside className={styles.margin} aria-label={t('finding.actions')}>
+          <ReviewActions
+            ref={actions}
+            finding={finding}
+            latest={latest}
+            suppressions={suppressions}
+            busy={busy}
+            onReview={(request) => void review(request)}
+            onReopen={(eventId) => void undoReview(eventId, true)}
+          />
+          {finding.suppression === undefined ? null : <SuppressionNote suppression={finding.suppression} deletion={deletion} />}
+          {error === null ? null : <ProblemNote error={error} />}
+          {deletion.error === null ? null : <ProblemNote error={deletion.error} />}
+        </aside>
+
+        <div className={styles.main}>
+          <section className={styles.section} aria-labelledby="finding-saw">
+            <h2 id="finding-saw" className="section-heading">
+              {t('finding.whatWeSaw')}
+            </h2>
+            <p className="text-block">{finding.observation.summary}</p>
+            <FindingChart finding={finding} />
+            <Observation finding={finding} />
+          </section>
+
+          <section className={styles.section} aria-labelledby="finding-why">
+            <h2 id="finding-why" className="section-heading">
+              {t('finding.whyItMatters')}
+            </h2>
+            <p className="text-block">{finding.why_it_matters}</p>
+          </section>
+
+          {finding.evidence.length === 0 ? null : <Evidence finding={finding} />}
+
+          <section className={styles.section} aria-labelledby="finding-impact">
+            <h2 id="finding-impact" className="section-heading">
+              {t('finding.impact')}
+            </h2>
+            <p className={styles.impact}>
+              <ImpactText finding={finding} />
+            </p>
+          </section>
+
+          <section className={styles.section} aria-labelledby="finding-confidence">
+            <h2 id="finding-confidence" className="section-heading">
+              {t('finding.confidence', { value: t('confidence.word', { value: finding.confidence }) })}
+            </h2>
+            <Reasons reasons={finding.confidence_reasons} />
+          </section>
+
+          <section className={styles.section} aria-labelledby="finding-risk">
+            <h2 id="finding-risk" className="section-heading">
+              {t('finding.risk', { value: t('risk.word', { value: finding.risk }) })}
+            </h2>
+            <Reasons reasons={finding.risk_reasons} />
+          </section>
+
+          {finding.missing_data.length === 0 ? null : (
+            <section className={styles.section} aria-labelledby="finding-missing">
+              <h2 id="finding-missing" className="section-heading">
+                {t('finding.missingData')}
+              </h2>
+              <Reasons reasons={finding.missing_data} />
+            </section>
+          )}
+
+          <NextSteps finding={finding} />
+          <Limits finding={finding} />
+
+          <section className={styles.section} aria-labelledby="finding-history">
+            <h2 id="finding-history" className="section-heading">
+              {t('finding.history')}
+            </h2>
+            <FindingHistory history={finding.history} suppressions={suppressions} busy={busy} onUndo={(eventId) => void undoReview(eventId)} />
+          </section>
+        </div>
+      </div>
+      {undo === null ? null : (
+        <UndoMessage
+          key={undo.eventId}
+          message={undo.message}
+          onUndo={() => void undoReview(undo.eventId)}
+          onTimeout={() => {
+            focusAfterTimeout(reviewStart);
+            setUndo(null);
+          }}
+        />
+      )}
+      <SuppressionUndo deletion={deletion} />
+    </>
+  );
+}
+
+function statusText(finding: FindingDetail, latest: ReviewEvent | undefined, t: Translate, date: (iso: string) => string): string {
+  if (finding.status === 'open' || latest === undefined) return t('finding.stateNoDate', { status: finding.status });
+  return t('finding.state', { status: finding.status, date: date(latest.at) });
+}
+
+interface ReviewActionsProps {
+  ref: Ref<HTMLDivElement>;
+  finding: FindingDetail;
+  latest: ReviewEvent | undefined;
+  suppressions: readonly Suppression[];
+  busy: boolean;
+  onReview: (request: ReviewRequest) => void;
+  onReopen: (eventId: string) => void;
+}
+
+// The actions keep their order for every status, so nothing moves after a review. Acknowledge is the one primary
+// action of an open finding. A reviewed finding shows its review in that place, with "Reopen" that reverses it.
+function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onReopen }: ReviewActionsProps) {
+  const t = useT();
+  const open = finding.status === 'open';
+  const reviewable = open || finding.status === 'acknowledged';
+  return (
+    <div ref={ref} className={styles.actions}>
+      {open ? (
+        <button
+          type="button"
+          className="button button-primary"
+          aria-disabled={busy}
+          onClick={() => {
+            onReview({ action: 'acknowledge' });
+          }}
+        >
+          {t('finding.acknowledge')}
+        </button>
+      ) : null}
+      {open || latest === undefined ? null : (
+        <div className={styles.review}>
+          <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />
+          <div>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={busy}
+              onClick={() => {
+                onReopen(latest.id);
+              }}
+            >
+              {t('finding.reopen')}
+            </button>
+          </div>
+        </div>
+      )}
+      {reviewable ? <DismissMenu disabled={busy} onDismiss={onReview} /> : null}
+      {reviewable ? (
+        <button
+          type="button"
+          className="link-button"
+          aria-disabled={busy}
+          onClick={() => {
+            onReview({ action: 'resolve' });
+          }}
+        >
+          {t('finding.resolve')}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+// "Dismissed on Oct 17: expected cost." and, for a dismissal that hides future findings, until when.
+function ReviewNote({ finding, latest, suppressions }: { finding: FindingDetail; latest: ReviewEvent; suppressions: readonly Suppression[] }) {
+  const t = useT();
+  const format = useFormat();
+  const date = format.instantDate(latest.at);
+  const suppression = suppressions.find((item) => item.id === latest.suppression_id);
+  const reason = reasonText(latest, t);
+  if (finding.status !== 'dismissed' || reason === undefined) return <p>{t('finding.state', { status: finding.status, date })}</p>;
+  return (
+    <>
+      <p>{t('finding.dismissedWith', { date, reason })}</p>
+      {suppression === undefined ? null : <p className="small-note">{hiddenText(suppression, t, format)}</p>}
+    </>
+  );
+}
+
+function ObservedText({ value, signed = false }: { value: ObservedValue; signed?: boolean }) {
+  const format = useFormat();
+  if (value.money !== undefined) {
+    const amount = <Amount money={value.money} signed={signed} tone={signed} />;
+    // A unit with money says what the amount is for, as in "1.29 USD a week".
+    return value.unit === undefined || value.unit === '' ? amount : <>{amount}{`\u00a0${value.unit}`}</>;
+  }
+  if (value.number !== undefined) {
+    const unit = value.unit ?? '';
+    const currency = RATE_UNIT.exec(unit)?.[1];
+    return <>{withUnit(currency === undefined ? format.decimal(value.number) : format.rate(value.number, currency), unit)}</>;
+  }
+  return <>{value.text ?? '–'}</>;
+}
+
+function Observation({ finding }: { finding: FindingDetail }) {
+  const t = useT();
+  const format = useFormat();
+  const observation = finding.observation;
+  return (
+    <dl className={styles.facts}>
+      <dt>{t('finding.observed')}</dt>
+      <dd>
+        <ObservedText value={observation.observed} />
+        <span className={styles.factNote}>{format.period(observation.period)}</span>
+      </dd>
+      <dt>{t('finding.baseline')}</dt>
+      <dd>
+        <ObservedText value={observation.baseline} />
+        {observation.baseline_period === undefined ? null : <span className={styles.factNote}>{format.period(observation.baseline_period)}</span>}
+      </dd>
+      <dt>{t('finding.difference')}</dt>
+      <dd>
+        <ObservedText value={observation.difference} signed />
+        {observation.change_ratio === undefined ? null : ` (${format.percent(observation.change_ratio, true)})`}
+      </dd>
+      <dt>{t('finding.method')}</dt>
+      <dd>{observation.method}</dd>
+    </dl>
+  );
+}
+
+function Evidence({ finding }: { finding: FindingDetail }) {
+  const t = useT();
+  return (
+    <section className={styles.section} aria-labelledby="finding-evidence">
+      <h2 id="finding-evidence" className="section-heading">
+        {t('finding.evidence')}
+      </h2>
+      <ul className={styles.evidence}>
+        {finding.evidence.map((item) => (
+          <EvidenceRow key={item.id} item={item} title={finding.title} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function EvidenceRow({ item, title }: { item: EvidenceItem; title: string }) {
+  const t = useT();
+  const overlay = useOverlayParam('records');
+  const target = evidenceTarget(item, title, t('records.usedForValue'));
+  const encoded = target === undefined ? undefined : encodeRecordsTarget(target);
+  const value = <ObservedText value={item.value} />;
+  return (
+    <li className={styles.evidenceItem}>
+      <span className={styles.evidenceMark}>
+        <EvidenceMark
+          label={item.id}
+          href={encoded === undefined ? undefined : overlay.hrefFor(encoded)}
+          title={encoded === undefined ? undefined : `${item.id}: ${t('finding.seeRecords')}`}
+          onOpen={
+            encoded === undefined
+              ? undefined
+              : () => {
+                  overlay.open(encoded);
+                }
+          }
+        />
+      </span>
+      <span className={styles.evidenceLabel}>{item.label}</span>
+      <span className={styles.evidenceValue}>
+        {item.previous === undefined ? value : <Msg id="finding.evidenceChange" values={{ previous: <ObservedText value={item.previous} />, value }} />}
+      </span>
+      <span className={styles.evidenceAction}>
+        {encoded !== undefined ? (
+          <a
+            href={overlay.hrefFor(encoded)}
+            onClick={(event) => {
+              if (!isPlainClick(event)) return;
+              event.preventDefault();
+              overlay.open(encoded);
+            }}
+          >
+            {t('finding.seeRecords')}
+          </a>
+        ) : item.query_ref === undefined ? null : (
+          <details className={styles.query}>
+            <summary className="link-button">{t('finding.seeQuery')}</summary>
+            <p className="mono">{`${item.query_ref.function}(${JSON.stringify(item.query_ref.params)})`}</p>
+          </details>
+        )}
+      </span>
+    </li>
+  );
+}
+
+function Reasons({ reasons }: { reasons: readonly string[] }) {
+  if (reasons.length === 0) return null;
+  return (
+    <ul className={styles.reasons}>
+      {reasons.map((reason) => (
+        <li key={reason}>{reason}</li>
+      ))}
+    </ul>
+  );
+}
+
+function NextSteps({ finding }: { finding: FindingDetail }) {
+  const t = useT();
+  const steps = finding.next_steps;
+  return (
+    <section className={styles.section} aria-labelledby="finding-next">
+      <h2 id="finding-next" className="section-heading">
+        {t('finding.nextSteps')}
+      </h2>
+      {steps.investigate.length === 0 ? null : (
+        <>
+          <h3 className={styles.subheading}>{t('finding.investigate')}</h3>
+          <ol className={styles.steps}>
+            {steps.investigate.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </>
+      )}
+      {steps.change.length === 0 ? null : (
+        <>
+          <h3 className={styles.subheading}>{t('finding.change')}</h3>
+          {/* The numbers go on from the investigation steps, so each step has one number on the page. */}
+          <ol className={styles.steps} start={steps.investigate.length + 1}>
+            {steps.change.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </>
+      )}
+      {steps.generic ? <p className="small-note">{t('finding.genericSteps')}</p> : null}
+      <p className={cx('small-note', styles.readOnly)}>{t('finding.readOnly')}</p>
+    </section>
+  );
+}
+
+// The limits that the rule used, with the labels and units of the rule settings.
+function Limits({ finding }: { finding: FindingDetail }) {
+  const t = useT();
+  const format = useFormat();
+  const rules = useRules();
+  const entries = Object.entries(finding.params);
+  if (entries.length === 0) return null;
+  const rule = rules.data?.rules.find((item) => item.id === finding.rule_id);
+  return (
+    <section className={styles.section} aria-labelledby="finding-limits">
+      <h2 id="finding-limits" className="section-heading">
+        {t('finding.limits')}
+      </h2>
+      <dl className={styles.facts}>
+        {entries.map(([name, value]) => {
+          const param = rule?.params.find((item) => item.name === name);
+          const unit = param === undefined ? '' : t('param.unit', { unit: param.unit, currency: finding.impact.currency });
+          return (
+            <Fragment key={name}>
+              <dt>{param?.label ?? name}</dt>
+              <dd>{withUnit(format.decimal(value), unit)}</dd>
+            </Fragment>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}

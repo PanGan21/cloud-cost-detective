@@ -151,6 +151,24 @@
   left: 0;
 }
 
+@media (min-width: 1024px) {
+  .panelEnd {
+    right: 0;
+  }
+}
+
+@media (max-width: 1023px) {
+  .menuEnd {
+    position: static;
+  }
+
+  .panelEnd {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
+}
+
 .filterForm {
   display: grid;
   gap: var(--space-2);
@@ -248,8 +266,10 @@
     font-size: 18px;
   }
 
+  /* A static panel stays inside its container, also inside a container with a border and padding. */
   .filterPanel {
     position: static;
+    max-width: 100%;
   }
 }
 

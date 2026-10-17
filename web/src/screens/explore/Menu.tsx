@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { cx } from '../../components/cx.ts';
 import { useOutsidePress } from '../../components/useOutsidePress.ts';
 import styles from './Explore.module.css';
 import { MenuContext, type MenuControls } from './menuContext.ts';
 
 // A small menu that opens below its link. A press outside it or Escape closes it.
-export function Menu({ label, children }: { label: ReactNode; children: ReactNode }) {
+// A menu at the right edge of a wide layout uses align "end", so it opens toward the left. On a narrow layout it
+// spans its nearest positioned container, so it never runs past the screen.
+export function Menu({ label, children, align = 'start' }: { label: ReactNode; children: ReactNode; align?: 'start' | 'end' }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const controls = useMemo<MenuControls>(() => {
     const focusLabel = () => {
@@ -36,9 +39,9 @@ export function Menu({ label, children }: { label: ReactNode; children: ReactNod
   }, [controls]);
 
   return (
-    <details ref={menu} className={styles.filterMenu}>
+    <details ref={menu} className={cx(styles.filterMenu, align === 'end' && styles.menuEnd)}>
       <summary className="link-button">{label}</summary>
-      <div className={styles.filterPanel}>
+      <div className={cx(styles.filterPanel, align === 'end' && styles.panelEnd)}>
         <MenuContext value={controls}>{children}</MenuContext>
       </div>
     </details>
