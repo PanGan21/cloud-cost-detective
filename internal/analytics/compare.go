@@ -63,6 +63,7 @@ func (e *Engine) Compare(ctx context.Context, req CompareRequest) (CompareRespon
 		total := sumPairs(pairs[g])
 		cg := CompareGroup{CostGroup: g.costGroup(), Rows: []CompareRow{}}
 		cg.Total = compareValues(g, total.a, total.b, daysA, daysB, total.change())
+		cg.DataDayAverages = dataDayAverages(g, total.a, total.b, statusA.DaysWithData, statusB.DaysWithData)
 		if req.Dimension != "" {
 			cg.Rows = compareRows(g, pairs[g], req.TopN, daysA, daysB, total.change())
 		}
@@ -99,6 +100,23 @@ func compareValues(g groupKey, a, b domain.Decimal, daysA, daysB int, groupChang
 	if !groupChange.IsZero() {
 		s := quotient(change, groupChange)
 		v.ShareOfChange = &s
+	}
+	return v
+}
+
+// dataDayAverages divides each total by the days with data of its period, so
+// that periods with missing days compare fairly (section 5.3.4, rule 8).
+func dataDayAverages(g groupKey, a, b domain.Decimal, daysA, daysB int) *DataDayAverages {
+	if daysA == 0 || daysB == 0 {
+		return nil
+	}
+	avgA := quotient(a, decimalOf(daysA))
+	avgB := quotient(b, decimalOf(daysB))
+	change := sub(avgB, avgA)
+	v := &DataDayAverages{A: g.money(avgA), B: g.money(avgB), Change: g.money(change)}
+	if !avgA.IsZero() {
+		r := quotient(change, avgA)
+		v.RelativeChange = &r
 	}
 	return v
 }

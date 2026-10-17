@@ -171,8 +171,17 @@ type CompareResponse struct {
 // CompareGroup compares the totals and the rows of one currency and one cost kind.
 type CompareGroup struct {
 	CostGroup
-	Total CompareValues `json:"total"`
-	Rows  []CompareRow  `json:"rows" doc:"Empty when the request has no dimension. Sorted by the size of the change, largest first."`
+	Total           CompareValues    `json:"total"`
+	DataDayAverages *DataDayAverages `json:"data_day_averages,omitempty" doc:"The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data."`
+	Rows            []CompareRow     `json:"rows" doc:"Empty when the request has no dimension. Sorted by the size of the change, largest first."`
+}
+
+// DataDayAverages compares the daily averages over the days with data of each period.
+type DataDayAverages struct {
+	A              domain.Money    `json:"a" doc:"Total A divided by the days with data of period A."`
+	B              domain.Money    `json:"b" doc:"Total B divided by the days with data of period B."`
+	Change         domain.Money    `json:"change" doc:"B minus A."`
+	RelativeChange *domain.Decimal `json:"relative_change,omitempty" doc:"Change divided by A. Absent when A is zero."`
 }
 
 // CompareRow compares one dimension value.

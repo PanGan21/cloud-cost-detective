@@ -914,6 +914,8 @@ export interface components {
         CompareGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
+            /** @description The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data. */
+            data_day_averages?: components["schemas"]["DataDayAverages"];
             /** @description Empty when the request has no dimension. Sorted by the size of the change, largest first. */
             rows: components["schemas"]["CompareRow"][];
             total: components["schemas"]["CompareValues"];
@@ -1142,6 +1144,16 @@ export interface components {
             resource_id_share: components["schemas"]["Decimal"];
             /** @description The part of the cost that has each rollup tag key, most used first. */
             tag_shares: components["schemas"]["TagShare"][];
+        };
+        DataDayAverages: {
+            /** @description Total A divided by the days with data of period A. */
+            a: components["schemas"]["Money"];
+            /** @description Total B divided by the days with data of period B. */
+            b: components["schemas"]["Money"];
+            /** @description B minus A. */
+            change: components["schemas"]["Money"];
+            /** @description Change divided by A. Absent when A is zero. */
+            relative_change?: components["schemas"]["Decimal"];
         };
         /** @enum {string} */
         DataNeed: "cost_daily" | "consumed_quantity" | "hourly_cost" | "schedule";

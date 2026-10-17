@@ -208,6 +208,11 @@ func TestGoldenCompare(t *testing.T) {
 	if strings.Join(keys, ",") != "Compute,Vector,Storage,DNS,Tax" {
 		t.Fatalf("got order %v", keys)
 	}
+	// August has data on 4 days and September on 6: 255 / 4 and 337 / 6.
+	d := res.Groups[0].DataDayAverages
+	if d == nil || d.A.Amount.String() != "63.7500000000" || d.B.Amount.String() != "56.1666666667" || d.RelativeChange.String() != "-0.1189542484" {
+		t.Errorf("data day averages: got %+v", d)
+	}
 	if s := res.Groups[0].Rows[0].Values.ShareOfChange.String(); s != "0.3658536585" {
 		t.Errorf("share of change: got %s", s)
 	}

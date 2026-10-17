@@ -50,6 +50,11 @@
   gap: var(--space-3);
 }
 
+/* Room for the note under the bridge, also when it is empty. */
+.bridgeNote {
+  min-height: 1lh;
+}
+
 @media (max-width: 639px) {
   .answerSentence {
     font-size: 28px;

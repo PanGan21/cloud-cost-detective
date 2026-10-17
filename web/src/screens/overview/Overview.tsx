@@ -34,6 +34,7 @@ import { AnswerSentence } from './AnswerSentence.tsx';
 import { DailyCost } from './DailyCost.tsx';
 import { explainingFinding, exploreHref, pickGroup, recordsTarget, type OverviewState } from './model.ts';
 import styles from './Overview.module.css';
+import { cx } from '../../components/cx.ts';
 import { OtherCurrencies } from './OtherCurrencies.tsx';
 import { WhatNext } from './WhatNext.tsx';
 import { WhereMoneyGoes } from './WhereMoneyGoes.tsx';
@@ -146,8 +147,12 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
 
       <section className={styles.bridge}>
         <QueryStatus query={contributors} />
-        {contributors.data === undefined ? null : (
-          <OverviewBridge state={state} response={contributors.data} findings={findings.data?.findings ?? []} />
+        {/* With no data in the earlier period, a bridge from zero explains nothing. The answer asks for an import. */}
+        {contributors.data === undefined || contributors.data.period_a.days_with_data === 0 ? null : (
+          <>
+            <OverviewBridge state={state} response={contributors.data} findings={findings.data?.findings ?? []} />
+            <BridgeTotalsNote state={state} response={contributors.data} />
+          </>
         )}
         {summary.isError ? <ProblemNote error={summary.error} /> : null}
         {summary.data === undefined ? null : <CreditsLine state={state} response={summary.data} />}
@@ -330,6 +335,20 @@ function OverviewBridge({ state, response, findings }: { state: OverviewState; r
       reveal={reveal}
     />
   );
+}
+
+// The answer compares daily averages when a period has missing days, but the bridge always shows totals.
+function BridgeTotalsNote({ state, response }: { state: OverviewState; response: ContributorsResponse }) {
+  const t = useT();
+  const partial = [
+    { name: state.names.previous, status: response.period_a },
+    { name: state.names.current, status: response.period_b },
+  ].filter(({ status }) => status.days_with_data < status.day_count);
+  const sentences = partial.map(({ name, status }) =>
+    t('answer.partialPrevious', { previous: name, days: status.days_with_data, total: status.day_count }),
+  );
+  // The line keeps its place when it is empty, so a new answer does not move the page.
+  return <p className={cx('small-note', styles.bridgeNote)}>{partial.length === 0 ? '' : [t('overview.bridgeTotals'), ...sentences].join(' ')}</p>;
 }
 
 function CreditsLine({ state, response }: { state: OverviewState; response: SummaryResponse }) {

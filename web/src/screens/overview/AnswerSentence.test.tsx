@@ -140,19 +140,47 @@ describe('AnswerSentence', () => {
     );
   });
 
-  test('leaves out the daily change when the current month is not complete', async () => {
+  test('compares the daily averages over the days with data when the current month is not complete', async () => {
     const text = await sentence({
       periodB: status('2026-10-01', '2026-10-31', 31, 10),
       names: { current: 'October', previous: 'September' },
-      group: group(values('4245.6', '1383.07', '-2862.53', '-0.6742', '-96.91')),
+      group: {
+        ...group(values('4245.6', '1383.07', '-2862.53', '-0.6742', '-96.91')),
+        data_day_averages: { a: usd('141.52'), b: usd('138.307'), change: usd('-3.213'), relative_change: '-0.0227' },
+      },
+      contributors: contributors([contributor('-2000', '0.7')]),
     });
-    expect(text).toContain('That is 2,862.53 USD less than September (−67.4 %).');
-    expect(text).not.toContain('each day');
+    expect(text).toBe(
+      'You spent 1,383.07 USD in October. On the days with data, that is 3.21 USD less each day than September (−2.3 %). This month is not complete. It has 10 of 31 days.',
+    );
   });
 
-  test('leaves out the daily change when the earlier period is not complete', async () => {
-    const text = await sentence({ periodA: status('2026-08-01', '2026-08-31', 31, 20), group: group(values('3776.3', '4812.4', '1036.1', '0.2743', '38.6')) });
-    expect(text).not.toContain('each day');
+  test('says "about the same" from the daily averages when the earlier period is not complete', async () => {
+    const text = await sentence({
+      periodA: status('2026-08-01', '2026-08-31', 31, 20),
+      group: { ...group(values('3776.3', '4812.4', '1036.1', '0.2743', '38.6')), data_day_averages: { a: usd('160'), b: usd('161'), change: usd('1'), relative_change: '0.00625' } },
+    });
+    expect(text).toBe('You spent 4,812.40 USD in September. On the days with data, that is about the same each day as August. August has data on 20 of 31 days.');
+  });
+
+  test('asks for an import when the earlier period has no data', async () => {
+    const text = await sentence({ periodA: status('2026-05-01', '2026-05-31', 31, 0), names: { current: 'June', previous: 'May' } });
+    expect(text).toBe('You spent 4,812.40 USD in June. There is no data for May. Import it to compare.');
+  });
+
+  test('asks for an import when the current period has no data, and never says "−100 %"', async () => {
+    const text = await sentence({
+      periodB: status('2026-11-01', '2026-11-30', 30, 0),
+      names: { current: 'November', previous: 'October' },
+      group: group(values('4245.6', '0', '-4245.6', '-1')),
+    });
+    expect(text).toBe('You spent 0.00 USD in November. There is no data for November. Import it to compare.');
+  });
+
+  test('never falls back to the totals for a partial period without daily averages', async () => {
+    const text = await sentence({ periodB: status('2026-10-01', '2026-10-31', 31, 10), group: group(values('4245.6', '1383.07', '-2862.53', '-0.6742')) });
+    expect(text).not.toContain('less than');
+    expect(text).not.toContain('%)');
   });
 
   test('says when the earlier period had no cost', async () => {

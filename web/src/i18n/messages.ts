@@ -164,6 +164,11 @@ export const messages = {
   'answer.lessButMoreDaily': 'That is {change} less than {previous} ({percent}), but {daily} more each day.',
   'answer.same': 'That is about the same as {previous}.',
   'answer.noEarlierCost': 'There was no cost in {previous}.',
+  'answer.noPreviousData': 'There is no data for {previous}. Import it to compare.',
+  'answer.noCurrentData': 'There is no data for {current}. Import it to compare.',
+  'answer.dataDaysMore': 'On the days with data, that is {daily} more each day than {previous} ({percent}).',
+  'answer.dataDaysLess': 'On the days with data, that is {daily} less each day than {previous} ({percent}).',
+  'answer.dataDaysSame': 'On the days with data, that is about the same each day as {previous}.',
   'answer.explain':
     '{count, select, 1 {One change explains} 2 {Two changes explain} 3 {Three changes explain} other {{count} changes explain}} {percent} of the {direction, select, increase {increase} other {decrease}}.',
   'answer.explainAll':
@@ -178,6 +183,7 @@ export const messages = {
   'overview.noData': 'No cost data yet. Import a billing file to see the overview.',
   'overview.noCost': 'No costs in {period}. Choose another month.',
   'overview.bridge': 'How {previous} became {current}',
+  'overview.bridgeTotals': 'The bars show totals.',
   'overview.bridgeSummary':
     'The total went from {from} to {to}. {count, plural, one {# row explains} other {# rows explain}} the change.',
   'overview.creditsRefunds': 'This includes {credits} in credits and {refunds} in refunds.',

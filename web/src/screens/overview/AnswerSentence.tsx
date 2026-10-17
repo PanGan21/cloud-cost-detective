@@ -47,30 +47,54 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
   const t = useT();
   const format = useFormat();
   const { total } = group;
-  const direction = decimalSign(total.change.amount);
-  const relative = total.relative_change;
-  const aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
-  // The API divides by calendar days, so a period with days that have no data yet would give a false daily change.
-  const complete = periodA.days_with_data === periodA.day_count && periodB.days_with_data === periodB.day_count;
-  const showDaily = complete && periodA.day_count !== periodB.day_count;
-
   const amount = <Amount money={total.b} kind={group.cost_kind} records={records.total} />;
-  const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
-  const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude records={records.change} />;
+  // With missing days the totals do not compare, so the sentence compares the daily averages over the days with data.
+  const partial = periodA.days_with_data < periodA.day_count || periodB.days_with_data < periodB.day_count;
 
   let comparison = null;
-  if (relative === undefined) {
-    if (direction !== 0) comparison = <Msg id="answer.noEarlierCost" values={{ previous: names.previous }} />;
-  } else if (aboutSame) {
-    comparison = <Msg id="answer.same" values={{ previous: names.previous }} />;
+  let direction = decimalSign(total.change.amount);
+  let aboutSame = false;
+  if (periodA.days_with_data === 0) {
+    comparison = <Msg id="answer.noPreviousData" values={{ previous: names.previous }} />;
+  } else if (periodB.days_with_data === 0) {
+    comparison = <Msg id="answer.noCurrentData" values={{ current: names.current }} />;
+  } else if (partial) {
+    // Both periods have days with data, so the API sends the averages. The totals never stand in for them.
+    const byDataDays = group.data_day_averages;
+    direction = byDataDays === undefined ? 0 : decimalSign(byDataDays.change.amount);
+    const relative = byDataDays?.relative_change;
+    aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
+    if (byDataDays === undefined) {
+      comparison = null;
+    } else if (relative === undefined) {
+      if (direction !== 0) comparison = <Msg id="answer.noEarlierCost" values={{ previous: names.previous }} />;
+    } else if (aboutSame) {
+      comparison = <Msg id="answer.dataDaysSame" values={{ previous: names.previous }} />;
+    } else {
+      const daily = <Amount money={byDataDays.change} kind={group.cost_kind} magnitude />;
+      const id = direction > 0 ? 'answer.dataDaysMore' : 'answer.dataDaysLess';
+      comparison = <Msg id={id} values={{ daily, previous: names.previous, percent: format.percent(relative, true) }} />;
+    }
   } else {
-    const percent = format.percent(relative, true);
-    const id = comparisonId(direction, showDaily ? decimalSign(total.daily_average_change.amount) : undefined);
-    comparison = <Msg id={id} values={{ change, previous: names.previous, percent, daily }} />;
+    const relative = total.relative_change;
+    aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
+    const showDaily = periodA.day_count !== periodB.day_count;
+    const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
+    const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude records={records.change} />;
+    if (relative === undefined) {
+      if (direction !== 0) comparison = <Msg id="answer.noEarlierCost" values={{ previous: names.previous }} />;
+    } else if (aboutSame) {
+      comparison = <Msg id="answer.same" values={{ previous: names.previous }} />;
+    } else {
+      const percent = format.percent(relative, true);
+      const id = comparisonId(direction, showDaily ? decimalSign(total.daily_average_change.amount) : undefined);
+      comparison = <Msg id={id} values={{ change, previous: names.previous, percent, daily }} />;
+    }
   }
 
   let explanation = null;
-  const shares = aboutSame || direction === 0 ? [] : explainingShares(contributors, direction);
+  // The contributors explain the change of the totals, so they say nothing when the totals do not compare.
+  const shares = partial || aboutSame || direction === 0 ? [] : explainingShares(contributors, direction);
   if (shares.length > 0) {
     const explained = addRatios(shares);
     const values = { count: shares.length, direction: direction > 0 ? 'increase' : 'decrease' };
@@ -81,12 +105,12 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
   }
 
   const notes: string[] = [];
-  if (periodB.days_with_data < periodB.day_count) {
+  if (periodB.days_with_data > 0 && periodB.days_with_data < periodB.day_count) {
     const values = { days: periodB.days_with_data, total: periodB.day_count };
     notes.push(currentIsMonth ? t('answer.partialMonth', values) : t('answer.partialPeriod', values));
   }
   if (periodB.provisional_days > 0) notes.push(t('answer.provisional', { count: periodB.provisional_days }));
-  if (periodA.days_with_data < periodA.day_count) {
+  if (periodA.days_with_data > 0 && periodA.days_with_data < periodA.day_count) {
     notes.push(t('answer.partialPrevious', { previous: names.previous, days: periodA.days_with_data, total: periodA.day_count }));
   }
 
@@ -98,7 +122,8 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
         </span>{' '}
         {comparison === null ? null : <span>{comparison}</span>} {explanation === null ? null : <span>{explanation}</span>}
       </h1>
-      {notes.length === 0 ? null : <p className={styles.answerNotes}>{notes.join(' ')}</p>}
+      {/* The notes line keeps its place when it is empty, so a new answer does not move the page. */}
+      <p className={styles.answerNotes}>{notes.join(' ')}</p>
     </div>
   );
 }

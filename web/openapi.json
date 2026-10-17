@@ -300,6 +300,10 @@
           "currency": {
             "$ref": "#/components/schemas/Currency"
           },
+          "data_day_averages": {
+            "$ref": "#/components/schemas/DataDayAverages",
+            "description": "The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data."
+          },
           "rows": {
             "description": "Empty when the request has no dimension. Sorted by the size of the change, largest first.",
             "items": {
@@ -951,6 +955,33 @@
           "currency",
           "resource_id_share",
           "tag_shares"
+        ],
+        "type": "object"
+      },
+      "DataDayAverages": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total A divided by the days with data of period A."
+          },
+          "b": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Total B divided by the days with data of period B."
+          },
+          "change": {
+            "$ref": "#/components/schemas/Money",
+            "description": "B minus A."
+          },
+          "relative_change": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Change divided by A. Absent when A is zero."
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "change"
         ],
         "type": "object"
       },
