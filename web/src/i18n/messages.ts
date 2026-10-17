@@ -310,6 +310,8 @@ export const messages = {
   'explore.partial.noData': '{period} has {count, plural, one {# day} other {# days}} with no data.',
   'explore.partial.provisional': '{count, plural, one {The last day is} other {The last # days are}} provisional.',
   'explore.partial.provisionalIn': 'In {period}, {count, plural, one {the last day is} other {the last # days are}} provisional.',
+  'explore.notComparable.previous': 'The previous period has data on {days} of {total} days. Changes are not comparable.',
+  'explore.notComparable.current': 'Changes are not comparable.',
   'explore.breadcrumbs': 'Drill-down steps',
   'explore.allCosts': 'All costs',
   'explore.byDimension': 'by {dimension}',

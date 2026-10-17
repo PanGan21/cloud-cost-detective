@@ -30,9 +30,11 @@ interface ExploreTableProps {
   comparison: Period | null;
   columns: OptionalColumns;
   queryRef: QueryRef | null;
+  // False when the two periods have data on a different share of their days. The arrows and colors then stay off.
+  comparable: boolean;
 }
 
-export function ExploreTable({ query, costKind, rows, period, comparison, columns, queryRef }: ExploreTableProps) {
+export function ExploreTable({ query, costKind, rows, period, comparison, columns, queryRef, comparable }: ExploreTableProps) {
   const t = useT();
   const format = useFormat();
   const heading = dimensionHeading(query.by, t);
@@ -98,7 +100,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
           {rows.map((row) => {
             const label = keyLabel(query.by, row.key, t);
             const drilled = drillDown(query, row.key);
-            const arrow = row.values === undefined ? undefined : changeArrow(row.values);
+            const arrow = row.values === undefined || !comparable ? undefined : changeArrow(row.values);
             const splitAmount = (money: Money | undefined) =>
               row.split?.available === true && money !== undefined ? <Amount money={money} kind={costKind} signed mono /> : '–';
             return (
@@ -126,7 +128,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                           money={row.values.change}
                           kind={costKind}
                           signed
-                          tone
+                          tone={comparable}
                           mono
                           records={target(row, row.values.change, [period, comparison], changeLabel)}
                         />

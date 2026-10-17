@@ -17,7 +17,7 @@ import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
-import { useT } from '../../i18n/t.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
 import { tagKeyOf } from '../../state/dimensions.ts';
 import {
   exploreSearch,
@@ -37,7 +37,7 @@ import styles from './Explore.module.css';
 import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable } from './ExploreTable.tsx';
 import { mainCurrencyFirst } from './groups.ts';
-import { partialNote } from './partialNote.ts';
+import { comparable, dataDays, partialNote, type DataDays } from './partialNote.ts';
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
 import { tableRows } from './tableRows.ts';
@@ -137,10 +137,16 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
   };
   const table = compareRequest === undefined ? breakdown : compare;
   const slow = readsRecords(query, coverage) || compare.data?.reads_records === true || breakdown.data?.reads_records === true;
-  const dataEnd = coverage.data_end_date ?? referenceDate;
+  // The notes come from the question and the coverage, so they change at once with the question and never
+  // describe the previous answer. The change colors follow the answer on screen, which can still be the previous one.
+  const shownCompare = compareRequest === undefined ? undefined : compare.data;
+  const shownDays = shownCompare === undefined ? undefined : { a: dataDays(shownCompare.period_a.period, coverage), b: dataDays(shownCompare.period_b.period, coverage) };
+  const changesComparable = shownDays === undefined || comparable(shownDays.a, shownDays.b);
+  const days = period === undefined || comparison === null ? undefined : { a: dataDays(comparison, coverage), b: dataDays(period, coverage) };
   const notes = [
-    period === undefined || dataEnd === undefined ? undefined : partialNote(breakdown.data?.period, format.period(period), dataEnd, t),
-    comparison === null || dataEnd === undefined ? undefined : partialNote(compare.data?.period_a, format.period(comparison), dataEnd, t),
+    period === undefined ? undefined : partialNote(period, format.period(period), coverage, t),
+    comparison === null ? undefined : partialNote(comparison, format.period(comparison), coverage, t),
+    days === undefined || comparable(days.a, days.b) ? undefined : notComparableNote(days.a, days.b, t),
   ].filter((note) => note !== undefined);
 
   const groups = mainCurrencyFirst<{ currency: string; cost_kind: CostKind }>(
@@ -212,6 +218,7 @@ function ExploreView({ coverage, query }: { coverage: Coverage; query: ExploreQu
                   comparison={comparison}
                   columns={columns}
                   queryRef={table.data?.query_ref ?? null}
+                  comparable={changesComparable}
                 />
               </section>
             );
@@ -259,6 +266,13 @@ function ExploreChart({ query, group, queryRef }: { query: ExploreQuery; group: 
       }}
     />
   );
+}
+
+// It follows the notes of the periods. Those already say when the current period is not over yet.
+function notComparableNote(a: DataDays, b: DataDays, t: Translate): string {
+  return a.withData * b.total < b.withData * a.total
+    ? t('explore.notComparable.previous', { days: a.withData, total: a.total })
+    : t('explore.notComparable.current');
 }
 
 function ColumnMenu({ columns, onChange }: { columns: OptionalColumns; onChange: (columns: OptionalColumns) => void }) {
