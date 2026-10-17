@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import type { CostKind, Money, PriceVolumeSplit } from '../api/types.ts';
 import { Amount } from '../components/Amount.tsx';
 import { AppLink } from '../components/AppLink.tsx';
+import { EvidenceMark } from '../components/EvidenceMark.tsx';
 import { absDecimal, compareDecimals, decimalSign } from '../format/decimal.ts';
 import { Msg } from '../i18n/Msg.tsx';
 import { useT } from '../i18n/t.ts';
@@ -19,7 +20,11 @@ export interface BridgeRow {
   href?: string | undefined;
   records?: RecordsTarget | undefined;
   split?: PriceVolumeSplit | undefined;
+  // The finding that explains this contributor. The row then carries the highlighter and the evidence mark "E".
+  finding?: { href: string; title: string } | undefined;
 }
+
+const FINDING_MARK = 'E';
 
 interface Geometry {
   left: number;
@@ -177,6 +182,7 @@ function BridgeChartRow({ row, bar, broken, last, highlighted, delay, markerDela
   const splitId = useId();
   const [expanded, setExpanded] = useState(false);
   const decrease = row.type === 'change' && decimalSign(row.amount.amount) < 0;
+  const marked = highlighted || row.finding !== undefined;
   return (
     <div className={cx(styles.row, row.type === 'total' && styles.totalRow, last && styles.lastRow, expanded && styles.expandedRow)}>
       <span className={styles.expand}>
@@ -195,16 +201,19 @@ function BridgeChartRow({ row, bar, broken, last, highlighted, delay, markerDela
           </button>
         )}
       </span>
-      <span className={styles.label} title={row.label}>
-        <span className={highlighted ? styles.marker : undefined} style={highlighted ? { animationDelay: `${String(markerDelay)}ms` } : undefined}>
-          {row.href === undefined ? (
-            row.label
-          ) : (
-            <AppLink href={row.href} className="quiet-link">
-              {row.label}
-            </AppLink>
-          )}
+      <span className={styles.label}>
+        <span className={styles.labelText} title={row.label}>
+          <span className={marked ? styles.marker : undefined} style={marked ? { animationDelay: `${String(markerDelay)}ms` } : undefined}>
+            {row.href === undefined ? (
+              row.label
+            ) : (
+              <AppLink href={row.href} className="quiet-link">
+                {row.label}
+              </AppLink>
+            )}
+          </span>
         </span>
+        <FindingMark row={row} />
       </span>
       <span className={styles.amount}>
         <Amount money={row.amount} kind={row.costKind} signed={row.type === 'change'} mono records={row.records} />
@@ -222,6 +231,12 @@ function BridgeChartRow({ row, bar, broken, last, highlighted, delay, markerDela
       ) : null}
     </div>
   );
+}
+
+function FindingMark({ row }: { row: BridgeRow }) {
+  const t = useT();
+  if (row.finding === undefined) return null;
+  return <EvidenceMark label={FINDING_MARK} href={row.finding.href} title={t('bridge.openFinding', { title: row.finding.title })} />;
 }
 
 function BridgeTable({ caption, rows }: { caption: string; rows: BridgeRow[] }) {
@@ -254,7 +269,15 @@ function BridgeTable({ caption, rows }: { caption: string; rows: BridgeRow[] }) 
             const split = row.split?.available === true ? row.split : undefined;
             return (
               <tr key={row.id}>
-                <th scope="row">{row.label}</th>
+                <th scope="row">
+                  {row.label}
+                  {row.finding === undefined ? null : (
+                    <>
+                      {' '}
+                      <FindingMark row={row} />
+                    </>
+                  )}
+                </th>
                 <td className="number" data-label={t('bridge.table.amount')}>
                   <Amount money={row.amount} kind={row.costKind} signed={row.type === 'change'} mono records={row.records} />
                 </td>

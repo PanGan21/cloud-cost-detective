@@ -190,6 +190,7 @@ export const messages = {
   'bridge.new': 'New: {name}',
   'bridge.removed': 'Removed: {name}',
   'bridge.showSplit': 'Usage and price for {label}',
+  'bridge.openFinding': 'Open the finding: {title}',
   'bridge.split.usagePrice': 'Usage {volume}, price {price}',
   'bridge.split.usagePriceOther': 'Usage {volume}, price {price}, new or removed items {other}',
   'bridge.split.noQuantity': 'No usage quantity in the file.',
