@@ -383,7 +383,7 @@ The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `
 |---|---|
 | `summary(scope, period, measure)` | Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind. |
 | `breakdown(scope, period, measure, dimension, top_n)` | Cost for each value of one dimension. One "Other" row holds the values below the top N. |
-| `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. |
+| `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. A week is an ISO week (Monday to Sunday). With "rolling weeks", a week is 7 days from the first day of the period. Rules use rolling weeks to show the weeks that they sum. |
 | `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. |
 | `contributors(scope, period_a, period_b, measure)` | The changes of the largest absolute size across all dimensions, sorted, with the price and volume split (section 5.3.5). |
 | `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. |
@@ -456,7 +456,7 @@ type Rule interface {
 }
 ```
 
-`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. The UI shows rules that did not run and the reason. Thus the user knows what the tool did not examine.
+`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Turned off in Settings." The UI shows rules that did not run and the reason. An evaluated rule can also give notes about data that it did not examine. The API, the CLI, and the UI show these notes. Thus the user knows what the tool did not examine.
 
 Each rule uses analytics functions to get its numbers. A rule never reads the database directly.
 
@@ -470,13 +470,22 @@ All anomaly rules use effective cost and explainable statistics. They ignore `pu
 |---|---|---|---|---|
 | `anomaly.spike` | event | A sudden increase in total or service cost | Modified z-score of daily cost against the trailing 28-day median and median absolute deviation (MAD). If 8 or more weeks of history exist, the baseline uses the same weekday only. Recurring charges are not part of the series. Consecutive spike days make one event. | z ≥ 3.5, increase ≥ 20 %, increase ≥ 1 % of monthly spend and ≥ 5 currency units. Minimum history 14 days. |
 | `anomaly.new_cost` | event | A new service or resource with significant cost | First date with cost for the service or resource, inside the lookback window | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
-| `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The rule also counts the weeks with growth. | ≥ 6 weeks of history, growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
+| `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The weeks are 7-day weeks that end at the reference date. The rule also counts the weeks with growth. | ≥ 6 full weeks before the current week (49 days), growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
 | `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
-| `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
+| `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU. If `anomaly.spike` finds the same event in the same run, this rule makes no finding (see below). | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
 | `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
 | `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
+
+**One event, one finding.** A cost spike of a service often occurs together with a usage spike of one of its SKUs. After all rules run, the tool deletes an `anomaly.usage_change` finding when the same run has an `anomaly.spike` finding with these properties:
+
+1. The spike is on a service of that SKU, in the same account, currency, and cost kind.
+2. The two events share at least one day.
+
+If `anomaly.spike` is off or finds nothing, the usage finding stays.
+
+**SKUs with more than one unit.** `anomaly.usage_change` and `anomaly.unit_rate_change` compare quantities of one unit. A SKU with more than one consumed unit in the data has no single series, so these two rules do not examine it. The rule result gives a note that names these SKUs.
 
 **History.** Event rules examine each settled day of the lookback window, not only the newest days. Thus an event that started weeks ago also becomes a finding. The default lookback window is the 90 days that end at the reference date. The user can change it in the settings.
 
@@ -591,7 +600,7 @@ A rule must keep its key format across versions. A change to the key format need
 | Title | One plain sentence, for example "Object Storage cost increased 42 % this week". |
 | Observation | Observed value, baseline value, difference, period, and detection method. |
 | Why it matters | A fixed text for each rule, with the numbers inserted. |
-| Evidence | A list of evidence items. Each item has an ID, a label, a value, and a query reference. |
+| Evidence | A list of evidence items. Each item has an ID, a label, a value, and a query reference. The query reference selects the records that the rule used for the value. A flag tells if the total of the records is equal to the value. For a calculated value, for example an average, a count, or a score, the flag is false. |
 | Impact | The impact value and its label (section 5.4.4), or the savings estimate. |
 | Confidence | `high`, `medium`, or `low`, with the reasons. |
 | Risk | `low`, `medium`, or `high`, with the trade-offs. |
@@ -605,7 +614,7 @@ A rule must keep its key format across versions. A change to the key format need
 **Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
 
 1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
-2. If a run does not reproduce a finding, the detection state becomes `no_longer_detected`, with the date.
+2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. A run on a workspace with no cost data ends all findings.
 3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
 4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
 
@@ -625,7 +634,7 @@ A finding with no impact value (for example "Savings not estimated") has a prior
 
 **Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The user can undo each review action.
 
-**Suppression.** A dismissal with the reason `expected` can make a suppression. The user selects the duration: 30 days, 90 days (default), or no expiry. The `suppression` table stores the rule ID, the scope key, the reason, and the expiry date. A new finding that matches an active suppression gets the review status `dismissed` and the note "Hidden by suppression". It stays visible in the dismissed list. The user can delete a suppression.
+**Suppression.** A dismissal with the reason `expected` can make a suppression. The user selects the duration: 30 days, 90 days (default), or no expiry. The `suppression` table stores the rule ID, the scope key, the reason, and the expiry date. A new finding that matches an active suppression gets the review status `dismissed` and the note "Hidden by suppression". It stays visible in the dismissed list. The user can delete a suppression. The findings that it hid then become open. The user can undo the delete. The undo restores the suppression with its expiry date. It hides the findings that the delete opened again, except the findings that are not open now. An undo of the delete of an expired suppression thus hides its earlier findings again, but it does not hide new findings.
 
 **Analysis runs.** Each analysis run stores the reference date, the rule IDs, the rule versions, the parameters, and the data coverage. A finding links to the analysis run that last updated it. If a rule version changes, the finding history shows the change. Thus the user can reproduce each result.
 
@@ -991,12 +1000,12 @@ erDiagram
 | `resource_identity` | `alias`, `alias_source` (metrics, inventory, or a connector ID), `billing_resource_id`, `match_method`, `created_at` |
 | `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
 | `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `suppression_id`, `first_seen_run`, `last_seen_run` |
-| `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON) |
+| `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON), `value_is_total` |
 | `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `measured_value`, `measured_value_per_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
 | `assumption_override` | `finding_key`, `assumption_id`, `value`, `created_at` |
 | `user_price` | `id`, `provider`, `sku_or_type`, `unit`, `amount`, `currency`, `note` |
 | `review_event` | `finding_key`, `at`, `action`, `reason`, `note`, `undone_at` |
-| `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key` |
+| `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key`, `deleted_at`, `reopened_keys` (JSON) |
 | `saved_view` | `id`, `name`, `query` (JSON), `created_at` |
 | `report` | `id`, `created_at`, `format`, `scope`, `snapshot` (JSON) |
 | `schedule` | `id`, `name`, `timezone`, `weekly_hours` (JSON) |
@@ -1106,7 +1115,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Saved views | `GET /views`, `POST /views`, `PUT /views/{id}`, `DELETE /views/{id}` |
 | Analysis | `POST /analysis-runs`, `GET /analysis-runs`, `GET /rules`, `PUT /rules/{id}/params` |
 | Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
-| Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}` |
+| Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}`, `POST /suppressions/{id}/restore` |
 | Prices | `GET /prices`, `POST /prices`, `PUT /prices/{id}`, `DELETE /prices/{id}` |
 | Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download` |
 | AI | `GET /ai/status`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/log`, `DELETE /ai/log` |
@@ -1729,12 +1738,13 @@ The Findings list answers "What should we investigate or change next?".
 - Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4, for example "+190 USD, if it continues" or "+64 USD, one-time".
 - **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. If a later run detects the condition again, the finding returns to Open.
 - **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row shows the suppression and its expiry date, with the action "Delete suppression".
-- **Rules that did not run.** This section lists each rule with the status `missing_data` or `not_enough_history`. Each line says what data would let it run, with a direct action:
+- **Rules that did not run.** This section lists each rule with the status `turned_off`, `missing_data`, or `not_enough_history`. Each line says what data would let it run, with a direct action:
 
   > Idle compute: needs CPU and memory metrics. [Import a metrics file]
   > Spending outside working hours: needs hourly data and a schedule. [Set a schedule]
   > Spikes: needs 14 days of history. You have 9.
 
+- **Data that a rule did not examine.** The same section also lists evaluated rules that did not examine some data, with their notes (section 5.4.1). Its summary then says "N rules did not run or left out some data."
 - **Empty list.** The text is "No open findings. The last analysis ran on Oct 10 at 09:12 on 120 days of data." with the action "Run analysis again".
 
 #### 13.5.6 Finding detail
@@ -1798,6 +1808,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 ```
 
 - **Evidence marks.** Each evidence item has a number (E1, E2, E3). The chart and the text mark the same data with `marker` and the same number.
+- **Chart period.** The chart starts at the start of the baseline, so that it shows the baseline and the finding. If the rule gives a usual cost for one bar, the chart shows a dashed line at that value.
 - **How we estimated this.** The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default". The user can change an assumption inside its allowed range. The estimate then updates at once, and the finding records the change. "Reset" deletes the change.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
 - **Impact.** The impact line shows the label from section 5.4.4, for example "if it continues" or "one-time".
