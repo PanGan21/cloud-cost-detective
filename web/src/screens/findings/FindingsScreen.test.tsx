@@ -104,7 +104,8 @@ test('a dismissed finding shows its reason, and the expiry of the suppression th
     ],
   });
   renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
-  expect(await screen.findByText('Dismissed: expected cost. Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
+  expect(await screen.findByText(/^Dismissed: expected cost\. Future findings for this scope are hidden until Jan 15, 2027\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Manage the suppression in Settings' }).getAttribute('href')).toBe('/settings#suppressions');
   expect(screen.getByText('Dismissed: Load test.')).toBeDefined();
 });
 
@@ -277,7 +278,30 @@ test('lists a turned-off rule with a link to the rule settings', async () => {
 
   await userEvent.click(await screen.findByText('1 rule did not run.'));
   expect(screen.getByText(/^Spikes: turned off in Settings\./)).toBeDefined();
-  expect(screen.getByRole('link', { name: 'Open rule settings' }).getAttribute('href')).toBe('/settings#rules');
+  expect(screen.getByRole('link', { name: 'Open rule settings' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
+  // The row of a finding of the rule says that the rule does not check it again.
+  expect(screen.getByText(/^The Spikes rule is turned off in Settings, so this finding is not checked again\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Open the Spikes rule' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
+});
+
+test('a workspace with no cost data offers to import a file or try the sample, with no tabs or filters', async () => {
+  vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.2.0', empty: true, local_path_imports: false });
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 0));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('No cost data yet. Import a billing file or try the sample data.')).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Import a billing file' }).getAttribute('href')).toBe('/import');
+  expect(screen.getByRole('link', { name: 'Try the sample data' }).getAttribute('href')).toBe('/');
+  expect(screen.queryByRole('navigation', { name: 'Finding lists' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Run analysis/ })).toBeNull();
+});
+
+test('an ended finding says why it ended', async () => {
+  const ended = { ...spikeSummary, detection_state: 'no_longer_detected' as const, no_longer_detected_at: '2026-10-12T08:00:00Z' };
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([ended, { ...newCostSummary, ...ended, key: newCostSummary.key, ended_by_limits: true }], 0));
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=ended' });
+  expect(await screen.findByText('Not detected since Oct 12, 2026')).toBeDefined();
+  expect(screen.getByText('Ended: no longer passes the limits you set')).toBeDefined();
 });
 
 test('lists the data that an evaluated rule left out', async () => {
@@ -331,4 +355,13 @@ test('keeps focus and the shown rows while a new list or filter loads', async ()
   expect(document.activeElement).toBe(ended);
   expect(ended.getAttribute('aria-current')).toBe('page');
   expect(screen.getByRole('link', { name: newCostSummary.title })).toBeDefined();
+});
+
+test('a finding of a continuous rule has a date line too', async () => {
+  const growth = { ...spikeSummary, key: 'anomaly.sustained_growth.0123456789abcdef', rule_id: 'anomaly.sustained_growth' };
+  delete growth.event_start;
+  delete growth.event_end;
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([growth]));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('First found Oct 2, 2026')).toBeDefined();
 });

@@ -4,7 +4,7 @@ import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
-import { didNotRun, skippedData } from './findingText.ts';
+import { didNotRun, ruleSettingsHref, skippedData } from './findingText.ts';
 import styles from './Findings.module.css';
 
 // A schedule is a setting of a later release, so only data that an import adds has an action here.
@@ -45,7 +45,7 @@ export function RulesNotRun() {
           <li key={rule.id}>
             {t('findings.notRun.line', { name: rule.name, reason: reasonOf(rule.last_run, t, format) })}{' '}
             {rule.last_run.status === 'turned_off' ? (
-              <AppLink href="/settings#rules">{t('findings.notRun.turnOn')}</AppLink>
+              <AppLink href={ruleSettingsHref(rule.id)}>{t('findings.notRun.turnOn')}</AppLink>
             ) : rule.last_run.needs.some((need) => IMPORTABLE.includes(need)) ? (
               <AppLink href="/import">{t('findings.notRun.import')}</AppLink>
             ) : null}

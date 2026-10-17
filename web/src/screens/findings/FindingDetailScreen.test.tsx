@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { FindingDetail, ReviewEvent, TrendResponse } from '../../api/types.ts';
 import { firstValue, parseSearch } from '../../state/url.ts';
@@ -63,7 +64,7 @@ test('explains the finding with evidence, impact, confidence, risk, next steps, 
 
   expect(await screen.findByRole('heading', { level: 1, name: spikeDetail.title })).toBeDefined();
   expect(api.finding).toHaveBeenCalledWith(spikeDetail.key);
-  expect(screen.getByText('Spikes rule. First found Oct 2, 2026. Open.')).toBeDefined();
+  expect(screen.getByText('Open.')).toBeDefined();
   expect(screen.getByText('Scope: cloud provider is aws, account is prod-main, service is Object Storage, currency is USD')).toBeDefined();
   expect(screen.getByText('A spike that repeats adds about 64 USD each time.')).toBeDefined();
   expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === '+64.00 USD, one-time')).toBeDefined();
@@ -104,13 +105,13 @@ test('acknowledge shows an undo message for 10 seconds, and undo restores the fi
 
   await userEvent.click(await screen.findByRole('button', { name: 'Acknowledge' }));
   expect(review).toHaveBeenCalledWith(spikeDetail.key, { action: 'acknowledge' });
-  expect(await screen.findByText('Spikes rule. First found Oct 2, 2026. Acknowledged on Oct 12, 2026.')).toBeDefined();
+  expect(await screen.findByText('Acknowledged on Oct 12, 2026.', { selector: 'header p' })).toBeDefined();
   const message = screen.getByText('Acknowledged.').parentElement;
   expect(message?.getAttribute('role')).toBe('status');
 
   await userEvent.click(within(message ?? document.body).getByRole('button', { name: 'Undo' }));
   expect(undo).toHaveBeenCalledWith(spikeDetail.key, 'rev-1');
-  expect(await screen.findByText('Spikes rule. First found Oct 2, 2026. Open.')).toBeDefined();
+  expect(await screen.findByText('Open.')).toBeDefined();
   expect(screen.queryByText('Acknowledged.')).toBeNull();
 });
 
@@ -421,6 +422,7 @@ test('the undo message goes away after 10 seconds', async () => {
 test('dismissing as expected cost asks for the suppression duration', async () => {
   const event = reviewEvent({ action: 'dismiss', reason: 'expected', suppression_id: 'sup-1' });
   const review = vi.spyOn(api, 'reviewFinding').mockResolvedValue({ event, finding: reviewed('dismissed', event) });
+  vi.spyOn(api, 'suppressions').mockResolvedValueOnce({ suppressions: [] }).mockResolvedValue({ suppressions: [suppression] });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   await userEvent.click(await screen.findByText('Dismiss…'));
@@ -434,7 +436,7 @@ test('dismissing as expected cost asks for the suppression duration', async () =
   await userEvent.click(submit);
 
   expect(review).toHaveBeenCalledWith(spikeDetail.key, { action: 'dismiss', reason: 'expected', suppress: 'no_expiry' });
-  expect(await screen.findByText('Dismissed: expected cost. Future findings for this scope are hidden.')).toBeDefined();
+  expect(await screen.findByText('Dismissed: expected cost. Future findings for this scope are hidden. The suppression does not expire.')).toBeDefined();
   // A dismissed finding has no review actions but "Reopen".
   expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Reopen' })).toBeDefined();
@@ -443,6 +445,7 @@ test('dismissing as expected cost asks for the suppression duration', async () =
 test('dismissing for another reason needs the reason in words', async () => {
   const event = reviewEvent({ action: 'dismiss', reason: 'other', note: 'Load test' });
   const review = vi.spyOn(api, 'reviewFinding').mockResolvedValue({ event, finding: reviewed('dismissed', event) });
+  vi.spyOn(api, 'suppressions').mockResolvedValueOnce({ suppressions: [] }).mockResolvedValue({ suppressions: [suppression] });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   await userEvent.click(await screen.findByText('Dismiss…'));
@@ -466,4 +469,53 @@ test('Escape closes the dismiss menu', async () => {
   await userEvent.keyboard('{Escape}');
   expect(menu?.open).toBe(false);
   expect(document.activeElement).toBe(label);
+});
+
+test('an undone dismissal does not say that future findings are hidden', async () => {
+  const event = reviewEvent({ action: 'dismiss', reason: 'expected', suppression_id: 'sup-1', undone_at: '2026-10-13T08:00:00Z' });
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...spikeDetail, history: [...spikeDetail.history, { at: event.at, review: event }] });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText('Dismissed: expected cost (undone on Oct 13, 2026)')).toBeDefined();
+  expect(screen.queryByText(/Future findings for this scope are hidden/)).toBeNull();
+});
+
+test('the history of a hidden finding does not repeat itself', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue({
+    ...spikeDetail,
+    history: [{ at: '2026-10-02T09:12:00Z', run: { run_id: 10, kind: 'suppressed', note: 'Hidden by suppression' } }],
+  });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText('Hidden by a suppression in analysis run 10')).toBeDefined();
+});
+
+test('a key that names no finding shows a page that says so, with a link to Findings', async () => {
+  vi.spyOn(api, 'finding').mockRejectedValue(
+    new ApiError('problem', 404, { type: 'about:blank', title: 'Not Found', status: 404, detail: 'This finding does not exist.', fix: 'Open the list.' }),
+  );
+  renderWithApp(<FindingDetailScreen />, { path: '/findings/nope' });
+  expect(await screen.findByRole('heading', { level: 1, name: 'This finding does not exist' })).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Open the findings list' }).getAttribute('href')).toBe('/findings');
+});
+
+test('a finding of a turned-off rule says that it is not checked again, with a link to the rule', async () => {
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText(/The Spikes rule is turned off in Settings, so this finding is not checked again\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Open the Spikes rule' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
+});
+
+test('a finding that ended after new limits says so', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...spikeDetail, detection_state: 'no_longer_detected', no_longer_detected_at: '2026-10-12T08:00:00Z', ended_by_limits: true });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText(/Ended: no longer passes the limits you set\./)).toBeDefined();
+  expect(screen.queryByText(/Not detected since/)).toBeNull();
+});
+
+test('the note of a review comes after the actions, so the actions do not move', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(reviewed('acknowledged', reviewEvent({})));
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  const actions = await screen.findByRole('complementary', { name: 'Review' });
+  const reopen = within(actions).getByRole('button', { name: 'Reopen' });
+  const note = within(actions).getByText(/^Acknowledged on/);
+  expect(reopen.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

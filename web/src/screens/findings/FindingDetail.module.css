@@ -1,5 +1,7 @@
 /* A main column with the explanation and a narrow margin column with the review actions, like a note in the margin. */
+/* Room at the end of the page for the undo message, so it covers no history line. */
 .layout {
+  padding-bottom: 5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 15rem;
   grid-template-areas:

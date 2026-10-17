@@ -174,6 +174,12 @@
   border: 1px solid var(--rule);
 }
 
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
 .notRun {
   padding-top: var(--space-4);
   border-top: 1px solid var(--rule);
@@ -191,6 +197,21 @@
   margin-top: var(--space-3);
   padding-left: var(--space-5);
   overflow-wrap: anywhere;
+}
+
+/* A medium screen gives the finding column the width that the other columns do not need. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .table .rankCell {
+    width: 3rem;
+  }
+
+  .impactCell {
+    width: 9rem;
+  }
+
+  .wordCell {
+    width: 6.5rem;
+  }
 }
 
 @media (max-width: 639px) {

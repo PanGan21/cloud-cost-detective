@@ -1,10 +1,12 @@
 import type { FindingSummary, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
+import { AppLink } from '../../components/AppLink.tsx';
 import { UndoMessage } from '../../components/UndoMessage.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import type { SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
+import { ruleSettingsHref } from './findingText.ts';
 import styles from './Findings.module.css';
 
 // The impact with its label from section 5.4.4. Anomaly impacts are cost increases, so they carry a "+".
@@ -50,5 +52,27 @@ export function SuppressionUndo({ deletion }: { deletion: SuppressionDeletion })
       onUndo={() => void deletion.restore()}
       onTimeout={deletion.end}
     />
+  );
+}
+
+// Why a finding ended: the tool no longer detects it, or it no longer passes the limits that the user set.
+export function EndedNote({ finding }: { finding: Pick<FindingSummary, 'detection_state' | 'no_longer_detected_at' | 'ended_by_limits'> }) {
+  const t = useT();
+  const format = useFormat();
+  if (finding.detection_state !== 'no_longer_detected' || finding.no_longer_detected_at === undefined) return null;
+  return (
+    <span className={styles.secondary}>
+      {finding.ended_by_limits === true ? t('findings.endedByLimits') : t('findings.endedSince', { date: format.instantDate(finding.no_longer_detected_at) })}
+    </span>
+  );
+}
+
+// A turned-off rule does not check its findings again, so they keep their state (section 5.6).
+export function RuleOffNote({ ruleId, name }: { ruleId: string; name: string }) {
+  const t = useT();
+  return (
+    <span className={styles.secondary}>
+      {t('findings.ruleOff', { name })} <AppLink href={ruleSettingsHref(ruleId)}>{t('findings.ruleOffLink', { name })}</AppLink>
+    </span>
   );
 }

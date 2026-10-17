@@ -6,16 +6,19 @@ import { hiddenText, latestReview, reasonText } from './findingText.ts';
 
 function runText(change: FindingRunChange, t: Translate): string {
   const text = t('finding.history.run', { kind: change.kind, run: change.run_id, from: change.from_version ?? '', to: change.to_version ?? '' });
-  return change.note === undefined || change.note === '' ? text : t('finding.history.note', { text, note: change.note });
+  // The text of a suppressed change already says what its note says.
+  if (change.kind === 'suppressed' || change.note === undefined || change.note === '') return text;
+  return t('finding.history.note', { text, note: change.note });
 }
 
 function reviewText(event: ReviewEvent, suppressions: readonly Suppression[], t: Translate, format: Formatters): string {
   let text = t('finding.history.review', { action: event.action });
   const reason = event.action === 'dismiss' ? reasonText(event, t) : undefined;
   if (reason !== undefined) text = t('finding.history.dismissed', { reason });
-  if (event.suppression_id !== undefined) {
-    const hidden = hiddenText(suppressions.find((item) => item.id === event.suppression_id), t, format);
-    text = t('finding.history.hidden', { text, hidden });
+  // Only a suppression that still exists hides future findings.
+  const suppression = suppressions.find((item) => item.id === event.suppression_id);
+  if (event.undone_at === undefined && suppression !== undefined) {
+    text = t('finding.history.hidden', { text, hidden: hiddenText(suppression, t, format) });
   }
   return event.undone_at === undefined ? text : t('finding.history.undone', { text, date: format.instantDate(event.undone_at) });
 }

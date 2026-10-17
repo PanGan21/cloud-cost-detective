@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useRef, useState, type Ref } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useFinding, useRules, useSuppressions } from '../../api/queries.ts';
 import type { EvidenceItem, FindingDetail, ObservedValue, ReviewEvent, ReviewRequest, Suppression } from '../../api/types.ts';
@@ -24,7 +25,7 @@ import { evidenceTarget } from './evidence.ts';
 import { FindingChart } from './FindingChart.tsx';
 import styles from './FindingDetail.module.css';
 import { FindingHistory } from './FindingHistory.tsx';
-import { ImpactText, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
+import { ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import { hiddenText, latestReview, reasonText, scopeText } from './findingText.ts';
 
 const DETAIL_PATH = /^\/findings\/([^/]+)$/;
@@ -36,11 +37,26 @@ export function FindingDetailScreen() {
   const match = DETAIL_PATH.exec(usePathname());
   const key = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
   const finding = useFinding(key);
+  if (finding.error instanceof ApiError && finding.error.status === 404) return <FindingNotFound />;
   return (
     <div className="page">
       <AppLink href="/findings">{t('finding.back')}</AppLink>
       <QueryStatus query={finding} />
       {finding.data === undefined ? null : <FindingView finding={finding.data} />}
+    </div>
+  );
+}
+
+// A link to a finding that a later analysis replaced, or a wrong address, gets a page that says so (section 13.6, rule 3).
+function FindingNotFound() {
+  const t = useT();
+  return (
+    <div className="page">
+      <h1 className="screen-title">{t('finding.notFound')}</h1>
+      <p>{t('finding.notFoundText')}</p>
+      <p>
+        <AppLink href="/findings">{t('finding.notFoundAction')}</AppLink>
+      </p>
     </div>
   );
 }
@@ -70,6 +86,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
     setUndo(null);
   });
   const suppressions = useSuppressions().data?.suppressions ?? [];
+  const rule = useRules().data?.rules.find((item) => item.id === finding.rule_id);
 
   const afterChange = (next: FindingDetail) => {
     client.setQueryData(keys.finding(finding.key), next);
@@ -120,13 +137,15 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             {finding.title}
           </h1>
           <p className={styles.meta}>
-            {t('finding.subtitle', { rule: finding.rule_name, date: format.instantDate(finding.first_seen_at) })}{' '}
-            {statusText(finding, latest, t, format.instantDate)}
+            {t('finding.subtitle', { rule: finding.rule_name, date: format.instantDate(finding.first_seen_at) })}
             {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined
-              ? ` ${t('finding.notDetected', { date: format.instantDate(finding.no_longer_detected_at) })}`
+              ? ` ${finding.ended_by_limits === true ? t('finding.endedByLimits') : t('finding.notDetected', { date: format.instantDate(finding.no_longer_detected_at) })}`
               : ''}
           </p>
+          {/* The review status has a line of its own, so a review does not wrap the line above and move the actions. */}
+          <p className={styles.meta}>{statusText(finding, latest, t, format.instantDate)}</p>
           <p className={styles.meta}>{t('finding.scope', { scope: scopeText(finding.scope, t, format) })}</p>
+          {rule === undefined || rule.enabled ? null : <RuleOffNote ruleId={rule.id} name={rule.name} />}
         </header>
 
         <aside className={styles.margin} aria-label={t('finding.actions')}>
@@ -238,7 +257,7 @@ interface ReviewActionsProps {
 }
 
 // The actions keep their order for every status, so nothing moves after a review. Acknowledge is the one primary
-// action of an open finding. A reviewed finding shows its review in that place, with "Reopen" that reverses it.
+// action of an open finding. A reviewed finding has "Reopen" in that place, and the note of its review below the actions.
 function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onReopen }: ReviewActionsProps) {
   const t = useT();
   const open = finding.status === 'open';
@@ -258,21 +277,16 @@ function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onR
         </button>
       ) : null}
       {open || latest === undefined ? null : (
-        <div className={styles.review}>
-          <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />
-          <div>
-            <button
-              type="button"
-              className="button"
-              aria-disabled={busy}
-              onClick={() => {
-                onReopen(latest.id);
-              }}
-            >
-              {t('finding.reopen')}
-            </button>
-          </div>
-        </div>
+        <button
+          type="button"
+          className="button"
+          aria-disabled={busy}
+          onClick={() => {
+            onReopen(latest.id);
+          }}
+        >
+          {t('finding.reopen')}
+        </button>
       )}
       {reviewable ? <DismissMenu disabled={busy} onDismiss={onReview} /> : null}
       {reviewable ? (
@@ -287,6 +301,11 @@ function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onR
           {t('finding.resolve')}
         </button>
       ) : null}
+      {open || latest === undefined ? null : (
+        <div className={styles.review}>
+          <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />
+        </div>
+      )}
     </div>
   );
 }

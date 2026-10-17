@@ -10,6 +10,15 @@ export function findingHref(key: string): string {
   return `/findings/${encodeURIComponent(key)}`;
 }
 
+// The settings of one rule. The Rules section scrolls to it and focuses its switch.
+export function ruleSettingsHref(ruleId: string): string {
+  return `/settings#${ruleAnchor(ruleId)}`;
+}
+
+export function ruleAnchor(ruleId: string): string {
+  return `rule-${ruleId.replaceAll('.', '-')}`;
+}
+
 export function findingsHref(currency?: string): string {
   return href('/findings', currency === undefined ? {} : { currency });
 }

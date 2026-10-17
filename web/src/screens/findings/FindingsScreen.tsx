@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { useFindings, useLatestAnalysisRun, useSuppressions } from '../../api/queries.ts';
+import { useFindings, useLatestAnalysisRun, useRules, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { FindingList, FindingSummary, Suppression } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
@@ -13,7 +13,7 @@ import { useDeleteSuppression, type SuppressionDeletion } from '../../state/useD
 import { useStartAnalysis } from '../../state/useStartAnalysis.ts';
 import { Menu } from '../explore/Menu.tsx';
 import { eventText, FINDING_TABS, findingHref, hiddenText, reasonText } from './findingText.ts';
-import { ImpactText, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
+import { EndedNote, ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import styles from './Findings.module.css';
 import {
   CONFIDENCE_FILTERS,
@@ -53,6 +53,9 @@ export function FindingsScreen() {
   // The suppressions give the expiry of the suppression that a dismissal made.
   const suppressions = useSuppressions().data?.suppressions;
   const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
+  const workspace = useWorkspace();
+  // A workspace with no cost data has nothing to analyze, so the list, its tabs, and its filters do not show.
+  if (workspace.data?.empty === true) return <NoData />;
   return (
     <div ref={page} className="page">
       <div className={styles.header}>
@@ -235,6 +238,7 @@ interface FindingsTablesProps {
 function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTablesProps) {
   const t = useT();
   const groups = currencyGroups(findings);
+  const offRules = new Map((useRules().data?.rules ?? []).flatMap((rule) => (rule.enabled ? [] : [[rule.id, rule.name]])));
   return (
     <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
       {groups.map((group) => (
@@ -265,6 +269,7 @@ function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTa
                 <FindingRow
                   key={finding.key}
                   finding={finding}
+                  ruleOff={offRules.get(finding.rule_id)}
                   rank={ranked ? index + 1 : undefined}
                   made={finding.review?.suppression_id === undefined ? undefined : madeBy.get(finding.review.suppression_id)}
                   deletion={deletion}
@@ -280,15 +285,18 @@ function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTa
 
 interface FindingRowProps {
   finding: FindingSummary;
+  // The name of the rule of the finding when the rule is turned off.
+  ruleOff: string | undefined;
   rank: number | undefined;
   made: Suppression | undefined;
   deletion: SuppressionDeletion;
 }
 
-function FindingRow({ finding, rank, made, deletion }: FindingRowProps) {
+function FindingRow({ finding, ruleOff, rank, made, deletion }: FindingRowProps) {
   const t = useT();
   const format = useFormat();
-  const event = eventText(finding, format);
+  // A continuous finding has no event days, so its date line says when the tool first found it.
+  const event = eventText(finding, format) ?? t('findings.firstFound', { date: format.instantDate(finding.first_seen_at) });
   const reason = finding.status === 'dismissed' && finding.review !== undefined ? reasonText(finding.review, t) : undefined;
   return (
     <tr>
@@ -301,16 +309,20 @@ function FindingRow({ finding, rank, made, deletion }: FindingRowProps) {
         <AppLink href={findingHref(finding.key)} className={cx('quiet-link', styles.title)} data-nav-row>
           {finding.title}
         </AppLink>
-        {event === undefined ? null : <span className={styles.secondary}>{event}</span>}
-        {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined ? (
-          <span className={styles.secondary}>{t('findings.endedSince', { date: format.instantDate(finding.no_longer_detected_at) })}</span>
-        ) : null}
+        <span className={styles.secondary}>{event}</span>
+        <EndedNote finding={finding} />
         {reason === undefined ? null : (
           <span className={styles.secondary}>
             {t('findings.dismissedReason', { reason })}
-            {made === undefined ? null : ` ${hiddenText(made, t, format)}`}
+            {made === undefined ? null : (
+              <>
+                {` ${hiddenText(made, t, format)} `}
+                <AppLink href="/settings#suppressions">{t('findings.manageSuppression')}</AppLink>
+              </>
+            )}
           </span>
         )}
+        {ruleOff === undefined ? null : <RuleOffNote ruleId={finding.rule_id} name={ruleOff} />}
         {finding.suppression === undefined ? null : <SuppressionNote suppression={finding.suppression} deletion={deletion} />}
       </th>
       <td className={cx('number', styles.impactCell)} data-label={t('findings.column.impact')}>
@@ -389,6 +401,23 @@ function NoOpenFindings({ onRun }: { onRun: () => void }) {
         </button>
       </div>
       {analysis.error === null ? null : <ProblemNote error={analysis.error} />}
+    </div>
+  );
+}
+
+// A workspace with no cost data: the analysis has nothing to read, so the screen offers the ways to add data.
+function NoData() {
+  const t = useT();
+  return (
+    <div className="page">
+      <h1 className="screen-title">{t('findings.title')}</h1>
+      <div className={styles.emptyState}>
+        <p>{t('findings.noData')}</p>
+        <p className={styles.emptyActions}>
+          <AppLink href="/import">{t('findings.noData.import')}</AppLink>
+          <AppLink href="/">{t('findings.noData.sample')}</AppLink>
+        </p>
+      </div>
     </div>
   );
 }
