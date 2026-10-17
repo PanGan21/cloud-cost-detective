@@ -132,7 +132,7 @@ test('keeps an unsaved draft in one rule when another rule is saved and the rule
   const dropHistory = screen.getByLabelText<HTMLInputElement>('Drops: Minimum history');
   await userEvent.clear(dropIncrease);
   await userEvent.type(dropIncrease, '50');
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Spikes: on' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /^Spikes (On|Off)$/ }));
   expect(await screen.findByText('Saved the rule Spikes.')).toBeDefined();
   await waitFor(() => {
     expect(rules).toHaveBeenCalledTimes(2);
@@ -196,7 +196,35 @@ test('says what is wrong with a limit outside its range', async () => {
   await userEvent.clear(increase);
   await userEvent.type(increase, 'twenty');
   expect(screen.getByText('Enter a number, for example 20 or 3.5.')).toBeDefined();
-  expect(screen.getByRole('button', { name: 'Save limits' }).getAttribute('aria-disabled')).toBe('true');
+  // A save with an invalid limit focuses the field and says why.
+  const update = vi.spyOn(api, 'updateRule');
+  await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+  expect(update).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(increase);
+  expect(await screen.findByText('Not saved. Enter a number, for example 20 or 3.5.')).toBeDefined();
+  // The error takes the place of the help text, so a screen reader reads only the error.
+  expect(increase.getAttribute('aria-describedby')).toBe(screen.getByText('Enter a number, for example 20 or 3.5.').id);
+});
+
+test('the switch shows the state of the rule, and a turned-off rule says that its findings stay', async () => {
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
+  renderWithApp(<RulesSection />);
+  const toggle = await screen.findByRole('checkbox', { name: 'Spikes Off' });
+  expect(toggle.parentElement?.textContent).toBe('Off');
+  expect(screen.getByText('Turned off. Its findings stay in the list.')).toBeDefined();
+});
+
+test('asks before the user leaves the page with limits that are not saved', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const { router } = renderWithApp(<RulesSection />, { path: '/settings' });
+  const increase = await screen.findByLabelText('Minimum rise');
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '35');
+  void router.navigate({ to: '/findings' });
+  await waitFor(() => {
+    expect(confirm).toHaveBeenCalledWith('Some limits are not saved. Leave this page and lose them?');
+  });
+  expect(router.state.location.pathname).toBe('/settings');
 });
 
 test('reset sends no limits, and the switch turns the rule off', async () => {
@@ -205,7 +233,7 @@ test('reset sends no limits, and the switch turns the rule off', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Reset to default' }));
   expect(update).toHaveBeenLastCalledWith('anomaly.spike', { enabled: true, params: {} });
 
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Spikes: on' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: /^Spikes (On|Off)$/ }));
   expect(update).toHaveBeenLastCalledWith('anomaly.spike', { enabled: false, params: { min_history_days: '21' } });
 });
 
@@ -242,4 +270,15 @@ test('lists active suppressions and deletes one', async () => {
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Suppressions' }));
   });
+});
+
+test('a section anchor on the same page does not ask about limits that are not saved', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const { router } = renderWithApp(<RulesSection />, { path: '/settings' });
+  const increase = await screen.findByLabelText('Minimum rise');
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '35');
+  await router.navigate({ to: '/settings', hash: 'data' });
+  expect(confirm).not.toHaveBeenCalled();
+  expect(router.state.location.hash).toBe('data');
 });

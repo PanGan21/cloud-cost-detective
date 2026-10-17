@@ -17,7 +17,10 @@ beforeEach(() => {
     upload_limit_bytes: 2_147_483_648,
     lookback_window_days: 90,
   });
-  vi.spyOn(api, 'workspace').mockReturnValue(new Promise(() => undefined));
+  vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.2.0', empty: false, local_path_imports: false });
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
+  vi.spyOn(api, 'suppressions').mockResolvedValue({ suppressions: [] });
+  vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
 });
 
 afterEach(() => {
@@ -34,9 +37,28 @@ test('shows a field error under its field and links it to the field', async () =
 
   const error = screen.getByText('The settle window must be a whole number from 0 to 14 days.');
   expect(settle.getAttribute('aria-invalid')).toBe('true');
-  expect(settle.getAttribute('aria-describedby')?.split(' ')).toContain(error.id);
+  // The error takes the place of the help text.
+  expect(settle.getAttribute('aria-describedby')).toBe(error.id);
   expect(settle.parentElement?.contains(error)).toBe(true);
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save settings' }).disabled).toBe(true);
+});
+
+test('an invalid save moves focus to the first invalid field and says why', async () => {
+  const update = vi.spyOn(api, 'updateSettings');
+  renderWithApp(<SettingsScreen />);
+  const lookback = await screen.findByLabelText('Lookback window (days)');
+  await userEvent.clear(lookback);
+  await userEvent.type(lookback, '3');
+  await userEvent.click(screen.getByRole('button', { name: 'Save data settings' }));
+  expect(update).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(lookback);
+  expect(await screen.findByText('Not saved. The lookback window must be a whole number from 7 to 365 days.')).toBeDefined();
+});
+
+test('shows a loading line until all sections can show, so that no section moves the others', async () => {
+  vi.spyOn(api, 'workspace').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<SettingsScreen />);
+  expect(await screen.findByText('Loading…')).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'Rules' })).toBeNull();
 });
 
 test('shows terminal text in code', async () => {
@@ -52,7 +74,6 @@ test('follows the analysis that a new lookback window starts and fetches the res
   const jobs = vi.spyOn(api, 'jobs').mockResolvedValueOnce({ jobs: [] }).mockResolvedValue({ jobs: [job] });
   let status: Job['status'] = 'running';
   vi.spyOn(api, 'job').mockImplementation(() => Promise.resolve({ ...job, status }));
-  vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.2.0', empty: false, local_path_imports: false });
   const update = vi.spyOn(api, 'updateSettings').mockImplementation((settings) => Promise.resolve({ ...settings, job }));
   renderWithApp(
     <>
@@ -66,9 +87,9 @@ test('follows the analysis that a new lookback window starts and fetches the res
   await userEvent.clear(lookback);
   await userEvent.type(lookback, '120');
   const jobsBefore = jobs.mock.calls.length;
-  await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save data settings' }));
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ lookback_window_days: 120 }));
-  expect(await screen.findByText('Saved settings.')).toBeDefined();
+  expect(await screen.findByText('Saved the data settings.')).toBeDefined();
   expect(jobs.mock.calls.length).toBeGreaterThan(jobsBefore);
   expect(await screen.findByRole('progressbar')).toBeDefined();
 
@@ -105,4 +126,25 @@ test('follows the analysis that a rule change starts and fetches the results whe
   await waitFor(() => {
     expect(rules.mock.calls.length).toBeGreaterThan(rulesBefore);
   });
+});
+
+test('a link to a rule scrolls to it and focuses its switch', async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  renderWithApp(<SettingsScreen />, { path: '/settings#rule-anomaly-spike' });
+  const toggle = await screen.findByRole('checkbox', { name: /^Spikes (On|Off)$/ });
+  await waitFor(() => {
+    expect(document.activeElement).toBe(toggle);
+  });
+  expect(scroll).toHaveBeenCalled();
+});
+
+test('one settings section saves at a time, so a save never sends old values of the other section', async () => {
+  const update = vi.spyOn(api, 'updateSettings').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<SettingsScreen />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Save data settings' }));
+  const appearance = screen.getByRole('button', { name: 'Save appearance settings' });
+  expect(appearance.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(appearance);
+  expect(update).toHaveBeenCalledTimes(1);
 });

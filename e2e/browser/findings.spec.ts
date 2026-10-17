@@ -398,7 +398,7 @@ test('a turned-off rule keeps its finding open', async ({ page }) => {
   await signIn(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/settings#rules`);
-  const toggle = page.getByRole('checkbox', { name: 'Sustained growth: on' });
+  const toggle = page.getByRole('checkbox', { name: /^Sustained growth (On|Off)$/ });
   // The switch changes after the save, so a click and a check of its state take the place of uncheck().
   await toggle.click();
   await expect(toggle).not.toBeChecked();
@@ -417,8 +417,8 @@ test('a turned-off rule keeps its finding open', async ({ page }) => {
   await shot(page, 'turned-off-1440');
 
   await page.goto(`${base}/settings#rules`);
-  await page.getByRole('checkbox', { name: 'Sustained growth: on' }).click();
-  await expect(page.getByRole('checkbox', { name: 'Sustained growth: on' })).toBeChecked();
+  await page.getByRole('checkbox', { name: /^Sustained growth (On|Off)$/ }).click();
+  await expect(page.getByRole('checkbox', { name: /^Sustained growth (On|Off)$/ })).toBeChecked();
   await expect(page.getByText('Saved the rule Sustained growth.')).toBeAttached();
   await waitJobs(page);
   expect((await findings(page)).length).toBe(4);

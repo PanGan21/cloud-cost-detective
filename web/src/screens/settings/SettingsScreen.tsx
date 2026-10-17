@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useLocation } from '@tanstack/react-router';
+import { useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useSettings, useWorkspace } from '../../api/queries.ts';
+import { keys, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { Settings, Theme } from '../../api/types.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { formatDecimal } from '../../format/number.ts';
@@ -40,6 +41,11 @@ const NUMBER_EXAMPLE = '-1234.5';
 export function SettingsScreen() {
   const t = useT();
   const settings = useSettings();
+  // The sections appear together when their data is in, so that a late section does not push the others down.
+  const loading = [settings, useRules(), useSuppressions(), useWorkspace()].some((query) => query.isPending);
+  useScrollToAnchor(!loading);
+  // One settings save at a time, so that a save never sends the old values of the other section.
+  const saving = useState(false);
   return (
     <div className="page">
       <h1 className="screen-title">{t('settings.title')}</h1>
@@ -55,15 +61,38 @@ export function SettingsScreen() {
           </ul>
         </nav>
         <div className={styles.content}>
-          <RulesSection />
-          <QueryStatus query={settings} />
-          {settings.data === undefined ? null : <SettingsForm settings={settings.data} />}
-          <SuppressionsSection />
-          <WorkspaceSection />
+          {loading ? (
+            <p>{t('common.loading')}</p>
+          ) : (
+            <>
+              <RulesSection />
+              <QueryStatus query={settings} />
+              {settings.data === undefined ? null : (
+                <>
+                  <DataForm settings={settings.data} saving={saving} />
+                  <AppearanceForm settings={settings.data} saving={saving} />
+                </>
+              )}
+              <SuppressionsSection />
+              <WorkspaceSection />
+            </>
+          )}
         </div>
       </div>
     </div>
   );
+}
+
+// The sections appear after the page loads, so the page scrolls to the anchor of the address itself.
+// A link to a rule, such as "/settings#rule-anomaly-spike", also focuses the switch of the rule.
+function useScrollToAnchor(loaded: boolean) {
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => {
+    if (!loaded || hash === '') return;
+    const target = document.getElementById(hash);
+    target?.scrollIntoView({ block: 'start' });
+    if (hash.startsWith('rule-')) target?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
+  }, [loaded, hash]);
 }
 
 interface Draft {
@@ -106,12 +135,13 @@ function problemsOf(draft: Draft): Problems {
   return problems;
 }
 
-// The help text and the error of a field, under the field, for aria-describedby.
+// The help text of a field, or its error in the same place. The place keeps the height of both, so the fields below
+// do not move. For aria-describedby.
 function FieldNotes({ id, help, problem }: { id: string; help: string; problem: MessageId | undefined }) {
   const t = useT();
   return (
-    <>
-      <p id={`${id}-help`} className="small-note">
+    <div className={styles.fieldNote}>
+      <p id={`${id}-help`} className={cx('small-note', problem !== undefined && styles.hiddenNote)}>
         {help}
       </p>
       {problem === undefined ? null : (
@@ -119,45 +149,33 @@ function FieldNotes({ id, help, problem }: { id: string; help: string; problem: 
           {t(problem)}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
 function describedBy(id: string, problem: MessageId | undefined): string {
-  return problem === undefined ? `${id}-help` : `${id}-help ${id}-error`;
+  return problem === undefined ? `${id}-help` : `${id}-error`;
 }
 
-function SettingsForm({ settings }: { settings: Settings }) {
+// The settings sections save one at a time. The state belongs to the screen.
+type SavingState = [boolean, Dispatch<SetStateAction<boolean>>];
+
+// Saves the fields of one section with the latest saved values of the other fields.
+function useSaveSettings(fallback: Settings, savedText: MessageId, [saving, setSaving]: SavingState) {
   const t = useT();
   const client = useQueryClient();
   const announce = useAnnounce();
-  const ids = { settle: useId(), lookback: useId(), timeZone: useId(), upload: useId(), numberFormat: useId(), language: useId(), theme: useId() };
-  const [draft, setDraft] = useState(() => draftOf(settings));
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [jobId, setJobId] = useState<string>();
   // A new settle window or lookback window starts an analysis run. Its end changes the findings and the rule notes.
   useFollowJob(jobId);
-  const problems = problemsOf(draft);
-  const invalid = Object.keys(problems).length > 0;
-  const set = (patch: Partial<Draft>) => {
-    setDraft({ ...draft, ...patch });
-  };
-
-  const save = async (event: SyntheticEvent) => {
-    event.preventDefault();
-    if (invalid) return;
+  const save = async (patch: Partial<Settings>) => {
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
-      const { job: started, ...saved } = await api.updateSettings({
-        settle_window_days: draft.settleWindowDays,
-        reporting_time_zone: draft.reportingTimeZone,
-        upload_limit_bytes: draft.uploadLimitMib * MIB,
-        number_format: draft.numberFormat,
-        theme: draft.theme,
-        lookback_window_days: draft.lookbackWindowDays,
-      });
+      const latest = client.getQueryData<Settings>(keys.settings) ?? fallback;
+      const { job: started, ...saved } = await api.updateSettings({ ...latest, ...patch });
       client.setQueryData(keys.settings, saved);
       // A new settle window changes the reference date, so coverage and every analytics answer can change.
       await client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'settings' && query.queryKey[0] !== 'jobs' });
@@ -165,16 +183,49 @@ function SettingsForm({ settings }: { settings: Settings }) {
         setJobId(started.id);
         await client.invalidateQueries({ queryKey: keys.activeJobs });
       }
-      announce(t('settings.saved'));
+      announce(t(savedText));
     } catch (failure) {
       setError(failure);
     } finally {
       setSaving(false);
     }
   };
+  return { save, saving, error };
+}
+
+const FIELD_ORDER = ['settle', 'lookback', 'timeZone', 'upload'] as const;
+
+// The Data section has its own Save, like each rule. An invalid save moves focus to the first invalid field and says why.
+function DataForm({ settings, saving: savingState }: { settings: Settings; saving: SavingState }) {
+  const t = useT();
+  const announce = useAnnounce();
+  const ids = { settle: useId(), lookback: useId(), timeZone: useId(), upload: useId() };
+  const [draft, setDraft] = useState(() => draftOf(settings));
+  const { save, saving, error } = useSaveSettings(settings, 'settings.dataSaved', savingState);
+  const problems = problemsOf(draft);
+  const set = (patch: Partial<Draft>) => {
+    setDraft({ ...draft, ...patch });
+  };
+
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    const first = FIELD_ORDER.find((field) => problems[field] !== undefined);
+    if (first !== undefined) {
+      document.getElementById(ids[first])?.focus();
+      const problem = problems[first];
+      if (problem !== undefined) announce(t('settings.notSaved', { problem: t(problem) }));
+      return;
+    }
+    void save({
+      settle_window_days: draft.settleWindowDays,
+      lookback_window_days: draft.lookbackWindowDays,
+      reporting_time_zone: draft.reportingTimeZone,
+      upload_limit_bytes: draft.uploadLimitMib * MIB,
+    });
+  };
 
   return (
-    <form className={styles.form} onSubmit={(event) => void save(event)} noValidate>
+    <form className={styles.form} onSubmit={submit} noValidate>
       <section id="data" className="section" aria-labelledby="settings-data">
         <h2 id="settings-data" className="section-heading">
           {t('settings.data')}
@@ -252,8 +303,36 @@ function SettingsForm({ settings }: { settings: Settings }) {
           />
           <FieldNotes id={ids.upload} help={t('settings.uploadHelp')} problem={problems.upload} />
         </div>
+        {error === null ? null : <ProblemNote error={error} />}
+        {/* aria-disabled, not disabled, so that a press on Save with an invalid field says what to fix. */}
+        <div>
+          <button type="submit" className="button button-primary" aria-disabled={saving}>
+            {t('settings.saveData')}
+          </button>
+        </div>
       </section>
+    </form>
+  );
+}
 
+function AppearanceForm({ settings, saving: savingState }: { settings: Settings; saving: SavingState }) {
+  const t = useT();
+  const ids = { numberFormat: useId(), language: useId(), theme: useId() };
+  const [draft, setDraft] = useState(() => draftOf(settings));
+  const { save, saving, error } = useSaveSettings(settings, 'settings.appearanceSaved', savingState);
+  const set = (patch: Partial<Draft>) => {
+    setDraft({ ...draft, ...patch });
+  };
+
+  return (
+    <form
+      className={styles.form}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save({ number_format: draft.numberFormat, theme: draft.theme });
+      }}
+      noValidate
+    >
       <section id="appearance" className="section" aria-labelledby="settings-appearance">
         <h2 id="settings-appearance" className="section-heading">
           {t('settings.appearance')}
@@ -302,14 +381,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
           </select>
           <p className="small-note">{t('settings.languageHelp')}</p>
         </div>
+        {error === null ? null : <ProblemNote error={error} />}
+        <div>
+          <button type="submit" className="button button-primary" aria-disabled={saving}>
+            {t('settings.saveAppearance')}
+          </button>
+        </div>
       </section>
-
-      {error === null ? null : <ProblemNote error={error} />}
-      <div>
-        <button type="submit" className="button button-primary" disabled={saving || invalid}>
-          {t('settings.save')}
-        </button>
-      </div>
     </form>
   );
 }

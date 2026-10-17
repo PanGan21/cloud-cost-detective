@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useBlocker } from '@tanstack/react-router';
+import { useCallback, useEffect, useId, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useRules } from '../../api/queries.ts';
 import type { Rule, RuleList, RuleParam, RuleSettingsRequest } from '../../api/types.ts';
@@ -11,7 +12,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
-import { didNotRun, skippedData } from '../findings/findingText.ts';
+import { didNotRun, ruleAnchor, skippedData } from '../findings/findingText.ts';
 import styles from './Settings.module.css';
 
 type Values = Record<string, string>;
@@ -53,6 +54,23 @@ export function RulesSection() {
   // The section follows the run that a saved rule starts.
   const [jobId, setJobId] = useState<string>();
   useFollowJob(jobId);
+  // The rules with limits that the user changed and did not save.
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+  const markUnsaved = useCallback((ruleId: string, changed: boolean) => {
+    setUnsaved((current) => {
+      if (current.has(ruleId) === changed) return current;
+      const next = new Set(current);
+      if (changed) next.add(ruleId);
+      else next.delete(ruleId);
+      return next;
+    });
+  }, []);
+  // A section anchor such as "#data" stays on the page, so only a change of page asks.
+  useBlocker({
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname && !window.confirm(t('settings.unsavedLimits')),
+    enableBeforeUnload: () => unsaved.size > 0,
+    disabled: unsaved.size === 0,
+  });
   return (
     <section id="rules" className="section" aria-labelledby="settings-rules">
       <h2 id="settings-rules" className="section-heading">
@@ -63,7 +81,7 @@ export function RulesSection() {
       {rules.data === undefined ? null : (
         <ul className={styles.rules}>
           {rules.data.rules.map((rule) => (
-            <RuleRow key={rule.id} rule={rule} onJobStarted={setJobId} />
+            <RuleRow key={rule.id} rule={rule} onJobStarted={setJobId} onUnsaved={markUnsaved} />
           ))}
         </ul>
       )}
@@ -71,12 +89,20 @@ export function RulesSection() {
   );
 }
 
-function RuleRow({ rule, onJobStarted }: { rule: Rule; onJobStarted: (jobId: string) => void }) {
+interface RuleRowProps {
+  rule: Rule;
+  onJobStarted: (jobId: string) => void;
+  onUnsaved: (ruleId: string, changed: boolean) => void;
+}
+
+function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
   const t = useT();
   const format = useFormat();
   const client = useQueryClient();
   const announce = useAnnounce();
   const descriptionId = useId();
+  const nameId = useId();
+  const stateId = useId();
   const [draft, setDraft] = useState<Values>(() => draftOf(rule.params));
   // The draft as it was at the last save or the last change on the server.
   const [syncedDraft, setSyncedDraft] = useState(draft);
@@ -98,13 +124,15 @@ function RuleRow({ rule, onJobStarted }: { rule: Rule; onJobStarted: (jobId: str
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const problems = Object.fromEntries(rule.params.map((param) => [param.name, paramProblem(param, draft[param.name] ?? '', t, format.decimal)]));
-  const invalid = Object.values(problems).some((problem) => problem !== undefined);
   const trimmed = Object.fromEntries(Object.entries(draft).map(([name, value]) => [name, value.trim()]));
   const changed = rule.params.some((param) => {
     const value = trimmed[param.name] ?? '';
     return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
+  useEffect(() => {
+    onUnsaved(rule.id, changed);
+  }, [onUnsaved, rule.id, changed]);
 
   const save = async (request: RuleSettingsRequest) => {
     if (saving) return;
@@ -127,34 +155,45 @@ function RuleRow({ rule, onJobStarted }: { rule: Rule; onJobStarted: (jobId: str
     }
   };
 
-  const submit = (event: SyntheticEvent) => {
+  // A save with an invalid limit saves nothing. Focus goes to the first invalid field, and the live region says why.
+  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (invalid || !changed || saving) return;
+    const problem = rule.params.map((param) => problems[param.name]).find((item) => item !== undefined);
+    if (problem !== undefined) {
+      event.currentTarget.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus();
+      announce(t('settings.notSaved', { problem }));
+      return;
+    }
+    if (!changed || saving) return;
     setSyncedDraft(draft);
     void save({ enabled: rule.enabled, params: userValues(rule.params, trimmed) });
   };
 
   return (
-    <li className={styles.rule}>
+    <li id={ruleAnchor(rule.id)} className={styles.rule}>
       <div className={styles.ruleHead}>
-        <h3 className={styles.ruleName}>{rule.name}</h3>
+        <h3 id={nameId} className={styles.ruleName}>
+          {rule.name}
+        </h3>
         <label className={styles.toggle}>
           <input
             type="checkbox"
             checked={rule.enabled}
-            aria-label={t('settings.ruleOnLabel', { name: rule.name })}
+            // The name of the switch is the rule name and its visible state, for example "Spikes Off".
+            aria-labelledby={`${nameId} ${stateId}`}
             aria-describedby={descriptionId}
             aria-disabled={saving}
             onChange={() => {
               void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
             }}
           />
-          {t('settings.ruleOn')}
+          <span id={stateId}>{t('settings.ruleOn', { enabled: String(rule.enabled) })}</span>
         </label>
       </div>
       <p id={descriptionId} className="small-note">
         {rule.description}
       </p>
+      {rule.enabled ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
       {/* The switch above already says that a rule is off. */}
       {didNotRun(rule) && rule.last_run.status !== 'turned_off' && rule.last_run.reason !== undefined ? (
         <p className="small-note">{t('settings.ruleDidNotRun', { reason: rule.last_run.reason })}</p>
@@ -179,7 +218,7 @@ function RuleRow({ rule, onJobStarted }: { rule: Rule; onJobStarted: (jobId: str
           ))}
           {/* The buttons use aria-disabled, because a disabled button loses focus after a save or a reset. */}
           <div className="actions">
-            <button type="submit" className="button" aria-disabled={saving || invalid || !changed}>
+            <button type="submit" className="button" aria-disabled={saving || !changed}>
               {t('settings.ruleSave')}
             </button>
             <button
@@ -226,7 +265,7 @@ function ParamField({ param, value, problem, onChange }: ParamFieldProps) {
           inputMode="decimal"
           value={value}
           aria-invalid={problem !== undefined}
-          aria-describedby={problem === undefined ? `${id}-help` : `${id}-help ${id}-error`}
+          aria-describedby={problem === undefined ? `${id}-help` : `${id}-error`}
           onChange={(event) => {
             onChange(event.target.value);
           }}
@@ -234,14 +273,17 @@ function ParamField({ param, value, problem, onChange }: ParamFieldProps) {
         <span className={styles.unit}>{unit}</span>
         <span className="small-note">{t('param.default', { value: defaultText })}</span>
       </div>
-      <p id={`${id}-help`} className="small-note">
-        {param.explanation}
-      </p>
-      {problem === undefined ? null : (
-        <p id={`${id}-error`} className="field-error">
-          {problem}
+      {/* The error takes the place of the help text, and the place keeps the height of both, so the fields below do not move. */}
+      <div className={styles.fieldNote}>
+        <p id={`${id}-help`} className={cx('small-note', problem !== undefined && styles.hiddenNote)}>
+          {param.explanation}
         </p>
-      )}
+        {problem === undefined ? null : (
+          <p id={`${id}-error`} className="field-error">
+            {problem}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
