@@ -21,6 +21,7 @@
 }
 
 .answerSentence {
+  min-height: 3lh;
   max-width: 24em;
   font-size: 40px;
   line-height: 50px;
@@ -30,6 +31,7 @@
 }
 
 .answerNotes {
+  min-height: 1lh;
   max-width: var(--text-width);
   font-size: 18px;
   line-height: 26px;
@@ -57,8 +59,14 @@
 
 @media (max-width: 639px) {
   .answerSentence {
+    min-height: 6lh;
     font-size: 28px;
     line-height: 36px;
+  }
+
+  .answerNotes,
+  .bridgeNote {
+    min-height: 2lh;
   }
 }
 
@@ -117,4 +125,39 @@
   .nextConfidence {
     text-align: right;
   }
+}
+
+/* The previous answer stays, dimmed, while a changed question loads, so the page does not jump. */
+.stale {
+  opacity: 0.55;
+  transition: opacity 150ms ease-out;
+}
+
+.shareRow {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* On the first load each part holds about its final height, so the page does not jump when the answers come. */
+/* The height of the answer: three lines of the sentence and one line of notes. */
+.answerLoading {
+  min-height: 208px;
+}
+
+@media (max-width: 639px) {
+  .answerLoading {
+    min-height: 300px;
+  }
+}
+
+.bridgeLoading {
+  min-height: 420px;
+}
+
+.shareLoading {
+  min-height: 52px;
+}
+
+.dailyLoading {
+  min-height: 330px;
 }

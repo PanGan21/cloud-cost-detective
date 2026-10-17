@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type {
   BreakdownResponse,
@@ -259,6 +260,24 @@ describe('the app', () => {
     // The tag rows of the period have no "(no tag)" row, so all cost has tags, whatever the workspace share is.
     expect(screen.queryByText(/have tags/)).toBeNull();
     expect(screen.getByText('Data: Jun 3 to Oct 10, 1 account, last 2 days provisional')).toBeDefined();
+  });
+
+  test('keeps the previous answer, dimmed and busy, while a new measure loads', async () => {
+    serve(FULL);
+    renderApp('/');
+    const answer = await screen.findByRole('heading', { level: 1, name: /^You spent/ });
+    const served = vi.mocked(globalThis.fetch).getMockImplementation();
+    // The answers for billed cost never come, so the screen stays in its loading state.
+    vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+      typeof init?.body === 'string' && init.body.includes('"billed"') ? new Promise<Response>(() => undefined) : (served?.(input, init) ?? Promise.reject(new Error('no answer'))),
+    );
+    await userEvent.click(screen.getByText('Billed cost', { exact: true }));
+    await waitFor(() => {
+      expect(answer.closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+    });
+    expect(answer.textContent).toContain('You spent 4,812.40 USD in September.');
+    expect(answer.closest('[aria-busy]')?.className).toMatch(/stale/);
+    expect(screen.getByRole('heading', { name: 'How August became September' }).closest('section')?.getAttribute('aria-busy')).toBe('true');
   });
 
   test('shows what to look at next, and marks the contributor that a finding explains', async () => {

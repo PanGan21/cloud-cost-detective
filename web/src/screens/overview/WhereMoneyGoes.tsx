@@ -3,14 +3,16 @@ import { useAnalytics } from '../../api/queries.ts';
 import type { BreakdownRequest } from '../../api/types.ts';
 import { ShareBar } from '../../charts/ShareBar.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
-import { ProblemNote } from '../../components/ProblemNote.tsx';
+import { cx } from '../../components/cx.ts';
 import { compareDecimals } from '../../format/decimal.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { dimensionName, keyLabel } from '../../i18n/labels.ts';
 import { useT } from '../../i18n/t.ts';
 import { tagDimension } from '../../state/dimensions.ts';
 import { filterForKey } from '../../state/exploreQuery.ts';
+import { LoadingSlot } from './LoadingSlot.tsx';
 import { exploreHref, pickGroup, taggedShare, type OverviewState } from './model.ts';
+import styles from './Overview.module.css';
 
 const TOP_N = 3;
 const TAG_NOTE_LIMIT = '0.5';
@@ -42,9 +44,8 @@ function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension
     dimension,
     top_n: TOP_N,
   };
-  const breakdown = useAnalytics('breakdown', api.breakdown, request);
-  if (breakdown.isPending) return <p>{t('common.loading')}</p>;
-  if (breakdown.isError) return <ProblemNote error={breakdown.error} />;
+  const breakdown = useAnalytics('breakdown', api.breakdown, request, true);
+  if (breakdown.isPending || breakdown.isError) return <LoadingSlot query={breakdown} className={styles.shareLoading} />;
   const group = pickGroup(breakdown.data.groups, state.currency);
   if (group === undefined) return null;
   const tagged = isTag ? taggedShare(group.rows) : undefined;
@@ -63,11 +64,12 @@ function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension
       })}
     />
   );
-  if (tagged === undefined || compareDecimals(tagged, TAG_NOTE_LIMIT) >= 0) return bar;
   return (
-    <>
+    <div className={cx(styles.shareRow, breakdown.isPlaceholderData && styles.stale)}>
       {bar}
-      <p className="small-note">{t('overview.tagNote', { percent: format.percent(tagged) })}</p>
-    </>
+      {tagged === undefined || compareDecimals(tagged, TAG_NOTE_LIMIT) >= 0 ? null : (
+        <p className="small-note">{t('overview.tagNote', { percent: format.percent(tagged) })}</p>
+      )}
+    </div>
   );
 }

@@ -17,7 +17,7 @@ import type {
 import { BridgeChart, type BridgeRow } from '../../charts/BridgeChart.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
-import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { decimalSign } from '../../format/decimal.ts';
 import { isWholeMonth, monthsBetween, parseIsoDate } from '../../format/dates.ts';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
@@ -32,6 +32,7 @@ import { firstValue, href, useGo, usePathname, useRawSearch, withParam, type Raw
 import { findingHref } from '../findings/findingText.ts';
 import { AnswerSentence } from './AnswerSentence.tsx';
 import { DailyCost } from './DailyCost.tsx';
+import { LoadingSlot } from './LoadingSlot.tsx';
 import { explainingFinding, exploreHref, pickGroup, recordsTarget, type OverviewState } from './model.ts';
 import styles from './Overview.module.css';
 import { cx } from '../../components/cx.ts';
@@ -116,10 +117,13 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
     limit: BRIDGE_LIMIT,
   };
   const summaryRequest: SummaryRequest = { period: state.period, measure: state.measure, tag_values: 'as_charged' };
-  const compare = useAnalytics('compare', api.compare, compareRequest);
-  const contributors = useAnalytics('contributors', api.contributors, contributorsRequest);
-  const summary = useAnalytics('summary', api.summary, summaryRequest);
+  const compare = useAnalytics('compare', api.compare, compareRequest, true);
+  const contributors = useAnalytics('contributors', api.contributors, contributorsRequest, true);
+  const summary = useAnalytics('summary', api.summary, summaryRequest, true);
   const findings = useFindings({ status: 'open', currency: state.currency, limit: FINDINGS_LIMIT });
+  // The answer sentence reads the comparison and the contributors, so either one loading dims it.
+  const answerStale = compare.isPlaceholderData || contributors.isPlaceholderData;
+  const bridgeStale = contributors.isPlaceholderData || summary.isPlaceholderData;
   const months = state.coverage.first_date === undefined || state.coverage.data_end_date === undefined ? [] : monthsBetween(state.coverage.first_date, state.coverage.data_end_date);
 
   return (
@@ -140,17 +144,20 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
       />
 
       {compare.data === undefined ? <h1 className="sr-only">{t('nav.overview')}</h1> : null}
-      <QueryStatus query={compare} />
-      {compare.data === undefined ? null : (
-        <OverviewAnswer state={state} compare={compare.data} contributors={contributors.data} />
-      )}
+      {/* While a changed question loads, the previous answer stays, dimmed, so the page keeps its height. */}
+      <div className={cx(answerStale && styles.stale)} aria-busy={answerStale}>
+        <LoadingSlot query={compare} className={styles.answerLoading} />
+        {compare.data === undefined ? null : (
+          <OverviewAnswer state={state} compare={compare.data} contributors={contributors.data} />
+        )}
+      </div>
 
-      <section className={styles.bridge}>
-        <QueryStatus query={contributors} />
+      <section className={cx(styles.bridge, bridgeStale && styles.stale)} aria-busy={bridgeStale}>
+        <LoadingSlot query={contributors} className={styles.bridgeLoading} />
         {/* With no data in the earlier period, a bridge from zero explains nothing. The answer asks for an import. */}
         {contributors.data === undefined || contributors.data.period_a.days_with_data === 0 ? null : (
           <>
-            <OverviewBridge state={state} response={contributors.data} findings={findings.data?.findings ?? []} />
+            <OverviewBridge state={state} response={contributors.data} findings={findings.isPlaceholderData ? [] : (findings.data?.findings ?? [])} />
             <BridgeTotalsNote state={state} response={contributors.data} />
           </>
         )}

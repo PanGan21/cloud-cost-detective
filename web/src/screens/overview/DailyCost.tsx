@@ -2,11 +2,13 @@ import { api } from '../../api/endpoints.ts';
 import { useAnalytics } from '../../api/queries.ts';
 import type { TrendRequest, TrendResponse } from '../../api/types.ts';
 import { TrendChart } from '../../charts/TrendChart.tsx';
-import { QueryStatus } from '../../components/ProblemNote.tsx';
+import { cx } from '../../components/cx.ts';
 import { addDays } from '../../format/dates.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
+import { LoadingSlot } from './LoadingSlot.tsx';
 import { pickGroup, recordsTarget, type OverviewState } from './model.ts';
+import styles from './Overview.module.css';
 
 const DAYS = 90;
 
@@ -17,11 +19,11 @@ export function DailyCost({ state }: { state: OverviewState }) {
     end === undefined
       ? undefined
       : { period: { from: addDays(end, 1 - DAYS), to: end }, grain: 'day', measure: state.measure, tag_values: 'as_charged', top_n: 6 };
-  const trend = useAnalytics('trend', api.trend, request);
+  const trend = useAnalytics('trend', api.trend, request, true);
   if (request === undefined) return null;
   return (
-    <section className="section">
-      <QueryStatus query={trend} />
+    <section className={cx('section', trend.isPlaceholderData && styles.stale)}>
+      <LoadingSlot query={trend} className={styles.dailyLoading} />
       {trend.data === undefined ? null : <DailyChart state={state} response={trend.data} />}
     </section>
   );

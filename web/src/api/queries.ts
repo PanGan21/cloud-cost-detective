@@ -151,6 +151,8 @@ export function useAnalytics<Request, Response>(
   name: string,
   fetcher: (request: Request) => Promise<Response>,
   request: Request | undefined,
+  // Keeps the previous answer on screen while a changed request loads, so the screen does not collapse.
+  keepPrevious = false,
 ) {
   return useQuery({
     queryKey: keys.analytics(name, request),
@@ -159,6 +161,7 @@ export function useAnalytics<Request, Response>(
       return fetcher(request);
     },
     enabled: request !== undefined,
+    ...(keepPrevious && request !== undefined ? { placeholderData: keepPreviousData } : {}),
   });
 }
 
