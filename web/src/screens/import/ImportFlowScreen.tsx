@@ -16,7 +16,7 @@ import { requestReveal } from '../../state/reveal.ts';
 import { firstValue, href, useGo, useRawSearch } from '../../state/url.ts';
 import { useStartImport } from '../../state/useStartImport.ts';
 import styles from './ImportFlow.module.css';
-import { MatchColumns } from './MatchColumns.tsx';
+import { MatchColumns, type SavedProfile } from './MatchColumns.tsx';
 import { ReviewProblems } from './ReviewProblems.tsx';
 
 type Step = 1 | 2 | 3 | 4;
@@ -157,6 +157,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const detail = useImport(importId);
   const active = useActiveJobs();
   const [startedJobId, setStartedJobId] = useState<string>();
+  const [savedProfile, setSavedProfile] = useState<SavedProfile>();
   const [cancelError, setCancelError] = useState<unknown>(null);
   // After a reload, the flow finds the running job of this import in the job list.
   const runningJob = active.data?.jobs.find((job) => job.import_id === importId);
@@ -209,6 +210,8 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
         <MatchColumns
           key={data.mapping === undefined ? 'proposal' : 'mapping'}
           detail={data}
+          savedProfile={savedProfile}
+          onSaved={setSavedProfile}
           onValidating={setStartedJobId}
           onBack={() => {
             go('/import');

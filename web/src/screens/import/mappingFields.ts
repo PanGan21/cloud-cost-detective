@@ -66,9 +66,9 @@ export function withFieldMapping(mapping: Mapping, field: BillingField, next: Fi
   return { ...mapping, fields: next === undefined ? others : [...others, next] };
 }
 
-function hasValue(item: FieldMapping | undefined): boolean {
+export function hasValue(item: FieldMapping | undefined): boolean {
   if (item === undefined) return false;
-  return (item.columns ?? []).length > 0 || (item.constant ?? '') !== '';
+  return (item.columns ?? []).length > 0 || (item.constant ?? '') !== '' || (item.column_prefix ?? '') !== '';
 }
 
 // A field with an error message needs a value: the required fields and the fields of the source partition.
@@ -88,4 +88,33 @@ export function initialMapping(proposed: Mapping | undefined): Mapping {
     if (fieldMapping(mapping, field) === undefined) mapping = withFieldMapping(mapping, field, { field, constant });
   }
   return mapping;
+}
+
+// The server reads tags as a JSON object or as "key=value;key=value" text (section 5.1.3).
+export function parsesAsTags(value: string): boolean {
+  const text = value.trim();
+  if (text === '') return true;
+  if (text.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+    } catch {
+      return false;
+    }
+  }
+  return text.split(';').every((pair) => pair.trim() === '' || pair.includes('='));
+}
+
+const TAG_PREFIXES = ['tag:', 'tag_', 'tags.', 'label_', 'labels.', 'resourcetags/'];
+
+// The usual prefix of columns that hold one tag each, if the file has such columns.
+export function guessTagPrefix(columns: readonly string[]): string {
+  const lower = columns.map((name) => name.toLowerCase());
+  return TAG_PREFIXES.find((prefix) => lower.some((name) => name.length > prefix.length && name.startsWith(prefix))) ?? 'tag:';
+}
+
+// The columns whose names start with the prefix, compared without case like the server does.
+export function tagColumns(columns: readonly string[], prefix: string): string[] {
+  const lower = prefix.toLowerCase();
+  return columns.filter((name) => prefix !== '' && name.length > prefix.length && name.toLowerCase().startsWith(lower));
 }

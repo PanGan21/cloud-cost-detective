@@ -14,11 +14,15 @@ import styles from './ImportFlow.module.css';
 import {
   ALL_FIELDS,
   fieldMapping,
+  guessTagPrefix,
+  hasValue,
   initialMapping,
   missingRequired,
   MORE_FIELDS,
   OPTIONAL_FIELDS,
+  parsesAsTags,
   REQUIRED_FIELDS,
+  tagColumns,
   withFieldMapping,
   type FieldSpec,
 } from './mappingFields.ts';
@@ -26,11 +30,13 @@ import {
 const NOT_IN_FILE = '';
 const CONSTANT = 'constant';
 const JOINED = 'joined';
+const TAG_PREFIX = 'prefix';
 const COLUMN_PREFIX = 'column:';
 const PROFILE_NAME_LIMIT = 100;
 
 function choiceOf(item: FieldMapping | undefined): string {
   if (item === undefined) return NOT_IN_FILE;
+  if (item.column_prefix !== undefined) return TAG_PREFIX;
   const columns = item.columns ?? [];
   if (columns.length > 1) return JOINED;
   if (columns.length === 1) return `${COLUMN_PREFIX}${columns[0] ?? ''}`;
@@ -48,14 +54,22 @@ function withFieldLabels(error: unknown, t: Translate): unknown {
   return new ApiError(error.kind, error.status, problem);
 }
 
+// A profile that this import flow saved. Back and Continue update it instead of making a second one.
+export interface SavedProfile {
+  id: string;
+  name: string;
+}
+
 interface MatchColumnsProps {
   detail: ImportDetail;
+  savedProfile: SavedProfile | undefined;
+  onSaved: (profile: SavedProfile) => void;
   onValidating: (jobId: string) => void;
   onBack: () => void;
 }
 
 // Step 2: the tool proposes a column for each field, and the user fixes only what is wrong.
-export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps) {
+export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBack }: MatchColumnsProps) {
   const t = useT();
   const client = useQueryClient();
   const profiles = useMappings();
@@ -63,13 +77,17 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
   const proposed = initialMapping(detail.mapping);
   const [mapping, setMapping] = useState<Mapping>(proposed);
   const [profileId, setProfileId] = useState(detail.mapping_profile_id ?? '');
-  const [saveAs, setSaveAs] = useState('');
+  const [saveAs, setSaveAs] = useState(savedProfile?.name ?? '');
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const missing = missingRequired(mapping);
   const timeZoneValid = isTimeZone(mapping.source_time_zone);
+  const tagPrefix = fieldMapping(mapping, 'Tags')?.column_prefix;
+  const tagPrefixEmpty = tagPrefix !== undefined && tagPrefix.trim() === '';
+  const updatesProfile = savedProfile !== undefined && profileId === savedProfile.id && saveAs.trim() !== '';
+  const fieldsValid = missing.length === 0 && timeZoneValid && !tagPrefixEmpty;
   const update = (field: BillingField, next: FieldMapping | undefined) => {
     setMapping(withFieldMapping(mapping, field, next));
   };
@@ -82,20 +100,27 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
-    if (missing.length > 0 || !timeZoneValid) {
+    if (!fieldsValid) {
       setShowErrors(true);
       return;
     }
     setBusy(true);
     setError(null);
     // An optional field with an empty value stays out of the mapping, so the server does not reject it.
-    const fields = mapping.fields.filter((item) => (item.columns ?? []).length > 0 || (item.constant ?? '') !== '');
+    const fields = mapping.fields
+      .filter(hasValue)
+      .map((item) => (item.column_prefix === undefined ? item : { ...item, column_prefix: item.column_prefix.trim() }));
     const request: SetMappingRequest = { mapping: { ...mapping, fields } };
     if (profileId !== '') request.mapping_profile_id = profileId;
     if (saveAs.trim() !== '') request.save_as_profile = saveAs.trim();
+    if (updatesProfile) request.update_profile = true;
     try {
-      client.setQueryData(keys.import(detail.id), await api.setMapping(detail.id, request));
-      if (request.save_as_profile !== undefined) void client.invalidateQueries({ queryKey: keys.mappings });
+      const saved = await api.setMapping(detail.id, request);
+      client.setQueryData(keys.import(detail.id), saved);
+      if (request.save_as_profile !== undefined && saved.mapping_profile_id !== undefined) {
+        onSaved({ id: saved.mapping_profile_id, name: request.save_as_profile });
+        void client.invalidateQueries({ queryKey: keys.mappings });
+      }
       onValidating((await api.validateImport(detail.id)).job.id);
     } catch (failure) {
       setError(withFieldLabels(failure, t));
@@ -120,8 +145,10 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
 
   return (
     <form className={styles.step} onSubmit={(event) => void submit(event)} noValidate>
-      <div className="section-header">
-        <h2 className="section-heading">{t('mapping.title')}</h2>
+      <div className={cx('section-header', styles.matchHeader)}>
+        <h2 className="section-heading" tabIndex={-1}>
+          {t('mapping.title')}
+        </h2>
         <div className={styles.inline}>
           <label htmlFor={ids.profile}>{t('mapping.profile')}</label>
           <select
@@ -185,7 +212,7 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
           {rows(MORE_FIELDS)}
         </fieldset>
       </details>
-      {detail.columns.some((column) => column.name.toLowerCase().startsWith('tag:')) ? (
+      {fieldMapping(mapping, 'Tags')?.column_prefix === undefined && tagColumns(detail.columns.map((column) => column.name), 'tag:').length > 0 ? (
         <p className="small-note">{t('mapping.tagColumns')}</p>
       ) : null}
 
@@ -201,8 +228,9 @@ export function MatchColumns({ detail, onValidating, onBack }: MatchColumnsProps
             setSaveAs(event.target.value);
           }}
         />
+        {updatesProfile ? <span className="small-note">{t('mapping.updatesProfile', { name: savedProfile.name })}</span> : null}
       </div>
-      {showErrors && (missing.length > 0 || !timeZoneValid) ? <p className="field-error">{t('mapping.fixErrors')}</p> : null}
+      {showErrors && !fieldsValid ? <p className="field-error">{t('mapping.fixErrors')}</p> : null}
       {error === null ? null : <ProblemNote error={error} />}
       <div className={styles.footer}>
         <button type="button" className="button" onClick={onBack}>
@@ -230,13 +258,18 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
   const constantId = useId();
   const errorId = useId();
   const choice = choiceOf(item);
+  // A row keeps the space of its value field after it showed one, so that the rows below do not move back.
+  const [hadValueField, setHadValueField] = useState(choice === CONSTANT || choice === TAG_PREFIX);
   // The error stays under the field and the controls name it, so that a screen reader reads it with the field.
   const describedBy = showError && spec.error !== undefined ? errorId : undefined;
   const columns = item?.columns ?? [];
+  const columnNames = detail.columns.map((column) => column.name);
 
   const choose = (value: string) => {
+    if (value === CONSTANT || value === TAG_PREFIX) setHadValueField(true);
     if (value === NOT_IN_FILE) onChange(undefined);
     else if (value === CONSTANT) onChange({ field: spec.field, constant: spec.constant === 'costKind' ? 'actual' : '' });
+    else if (value === TAG_PREFIX) onChange({ field: spec.field, column_prefix: guessTagPrefix(columnNames) });
     else if (value.startsWith(COLUMN_PREFIX)) {
       const next: FieldMapping = { field: spec.field, columns: [value.slice(COLUMN_PREFIX.length)] };
       if (item?.date_format !== undefined) next.date_format = item.date_format;
@@ -245,16 +278,55 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
   };
 
   let samples: string;
+  let warning: string | undefined;
   if (choice === CONSTANT) {
     samples = spec.constant === 'text' && spec.help !== undefined ? t(spec.help) : '';
+  } else if (choice === TAG_PREFIX) {
+    const prefix = item?.column_prefix ?? '';
+    const matched = tagColumns(columnNames, prefix.trim());
+    samples = tagSamples(detail, matched, prefix.trim());
+    if (prefix.trim() === '') warning = t('mapping.tagPrefixEmpty');
+    else if (matched.length === 0) warning = t('mapping.tagPrefixNone', { prefix: prefix.trim() });
   } else if (columns.length > 0) {
-    samples = columns
-      .flatMap((name) => detail.columns.find((column) => column.name === name)?.samples ?? [])
-      .slice(0, 3)
-      .map((value) => (value === '' ? t('mapping.empty') : value))
-      .join(', ');
+    const values = columns.flatMap((name) => detail.columns.find((column) => column.name === name)?.samples ?? []).slice(0, 3);
+    samples = values.map((value) => (value === '' ? t('mapping.empty') : value)).join(', ');
+    if (spec.field === 'Tags' && !values.every(parsesAsTags)) warning = t('mapping.tagsWarning');
   } else {
     samples = spec.help === undefined ? '' : t(spec.help);
+  }
+
+  let valueField = null;
+  if (choice === CONSTANT) {
+    valueField = (
+      <ConstantInput
+        id={constantId}
+        spec={spec}
+        describedBy={describedBy}
+        value={item?.constant ?? ''}
+        onChange={(constant) => {
+          onChange({ field: spec.field, constant });
+        }}
+      />
+    );
+  } else if (choice === TAG_PREFIX) {
+    valueField = (
+      <>
+        <label htmlFor={constantId} className="sr-only">
+          {t('mapping.tagPrefixLabel')}
+        </label>
+        <input
+          id={constantId}
+          className="input mono"
+          value={item?.column_prefix ?? ''}
+          onChange={(event) => {
+            onChange({ field: spec.field, column_prefix: event.target.value });
+          }}
+        />
+      </>
+    );
+  } else if (hadValueField) {
+    // A hidden copy of the value field has its exact height.
+    valueField = <input className={cx('input', styles.valueSpace)} aria-hidden="true" tabIndex={-1} disabled />;
   }
 
   return (
@@ -280,26 +352,18 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
             </option>
           ))}
           {choice === JOINED ? <option value={JOINED}>{t('mapping.joined', { columns: columns.join(' + ') })}</option> : null}
+          {spec.field === 'Tags' ? <option value={TAG_PREFIX}>{t('mapping.tagPrefix')}</option> : null}
           {spec.constant === undefined ? null : (
             <option value={CONSTANT}>{spec.constant === 'currency' ? t('mapping.oneCurrency') : t('mapping.oneValue')}</option>
           )}
         </select>
-        {choice === CONSTANT ? (
-          <ConstantInput
-            id={constantId}
-            spec={spec}
-            describedBy={describedBy}
-            value={item?.constant ?? ''}
-            onChange={(constant) => {
-              onChange({ field: spec.field, constant });
-            }}
-          />
-        ) : null}
+        {valueField}
       </div>
       <span className={styles.samples}>
         {samples}
         {item?.date_format === undefined ? null : <span className="small-note"> {t('mapping.dateFormat', { format: item.date_format })}</span>}
       </span>
+      {warning === undefined ? null : <p className={cx('small-note', styles.fieldError)}>{warning}</p>}
       {describedBy === undefined || spec.error === undefined ? null : (
         <p id={describedBy} className={cx('field-error', styles.fieldError)}>
           {t(spec.error)}
@@ -307,6 +371,18 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
       )}
     </div>
   );
+}
+
+// "team=api, env=prod": the tags of the first preview row that has any, as the server reads them.
+function tagSamples(detail: ImportDetail, matched: readonly string[], prefix: string): string {
+  const indexes = matched.map((name) => detail.columns.findIndex((column) => column.name === name));
+  for (const row of detail.preview_rows) {
+    const tags = indexes
+      .filter((index) => (row[index] ?? '').trim() !== '')
+      .map((index) => `${(detail.columns[index]?.name ?? '').slice(prefix.length)}=${row[index] ?? ''}`);
+    if (tags.length > 0) return tags.slice(0, 3).join(', ');
+  }
+  return matched.slice(0, 3).join(', ');
 }
 
 interface ConstantInputProps {

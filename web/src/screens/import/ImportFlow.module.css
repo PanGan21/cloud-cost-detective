@@ -4,6 +4,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
+  /* The height of "Cancel import" with its border, so that the steps stay in place when it goes. */
+  min-height: 38px;
 }
 
 .steps {
@@ -19,11 +21,26 @@
   content: '──';
   margin-right: var(--space-5);
   color: var(--rule);
+  font-weight: 400;
 }
 
 .currentStep {
   color: var(--ink);
   font-weight: 600;
+}
+
+/* A hidden bold copy gives each label its bold width, so the steps do not move when the current step changes. */
+.stepLabel {
+  display: inline-grid;
+}
+
+.stepLabel::after {
+  content: attr(data-label);
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
+  user-select: none;
 }
 
 .stepNumber {
@@ -57,14 +74,21 @@
   font-weight: 600;
 }
 
+/* The heading stays at the top like the headings of the other steps. The profile select is taller than it. */
+.matchHeader {
+  align-items: flex-start;
+}
+
 .fieldRow {
   display: grid;
-  grid-template-columns: minmax(0, 11rem) minmax(0, 16rem) minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 20rem) minmax(0, 1fr);
+  /* The texts line up with the first control, so a kept value space adds room below them, not above. */
+  align-items: start;
   gap: var(--space-2) var(--space-4);
 }
 
 .fieldLabel {
+  padding-top: 7px;
   color: var(--ink);
 }
 
@@ -83,7 +107,12 @@
   grid-column: 2 / -1;
 }
 
+.valueSpace {
+  visibility: hidden;
+}
+
 .samples {
+  padding-top: 9px;
   font-size: 14px;
   line-height: 20px;
   color: var(--graphite);
@@ -114,6 +143,15 @@
 .ready {
   font-size: 20px;
   line-height: 28px;
+}
+
+.looking {
+  color: var(--graphite);
+}
+
+.stepFrame {
+  display: grid;
+  gap: var(--space-6);
 }
 
 .problemLines {
@@ -154,6 +192,13 @@
   margin-top: 6px;
 }
 
+/* The steps wrap at these widths, and a separator must not start a line. */
+@media (max-width: 799px) {
+  .steps li + li::before {
+    content: none;
+  }
+}
+
 @media (max-width: 639px) {
   .step {
     padding: var(--space-4);
@@ -167,5 +212,15 @@
 
   .fieldError {
     grid-column: auto;
+  }
+
+  .fieldLabel,
+  .samples {
+    padding-top: 0;
+  }
+
+  /* In one column, a kept value space would be a gap between the select and the samples. */
+  .valueSpace {
+    display: none;
   }
 }

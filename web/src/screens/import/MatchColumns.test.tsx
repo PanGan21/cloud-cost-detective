@@ -5,7 +5,7 @@ import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { ImportDetail } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
-import { MatchColumns } from './MatchColumns.tsx';
+import { MatchColumns, type SavedProfile } from './MatchColumns.tsx';
 
 afterEach(() => {
   cleanup();
@@ -49,10 +49,21 @@ const detail: ImportDetail = {
   events: [],
 };
 
-async function renderMatch() {
+async function renderMatch(shown: ImportDetail = detail, savedProfile?: SavedProfile) {
   vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
-  renderWithApp(<MatchColumns detail={detail} onValidating={() => undefined} onBack={() => undefined} />);
+  renderWithApp(
+    <MatchColumns detail={shown} savedProfile={savedProfile} onSaved={() => undefined} onValidating={() => undefined} onBack={() => undefined} />,
+  );
   await screen.findByRole('button', { name: 'Continue' });
+}
+
+// The detail with two more columns: a Tags column with the given samples and one label column.
+function withTagColumns(tagSamples: string[]): ImportDetail {
+  return {
+    ...detail,
+    columns: [...detail.columns, { name: 'Tags', samples: tagSamples }, { name: 'label_team', samples: ['api'] }],
+    preview_rows: [['2026-09-01', '12.40', 'USD', 'Compute', tagSamples[0] ?? '', 'api']],
+  };
 }
 
 describe('MatchColumns', () => {
@@ -110,5 +121,72 @@ describe('MatchColumns', () => {
 
     expect(await screen.findByText('The mapping cannot read this file: field "Cloud provider" has no value.')).toBeDefined();
     expect(screen.getByText('Change the column match above, then continue.')).toBeDefined();
+  });
+
+  test('warns when the values of the Tags column are not tags', async () => {
+    await renderMatch(withTagColumns(['team0', 'team1']));
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tags' }), 'column:Tags');
+
+    expect(screen.getByText(/These values are not tags\. The tool reads tags written like \{"team":"api"\} or team=api;env=prod\./)).toBeDefined();
+  });
+
+  test('reads JSON and key=value tags without a warning', async () => {
+    await renderMatch(withTagColumns(['{"team":"api"}', 'env=prod;team=web']));
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tags' }), 'column:Tags');
+
+    expect(screen.queryByText(/These values are not tags/)).toBeNull();
+  });
+
+  test('reads tags from all columns with a prefix', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.validateImport>>);
+    await renderMatch(withTagColumns(['']));
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tags' }), 'Columns that start with…');
+
+    expect(screen.getByRole('textbox', { name: 'Start of the tag column names' })).toHaveProperty('value', 'label_');
+    expect(screen.getByText('team=api')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(setMapping.mock.calls[0]?.[1].mapping.fields).toContainEqual({ field: 'Tags', column_prefix: 'label_' });
+  });
+
+  test('updates the profile that the flow saved, after the user went back', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.validateImport>>);
+    await renderMatch({ ...detail, mapping_profile_id: 'p1' }, { id: 'p1', name: 'My export' });
+
+    expect(screen.getByRole('textbox', { name: 'Save as profile:' })).toHaveProperty('value', 'My export');
+    expect(screen.getByText('Updates the profile My export.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const request = setMapping.mock.calls[0]?.[1];
+    expect(request?.save_as_profile).toBe('My export');
+    expect(request?.update_profile).toBe(true);
+    expect(request?.mapping_profile_id).toBe('p1');
+  });
+
+  test('does not update a profile that the flow did not save', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.validateImport>>);
+    await renderMatch({ ...detail, mapping_profile_id: 'p1' });
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Save as profile:' }), 'My export');
+    expect(screen.queryByText(/Updates the profile/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(setMapping.mock.calls[0]?.[1].update_profile).toBeUndefined();
+  });
+
+  test('asks for a tag prefix instead of sending an empty one', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    await renderMatch(withTagColumns(['']));
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Tags' }), 'Columns that start with…');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Start of the tag column names' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByText('Type the start of the tag column names, for example label_.')).toBeDefined();
+    expect(screen.getByText('Fix the fields marked above, then continue.')).toBeDefined();
+    expect(setMapping).not.toHaveBeenCalled();
   });
 });
