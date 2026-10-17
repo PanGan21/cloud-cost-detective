@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/api/v1/analysis-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List analysis runs
+         * @description Analysis runs, newest first, with the rule versions, parameters, statuses, and data coverage of each run.
+         */
+        get: operations["list-analysis-runs"];
+        put?: never;
+        /**
+         * Start an analysis run
+         * @description Starts a job that runs all rules that are on. The job is a write job, so it waits for other write jobs.
+         */
+        post: operations["start-analysis-run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/coverage": {
         parameters: {
             query?: never;
@@ -19,6 +43,86 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List findings
+         * @description One list of findings with the counts for each list. The open list holds only findings that the latest run reproduced.
+         */
+        get: operations["list-findings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a finding
+         * @description The observation, evidence, impact, confidence, risk, missing data, next steps, and history of one finding.
+         */
+        get: operations["get-finding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{key}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a finding
+         * @description Acknowledges, dismisses, or resolves a finding. A dismissal needs a reason. A dismissal with the reason expected can make a suppression.
+         */
+        post: operations["review-finding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/findings/{key}/review/{event}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo a review action
+         * @description Restores the review status from before the action and deletes the suppression that the action made. Only the latest action that is not undone can be undone. The answer is the finding.
+         */
+        delete: operations["undo-review"];
         options?: never;
         head?: never;
         patch?: never;
@@ -520,6 +624,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List rules
+         * @description All rules with their limits, defaults, and their result in the latest analysis run. A rule that did not run says what data would let it run.
+         */
+        get: operations["list-rules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rules/{id}/params": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change rule settings
+         * @description Turns a rule on or off and replaces its limits. Each value must be inside its range. The change starts an analysis run.
+         */
+        put: operations["update-rule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -534,10 +678,70 @@ export interface paths {
         get: operations["get-settings"];
         /**
          * Change settings
-         * @description Replaces all workspace settings. A new settle window changes the reference date of the next analysis.
+         * @description Replaces all workspace settings. A new settle window or lookback window starts an analysis run.
          */
         put: operations["update-settings"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List suppressions
+         * @description Active suppressions, newest first, with their rule, scope, and expiry date.
+         */
+        get: operations["list-suppressions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppressions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a suppression
+         * @description Deletes a suppression. The findings that it hid return to open. The finding whose dismissal made it stays dismissed.
+         */
+        delete: operations["delete-suppression"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/suppressions/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a deleted suppression
+         * @description Undoes the delete of a suppression. The findings that the delete opened are hidden again, if they are open now. The answer is the suppression.
+         */
+        post: operations["restore-suppression"];
         delete?: never;
         options?: never;
         head?: never;
@@ -624,6 +828,34 @@ export interface components {
             /** @description Dates between the first and the last date with no data for this account. */
             missing_days: components["schemas"]["Date"][];
             provider: string;
+        };
+        AnalysisRun: {
+            coverage: components["schemas"]["RunCoverage"];
+            /** @description The version of the executable that ran the rules. */
+            engine_version: string;
+            /**
+             * Format: date-time
+             * @description Absent while the run is in progress.
+             */
+            finished_at?: string;
+            /**
+             * Format: int64
+             * @description The run number. Runs count up from 1.
+             */
+            id: number;
+            /** @description The job that ran the analysis. */
+            job_id?: string;
+            /** @description The days that the event rules examined. Each day uses the days before it as its baseline. Absent when the workspace had no cost data. */
+            lookback?: components["schemas"]["Period"];
+            /** @description The last settled day. The lookback window ends on it. Absent when the workspace had no cost data. */
+            reference_date?: components["schemas"]["Date"];
+            /** @description Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings. */
+            rules: components["schemas"]["RuleRun"][];
+            /** Format: date-time */
+            started_at: string;
+        };
+        AnalysisRunList: {
+            runs: components["schemas"]["AnalysisRun"][];
         };
         /** @enum {string} */
         BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone";
@@ -743,6 +975,8 @@ export interface components {
             /** @description Change divided by the change of the group total. Absent when the total change is zero. */
             share_of_change?: components["schemas"]["Decimal"];
         };
+        /** @enum {string} */
+        Confidence: "high" | "medium" | "low";
         /** @enum {string} */
         ConflictChoice: "replace" | "skip" | "cancel";
         Contributor: {
@@ -909,6 +1143,8 @@ export interface components {
             /** @description The part of the cost that has each rollup tag key, most used first. */
             tag_shares: components["schemas"]["TagShare"][];
         };
+        /** @enum {string} */
+        DataNeed: "cost_daily" | "consumed_quantity" | "hourly_cost" | "schedule";
         /**
          * Format: date
          * @description A calendar date with no time zone.
@@ -920,6 +1156,8 @@ export interface components {
          * @example 412.2000000000
          */
         Decimal: string;
+        /** @enum {string} */
+        DetectionState: "active" | "no_longer_detected";
         /**
          * @description A dimension to group by or filter on. A tag key is "tag:<key>" with the normalized (lowercase) key.
          * @example service
@@ -939,6 +1177,8 @@ export interface components {
             /** @description The dimension value. Only for kind value. */
             value?: string;
         };
+        /** @enum {string} */
+        DismissReason: "expected" | "not_relevant" | "false_positive" | "other";
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -946,6 +1186,19 @@ export interface components {
             message?: string;
             /** @description The value at the given location */
             value?: unknown;
+        };
+        EvidenceItem: {
+            /** @description The evidence mark, for example "E1". The chart and the text use the same mark. */
+            id: string;
+            /** @description What the value is, for example "Weekly cost, last 6 weeks". */
+            label: string;
+            /** @description An earlier value to show before the value, as in "291.00 → 413.20 USD". */
+            previous?: components["schemas"]["ObservedValue"];
+            /** @description The query that selects the records used for the value. */
+            query_ref?: components["schemas"]["QueryRef"];
+            value: components["schemas"]["ObservedValue"];
+            /** @description True when the records of query_ref add up to the value. With two periods, the records of the later period add up to the value and the records of the earlier period add up to previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score. */
+            value_is_total?: boolean;
         };
         FieldMapping: {
             /** @description The source columns. Two or more columns are joined with the separator. */
@@ -966,8 +1219,173 @@ export interface components {
             /** @description The values to keep. A record matches if its value is one of them. */
             values?: string[];
         };
+        FindingCounts: {
+            /** Format: int64 */
+            acknowledged: number;
+            /**
+             * Format: int64
+             * @description Includes the findings that a suppression hid.
+             */
+            dismissed: number;
+            /**
+             * Format: int64
+             * @description Open findings that the latest run did not reproduce.
+             */
+            ended: number;
+            /**
+             * Format: int64
+             * @description Open findings that the latest run reproduced.
+             */
+            open: number;
+            /** Format: int64 */
+            resolved: number;
+        };
+        FindingDetail: {
+            confidence: components["schemas"]["Confidence"];
+            /** @description One plain sentence for each reason. */
+            confidence_reasons: string[];
+            /** @description It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding. */
+            detection_state: components["schemas"]["DetectionState"];
+            /** @description The last day of the event. Only for event rules. */
+            event_end?: components["schemas"]["Date"];
+            /** @description The first day of the event. Only for event rules. */
+            event_start?: components["schemas"]["Date"];
+            /** @description In mark order: E1, E2, and so on. */
+            evidence: components["schemas"]["EvidenceItem"][];
+            /** Format: date-time */
+            first_seen_at: string;
+            /** @description The changes from analysis runs and the review actions, oldest first. */
+            history: components["schemas"]["FindingHistoryEntry"][];
+            /** @description Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings. */
+            impact: components["schemas"]["Money"];
+            impact_label: components["schemas"]["ImpactLabel"];
+            /** @description The stable identity of the finding: the rule ID and a hash of the scope, and of the event start for event rules. */
+            key: string;
+            /** @description Data that would increase confidence. */
+            missing_data: string[];
+            next_steps: components["schemas"]["NextSteps"];
+            /**
+             * Format: date-time
+             * @description When the finding became no_longer_detected.
+             */
+            no_longer_detected_at?: string;
+            observation: components["schemas"]["Observation"];
+            /** @description The limits that the rule used, by parameter name. */
+            params: {
+                [key: string]: components["schemas"]["Decimal"];
+            };
+            /** @description Impact × confidence factor × risk factor. The list sorts by it, highest first. */
+            priority: components["schemas"]["Decimal"];
+            /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
+            review?: components["schemas"]["ReviewEvent"];
+            risk: components["schemas"]["Risk"];
+            /** @description One plain sentence for each trade-off. */
+            risk_reasons: string[];
+            rule_id: string;
+            /** @description The rule name, for example "Sustained growth". */
+            rule_name: string;
+            /** @description The rule version that last updated the finding. */
+            rule_version: string;
+            /** @description The costs that the finding is about. */
+            scope: components["schemas"]["Scope"];
+            /** @description The review status. It belongs to the user. */
+            status: components["schemas"]["ReviewStatus"];
+            /** @description The suppression that hid the finding. The row shows it with its expiry date. */
+            suppression?: components["schemas"]["Suppression"];
+            /** @description One plain sentence, for example "Object Storage grew 42 % in 3 weeks". */
+            title: string;
+            type: components["schemas"]["FindingType"];
+            /**
+             * Format: date-time
+             * @description When an analysis run last changed the finding.
+             */
+            updated_at: string;
+            /** @description A fixed text for each rule, with the numbers inserted. */
+            why_it_matters: string;
+        };
+        /** @enum {string} */
+        FindingEventKind: "found" | "updated" | "rule_updated" | "no_longer_detected" | "detected_again" | "suppressed";
+        FindingHistoryEntry: {
+            /** Format: date-time */
+            at: string;
+            /** @description A review action of the user. */
+            review?: components["schemas"]["ReviewEvent"];
+            /** @description A change that an analysis run made. */
+            run?: components["schemas"]["FindingRunChange"];
+        };
+        FindingList: {
+            /** @description The findings in each list that match the type, confidence, and currency filters. */
+            counts: components["schemas"]["FindingCounts"];
+            /** @description The currencies of all findings, for the currency filter. */
+            currencies: components["schemas"]["Currency"][];
+            /** @description At most limit findings, after the offset. */
+            findings: components["schemas"]["FindingSummary"][];
+            /**
+             * Format: int64
+             * @description All findings that match the filters, before the offset and the limit.
+             */
+            total: number;
+        };
+        FindingRunChange: {
+            /** @description The earlier rule version. Only for rule_updated. */
+            from_version?: string;
+            kind: components["schemas"]["FindingEventKind"];
+            /** @description What changed, in plain words, for example "Growth went from 38 % to 42 %". */
+            note?: string;
+            /** Format: int64 */
+            run_id: number;
+            /** @description The new rule version. Only for rule_updated. */
+            to_version?: string;
+        };
+        FindingSummary: {
+            confidence: components["schemas"]["Confidence"];
+            /** @description It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding. */
+            detection_state: components["schemas"]["DetectionState"];
+            /** @description The last day of the event. Only for event rules. */
+            event_end?: components["schemas"]["Date"];
+            /** @description The first day of the event. Only for event rules. */
+            event_start?: components["schemas"]["Date"];
+            /** Format: date-time */
+            first_seen_at: string;
+            /** @description Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings. */
+            impact: components["schemas"]["Money"];
+            impact_label: components["schemas"]["ImpactLabel"];
+            /** @description The stable identity of the finding: the rule ID and a hash of the scope, and of the event start for event rules. */
+            key: string;
+            /**
+             * Format: date-time
+             * @description When the finding became no_longer_detected.
+             */
+            no_longer_detected_at?: string;
+            /** @description Impact × confidence factor × risk factor. The list sorts by it, highest first. */
+            priority: components["schemas"]["Decimal"];
+            /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
+            review?: components["schemas"]["ReviewEvent"];
+            risk: components["schemas"]["Risk"];
+            rule_id: string;
+            /** @description The costs that the finding is about. */
+            scope: components["schemas"]["Scope"];
+            /** @description The review status. It belongs to the user. */
+            status: components["schemas"]["ReviewStatus"];
+            /** @description The suppression that hid the finding. The row shows it with its expiry date. */
+            suppression?: components["schemas"]["Suppression"];
+            /** @description One plain sentence, for example "Object Storage grew 42 % in 3 weeks". */
+            title: string;
+            type: components["schemas"]["FindingType"];
+            /**
+             * Format: date-time
+             * @description When an analysis run last changed the finding.
+             */
+            updated_at: string;
+        };
+        /** @enum {string} */
+        FindingTab: "open" | "acknowledged" | "dismissed" | "resolved" | "ended";
+        /** @enum {string} */
+        FindingType: "anomaly";
         /** @enum {string} */
         Grain: "day" | "week" | "month";
+        /** @enum {string} */
+        ImpactLabel: "if_it_continues" | "one_time" | "added_each_month" | "each_month";
         ImportDetail: {
             /** @description The first and the last charge date of the rows. Set after validation. */
             charge_period?: components["schemas"]["Period"];
@@ -1114,7 +1532,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import";
+        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import" | "analysis_run";
         JobList: {
             jobs: components["schemas"]["Job"][];
         };
@@ -1160,6 +1578,46 @@ export interface components {
             amount: components["schemas"]["Decimal"];
             currency: components["schemas"]["Currency"];
         };
+        NextSteps: {
+            change: string[];
+            /** @description True when no template exists for the cloud provider, so the steps are generic. The page then says so. */
+            generic: boolean;
+            investigate: string[];
+        };
+        Observation: {
+            /** @description The value that the rule expected. */
+            baseline: components["schemas"]["ObservedValue"];
+            /** @description The days that the baseline covers. */
+            baseline_period?: components["schemas"]["Period"];
+            /** @description Difference divided by baseline, for example "0.42" for +42 %. Absent when the baseline is zero. */
+            change_ratio?: components["schemas"]["Decimal"];
+            /** @description The trend query of the chart. The chart marks the period of the finding. */
+            chart?: components["schemas"]["QueryRef"];
+            /** @description The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level. */
+            chart_baseline?: components["schemas"]["Money"];
+            /** @description Observed minus baseline. */
+            difference: components["schemas"]["ObservedValue"];
+            /** @description The detection method in plain words, for example "Daily cost compared with the 28 days before". */
+            method: string;
+            /** @description The value in the period of the finding. */
+            observed: components["schemas"]["ObservedValue"];
+            /** @description The days that the observed value covers. */
+            period: components["schemas"]["Period"];
+            /** @description The "What we saw" text: one or two plain sentences with the numbers in them. */
+            summary: string;
+        };
+        ObservedValue: {
+            /** @description Set when the value is an amount of money. */
+            money?: components["schemas"]["Money"];
+            /** @description Set when the value is a number that is not money, for example a quantity. */
+            number?: components["schemas"]["Decimal"];
+            /** @description Set when the value is a name, for example a resource ID. */
+            text?: string;
+            /** @description The unit of number, shown after it, for example "GB", "%", or "USD per GB". With money: the time that the amount covers, shown after it, for example "a week". */
+            unit?: string;
+        };
+        /** @enum {string} */
+        ParamUnit: "number" | "percent" | "currency_units" | "days" | "weeks";
         Period: {
             from: components["schemas"]["Date"];
             to: components["schemas"]["Date"];
@@ -1308,6 +1766,143 @@ export interface components {
              */
             total_count: number;
         };
+        /** @enum {string} */
+        ReviewAction: "acknowledge" | "dismiss" | "resolve";
+        ReviewEvent: {
+            action: components["schemas"]["ReviewAction"];
+            /** Format: date-time */
+            at: string;
+            id: string;
+            /** @description The reason in the words of the user. Only for the reason other. */
+            note?: string;
+            /** @description Only for dismiss. */
+            reason?: components["schemas"]["DismissReason"];
+            /** @description The suppression that the dismissal made. */
+            suppression_id?: string;
+            /**
+             * Format: date-time
+             * @description When the user undid the action.
+             */
+            undone_at?: string;
+        };
+        ReviewRequest: {
+            action: components["schemas"]["ReviewAction"];
+            /** @description Required for the reason other. */
+            note?: string;
+            /** @description Required for dismiss. Not allowed for other actions. */
+            reason?: components["schemas"]["DismissReason"];
+            /** @description Only for the reason expected. Hides future findings of this rule for this scope for the duration. Absent makes no suppression. */
+            suppress?: components["schemas"]["SuppressionDuration"];
+        };
+        ReviewResult: {
+            /** @description The new review event. Its ID undoes it. */
+            event: components["schemas"]["ReviewEvent"];
+            /** @description The finding after the action. */
+            finding: components["schemas"]["FindingDetail"];
+        };
+        /** @enum {string} */
+        ReviewStatus: "open" | "acknowledged" | "dismissed" | "resolved";
+        /** @enum {string} */
+        Risk: "low" | "medium" | "high";
+        Rule: {
+            /** @description One line that says what the rule detects. */
+            description: string;
+            /** @description False when the user turned the rule off. Analysis runs skip it. */
+            enabled: boolean;
+            /** @description For example "anomaly.spike". */
+            id: string;
+            /** @description event: each event is a new finding. continuous: a new run updates the same finding. */
+            kind: components["schemas"]["RuleKind"];
+            /** @description The result of the rule in the latest analysis run. Absent when no run examined the rule. */
+            last_run?: components["schemas"]["RuleRun"];
+            /** @description A short name in sentence case, for example "Spikes". */
+            name: string;
+            /** @description The limits of the rule, in the order that the settings show them. */
+            params: components["schemas"]["RuleParam"][];
+            /** @description The data that the rule needs. */
+            requires: components["schemas"]["DataNeed"][];
+            type: components["schemas"]["FindingType"];
+            /** @description Changes when the logic of the rule changes. */
+            version: string;
+        };
+        /** @enum {string} */
+        RuleKind: "event" | "continuous";
+        RuleList: {
+            rules: components["schemas"]["Rule"][];
+        };
+        RuleParam: {
+            default: components["schemas"]["Decimal"];
+            /** @description One line that explains the limit, for example "Smaller changes are normal noise." */
+            explanation: string;
+            /** @description A short label in sentence case, for example "Minimum increase". */
+            label: string;
+            /** @description The largest allowed value. */
+            max?: components["schemas"]["Decimal"];
+            /** @description The smallest allowed value. */
+            min?: components["schemas"]["Decimal"];
+            /** @description The parameter name, for example "min_increase_percent". */
+            name: string;
+            unit: components["schemas"]["ParamUnit"];
+            /** @description The current value: the user value, or the default. */
+            value: components["schemas"]["Decimal"];
+        };
+        RuleRun: {
+            /**
+             * Format: int64
+             * @description The findings that the rule made or reproduced in this run.
+             */
+            finding_count: number;
+            /**
+             * Format: int64
+             * @description The days of history that the data has. Set when the status is not_enough_history.
+             */
+            history_days?: number;
+            /** @description The data that would let the rule run. The UI shows an action for each one. Empty when the status is evaluated. */
+            needs: components["schemas"]["DataNeed"][];
+            /** @description What the rule did not examine, in plain words, for example "Left out 2 SKUs with more than one unit: A in acct-1, B in acct-1." Absent when the rule examined all data. */
+            notes?: string[];
+            /** @description The parameter values that the run used, by parameter name. */
+            params: {
+                [key: string]: components["schemas"]["Decimal"];
+            };
+            /** @description Why the rule did not run, in plain words, for example "Needs 14 days of history. You have 9." Absent when the status is evaluated. */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description The days of history that the rule needs. Set when the status is not_enough_history.
+             */
+            required_history_days?: number;
+            rule_id: string;
+            /** Format: int64 */
+            run_id: number;
+            status: components["schemas"]["RuleStatus"];
+            version: string;
+        };
+        RuleSettingsRequest: {
+            enabled: boolean;
+            /** @description The values that the user sets, by parameter name. A parameter that is not in the map uses its default, so an empty map resets all limits. */
+            params: {
+                [key: string]: components["schemas"]["Decimal"];
+            };
+        };
+        /** @enum {string} */
+        RuleStatus: "evaluated" | "not_enough_history" | "missing_data" | "turned_off";
+        RuleUpdate: {
+            /** @description The analysis run job that the change started. Absent when the workspace has no data. */
+            job?: components["schemas"]["Job"];
+            rule: components["schemas"]["Rule"];
+        };
+        RunCoverage: {
+            /**
+             * Format: int64
+             * @description The number of days with data, for the text "on 120 days of data".
+             */
+            data_days: number;
+            /** @description The last charge date with data. Absent when the workspace had no cost data. */
+            data_end_date?: components["schemas"]["Date"];
+            /** @description The first charge date with data. Absent when the workspace had no cost data. */
+            first_date?: components["schemas"]["Date"];
+        };
         SavedView: {
             /** Format: date-time */
             created_at: string;
@@ -1343,6 +1938,36 @@ export interface components {
             save_as_profile?: string;
         };
         Settings: {
+            /**
+             * Format: int64
+             * @description The days that event rules examine, ending at the reference date. The default is 90.
+             */
+            lookback_window_days: number;
+            /** @description "system" for the browser locale, or a BCP 47 locale such as "en-US" or "de-DE". The default is system. */
+            number_format: string;
+            /** @description The IANA time zone that the UI shows instants in. The default is the time zone of the computer. */
+            reporting_time_zone: string;
+            /**
+             * Format: int64
+             * @description The last days before the data end date that can still change. The default is 2.
+             */
+            settle_window_days: number;
+            /** @description The default is system. */
+            theme: components["schemas"]["Theme"];
+            /**
+             * Format: int64
+             * @description The largest file that the browser can upload. The default is 2 GB (2147483648).
+             */
+            upload_limit_bytes: number;
+        };
+        SettingsUpdate: {
+            /** @description The analysis run job that a new settle window or lookback window started. Absent when these did not change or the workspace has no data. */
+            job?: components["schemas"]["Job"];
+            /**
+             * Format: int64
+             * @description The days that event rules examine, ending at the reference date. The default is 90.
+             */
+            lookback_window_days: number;
             /** @description "system" for the browser locale, or a BCP 47 locale such as "en-US" or "de-DE". The default is system. */
             number_format: string;
             /** @description The IANA time zone that the UI shows instants in. The default is the time zone of the computer. */
@@ -1435,6 +2060,33 @@ export interface components {
             period: components["schemas"]["PeriodStatus"];
             query_ref: components["schemas"]["QueryRef"];
         };
+        Suppression: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Absent for a suppression with no expiry.
+             */
+            expires_at?: string;
+            /**
+             * Format: int64
+             * @description The findings that the suppression hid.
+             */
+            hidden_count: number;
+            id: string;
+            reason: components["schemas"]["DismissReason"];
+            rule_id: string;
+            rule_name: string;
+            scope: components["schemas"]["Scope"];
+            /** @description The finding whose dismissal made the suppression. */
+            source_finding_key: string;
+            source_finding_title: string;
+        };
+        /** @enum {string} */
+        SuppressionDuration: "30_days" | "90_days" | "no_expiry";
+        SuppressionList: {
+            suppressions: components["schemas"]["Suppression"][];
+        };
         TagShare: {
             key: string;
             /** @description From 0 to 1. */
@@ -1473,6 +2125,8 @@ export interface components {
              */
             measure: components["schemas"]["Measure"];
             period: components["schemas"]["Period"];
+            /** @description With the grain week: 7-day weeks from the first day of the period, not ISO weeks (Monday to Sunday). */
+            rolling_weeks?: boolean;
             /** @description The records to include. An empty scope includes all active records. */
             scope?: components["schemas"]["Scope"];
             /**
@@ -1547,6 +2201,103 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-analysis-runs": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunList"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "start-analysis-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-coverage": {
         parameters: {
             query?: never;
@@ -1563,6 +2314,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Coverage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-findings": {
+        parameters: {
+            query?: {
+                /** @description The list to show. */
+                status?: components["schemas"]["FindingTab"];
+                /** @description Only findings of this type. Absent gives all types. */
+                type?: components["schemas"]["FindingType"];
+                /** @description Only findings with this confidence or higher. Absent gives all. */
+                min_confidence?: components["schemas"]["Confidence"];
+                /** @description Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3. */
+                currency?: components["schemas"]["Currency"];
+                limit?: number;
+                /** @description Skips this many findings of the list, for the next page. */
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingList"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-finding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The finding key. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "review-finding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The finding key. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "undo-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The finding key. */
+                key: string;
+                /** @description The review event ID. */
+                event: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Error */
@@ -3209,6 +4220,98 @@ export interface operations {
             };
         };
     };
+    "list-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The rule ID, for example "anomaly.spike". */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleUpdate"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-settings": {
         parameters: {
             query?: never;
@@ -3257,7 +4360,161 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Settings"];
+                    "application/json": components["schemas"]["SettingsUpdate"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuppressionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-suppression": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suppression ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-suppression": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The suppression ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Suppression"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */

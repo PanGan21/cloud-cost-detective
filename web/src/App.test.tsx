@@ -168,7 +168,7 @@ const importDetail: ImportDetail = {
 };
 const imports: ImportList = { imports: [{ ...importDetail, state: 'committed', record_count: 12402, rows_new: 12402, rows_duplicate: 1204, rows_rejected: 3, charge_period: { from: '2026-09-01', to: '2026-09-30' } }] };
 const mappings: MappingProfileList = { profiles: [{ id: 'generic', name: 'Generic', version: 1, built_in: true, mapping: importDetail.mapping ?? { fields: [], source_time_zone: 'UTC' } }] };
-const settings: Settings = { settle_window_days: 2, reporting_time_zone: 'UTC', upload_limit_bytes: 2147483648, number_format: 'en-US', theme: 'system' };
+const settings: Settings = { settle_window_days: 2, reporting_time_zone: 'UTC', upload_limit_bytes: 2147483648, number_format: 'en-US', theme: 'system', lookback_window_days: 90 };
 
 const notImplemented = {
   type: 'about:blank',

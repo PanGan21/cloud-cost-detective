@@ -10,11 +10,14 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
+import { useFollowJob } from '../../state/useFollowJob.ts';
 import styles from './Settings.module.css';
 import { cx } from '../../components/cx.ts';
 
 const MIB = 1_048_576;
 const MAX_SETTLE_DAYS = 14;
+const MIN_LOOKBACK_DAYS = 7;
+const MAX_LOOKBACK_DAYS = 365;
 const SECTIONS = [
   { id: 'data', label: 'settings.data' },
   { id: 'appearance', label: 'settings.appearance' },
@@ -58,6 +61,7 @@ export function SettingsScreen() {
 
 interface Draft {
   settleWindowDays: number;
+  lookbackWindowDays: number;
   reportingTimeZone: string;
   uploadLimitMib: number;
   numberFormat: string;
@@ -67,6 +71,7 @@ interface Draft {
 function draftOf(settings: Settings): Draft {
   return {
     settleWindowDays: settings.settle_window_days,
+    lookbackWindowDays: settings.lookback_window_days,
     reportingTimeZone: settings.reporting_time_zone,
     uploadLimitMib: Math.floor(settings.upload_limit_bytes / MIB),
     numberFormat: settings.number_format,
@@ -76,6 +81,7 @@ function draftOf(settings: Settings): Draft {
 
 interface Problems {
   settle?: MessageId;
+  lookback?: MessageId;
   timeZone?: MessageId;
   upload?: MessageId;
 }
@@ -84,6 +90,9 @@ function problemsOf(draft: Draft): Problems {
   const problems: Problems = {};
   if (!Number.isInteger(draft.settleWindowDays) || draft.settleWindowDays < 0 || draft.settleWindowDays > MAX_SETTLE_DAYS) {
     problems.settle = 'settings.error.settle';
+  }
+  if (!Number.isInteger(draft.lookbackWindowDays) || draft.lookbackWindowDays < MIN_LOOKBACK_DAYS || draft.lookbackWindowDays > MAX_LOOKBACK_DAYS) {
+    problems.lookback = 'settings.error.lookback';
   }
   if (!isTimeZone(draft.reportingTimeZone)) problems.timeZone = 'settings.error.timeZone';
   if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.upload = 'settings.error.upload';
@@ -115,10 +124,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const t = useT();
   const client = useQueryClient();
   const announce = useAnnounce();
-  const ids = { settle: useId(), timeZone: useId(), upload: useId(), numberFormat: useId(), language: useId(), theme: useId() };
+  const ids = { settle: useId(), lookback: useId(), timeZone: useId(), upload: useId(), numberFormat: useId(), language: useId(), theme: useId() };
   const [draft, setDraft] = useState(() => draftOf(settings));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [jobId, setJobId] = useState<string>();
+  // A new settle window or lookback window starts an analysis run. Its end changes the findings and the rule notes.
+  useFollowJob(jobId);
   const problems = problemsOf(draft);
   const invalid = Object.keys(problems).length > 0;
   const set = (patch: Partial<Draft>) => {
@@ -131,16 +143,21 @@ function SettingsForm({ settings }: { settings: Settings }) {
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.updateSettings({
+      const { job: started, ...saved } = await api.updateSettings({
         settle_window_days: draft.settleWindowDays,
         reporting_time_zone: draft.reportingTimeZone,
         upload_limit_bytes: draft.uploadLimitMib * MIB,
         number_format: draft.numberFormat,
         theme: draft.theme,
+        lookback_window_days: draft.lookbackWindowDays,
       });
       client.setQueryData(keys.settings, saved);
       // A new settle window changes the reference date, so coverage and every analytics answer can change.
       await client.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'settings' && query.queryKey[0] !== 'jobs' });
+      if (started !== undefined) {
+        setJobId(started.id);
+        await client.invalidateQueries({ queryKey: keys.activeJobs });
+      }
       announce(t('settings.saved'));
     } catch (failure) {
       setError(failure);
@@ -172,6 +189,24 @@ function SettingsForm({ settings }: { settings: Settings }) {
             }}
           />
           <FieldNotes id={ids.settle} help={t('settings.settleHelp')} problem={problems.settle} />
+        </div>
+        <div className={styles.field}>
+          <label htmlFor={ids.lookback}>{t('settings.lookback')}</label>
+          <input
+            id={ids.lookback}
+            className={cx('input', styles.number)}
+            type="number"
+            min={MIN_LOOKBACK_DAYS}
+            max={MAX_LOOKBACK_DAYS}
+            step={1}
+            value={Number.isNaN(draft.lookbackWindowDays) ? '' : draft.lookbackWindowDays}
+            aria-invalid={problems.lookback !== undefined}
+            aria-describedby={describedBy(ids.lookback, problems.lookback)}
+            onChange={(event) => {
+              set({ lookbackWindowDays: event.target.valueAsNumber });
+            }}
+          />
+          <FieldNotes id={ids.lookback} help={t('settings.lookbackHelp')} problem={problems.lookback} />
         </div>
         <div className={styles.field}>
           <label htmlFor={ids.timeZone}>{t('settings.timeZone')}</label>

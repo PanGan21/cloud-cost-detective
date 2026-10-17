@@ -12,6 +12,7 @@ beforeEach(() => {
     settle_window_days: 2,
     theme: 'system',
     upload_limit_bytes: 2_147_483_648,
+    lookback_window_days: 90,
   });
   vi.spyOn(api, 'workspace').mockReturnValue(new Promise(() => undefined));
 });

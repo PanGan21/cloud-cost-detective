@@ -1,8 +1,8 @@
-import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
-import { isJobDone } from './types.ts';
+import { isJobDone, type FindingsQuery } from './types.ts';
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -27,6 +27,13 @@ export const keys = {
   import: (importId: string) => ['imports', importId] as const,
   mappings: ['mappings'] as const,
   views: ['views'] as const,
+  allFindings: ['findings'] as const,
+  findingLists: ['findings', 'list'] as const,
+  findings: (query: FindingsQuery) => ['findings', 'list', query] as const,
+  finding: (key: string) => ['findings', 'detail', key] as const,
+  rules: ['rules'] as const,
+  suppressions: ['suppressions'] as const,
+  analysisRuns: ['analysis-runs'] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
 };
 
@@ -77,6 +84,31 @@ export function useMappings() {
 
 export function useViews() {
   return useQuery({ queryKey: keys.views, queryFn: api.views });
+}
+
+// The previous answer stays on screen while a new filter loads, so the list and its tabs do not jump.
+export function useFindings(query: FindingsQuery) {
+  return useQuery({ queryKey: keys.findings(query), queryFn: () => api.findings(query), placeholderData: keepPreviousData });
+}
+
+export function useFinding(key: string | undefined) {
+  return useQuery({
+    queryKey: keys.finding(key ?? ''),
+    queryFn: () => api.finding(key ?? ''),
+    enabled: key !== undefined,
+  });
+}
+
+export function useRules() {
+  return useQuery({ queryKey: keys.rules, queryFn: api.rules });
+}
+
+export function useSuppressions() {
+  return useQuery({ queryKey: keys.suppressions, queryFn: api.suppressions });
+}
+
+export function useLatestAnalysisRun() {
+  return useQuery({ queryKey: keys.analysisRuns, queryFn: () => api.analysisRuns(1), select: (list) => list.runs[0] });
 }
 
 // Runs one analytics function. A request of undefined waits, for example until coverage gives the dates.

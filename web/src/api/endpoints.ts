@@ -1,5 +1,6 @@
 import { API_BASE, ApiError, apiDownload, apiJson, apiNoContent, authHeaders, problemFromBody } from './client.ts';
 import type {
+  AnalysisRunList,
   BreakdownRequest,
   BreakdownResponse,
   CommitRequest,
@@ -8,6 +9,9 @@ import type {
   ContributorsRequest,
   ContributorsResponse,
   Coverage,
+  FindingDetail,
+  FindingList,
+  FindingsQuery,
   ImportDetail,
   ImportList,
   Job,
@@ -19,19 +23,34 @@ import type {
   RecordsCSVRequest,
   RecordsRequest,
   RecordsResponse,
+  ReviewRequest,
+  ReviewResult,
+  RuleList,
+  RuleSettingsRequest,
+  RuleUpdate,
   SavedView,
   SavedViewList,
   SavedViewRequest,
   SetMappingRequest,
   Settings,
+  SettingsUpdate,
   SummaryRequest,
   SummaryResponse,
+  Suppression,
+  SuppressionList,
   TrendRequest,
   TrendResponse,
   Workspace,
 } from './types.ts';
 
 const id = encodeURIComponent;
+
+function findingsPath(query: FindingsQuery): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) params.set(name, String(value));
+  const text = params.toString();
+  return text === '' ? '/findings' : `/findings?${text}`;
+}
 
 export const api = {
   workspace: () => apiJson<Workspace>('GET', '/workspace'),
@@ -72,8 +91,25 @@ export const api = {
   createView: (request: SavedViewRequest) => apiJson<SavedView>('POST', '/views', request),
   deleteView: (viewId: string) => apiNoContent('DELETE', `/views/${id(viewId)}`),
 
+  analysisRuns: (limit: number) => apiJson<AnalysisRunList>('GET', `/analysis-runs?limit=${String(limit)}`),
+  startAnalysisRun: () => apiJson<JobAccepted>('POST', '/analysis-runs'),
+  rules: () => apiJson<RuleList>('GET', '/rules'),
+  updateRule: (ruleId: string, request: RuleSettingsRequest) =>
+    apiJson<RuleUpdate>('PUT', `/rules/${id(ruleId)}/params`, request),
+
+  findings: (query: FindingsQuery) => apiJson<FindingList>('GET', findingsPath(query)),
+  finding: (key: string) => apiJson<FindingDetail>('GET', `/findings/${id(key)}`),
+  reviewFinding: (key: string, request: ReviewRequest) =>
+    apiJson<ReviewResult>('POST', `/findings/${id(key)}/review`, request),
+  undoReview: (key: string, eventId: string) =>
+    apiJson<FindingDetail>('DELETE', `/findings/${id(key)}/review/${id(eventId)}`),
+
+  suppressions: () => apiJson<SuppressionList>('GET', '/suppressions'),
+  deleteSuppression: (suppressionId: string) => apiNoContent('DELETE', `/suppressions/${id(suppressionId)}`),
+  restoreSuppression: (suppressionId: string) => apiJson<Suppression>('POST', `/suppressions/${id(suppressionId)}/restore`),
+
   settings: () => apiJson<Settings>('GET', '/settings'),
-  updateSettings: (settings: Settings) => apiJson<Settings>('PUT', '/settings', settings),
+  updateSettings: (settings: Settings) => apiJson<SettingsUpdate>('PUT', '/settings', settings),
 };
 
 // XMLHttpRequest reports upload progress, which fetch does not.
