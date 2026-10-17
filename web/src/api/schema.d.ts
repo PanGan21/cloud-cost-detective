@@ -1938,6 +1938,8 @@ export interface components {
             mapping_profile_id?: string;
             /** @description Save the mapping as a new profile with this name. */
             save_as_profile?: string;
+            /** @description Write the mapping and the name save_as_profile to the saved profile mapping_profile_id, instead of a new profile. The import flow sends it when the user changes the match of a profile that the flow saved. */
+            update_profile?: boolean;
         };
         Settings: {
             /**

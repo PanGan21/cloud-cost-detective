@@ -284,6 +284,40 @@ func TestReceiveRejectsFilesThatHoldNoBill(t *testing.T) {
 	}
 }
 
+func TestTheFlowUpdatesTheProfileThatItSaved(t *testing.T) {
+	in, store := newTestIngester(t)
+	ctx := context.Background()
+	text := header + "2026-09-01,1,1,USD,Compute,aws,acct-1,usage,sku-a,1,Hrs,\n"
+	got, err := in.ReceiveFiles(ctx, domain.InputUpload, "a.csv", map[string][]byte{"a.csv": []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := *got.Import.Mapping
+	first, err := in.SetMapping(ctx, got.Import.ID, m, "", "My export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The same name alone does not update a profile.
+	if _, err := in.SetMapping(ctx, got.Import.ID, m, first.MappingProfileID, "my EXPORT"); err == nil {
+		t.Fatal("a second profile with the same name, in other case, was saved")
+	}
+	m.SourceTimeZone = "Europe/Berlin"
+	second, err := in.SetMappingAndUpdateProfile(ctx, got.Import.ID, m, first.MappingProfileID, "My export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.MappingProfileID != first.MappingProfileID {
+		t.Fatalf("got a new profile %s, want an update of %s", second.MappingProfileID, first.MappingProfileID)
+	}
+	p, err := store.GetProfile(ctx, first.MappingProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Mapping.SourceTimeZone != "Europe/Berlin" || p.Version != 2 {
+		t.Fatalf("got time zone %q and version %d, want the update", p.Mapping.SourceTimeZone, p.Version)
+	}
+}
+
 func TestCommitOfARunningImportSaysToWait(t *testing.T) {
 	in, store := newTestIngester(t)
 	ctx := context.Background()

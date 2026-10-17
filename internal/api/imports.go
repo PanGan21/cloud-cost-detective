@@ -158,6 +158,7 @@ type SetMappingRequest struct {
 	Mapping          domain.Mapping `json:"mapping"`
 	MappingProfileID string         `json:"mapping_profile_id,omitempty" doc:"The saved profile that the mapping came from, if the user selected one."`
 	SaveAsProfile    string         `json:"save_as_profile,omitempty" maxLength:"100" doc:"Save the mapping as a new profile with this name."`
+	UpdateProfile    bool           `json:"update_profile,omitempty" doc:"Write the mapping and the name save_as_profile to the saved profile mapping_profile_id, instead of a new profile. The import flow sends it when the user changes the match of a profile that the flow saved."`
 }
 
 // CommitRequest commits a validated import.
@@ -484,7 +485,14 @@ func (s *server) setImportMapping(ctx context.Context, in *setMappingInput) (*im
 	if err := s.requireIdle(in.ID); err != nil {
 		return nil, err
 	}
-	if _, err := s.Ingest.SetMapping(ctx, in.ID, in.Body.Mapping, in.Body.MappingProfileID, in.Body.SaveAsProfile); err != nil {
+	b := in.Body
+	var err error
+	if b.UpdateProfile {
+		_, err = s.Ingest.SetMappingAndUpdateProfile(ctx, in.ID, b.Mapping, b.MappingProfileID, b.SaveAsProfile)
+	} else {
+		_, err = s.Ingest.SetMapping(ctx, in.ID, b.Mapping, b.MappingProfileID, b.SaveAsProfile)
+	}
+	if err != nil {
 		return nil, problemOf(err)
 	}
 	return s.importOutput(ctx, in.ID)

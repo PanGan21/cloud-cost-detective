@@ -335,6 +335,24 @@ func (in *Ingester) SetMapping(ctx context.Context, id string, m domain.Mapping,
 	return in.store.GetImport(ctx, id)
 }
 
+// SetMappingAndUpdateProfile accepts a mapping like SetMapping and writes it,
+// with the name, to the saved profile. The import flow uses it when the user
+// goes back and changes the match after the flow saved that profile.
+func (in *Ingester) SetMappingAndUpdateProfile(ctx context.Context, id string, m domain.Mapping, profileID, name string) (storage.Import, error) {
+	if profileID == "" || strings.TrimSpace(name) == "" {
+		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Send the profile ID and the profile name, or do not ask to update a profile.",
+			"A profile update needs a profile ID and a name.")
+	}
+	imp, err := in.SetMapping(ctx, id, m, profileID, "")
+	if err != nil {
+		return storage.Import{}, err
+	}
+	if _, err := in.store.UpdateProfile(ctx, profileID, mappings.Profile{Name: strings.TrimSpace(name), Mapping: m}); err != nil {
+		return storage.Import{}, err
+	}
+	return imp, nil
+}
+
 // Cancel cancels an import before its commit. Nothing is written, and the
 // archive copy is deleted.
 func (in *Ingester) Cancel(ctx context.Context, id, note string) error {
