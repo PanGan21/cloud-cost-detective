@@ -28,7 +28,7 @@ func readAll(t *testing.T, db *sql.DB, name string, data []byte) ([]string, [][]
 	if !ok {
 		t.Fatalf("%s has no supported format", name)
 	}
-	r, err := openReader(context.Background(), db, path, f)
+	r, err := openReader(context.Background(), db, path, name, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestEmptyFileIsAnError(t *testing.T) {
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := openCSV(path, false); err == nil {
+	if _, err := openCSV(path, "empty.csv", false); err == nil {
 		t.Fatal("no error")
 	}
 }
@@ -204,5 +204,12 @@ func TestProposalPrefersAFittingProfile(t *testing.T) {
 	_, id = propose(profiles, []string{"date", "cost", "currency", "service"})
 	if id != "" {
 		t.Fatalf("got profile %q for a file that no profile fits", id)
+	}
+}
+
+func TestLatin1AndWindows1252HeadersAreText(t *testing.T) {
+	header, rows, _ := readAll(t, nil, "a.csv", []byte("co\xfbt,\x80 \x93name\x94\n1,x\n"))
+	if !slices.Equal(header, []string{"coût", "€ “name”"}) || len(rows) != 1 {
+		t.Fatalf("got header %q and rows %q", header, rows)
 	}
 }

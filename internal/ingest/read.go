@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -55,11 +56,12 @@ type rowReader interface {
 	Close() error
 }
 
-func openReader(ctx context.Context, db *sql.DB, path string, f format) (rowReader, error) {
+// openReader opens one source file. name is the file name that problems give to the user.
+func openReader(ctx context.Context, db *sql.DB, path, name string, f format) (rowReader, error) {
 	if f == formatParquet {
-		return openParquet(ctx, db, path)
+		return openParquet(ctx, db, path, name)
 	}
-	return openCSV(path, f == formatCSVGzip)
+	return openCSV(path, name, f == formatCSVGzip)
 }
 
 // countingReader counts the bytes read from the file, for progress.
@@ -75,6 +77,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 type csvReader struct {
+	name   string
 	file   *os.File
 	size   int64
 	count  *countingReader
@@ -93,7 +96,7 @@ type csvRecord struct {
 // headerScanRows is the number of rows near the top of a file in which the reader looks for the header row.
 const headerScanRows = 10
 
-func openCSV(path string, gz bool) (*csvReader, error) {
+func openCSV(path, name string, gz bool) (*csvReader, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open source file: %w", err)
@@ -103,16 +106,19 @@ func openCSV(path string, gz bool) (*csvReader, error) {
 		_ = f.Close()
 		return nil, fmt.Errorf("open source file: %w", err)
 	}
-	c := &csvReader{file: f, size: info.Size(), count: &countingReader{r: f}}
+	c := &csvReader{name: name, file: f, size: info.Size(), count: &countingReader{r: f}}
 	var src io.Reader = c.count
 	if gz {
 		if c.gz, err = gzip.NewReader(src); err != nil {
 			_ = f.Close()
-			return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a gzip-compressed CSV file.", "The file is not valid gzip data: %v.", err)
+			return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a gzip-compressed CSV file.", "%s is not valid gzip data: %v.", name, err)
 		}
 		src = c.gz
 	}
 	text, delimiter, err := decodeText(bufio.NewReaderSize(src, 64*1024))
+	if errors.Is(err, errNotText) {
+		err = errNotTextCSV(name)
+	}
 	if err != nil {
 		_ = c.Close()
 		return nil, err
@@ -128,9 +134,17 @@ func openCSV(path string, gz bool) (*csvReader, error) {
 	return c, nil
 }
 
+// errNotText is the error of a file that is binary data, not text.
+var errNotText = errors.New("the file is not text")
+
+func errNotTextCSV(name string) error {
+	return domain.Errorf(domain.KindInvalid, "Export the bill as CSV.", "%s is not a text CSV file.", name)
+}
+
 // decodeText detects the encoding and the delimiter. UTF-8 is the default.
 // A byte order mark selects UTF-16. Text that is not valid UTF-8 is read as
-// ISO 8859-1.
+// Windows-1252, which is ISO 8859-1 with "€", curly quotes, and other
+// characters in 0x80 to 0x9F. A NUL byte means binary data.
 func decodeText(br *bufio.Reader) (io.Reader, rune, error) {
 	const peek = 64 * 1024
 	head, err := br.Peek(peek)
@@ -147,9 +161,11 @@ func decodeText(br *bufio.Reader) (io.Reader, rune, error) {
 		_, _ = br.Discard(2)
 		text = &utf16Reader{r: br, bigEndian: bigEndian}
 		return text, delimiterOf(firstLine(decodeUTF16(head[2:], bigEndian))), nil
+	case bytes.IndexByte(head, 0) >= 0:
+		return nil, 0, errNotText
 	case !validUTF8Prefix(head, len(head) == peek):
-		text = &latin1Reader{r: br}
-		return text, delimiterOf(firstLine(latin1(head))), nil
+		text = &windows1252Reader{r: br}
+		return text, delimiterOf(firstLine(windows1252(head))), nil
 	}
 	return text, delimiterOf(firstLine(string(head))), nil
 }
@@ -216,7 +232,7 @@ func (c *csvReader) findHeader() error {
 		rows = append(rows, rec)
 	}
 	if len(rows) == 0 {
-		return domain.Errorf(domain.KindInvalid, "Choose a file with a header row and data rows.", "The file is empty.")
+		return domain.Errorf(domain.KindInvalid, "Choose a file with a header row and data rows.", "%s is empty.", c.name)
 	}
 	most := 0
 	for _, r := range rows {
@@ -229,9 +245,18 @@ func (c *csvReader) findHeader() error {
 			break
 		}
 	}
+	if slices.ContainsFunc(rows[at].values, hasControl) {
+		return errNotTextCSV(c.name)
+	}
 	c.header = uniqueNames(rows[at].values)
 	c.pending = rows[at+1:]
 	return nil
+}
+
+// hasControl reports whether s has an ASCII control character other than a
+// tab. Header names of text files have none.
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return (r < 0x20 && r != '\t') || r == 0x7f })
 }
 
 func (c *csvReader) read() (csvRecord, error) {
@@ -240,7 +265,7 @@ func (c *csvReader) read() (csvRecord, error) {
 		if errors.Is(err, io.EOF) {
 			return csvRecord{}, io.EOF
 		}
-		return csvRecord{}, domain.Errorf(domain.KindInvalid, "Check that the file is a valid CSV file.", "The CSV text is not valid: %v.", err)
+		return csvRecord{}, domain.Errorf(domain.KindInvalid, "Check that the file is a valid CSV file.", "The CSV text of %s is not valid: %v.", c.name, err)
 	}
 	line, _ := c.r.FieldPos(0)
 	return csvRecord{values: values, line: int64(line)}, nil
@@ -358,29 +383,39 @@ func decodeUTF16(b []byte, bigEndian bool) string {
 	return string(utf16.Decode(units))
 }
 
-type latin1Reader struct {
+type windows1252Reader struct {
 	r   *bufio.Reader
 	buf []byte
 }
 
-func (l *latin1Reader) Read(p []byte) (int, error) {
+func (l *windows1252Reader) Read(p []byte) (int, error) {
 	if len(l.buf) == 0 {
 		chunk := make([]byte, 4096)
 		n, err := l.r.Read(chunk)
 		if n == 0 {
 			return 0, err
 		}
-		l.buf = []byte(latin1(chunk[:n]))
+		l.buf = []byte(windows1252(chunk[:n]))
 	}
 	n := copy(p, l.buf)
 	l.buf = l.buf[n:]
 	return n, nil
 }
 
-func latin1(b []byte) string {
+// windows1252High holds the characters of the bytes 0x80 to 0x9F. The five
+// bytes that Windows-1252 does not use keep their ISO 8859-1 value.
+var windows1252High = [32]rune{
+	'€', 0x81, '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', 0x8D, 'Ž', 0x8F,
+	0x90, '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', 0x9D, 'ž', 'Ÿ',
+}
+
+func windows1252(b []byte) string {
 	runes := make([]rune, len(b))
 	for i, c := range b {
 		runes[i] = rune(c)
+		if c >= 0x80 && c <= 0x9F {
+			runes[i] = windows1252High[c-0x80]
+		}
 	}
 	return string(runes)
 }
@@ -394,11 +429,11 @@ type parquetReader struct {
 
 // openParquet reads a Parquet file with DuckDB. All values become text:
 // nested values as JSON, and instants with a time zone as UTC.
-func openParquet(ctx context.Context, db *sql.DB, path string) (*parquetReader, error) {
+func openParquet(ctx context.Context, db *sql.DB, path, name string) (*parquetReader, error) {
 	file := "read_parquet(" + sqlString(path) + ")"
 	cols, err := db.QueryContext(ctx, "SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM "+file+")")
 	if err != nil {
-		return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a valid Parquet file.", "The Parquet file cannot be read: %v.", err)
+		return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a valid Parquet file.", "The Parquet file %s cannot be read: %v.", name, err)
 	}
 	var names, exprs []string
 	for cols.Next() {
@@ -419,7 +454,7 @@ func openParquet(ctx context.Context, db *sql.DB, path string) (*parquetReader, 
 		return nil, fmt.Errorf("read Parquet columns: %w", err)
 	}
 	if len(names) == 0 {
-		return nil, domain.Errorf(domain.KindInvalid, "Choose a Parquet file with columns.", "The Parquet file has no columns.")
+		return nil, domain.Errorf(domain.KindInvalid, "Choose a Parquet file with columns.", "The Parquet file %s has no columns.", name)
 	}
 	p := &parquetReader{header: uniqueNames(names)}
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+file).Scan(&p.total); err != nil {

@@ -262,3 +262,24 @@ func TestUploadOverTheLimitFails(t *testing.T) {
 		t.Fatalf("got %v, want a too-large error", err)
 	}
 }
+
+func TestReceiveRejectsFilesThatHoldNoBill(t *testing.T) {
+	for name, c := range map[string]struct {
+		files map[string][]byte
+		want  string
+	}{
+		"header only":   {map[string][]byte{"h.csv": []byte(header)}, "The file has a header row but no data rows."},
+		"binary":        {map[string][]byte{"b.csv": []byte("\x00\x01\x02not csv\xff\xfe\n1,2\n")}, "b.csv is not a text CSV file."},
+		"control bytes": {map[string][]byte{"b.csv": []byte("\x01\x02\x7f\x1b,\x03x\n\x05,\x06\n")}, "b.csv is not a text CSV file."},
+		"bad file in a folder": {
+			map[string][]byte{"good.csv": []byte(header + "2026-09-01,1,1,USD,Compute,aws,acct-1,usage,sku-a,1,Hrs,\n"), "sep/bad.csv": {}},
+			"sep/bad.csv is empty.",
+		},
+	} {
+		in, _ := newTestIngester(t)
+		_, err := in.ReceiveFiles(context.Background(), domain.InputPath, "x", c.files)
+		if e, ok := domain.AsError(err); !ok || e.Detail != c.want {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+}

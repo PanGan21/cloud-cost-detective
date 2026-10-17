@@ -184,6 +184,9 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 	if err != nil {
 		return storage.Import{}, err
 	}
+	if len(preview) == 0 {
+		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Export a period that has costs.", "The file has a header row but no data rows.")
+	}
 	profiles, err := in.store.ListProfiles(ctx)
 	if err != nil {
 		return storage.Import{}, err

@@ -56,7 +56,7 @@ func (t *table) open(ctx context.Context, f storage.SourceFile) (rowReader, erro
 	if !ok {
 		return nil, errUnsupported(f.Name)
 	}
-	return openReader(ctx, t.db, filepath.Join(t.dir, f.Stored), ft)
+	return openReader(ctx, t.db, filepath.Join(t.dir, f.Stored), f.Name, ft)
 }
 
 // each calls fn for each data row of each file, in file order. done is the
