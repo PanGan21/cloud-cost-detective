@@ -1401,6 +1401,8 @@ export interface components {
             created_at: string;
             /** @description The currencies of the rows. Empty before validation. */
             currencies: components["schemas"]["Currency"][];
+            /** @description How the effective cost of each currency and cost kind changes if the import is deleted: the records that it replaced come back and its own records go. Set after commit. */
+            delete_change?: components["schemas"]["CostTotal"][];
             /** @description The state changes, oldest first. */
             events: components["schemas"]["ImportEvent"][];
             /** @description The source files. A folder import has more than one. */

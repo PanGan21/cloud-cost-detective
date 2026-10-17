@@ -301,9 +301,31 @@ func (s *Store) ImportRecordCounts(ctx context.Context, id string) (active, supe
 // ImportTotals returns the effective cost of the active records of an import
 // for each currency and cost kind.
 func (s *Store) ImportTotals(ctx context.Context, id string) ([]ImportTotal, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT currency, cost_kind, CAST(SUM(effective_cost) AS VARCHAR)
+	return s.importTotals(ctx, id, `SELECT currency, cost_kind, CAST(SUM(effective_cost) AS VARCHAR)
 		FROM cost_record WHERE import_id = ? AND superseded_by_import IS NULL
 		GROUP BY currency, cost_kind ORDER BY currency, cost_kind`, id)
+}
+
+// DeleteChange returns how the effective cost of each currency and cost kind
+// changes when DeleteImport deletes the import: its active records go, and
+// the records that it replaced come back. It follows restoreSuperseded: in a
+// partition where a later import replaced the records of this import, the
+// replaced records stay replaced, now by the later import.
+func (s *Store) DeleteChange(ctx context.Context, id string) ([]ImportTotal, error) {
+	return s.importTotals(ctx, id, `SELECT currency, cost_kind,
+		CAST(SUM(CASE WHEN r.import_id = ? THEN -effective_cost ELSE effective_cost END) AS VARCHAR)
+		FROM cost_record r
+		WHERE (r.import_id = ? AND r.superseded_by_import IS NULL)
+			OR (r.superseded_by_import = ? AND NOT EXISTS (`+laterReplaced+`))
+		GROUP BY currency, cost_kind ORDER BY currency, cost_kind`, id, id, id, id)
+}
+
+// laterReplaced finds a record of import ? that a later import replaced, in the partition of record r.
+const laterReplaced = `SELECT 1 FROM cost_record l WHERE l.import_id = ? AND l.superseded_by_import IS NOT NULL
+	AND l.provider = r.provider AND l.billing_account_id = r.billing_account_id AND l.billing_period_start = r.billing_period_start`
+
+func (s *Store) importTotals(ctx context.Context, id, query string, args ...any) ([]ImportTotal, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read totals of import %s: %w", id, err)
 	}

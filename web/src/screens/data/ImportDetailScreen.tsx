@@ -276,6 +276,9 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
   const periodName = period === undefined ? '' : period.to <= monthOf(period.from).to ? format.month(period.from) : format.period(period);
   const replaced = replacedList(detail, format, t);
   const totals = detail.totals.map((total) => <Amount key={`${total.currency}:${total.cost_kind}`} money={total.amount} kind={total.cost_kind} />);
+  const changes = (detail.delete_change ?? []).map((change) => (
+    <Amount key={`${change.currency}:${change.cost_kind}`} money={change.amount} kind={change.cost_kind} signed />
+  ));
   return (
     <Dialog
       title={t('delete.title', { name: detail.source_name })}
@@ -312,6 +315,12 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
       {replaced === undefined ? null : (
         <p>{t('delete.replaced', { partitions: replaced, count: detail.superseded_records })}</p>
       )}
+      {detail.superseded_records > 0 && changes.length > 0 ? (
+        <p>
+          <Msg id="delete.change" values={{ amounts: <ListOf items={changes} /> }} />
+        </p>
+      ) : null}
+      <p>{t('delete.findings')}</p>
     </Dialog>
   );
 }

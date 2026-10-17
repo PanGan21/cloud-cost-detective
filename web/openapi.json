@@ -1609,6 +1609,13 @@
             },
             "type": "array"
           },
+          "delete_change": {
+            "description": "How the effective cost of each currency and cost kind changes if the import is deleted: the records that it replaced come back and its own records go. Set after commit.",
+            "items": {
+              "$ref": "#/components/schemas/CostTotal"
+            },
+            "type": "array"
+          },
           "events": {
             "description": "The state changes, oldest first.",
             "items": {

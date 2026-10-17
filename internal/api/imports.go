@@ -56,6 +56,7 @@ type ImportDetail struct {
 	ConflictExamples []ProblemExample   `json:"conflict_examples,omitempty" doc:"Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state."`
 	Partitions       []SourcePartition  `json:"partitions" doc:"The source partitions of the rows. Set after validation."`
 	Totals           []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
+	DeleteChange     []CostTotal        `json:"delete_change" required:"false" doc:"How the effective cost of each currency and cost kind changes if the import is deleted: the records that it replaced come back and its own records go. Set after commit."`
 	Events           []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
 }
 
@@ -300,6 +301,10 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 	if err != nil {
 		return ImportDetail{}, err
 	}
+	change, err := s.Store.DeleteChange(ctx, imp.ID)
+	if err != nil {
+		return ImportDetail{}, err
+	}
 	events, err := s.Store.ImportEvents(ctx, imp.ID)
 	if err != nil {
 		return ImportDetail{}, err
@@ -307,7 +312,7 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 	out := ImportDetail{
 		ImportSummary: summary, Mapping: imp.Mapping, PreviewRows: imp.PreviewRows,
 		Files: make([]SourceFile, len(imp.Files)), Columns: make([]SourceColumn, len(imp.Columns)),
-		Partitions: make([]SourcePartition, len(imp.Partitions)), Totals: make([]CostTotal, len(totals)),
+		Partitions: make([]SourcePartition, len(imp.Partitions)), Totals: costTotals(totals), DeleteChange: costTotals(change),
 		Events: make([]ImportEvent, len(events)),
 	}
 	dir := s.Store.ImportArchiveDir(imp.ID)
@@ -324,9 +329,6 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 			RowsNew: p.RowsNew, RowsDuplicate: p.RowsDuplicate, RowsConflict: p.RowsConflict,
 			ActiveRecords: p.ActiveRecords, Replaced: p.Replaced,
 		}
-	}
-	for i, t := range totals {
-		out.Totals[i] = CostTotal{CostGroup: CostGroup{Currency: t.Currency, CostKind: t.CostKind}, Amount: domain.Money{Amount: t.Amount, Currency: t.Currency}}
 	}
 	for i, e := range events {
 		out.Events[i] = ImportEvent{At: e.At, FromState: e.FromState, ToState: e.ToState, Note: e.Note}
@@ -345,6 +347,14 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 		}
 	}
 	return out, nil
+}
+
+func costTotals(totals []storage.ImportTotal) []CostTotal {
+	out := make([]CostTotal, len(totals))
+	for i, t := range totals {
+		out[i] = CostTotal{CostGroup: CostGroup{Currency: t.Currency, CostKind: t.CostKind}, Amount: domain.Money{Amount: t.Amount, Currency: t.Currency}}
+	}
+	return out
 }
 
 func validationOf(v storage.Validation) *ValidationSummary {

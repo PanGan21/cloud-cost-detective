@@ -71,6 +71,7 @@ describe('ImportDetailScreen', () => {
         superseded_records: 95,
         charge_period: { from: '2026-09-01', to: '2026-09-30' },
         totals: [{ currency: 'USD', cost_kind: 'actual', amount: { amount: '284.5', currency: 'USD' } }],
+        delete_change: [{ currency: 'USD', cost_kind: 'actual', amount: { amount: '-12.4', currency: 'USD' } }],
         partitions: [
           {
             provider: 'aws',
@@ -92,6 +93,8 @@ describe('ImportDetailScreen', () => {
     expect(dialog.textContent).not.toMatch(/drop/);
     expect(dialog.textContent).toContain('This deletes 120 cost records from September 2026.');
     expect(dialog.textContent).toContain('This import replaced September 2026 for account prod-main. The deletion restores the 95 earlier records.');
+    expect(dialog.textContent).toContain('Totals will change by −12.40 USD.');
+    expect(dialog.textContent).toContain('Findings update after the deletion.');
   });
 
   test('tells the history in plain words', async () => {

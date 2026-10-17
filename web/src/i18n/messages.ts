@@ -394,6 +394,8 @@ export const messages = {
   'delete.replaced': 'This import replaced {partitions}. The deletion restores the {count, number} earlier records.',
   'delete.confirm': 'Delete import',
   'delete.done': 'Deleted {name}.',
+  'delete.change': 'Totals will change by {amounts}.',
+  'delete.findings': 'Findings update after the deletion.',
 
   'problems.generic': '{count, plural, one {# row} other {# rows}}: {message}',
   'problems.skipped': '{count, plural, one {# row: {message} The row is skipped.} other {# rows: {message} The rows are skipped.}}',
