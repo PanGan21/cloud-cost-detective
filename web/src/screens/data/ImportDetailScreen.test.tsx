@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { ImportDetail } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
@@ -46,7 +47,7 @@ describe('ImportDetailScreen', () => {
   test('labels an unfinished import as started, not imported', async () => {
     renderDetail(anImport({ state: 'validated' }));
 
-    expect(await screen.findByText('Not imported yet. Continue or delete.')).toBeDefined();
+    expect(await screen.findByText('Not imported yet.')).toBeDefined();
     expect(screen.getByText('Started')).toBeDefined();
     expect(screen.queryByText('Imported')).toBeNull();
   });
@@ -97,13 +98,53 @@ describe('ImportDetailScreen', () => {
     expect(dialog.textContent).toContain('Findings update after the deletion.');
   });
 
+  test('shows no counts and no Explore link for a cancelled import', async () => {
+    renderDetail(
+      anImport({
+        state: 'cancelled',
+        rows_new: 400000,
+        charge_period: { from: '2026-09-01', to: '2026-09-30' },
+      }),
+    );
+
+    expect(await screen.findByText('Cancelled. Nothing was written.')).toBeDefined();
+    expect(screen.queryByText(/400,000 new/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in Explore' })).toBeNull();
+  });
+
+  test('says that an unknown import does not exist', async () => {
+    vi.spyOn(api, 'import').mockRejectedValue(
+      new ApiError('problem', 404, {
+        type: 'about:blank',
+        title: 'Not Found',
+        status: 404,
+        detail: 'Import 123 does not exist.',
+      }),
+    );
+    renderWithApp(<ImportDetailScreen />, { path: '/data/imports/123' });
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'This import does not exist',
+      }),
+    ).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Open Data' }).getAttribute('href')).toBe('/data');
+    expect(screen.queryByText(/123/)).toBeNull();
+  });
+
   test('tells the history in plain words', async () => {
     renderDetail(
       anImport({
         state: 'mapped',
         events: [
           { at: '2026-10-11T10:00:00Z', to_state: 'received' },
-          { at: '2026-10-11T10:01:00Z', from_state: 'received', to_state: 'mapped', note: 'mapping accepted' },
+          {
+            at: '2026-10-11T10:01:00Z',
+            from_state: 'received',
+            to_state: 'mapped',
+            note: 'mapping accepted',
+          },
         ],
       }),
     );

@@ -104,6 +104,8 @@ export const messages = {
   'start.tooLarge': '{name} is larger than the upload size limit.',
   'start.tooLargeFix': 'Import it from a local path, or raise the limit in Settings.',
   'start.whichFile': 'Which file? See how to export your bill from AWS, Azure, or Google Cloud.',
+  'start.unfinished': '{count, plural, one {# import is not finished.} other {# imports are not finished.}}',
+  'start.openData': 'Open Data',
   'start.guide.aws.name': 'AWS',
   'start.guide.aws.text':
     'In the Billing and Cost Management console, open Data Exports. Create a standard or FOCUS export to an S3 bucket. Download the CSV or Parquet files of one month.',
@@ -341,7 +343,7 @@ export const messages = {
   'data.daysMissing': '{count, plural, one {# day missing} other {# days missing}}',
   'data.accountRange': '{from} to {to}',
   'data.resourceShare': '{percent} of cost has a resource ID.',
-  'data.tagShare': '{percent} has an "{key}" tag.',
+  'data.tagShare': '{percent} has the tag "{key}".',
   'data.timeZones': 'Daily totals use dates in {count} time zones: {zones}.',
   'data.purchasesNotSpread': 'Commitment purchases are not spread.',
   'data.imports': 'Imports',
@@ -356,8 +358,9 @@ export const messages = {
   'data.profiles': 'Mapping profiles',
   'data.noProfiles': 'No mapping profiles.',
   'data.builtIn': '{name} (built-in)',
+  'data.started': 'Started {date}',
 
-  'import.state.pending': 'Not imported yet. Continue or delete.',
+  'import.state.pending': 'Not imported yet.',
   'import.state.committing': 'Importing',
   'import.state.committed': 'Imported',
   'import.state.failed': 'Failed. Nothing was written.',
@@ -405,6 +408,9 @@ export const messages = {
     '{count, plural, one {This import replaced # earlier record.} other {This import replaced # earlier records.}} They stay in the workspace as replaced rows. If you delete this import, the tool restores them.',
   'importDetail.rejected': 'Rejected rows',
   'importDetail.history': 'History',
+  'importDetail.notFound': 'This import does not exist',
+  'importDetail.notFoundText': 'The address can be wrong, or the import was deleted.',
+  'importDetail.openData': 'Open Data',
 
   'delete.title': 'Delete {name}?',
   'delete.text': 'This deletes {count} cost records from {period}. Totals for {periodName} will drop by {amounts}.',

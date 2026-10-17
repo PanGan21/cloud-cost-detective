@@ -15,6 +15,9 @@ export const IMPORT_STATE_LABELS: Record<ImportState, MessageId> = {
   deleted: 'import.state.deleted',
 };
 
+// These imports wait in the import flow. The user can continue or delete them.
+export const UNFINISHED: readonly ImportState[] = ['received', 'mapped', 'validated'];
+
 // These imports have no records in the workspace, so their counts show a dash.
 export const WITHOUT_RECORDS: readonly ImportState[] = ['failed', 'cancelled', 'deleted'];
 

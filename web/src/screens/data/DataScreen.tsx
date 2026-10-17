@@ -1,15 +1,19 @@
-import { useCoverage, useImports, useMappings } from '../../api/queries.ts';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api } from '../../api/endpoints.ts';
+import { keys, useCoverage, useImports, useMappings } from '../../api/queries.ts';
 import type { AccountCoverage, Coverage, ImportSummary, Period } from '../../api/types.ts';
 import { CoverageBar } from '../../charts/CoverageBar.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
-import { QueryStatus } from '../../components/ProblemNote.tsx';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
 import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.ts';
 import { rangeToken } from '../../state/periods.ts';
 import { href } from '../../state/url.ts';
 import styles from './Data.module.css';
-import { IMPORT_STATE_LABELS, WITHOUT_RECORDS } from './importLabels.ts';
+import { IMPORT_STATE_LABELS, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { cx } from '../../components/cx.ts';
 
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
@@ -66,10 +70,11 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
   }
   const range: Period = { from: coverage.first_date, to: coverage.data_end_date };
   const mainCurrency = coverage.currencies[0]?.currency;
+  const accounts = [...coverage.accounts].sort((a, b) => a.billing_account_id.localeCompare(b.billing_account_id));
   return (
     <>
       <ul className={styles.accounts}>
-        {coverage.accounts.map((account) => {
+        {accounts.map((account) => {
           const otherCurrencies = account.currencies.filter((currency) => currency !== mainCurrency);
           return (
             <li key={`${account.provider}:${account.billing_account_id}`} className={styles.account}>
@@ -85,7 +90,7 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
                 ) : (
                   t('data.accountRange', { from: format.date(account.first_date), to: format.date(account.last_date) })
                 )}
-                {otherCurrencies.length > 0 ? ` ${otherCurrencies.join(', ')}` : ''}
+                {otherCurrencies.length > 0 ? ` · ${otherCurrencies.join(', ')}` : ''}
               </span>
             </li>
           );
@@ -118,10 +123,30 @@ function countText(item: ImportSummary, count: number, format: Formatters): stri
   return WITHOUT_RECORDS.includes(item.state) ? '–' : format.count(count);
 }
 
+// An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation (section 13.5.9).
+function useDeleteUnfinished(): { remove: (item: ImportSummary) => Promise<void>; error: unknown } {
+  const t = useT();
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const [error, setError] = useState<unknown>(null);
+  const remove = async (item: ImportSummary) => {
+    setError(null);
+    try {
+      client.setQueryData(keys.import(item.id), await api.cancelImport(item.id));
+      await client.invalidateQueries({ queryKey: keys.imports });
+      announce(t('delete.done', { name: item.source_name }));
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+  return { remove, error };
+}
+
 function ImportsSection() {
   const t = useT();
   const format = useFormat();
   const imports = useImports();
+  const deletion = useDeleteUnfinished();
   const list = imports.data?.imports ?? [];
   return (
     <section className="section" aria-labelledby="imports-heading">
@@ -129,6 +154,7 @@ function ImportsSection() {
         {t('data.imports')}
       </h2>
       <QueryStatus query={imports} />
+      {deletion.error === null ? null : <ProblemNote error={deletion.error} />}
       {imports.data !== undefined && list.length === 0 ? (
         <p>
           {t('data.noImports')} <AppLink href="/import">{t('data.importFile')}</AppLink>
@@ -159,9 +185,25 @@ function ImportsSection() {
                       {item.source_name}
                     </AppLink>
                     {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}
+                    {UNFINISHED.includes(item.state) ? (
+                      <span className={styles.rowActions}>
+                        <AppLink href={href('/import', { id: item.id })} className="button">
+                          {t('importDetail.continue')}
+                        </AppLink>
+                        <button type="button" className="button" onClick={() => void deletion.remove(item)}>
+                          {t('importDetail.delete')}
+                        </button>
+                      </span>
+                    ) : null}
                   </th>
-                  <td data-label={t('data.table.imported')}>{format.instantDate(item.created_at)}</td>
-                  <td data-label={t('data.table.period')}>{item.charge_period === undefined ? '–' : format.period(item.charge_period)}</td>
+                  <td data-label={t('data.table.imported')}>
+                    {item.state === 'committed' || item.state === 'deleted'
+                      ? format.instantDate(item.created_at)
+                      : t('data.started', { date: format.instantDate(item.created_at) })}
+                  </td>
+                  <td data-label={t('data.table.period')}>
+                    {item.charge_period === undefined || WITHOUT_RECORDS.includes(item.state) ? '–' : format.period(item.charge_period)}
+                  </td>
                   <td className="number" data-label={t('data.table.rows')}>
                     {countText(item, rowsOf(item), format)}
                   </td>

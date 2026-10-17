@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
 import type { ImportSummary } from '../../api/types.ts';
@@ -30,7 +30,9 @@ function anImport(id: string, state: ImportSummary['state']): ImportSummary {
 
 describe('DataScreen imports', () => {
   test('says what to do with an unfinished import and shows no counts for a deleted one', async () => {
-    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [anImport('big', 'mapped'), anImport('old', 'deleted')] });
+    vi.spyOn(api, 'imports').mockResolvedValue({
+      imports: [anImport('big', 'mapped'), anImport('old', 'deleted'), { ...anImport('stop', 'cancelled'), charge_period: { from: '2026-09-01', to: '2026-09-30' } }],
+    });
     vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
     vi.spyOn(api, 'coverage').mockResolvedValue({
       accounts: [],
@@ -47,7 +49,13 @@ describe('DataScreen imports', () => {
     });
     renderWithApp(<DataScreen />, { path: '/data' });
 
-    expect(await screen.findByText('Not imported yet. Continue or delete.')).toBeDefined();
+    expect(await screen.findByText('Not imported yet.')).toBeDefined();
+    const unfinished = within(screen.getByRole('link', { name: 'big.csv' }).closest('tr') as HTMLElement);
+    expect(unfinished.getByRole('link', { name: 'Continue import' }).getAttribute('href')).toBe('/import?id=big');
+    expect(unfinished.getByRole('button', { name: 'Delete import' })).toBeDefined();
+    expect(unfinished.getByText('Started Oct 11, 2026')).toBeDefined();
+    const cancelled = screen.getByRole('link', { name: 'stop.csv' }).closest('tr');
+    expect(cancelled?.querySelector('[data-label="Period"]')?.textContent).toBe('–');
     const deleted = screen.getByRole('link', { name: 'old.csv' }).closest('tr');
     const counts = Array.from(deleted?.querySelectorAll('td.number') ?? [], (cell) => cell.textContent);
     expect(counts).toEqual(['–', '–']);

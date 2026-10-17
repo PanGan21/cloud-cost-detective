@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
 import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
@@ -18,10 +19,8 @@ import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.t
 import { periodToken } from '../../state/periods.ts';
 import { href, useGo, usePathname } from '../../state/url.ts';
 import styles from './Data.module.css';
-import { IMPORT_EVENT_LABELS, IMPORT_STATE_LABELS, partitionName } from './importLabels.ts';
+import { IMPORT_EVENT_LABELS, IMPORT_STATE_LABELS, partitionName, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { ProblemList } from './ProblemList.tsx';
-
-const UNFINISHED = ['received', 'mapped', 'validated'];
 
 const DETAIL_PATH = /^\/data\/imports\/([^/]+)$/;
 
@@ -30,11 +29,25 @@ export function ImportDetailScreen() {
   const match = DETAIL_PATH.exec(usePathname());
   const id = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
   const detail = useImport(id);
+  if (detail.error instanceof ApiError && detail.error.status === 404) return <ImportNotFound />;
   return (
     <div className="page">
       <AppLink href="/data">{t('importDetail.back')}</AppLink>
       <QueryStatus query={detail} />
       {detail.data === undefined ? null : <ImportDetailView detail={detail.data} />}
+    </div>
+  );
+}
+
+function ImportNotFound() {
+  const t = useT();
+  return (
+    <div className="page">
+      <h1 className="screen-title">{t('importDetail.notFound')}</h1>
+      <p>{t('importDetail.notFoundText')}</p>
+      <p>
+        <AppLink href="/data">{t('importDetail.openData')}</AppLink>
+      </p>
     </div>
   );
 }
@@ -52,6 +65,8 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   const profile = mappings.data?.profiles.find((item) => item.id === detail.mapping_profile_id);
   const replaced = replacedList(detail, format, t);
   const errors = (detail.validation?.problems ?? []).filter((problem) => problem.level === 'error');
+  // A cancelled, failed, or deleted import wrote nothing that stays, so it has no counts and nothing to explore.
+  const wroteNothing = WITHOUT_RECORDS.includes(detail.state);
 
   // An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation.
   const discard = async () => {
@@ -131,8 +146,10 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <dd>{format.instant(detail.created_at)}</dd>
         <dt>{t('importDetail.period')}</dt>
         <dd>
-          {detail.charge_period === undefined ? (
+          {detail.charge_period === undefined || wroteNothing ? (
             '–'
+          ) : detail.state !== 'committed' ? (
+            format.period(detail.charge_period)
           ) : (
             <>
               {format.period(detail.charge_period)}{' '}
@@ -149,16 +166,20 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         </dd>
         <dt>{t('importDetail.currencies')}</dt>
         <dd>{detail.currencies.length === 0 ? '–' : format.list(detail.currencies)}</dd>
-        <dt>{t('importDetail.counts')}</dt>
-        <dd>
-          {t('importDetail.countsText', {
-            records: detail.record_count,
-            fresh: detail.rows_new,
-            duplicate: detail.rows_duplicate,
-            conflict: detail.rows_conflict,
-            rejected: detail.rows_rejected,
-          })}
-        </dd>
+        {wroteNothing ? null : (
+          <>
+            <dt>{t('importDetail.counts')}</dt>
+            <dd>
+              {t('importDetail.countsText', {
+                records: detail.record_count,
+                fresh: detail.rows_new,
+                duplicate: detail.rows_duplicate,
+                conflict: detail.rows_conflict,
+                rejected: detail.rows_rejected,
+              })}
+            </dd>
+          </>
+        )}
         {detail.totals.length === 0 ? null : (
           <>
             <dt>{t('importDetail.totals')}</dt>
@@ -173,7 +194,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         )}
       </dl>
 
-      {detail.partitions.length === 0 ? null : <Partitions partitions={detail.partitions} />}
+      {detail.partitions.length === 0 || wroteNothing ? null : <Partitions partitions={detail.partitions} />}
 
       {detail.superseded_records > 0 ? (
         <section className="section">
@@ -245,8 +266,8 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
             {partitions.map((partition) => (
               <tr key={`${partition.provider}:${partition.billing_account_id}:${partition.billing_period_start}`}>
                 <td data-label={t('importDetail.partition.provider')}>{partition.provider}</td>
-                <td data-label={t('importDetail.partition.account')} className="mono">
-                  {partition.billing_account_id}
+                <td data-label={t('importDetail.partition.account')}>
+                  <span className="mono">{partition.billing_account_id}</span>
                 </td>
                 <td data-label={t('importDetail.partition.month')}>{format.monthYear(partition.billing_period_start)}</td>
                 <td className="number" data-label={t('importDetail.partition.new')}>

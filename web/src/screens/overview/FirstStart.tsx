@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { useJob, useRefreshData } from '../../api/queries.ts';
+import { useImports, useJob, useRefreshData } from '../../api/queries.ts';
+import { AppLink } from '../../components/AppLink.tsx';
 import { FileDrop, PathForm, StartStatus } from '../../components/ImportStart.tsx';
 import { jobText } from '../../components/jobText.ts';
 import { JobErrorNote, ProblemNote } from '../../components/ProblemNote.tsx';
@@ -8,6 +9,7 @@ import { ProgressBar } from '../../components/ProgressBar.tsx';
 import { useT } from '../../i18n/t.ts';
 import { requestReveal } from '../../state/reveal.ts';
 import { useStartImport } from '../../state/useStartImport.ts';
+import { UNFINISHED } from '../data/importLabels.ts';
 import styles from './FirstStart.module.css';
 import { cx } from '../../components/cx.ts';
 
@@ -21,6 +23,8 @@ const GUIDES = [
 export function FirstStart({ localPathImports }: { localPathImports: boolean }) {
   const t = useT();
   const start = useStartImport();
+  const imports = useImports();
+  const unfinished = (imports.data?.imports ?? []).filter((item) => UNFINISHED.includes(item.state)).length;
   const [sampleJobId, setSampleJobId] = useState<string>();
   const [sampleError, setSampleError] = useState<unknown>(null);
 
@@ -67,6 +71,11 @@ export function FirstStart({ localPathImports }: { localPathImports: boolean }) 
         <FileDrop onFile={(file) => void start.upload(file)} />
         {localPathImports ? <PathForm onPath={(path) => void start.fromPath(path)} /> : null}
         <StartStatus state={start.state} />
+        {unfinished > 0 ? (
+          <p>
+            {t('start.unfinished', { count: unfinished })} <AppLink href="/data">{t('start.openData')}</AppLink>
+          </p>
+        ) : null}
         <details className={styles.guides}>
           <summary>{t('start.whichFile')}</summary>
           <dl>

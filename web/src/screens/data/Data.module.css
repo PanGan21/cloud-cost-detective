@@ -28,6 +28,13 @@
   overflow-wrap: anywhere;
 }
 
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
 .facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
