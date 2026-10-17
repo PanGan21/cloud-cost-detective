@@ -158,7 +158,7 @@ flowchart TB
 Ingestion reads source files and writes cost records, metric samples, or inventory records. Ingestion does these eight steps in sequence. Each import runs as a job (section 5.10).
 
 1. **Receive.** Ingestion receives a file upload or a local path (section 5.1.1).
-2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row.
+2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row. Ingestion rejects a file with a header row and no data rows. It also rejects a binary file. A NUL byte or a control character in the header row shows a binary file. In a folder import, the error names the file.
 3. **Fingerprint.** Ingestion calculates a SHA-256 hash of the file bytes. If an earlier import has the same hash, ingestion stops and tells the user.
 4. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it.
 5. **Validate.** Ingestion examines each row against the schema. It sorts problems into errors, warnings, and information (section 5.1.6).
@@ -233,7 +233,7 @@ The tool documents one generic billing format. The column names follow the FinOp
 | `ChargeCategory` | No | `usage`, `purchase`, `tax`, `credit`, `refund`, or `adjustment`. If it is empty, ingestion uses `usage` for positive amounts and `adjustment` for negative amounts. It also records a warning. |
 | `ChargeFrequency` | No | `usage_based`, `recurring`, or `one_time`. If it is empty, analytics infers it (section 5.3.4). |
 | `BillingPeriodStart` | No | Invoice month. If it is empty, ingestion uses the calendar month of the charge date. |
-| `Tags` | No | JSON object or `key=value;key=value` text. Columns with the prefix `tag:` are also tags. |
+| `Tags` | No | JSON object or `key=value;key=value` text. Columns with the prefix `tag:` are also tags. A mapping can set another prefix, for example `label_` (section 5.1.5). |
 | `x_LineItemId` | No | A unique line ID from the cloud provider. If it exists, duplicate detection uses it (section 5.1.7). |
 | `x_CostKind` | No | `actual`, `estimated`, or `allocated`. The default is `actual`. |
 | `x_SourceTimeZone` | No | The name of an IANA time zone. It overrides the time zone of the mapping profile. |
@@ -262,6 +262,14 @@ Ingestion normalizes tag keys and keeps the original keys.
 5. Ingestion stores an empty value as `(empty)`.
 
 The `tags` column holds the normalized tags. The `tags_raw` column holds the original tags. Tag values can change over time for one resource. By default, analytics uses the tag values of each record on its charge date. Explore has an option to use the latest tag values of each resource instead (section 5.3.2).
+
+**Tag columns.** A column that holds one tag has a prefix and the tag key, for example `tag:env` or `label_team`. These rules apply:
+
+1. Without a mapping prefix, the columns with the prefix `tag:` are tags. The `Tags` column can give more tags.
+2. A mapping can set another prefix for the field `Tags`. Then only the columns with that prefix are tags. The mapping cannot also use a `Tags` column.
+3. The comparison of the prefix ignores case. Ingestion removes the spaces around the prefix. A blank prefix is not valid.
+4. The tag key is the rest of the column name. An empty value gives no tag.
+5. A tag column can also give the value of another field. Ingestion does not prevent this, because the value is correct for both uses.
 
 #### 5.1.6 Validation
 
@@ -384,10 +392,10 @@ The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `
 | `summary(scope, period, measure)` | Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind. |
 | `breakdown(scope, period, measure, dimension, top_n)` | Cost for each value of one dimension. One "Other" row holds the values below the top N. |
 | `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. A week is an ISO week (Monday to Sunday). With "rolling weeks", a week is 7 days from the first day of the period. Rules use rolling weeks to show the weeks that they sum. |
-| `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. |
+| `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. The rows are the top N values by the larger of their two period amounts, sorted by the size of the change. The totals also have the daily averages over the days with data. |
 | `contributors(scope, period_a, period_b, measure)` | The changes of the largest absolute size across all dimensions, sorted, with the price and volume split (section 5.3.5). |
 | `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. |
-| `records(scope, period, limit)` | The active cost records that make a number, with import ID and source row. |
+| `records(scope, period, limit)` | The active cost records that make a number, with import ID and source row. Each record also has its cost inside the period, so the sum of the records is equal to the number. |
 | `unit_cost(scope, period, driver)` | Cost per unit of a driver. A driver is a consumed quantity or a metric, for example cost per 1,000 tokens. |
 | `metric_summary(resource, metric, period)` | Average, p50, p95, maximum, sample count, and the percent of the period with samples. |
 
@@ -435,7 +443,7 @@ price_effect  = (rate_b − rate_a) × quantity_b
 volume_effect + price_effect = cost_b − cost_a   (exact)
 ```
 
-For a service, analytics adds the effects of its SKUs. SKUs that exist in only one period make a third part: "new or deleted items". If the unit differs or the quantity is missing, the split is "not available". The UI then says why.
+For a service, analytics adds the effects of its SKUs. SKUs that exist in only one period make a third part: "new or removed items". If the unit differs or the quantity is missing, the split is "not available". The UI then says why.
 
 ### 5.4 Detection
 
@@ -473,17 +481,20 @@ All anomaly rules use effective cost and explainable statistics. They ignore `pu
 | `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The weeks are 7-day weeks that end at the reference date. The rule also counts the weeks with growth. | ≥ 6 full weeks before the current week (49 days), growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
 | `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
 | `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU. If `anomaly.spike` finds the same event in the same run, this rule makes no finding (see below). | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
-| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
+| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window. The event starts on the first day with the new price. Its baseline is the 28 days just before that day. The event ends on the last day whose own price stays at least the minimum change above the baseline. A lower price on fewer than 7 days with usage does not end the event. One cheaper day is noise in a price that holds. A day with no usage does not count. A later rise starts a new event on the day of the rise. | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
 | `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
 
-**One event, one finding.** A cost spike of a service often occurs together with a usage spike of one of its SKUs. After all rules run, the tool deletes an `anomaly.usage_change` finding when the same run has an `anomaly.spike` finding with these properties:
+**One event, one finding.** A cost spike of a service often occurs together with a usage spike of one of its SKUs. After all rules run, the tool removes an `anomaly.usage_change` finding when an `anomaly.spike` finding has these properties:
 
 1. The spike is on a service of that SKU, in the same account, currency, and cost kind.
 2. The two events share at least one day.
+3. The spike finding is in the same run. Or `anomaly.spike` did not run, and the spike finding is active. A rule that did not run keeps its findings (section 5.6), so its active findings still show their events.
 
-If `anomaly.spike` is off or finds nothing, the usage finding stays.
+If `anomaly.spike` finds nothing and has no active finding of the event, the usage finding stays.
+
+Later, a spike finding can show the event of a usage finding that the tool stored before. The tool then deletes the usage finding if its review status is `open` and it has no review actions. The finding does not move to the Ended list, because its condition did not end. A usage finding with review actions keeps its state and its history. This is also true when the user undid the review.
 
 **SKUs with more than one unit.** `anomaly.usage_change` and `anomaly.unit_rate_change` compare quantities of one unit. A SKU with more than one consumed unit in the data has no single series, so these two rules do not examine it. The rule result gives a note that names these SKUs.
 
@@ -491,7 +502,8 @@ If `anomaly.spike` is off or finds nothing, the usage finding stays.
 
 1. For each day, the rule uses the baseline of the days before that day. A day never uses later days as its baseline.
 2. Consecutive days that pass the limits make one event. The event starts on its first day and ends on its last day.
-3. `anomaly.period_change` is the exception. It compares only the last full month or week with the period before it.
+3. An event that ends inside the window keeps its real first day, also when that day is before the window. The first day is part of the finding key. Thus a change of the window does not make a second finding for the same event.
+4. `anomaly.period_change` is the exception. It compares only the last full month or week with the period before it.
 
 #### 5.4.3 Optimization rules (need metrics or inventory)
 
@@ -614,7 +626,8 @@ A rule must keep its key format across versions. A change to the key format need
 **Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
 
 1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
-2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. A run on a workspace with no cost data ends all findings.
+2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. An event can end before the lookback window of the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days. The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
+   - The finding records the limits that the rule used. If the run that ends a finding used other limits, the finding gets the flag `ended_by_limits`. Only the limits that both runs have count. A limit that a new rule version adds is not a change. The UI then says "Ended: no longer passes the limits you set" and not "Not detected since". The tool cannot tell if new data also changed the result, so the text names only the limits.
 3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
 4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
 
@@ -999,7 +1012,7 @@ erDiagram
 | `inventory_record` | `import_id`, `resource_id`, `resource_type`, `state`, `attached_to`, `size`, `size_unit`, `instance_type`, `retention_days`, `labels` (MAP), `observed_at` |
 | `resource_identity` | `alias`, `alias_source` (metrics, inventory, or a connector ID), `billing_resource_id`, `match_method`, `created_at` |
 | `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
-| `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `suppression_id`, `first_seen_run`, `last_seen_run` |
+| `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `ended_by_limits`, `suppression_id`, `first_seen_run`, `last_seen_run` |
 | `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON), `value_is_total` |
 | `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `measured_value`, `measured_value_per_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
 | `assumption_override` | `finding_key`, `assumption_id`, `value`, `created_at` |
@@ -1355,8 +1368,8 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 | `up` | `#B23A2B` | `#F07F6E` | Cost increases. |
 | `down` | `#23775A` | `#5FC49C` | Cost decreases and savings. |
 | `focus` | `#2F5BD3` | `#7E9CF2` | Keyboard focus ring and text links. |
-| `series-1` to `series-6` | `#2A78D6`, `#EB6834`, `#1BAF7A`, `#6250D6`, `#E87BA4`, `#008300` | `#3987E5`, `#D95926`, `#199E70`, `#9085E9`, `#D55181`, `#008300` | Charts with more than one series. This order passed the color-blind separation test in both themes. Yellow and red are not in the set, because the highlighter and cost increases use them. |
-| `series-other` | `#B4BAC4` | `#4A5363` | The "Other" series. |
+| `series-1` to `series-6` | `#0576BD`, `#F5637D`, `#719901`, `#4918CC`, `#911470`, `#BC42F7` | `#1F98ED`, `#B74B5E`, `#8C9510`, `#684FF9`, `#FE1F9D`, `#AF33BB` | Charts with more than one series. A hash of the series value picks the slot, so any two colors can be next to each other. All pairs passed the color-blind and normal-vision separation tests and have 3:1 contrast on `sheet`, in both themes. Yellow, red, and the `down` green are not in the set, because the highlighter, cost increases, and cost decreases use them. |
+| `series-other` | `#B4BAC4` | `#4A5363` | The "Other" series. A hatch in this color marks cost with no value, for example "(no resource ID)". |
 
 A series keeps its color in every view, because the color follows the series value, not its rank. Each chart with more than one series has a legend.
 
@@ -1421,7 +1434,7 @@ One type family in two cuts, both from the Braille Institute: **Atkinson Hyperle
 
 #### 13.3.6 Motion
 
-- **One orchestrated moment.** After the first import, the bridge chart on the Overview draws each contributor row in sequence, top to bottom. Then the highlighter mark sweeps across the largest contributor. The full sequence takes about 900 ms. It shows the user how the total changed, step by step.
+- **One orchestrated moment.** After the first import, the bridge chart on the Overview draws each contributor row in sequence, top to bottom. Then the highlighter mark sweeps across the contributor that a finding explains. The full sequence takes about 900 ms. It shows the user how the total changed, step by step.
 - **Response motion only, after that.** A drawer opens with a slide from the right. A table row expands to show detail. A dismissed finding leaves the list and an "Undo" message appears.
 - When the system setting "reduce motion" is on, all motion stops. Elements appear in their final position.
 
@@ -1454,7 +1467,7 @@ Before the screen design, we compared the plan with the default look of many gen
 - **Findings.** The ranked list of things to look at.
 - **Reports.** Export a report.
 - **Data.** Imports, data coverage, and mapping profiles.
-- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional".
+- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". If the workspace has no data, the line says "No data yet", and a click opens the import flow.
 - **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job.
 - **Ask.** It opens the Ask panel. If the AI assistant is off, the panel explains the feature and links to Settings. The rest of the tool works the same.
 - **Settings.** A text link at the end of the navigation.
@@ -1483,7 +1496,9 @@ Every amount in the tool is a link. A click opens the records drawer from the ri
                                    └──────────────────────────────────────────┘
 ```
 
-The drawer shows the query reference from analytics. A user can thus repeat the calculation. The drawer shows active records only. The import detail shows superseded records.
+The drawer shows the query reference from analytics. A user can thus repeat the calculation.
+
+A charge that is longer than one day counts only its days inside the period (section 5.3.4, rule 3). Its row shows that part next to the full amount, for example "0.50 of 15.00 USD". Thus the sum of the records is equal to the amount in the heading. The drawer shows active records only. The import detail shows superseded records.
 
 #### 13.4.3 Keyboard
 
@@ -1497,6 +1512,11 @@ The drawer shows the query reference from analytics. A user can thus repeat the 
 | `?` | Show all shortcuts. |
 
 All functions also work with a mouse or touch input. All elements have a visible `focus` ring.
+
+#### 13.4.4 Connection problems
+
+- **Expired link.** The server makes a new access token at each start. If the server refuses the token, the UI shows one page with the title "This link has expired". The page tells the user to open the address that `ccd start` printed. A browser that opens a link with a wrong token gets the same words from the server.
+- **No answer.** If the server does not answer, one message shows under the top bar. It tells the user to start the server again. The sections of the screen do not repeat this message. The UI removes the message when a request is successful again.
 
 ### 13.5 Screens
 
@@ -1576,6 +1596,8 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - If the file has no currency column, the field "Currency" changes to a selector. The user selects one currency for the whole file.
 - Optional fields explain what they enable, for example "Resource ID: needed for findings about single resources".
 - The time zone comes from the profile, for example `America/Los_Angeles` for Google Cloud. The user changes it only when the profile is wrong.
+- Tags can come from one column or from all columns with a prefix, for example `label_`. If the samples of the Tags column are not tags, the field shows a warning.
+- "Save as profile" saves the mapping as a new profile. If the user returns to this step and continues again, the flow updates the profile that it saved. The field then shows "Updates the profile My AWS export".
 
 **Step 3: Review problems.** A short summary. Each line expands to show the rows.
 
@@ -1604,6 +1626,8 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - "Cancel import" is in the page header, always available.
 
 **Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress. At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings".
+
+- If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before it could be cancelled."
 
 #### 13.5.3 Overview
 
@@ -1649,7 +1673,9 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods. If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day". The sentence never counts provisional days without the note "The last 2 days can still change."
+**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods. If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day".
+
+If a period has days with no data, the sentence compares the daily averages over the days with data, for example "On the days with data, that is 3.20 USD less each day than September (−2.3 %)." "About the same" then also uses the daily averages. If the earlier period has no data, the sentence says "There is no data for May. Import it to compare.", and the Overview shows no bridge chart. If the current period has no data, the sentence says the same for the current period. The sentence never counts provisional days without the note "The last 2 days can still change."
 
 **Bridge chart.** A horizontal waterfall chart from the previous total to the current total. Each row is one contributor from `analytics.contributors`.
 
@@ -1659,6 +1685,7 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 - Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
 - A click on the row name opens Explore, filtered to that contributor and the two periods.
 - Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
+- The bars always show totals. If a period has days with no data, a note under the chart says so. An example is "The bars show totals. October has data on 10 of 31 days."
 
 **What to look at next.** The top three open findings by priority. Each row opens the finding detail.
 
@@ -1702,7 +1729,9 @@ Explore answers any cost question. The query is a sentence with editable parts. 
   - Comparison: none, previous period, same period last year, or custom.
   - Tag values (in the filter menu): "as charged" (default) or "latest for each resource".
 - **Drill-down.** A click on a row adds it as a filter. The dimension then changes to the next useful one: service, then resource, then SKU. The breadcrumb shows each step. A click on a breadcrumb returns to that step.
-- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect".
+- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The rows are the values with the largest cost in either period. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect". A usage or price column also adds a "New or removed" column. It shows the part of items that are in only one period. Thus the sum of the three parts is equal to the change.
+- **Unequal coverage.** The two periods can have data on a different share of their days. Then the change column shows no arrows and no colors. A note says so, for example "The previous period has data on 28 of 90 days. Changes are not comparable." The note comes after the notes of the periods. The data coverage of the workspace sets the day counts, not the filters.
+- **Other row.** Its amounts open the records of all values that have no row of their own. A filter on the same dimension limits these values. Its trend shows the same values.
 - **Rows with missing values.** The row "(no resource ID)" or "(no tag)" is always visible. The user can see how much cost the tool cannot assign.
 - **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data.
 - **Saved views.** Saved views appear in a menu next to the sentence.
@@ -1736,7 +1765,11 @@ The Findings list answers "What should we investigate or change next?".
 - "How we rank these" expands to show the priority formula in plain words. The text is "Monthly impact, reduced for lower confidence and higher risk."
 - The potential savings total counts each resource one time.
 - Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4, for example "+190 USD, if it continues" or "+64 USD, one-time".
-- **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. If a later run detects the condition again, the finding returns to Open.
+- **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. Its row says "Not detected since Oct 12". If the run used other limits, the row says "Ended: no longer passes the limits you set" (section 5.6). If a later run detects the condition again, the finding returns to Open.
+- **Date line.** Each row has a date line under its title. An event shows its days. A finding of a continuous rule shows "First found Oct 2, 2026".
+- **Rule turned off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule in Settings.
+- **Dismissed with a suppression.** A dismissal can make a suppression. The row of that dismissal shows the expiry of the suppression. It also has the link "Manage the suppression in Settings".
+- **No cost data.** A workspace with no cost data gets only this text: "No cost data yet. Import a billing file or try the sample data." The links are "Import a billing file" and "Try the sample data". The tabs, the filters, and "How we rank these" do not show.
 - **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row shows the suppression and its expiry date, with the action "Delete suppression".
 - **Rules that did not run.** This section lists each rule with the status `turned_off`, `missing_data`, or `not_enough_history`. Each line says what data would let it run, with a direct action:
 
@@ -1817,6 +1850,10 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 - **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The reason "Expected cost" also asks for a duration: 30 days, 90 days (default), or no expiry. The note explains the effect: "Future findings from this rule for this scope stay hidden for 90 days. You can still see them in the Dismissed list."
 - **Mark resolved** records the date. The page then shows: "Measured savings appear 37 days after this date." After that, the impact line shows the measured value in `down` color. It also shows the value for each unit of usage and the caveats. An example caveat is "Usage grew 12 % in the same period". If the tool cannot measure the result, the line says why.
 - **Undo.** Each review action shows an "Undo" message for 10 seconds. The History section can also reverse each action.
+- **Review actions stay in place.** The first action is "Acknowledge" for an open finding and "Reopen" for a reviewed finding. The note of the review, for example "Acknowledged on Oct 12.", shows below the actions. The review status under the title has a line of its own. Thus a review does not move the actions on any screen width.
+- **History.** A dismissal that made a suppression says until when future findings stay hidden. If the user undid the dismissal, or the suppression no longer exists, the line does not say it.
+- **Rule turned off.** The rule of the finding can be off. Then the page says "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule.
+- **No such finding.** A key can name no finding. Then the page shows the heading "This finding does not exist" and the link "Open the findings list". The API gives status 404 for each such key, also for a key with a wrong format.
 
 #### 13.5.7 Ask panel (AI assistant)
 
@@ -1967,14 +2004,16 @@ Data answers "What data does the tool have, and where did it come from?".
   - A link to Explore for that import.
 - **Resource matching** lists the metric and inventory resources with no link to a billing resource. The user selects the billing resource for each one, or adds a pattern to the mapping profile.
 - **Sources (M8).** Each sync source shows its cloud provider and the result of the last sync. It also shows the times of the last and the next sync. The action "Sync now" starts a sync. A failed sync shows what happened and how to fix it.
-- **Delete unfinished import.** An import that is not committed has "Delete import" too. It cancels the import with no dialog, because it changes no totals.
+- **Delete unfinished import.** An import that is not committed has "Continue import" and "Delete import" in the import list and in its detail. "Delete import" cancels the import with no dialog, because it changes no totals.
 - **Delete import.** This is the only confirmation dialog in the tool:
 
   > Delete billing-sep.csv?
   > This deletes 12,402 cost records from Sep 1 to 30. Totals for September will drop by 4,812.40 USD. Findings update after the deletion.
   > Cancel   [ Delete import ]
 
-  If the import replaced earlier records, the dialog adds: "This import replaced September 2026 for prod-main. The deletion restores the 12,380 earlier records."
+  If the import replaced earlier records, the dialog adds: "This import replaced September 2026 for prod-main. The deletion restores the 12,380 earlier records. Totals will change by −22.18 USD." The change includes the restored records. A record that a later import replaced stays replaced.
+
+- **Import that does not exist.** An address with an unknown import ID shows "This import does not exist" and a link to Data.
 
 - Coverage gaps link to Explore so the user can see their effect.
 
@@ -1985,17 +2024,21 @@ Settings has one page with sections and a left list of anchors.
 | Section | Contents |
 |---|---|
 | AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. The UI shows the secret store that holds the key. "Test model" runs the capability test and shows the mode. What to share: account IDs (off), resource IDs (off), tag keys (allowlist). "Ask before each new AI provider" (on). AI log: view and delete. |
-| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." |
+| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Turned off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If limits are not saved, the page asks before the user leaves it. |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
-| Data | Settle window (default 2 days), reporting time zone, and upload size limit (default 2 GB). |
-| Suppressions | Active suppressions with their rule, scope, and expiry date. "Delete" for each one. |
+| Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2 GB). The section has its own "Save data settings". |
+| Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
 | Prices | Optional unit prices for savings estimates when the bill has no unit rate. |
 | Connections | Connectors (later milestone). Each connector shows the read permissions it needs before the user saves it. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
 | Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
-| Appearance | Theme: system, light, or dark. Number format. Language (English only in the first release). |
+| Appearance | Theme: system, light, or dark. Number format. Language (English only in the first release). The section has its own "Save appearance settings". |
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
+
+**Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
+
+**Loading.** The sections appear at the same time, when all their data is available. Until then the page shows one loading line. Thus a late section does not push the other sections down.
 
 ### 13.6 Words
 
@@ -2032,7 +2075,9 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 |---|---|
 | 1024 px and more | Full layout. The Ask panel and the records drawer are 420 px wide and sit next to the content. |
 | 640 to 1023 px | One column. The margin column of the finding detail moves below the title. Drawers cover 80 % of the width. Wide tables scroll inside their own frame. |
-| Less than 640 px | Top navigation becomes a menu button. Tables become stacked rows with the amount on the right. The bridge chart keeps its rows and shortens the labels. Drawers cover the full screen. Page gutter is 16 px. |
+| Less than 640 px | Tables become stacked rows with the amount on the right. The bridge chart keeps its rows and shortens the labels. Drawers cover the full screen. Page gutter is 16 px. |
+
+Below 800 px, the top navigation becomes a menu button, and the coverage line moves into the menu. The product name, the links, and a readable coverage line need 800 px in one row. From 800 to 1199 px, the coverage line shows only the last date, for example "Data to Oct 10". Its full text shows when the pointer is on it.
 
 The page never scrolls horizontally.
 
@@ -2046,6 +2091,8 @@ The page never scrolls horizontally.
 - Each word-control of the Explore sentence keeps the width of its longest option. Thus a new choice never moves the rest of the sentence.
 - Status messages ("Imported 12,402 rows") use an ARIA live region.
 - The UI respects "reduce motion" and the system color scheme.
+- Each screen gives the browser tab a title, for example "Findings – Cloud Cost Detective".
+- After a change of screen, focus moves to the content. A screen that sets its own focus keeps it.
 
 ### 13.9 Frontend structure
 
@@ -2097,6 +2144,11 @@ The `Amount` component makes the currency rule and the cost-kind rule hard to br
 #### 13.9.4 Delivery
 
 The build makes static files. The Go executable embeds them with `go:embed`, and the local server serves them. The UI works with no internet connection: fonts and all assets are in the executable.
+
+- The server compresses scripts and style sheets with gzip.
+- Each file name in `/assets` contains a hash of the file. Thus the browser keeps these files for one year.
+- The browser always checks `index.html` again.
+- A request for a file in `/assets` that does not exist gets the status 404. The UI then loads the page again, one time only. Thus an open tab gets the files of a new version.
 
 ## 14. Coverage of the product description
 
