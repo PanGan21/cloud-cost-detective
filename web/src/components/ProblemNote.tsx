@@ -1,3 +1,4 @@
+import { connectionProblemOf, useConnectionProblem } from '../api/queries.ts';
 import type { JobError } from '../api/types.ts';
 import { useT } from '../i18n/t.ts';
 import { explainError } from './explainError.ts';
@@ -14,9 +15,12 @@ function Note({ title, detail, fix }: { title: string | undefined; detail: strin
 }
 
 // Says what went wrong and how to fix it. Every failed request uses it.
+// The app shell shows a connection problem once, so the note does not repeat it.
 export function ProblemNote({ error, title }: { error: unknown; title?: string }) {
   const t = useT();
+  const connection = useConnectionProblem();
   const { detail, fix } = explainError(error, t);
+  if (connection !== undefined && connectionProblemOf(error) !== undefined) return null;
   return <Note title={title} detail={detail} fix={fix} />;
 }
 

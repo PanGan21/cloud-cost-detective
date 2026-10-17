@@ -1,6 +1,6 @@
 import { Outlet } from '@tanstack/react-router';
 import { useCallback, useState, type DragEvent } from 'react';
-import { useWorkspace } from '../api/queries.ts';
+import { useConnectionProblem, useWorkspace } from '../api/queries.ts';
 import { useT } from '../i18n/t.ts';
 import { useShortcuts } from '../state/shortcuts.ts';
 import { firstValue, usePathname, useRawSearch } from '../state/url.ts';
@@ -15,6 +15,32 @@ import { TopBar } from './TopBar.tsx';
 import { cx } from './cx.ts';
 
 export function AppShell() {
+  const problem = useConnectionProblem();
+  // The failed queries can leave the cache after the shell closes, but the token stays expired.
+  const [expiredSeen, setExpiredSeen] = useState(false);
+  if (problem === 'expired' && !expiredSeen) setExpiredSeen(true);
+  const expired = expiredSeen || problem === 'expired';
+  if (expired) return <ExpiredLink />;
+  return <Shell network={problem === 'network'} />;
+}
+
+// The server makes a new access token at each start, so this page can only send the user back to the terminal.
+function ExpiredLink() {
+  const t = useT();
+  return (
+    <div className={styles.shell}>
+      <TopBar minimal />
+      <main id="main" tabIndex={-1} className={styles.main}>
+        <div className="page">
+          <h1 className="screen-title">{t('problem.expiredTitle')}</h1>
+          <p>{t('problem.expiredFix')}</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function Shell({ network }: { network: boolean }) {
   const t = useT();
   const workspace = useWorkspace();
   const pathname = usePathname();
@@ -61,6 +87,12 @@ export function AppShell() {
         {t('app.skip')}
       </a>
       <TopBar minimal={minimal} />
+      {network ? (
+        <div className={styles.connection} role="alert">
+          <p className={styles.connectionDetail}>{t('problem.network')}</p>
+          <p>{t('problem.networkFix')}</p>
+        </div>
+      ) : null}
       <JobLine />
       {start.state.status === 'idle' ? null : (
         <div className={styles.banner}>

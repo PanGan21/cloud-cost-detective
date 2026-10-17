@@ -3,11 +3,20 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+)
+
+// The server makes a new access token at each start, so an old link or
+// cookie stops working. The user needs the new address only.
+const (
+	expiredDetail = "This link has expired."
+	expiredFix    = "Open the address that ccd start printed in the terminal."
 )
 
 // TokenCookie is the cookie that holds the access token in the browser.
@@ -36,14 +45,13 @@ func secure(next http.Handler, access Access) http.Handler {
 		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
 		isAPI := r.URL.Path == Prefix || strings.HasPrefix(r.URL.Path, Prefix+"/")
 		if !slices.Contains(access.Hosts, r.Host) {
-			deny(w, isAPI, NewProblem(http.StatusForbidden, "The server does not accept the host name "+strconv.Quote(r.Host)+".",
+			deny(w, r, isAPI, NewProblem(http.StatusForbidden, "The server does not accept the host name "+strconv.Quote(r.Host)+".",
 				"Open the address that ccd start printed, for example http://127.0.0.1:8740."))
 			return
 		}
 		if isAPI {
 			if !hasToken(r, access.Token) {
-				deny(w, true, NewProblem(http.StatusUnauthorized, "The request has no valid access token.",
-					"Open the address that ccd start printed, or send the token from server.json as \"Authorization: Bearer <token>\"."))
+				deny(w, r, true, NewProblem(http.StatusUnauthorized, expiredDetail, expiredFix))
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -51,8 +59,7 @@ func secure(next http.Handler, access Access) http.Handler {
 		}
 		if token := r.URL.Query().Get(tokenParam); token != "" {
 			if !sameToken(token, access.Token) {
-				deny(w, false, NewProblem(http.StatusUnauthorized, "The access link is not valid. The server makes a new token at each start.",
-					"Open the address that the last ccd start printed."))
+				deny(w, r, false, NewProblem(http.StatusUnauthorized, expiredDetail, expiredFix))
 				return
 			}
 			http.SetCookie(w, &http.Cookie{Name: TokenCookie, Value: access.Token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -79,10 +86,33 @@ func sameToken(got, want string) bool {
 	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-// deny answers with a Problem for API requests and with plain text for UI requests.
-func deny(w http.ResponseWriter, isAPI bool, p *Problem) {
+// deniedPage shows a refusal in the browser with the colors of the UI, in the light and the dark theme.
+const deniedPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%[1]s – Cloud Cost Detective</title>
+<style>
+:root { color-scheme: light dark; --paper: #f5f6f8; --sheet: #ffffff; --ink: #1c2433; --graphite: #5b6475; --rule: #dce0e6; }
+@media (prefers-color-scheme: dark) { :root { --paper: #151a22; --sheet: #1c222c; --ink: #e4e8ee; --graphite: #9aa3b2; --rule: #2c3440; } }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/24px 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible Next', system-ui, sans-serif; }
+header { padding: 16px 24px; background: var(--sheet); border-bottom: 1px solid var(--rule); font-weight: 700; }
+main { max-width: 72ch; padding: 48px 24px; }
+h1 { margin: 0 0 8px; font-size: 26px; line-height: 34px; font-weight: 600; }
+p { margin: 0; color: var(--graphite); }
+</style></head>
+<body><header>Cloud Cost Detective</header><main><h1>%[1]s</h1><p>%[2]s</p></main></body></html>
+`
+
+// deny answers with a Problem for API requests. A browser that opens a page
+// gets a short HTML page, and other UI requests get the same words as plain text.
+func deny(w http.ResponseWriter, r *http.Request, isAPI bool, p *Problem) {
 	if isAPI {
 		writeProblem(w, p)
+		return
+	}
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(p.Status)
+		_, _ = fmt.Fprintf(w, deniedPage, html.EscapeString(strings.TrimSuffix(p.Detail, ".")), html.EscapeString(p.Fix))
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")

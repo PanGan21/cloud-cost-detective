@@ -23,7 +23,11 @@ export const messages = {
   'amount.showRecords': 'Show the cost records',
 
   'problem.network': 'The tool cannot reach its local server.',
-  'problem.networkFix': 'Make sure that ccd is running, then reload the page.',
+  'problem.networkFix': 'Start it again with ccd start, then open the address that it prints.',
+  'problem.expiredTitle': 'This link has expired',
+  'problem.expired': 'This link has expired.',
+  'problem.expiredFix': 'Open the address that ccd start printed in the terminal.',
+  'problem.screen': 'This screen did not load',
   'problem.unreadable': 'The server answered with status {status} and gave no details.',
   'problem.unreadableFix': 'Reload the page. If the problem stays, read the output of ccd.',
   'problem.unexpectedFix': 'Reload the page and try again.',

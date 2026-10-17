@@ -1,5 +1,5 @@
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
 import { isJobDone, type FindingsQuery } from './types.ts';
@@ -10,8 +10,8 @@ export function createQueryClient(): QueryClient {
       queries: {
         staleTime: 30_000,
         refetchOnWindowFocus: false,
-        // A Problem answer does not change on a retry. Only a network failure can.
-        retry: (count, error) => count < 2 && error instanceof ApiError && error.kind === 'network',
+        // A Problem answer does not change on a retry. Only a network failure can, and one retry is enough.
+        retry: (count, error) => count < 1 && error instanceof ApiError && error.kind === 'network',
       },
     },
   });
@@ -36,6 +36,34 @@ export const keys = {
   analysisRuns: ['analysis-runs'] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
 };
+
+// "network": the server does not answer. "expired": the server does not accept the access token.
+export type ConnectionProblem = 'network' | 'expired';
+
+export function connectionProblemOf(error: unknown): ConnectionProblem | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  if (error.kind === 'network') return 'network';
+  return error.status === 401 ? 'expired' : undefined;
+}
+
+// An expired token stays expired. A network failure counts only while a screen still shows the failed query.
+function findConnectionProblem(client: QueryClient): ConnectionProblem | undefined {
+  let found: ConnectionProblem | undefined;
+  for (const query of client.getQueryCache().getAll()) {
+    if (query.state.status !== 'error') continue;
+    const problem = connectionProblemOf(query.state.error);
+    if (problem === 'expired') return problem;
+    if (problem === 'network' && query.getObserversCount() > 0) found = problem;
+  }
+  return found;
+}
+
+// The app shows a connection problem once, so the screens do not repeat it in each section.
+export function useConnectionProblem(): ConnectionProblem | undefined {
+  const client = useQueryClient();
+  const subscribe = useCallback((onChange: () => void) => client.getQueryCache().subscribe(onChange), [client]);
+  return useSyncExternalStore(subscribe, () => findConnectionProblem(client));
+}
 
 export function useWorkspace() {
   return useQuery({ queryKey: keys.workspace, queryFn: api.workspace });
