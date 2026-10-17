@@ -1,5 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useActiveJobs, useImport, useJob, useRefreshData, useWorkspace } from '../../api/queries.ts';
 import { isJobDone, type ImportDetail, type Job } from '../../api/types.ts';
@@ -8,12 +8,14 @@ import { FileDrop, PathForm, StartStatus } from '../../components/ImportStart.ts
 import { jobText } from '../../components/jobText.ts';
 import { JobErrorNote, ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { ProgressBar } from '../../components/ProgressBar.tsx';
+import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { requestReveal } from '../../state/reveal.ts';
 import { firstValue, href, useGo, useRawSearch } from '../../state/url.ts';
+import { useFollowJob } from '../../state/useFollowJob.ts';
 import { useStartImport } from '../../state/useStartImport.ts';
 import styles from './ImportFlow.module.css';
 import { MatchColumns, type SavedProfile } from './MatchColumns.tsx';
@@ -30,12 +32,14 @@ const STEPS: readonly { step: Step; label: MessageId }[] = [
 
 const CANCELLABLE = ['received', 'mapped', 'validated'];
 
-function stepOf(detail: ImportDetail, rematch: boolean): Step {
+// committing is true from the click on "Import N rows": the import stays validated until the job starts to write.
+function stepOf(detail: ImportDetail, rematch: boolean, committing: boolean): Step {
   switch (detail.state) {
     case 'received':
     case 'mapped':
       return 2;
     case 'validated':
+      if (committing) return 4;
       return rematch ? 2 : 3;
     default:
       return 4;
@@ -71,7 +75,10 @@ function StepHeader({ current, actions }: { current: Step; actions?: ReactNode }
             className={item.step === current ? styles.currentStep : undefined}
             aria-current={item.step === current ? 'step' : undefined}
           >
-            <span className={styles.stepNumber}>{item.step}</span> {t(item.label)}
+            <span className={styles.stepNumber}>{item.step}</span>{' '}
+            <span className={styles.stepLabel} data-label={t(item.label)}>
+              {t(item.label)}
+            </span>
           </li>
         ))}
       </ol>
@@ -113,6 +120,11 @@ const WAITING_TEXT: Partial<Record<ImportDetail['state'], MessageId>> = {
   committing: 'flow.waitingCommit',
 };
 
+// The rows of the file, whatever happened to them, so that the count matches the file the user chose.
+function fileRows(detail: ImportDetail): number {
+  return detail.rows_new + detail.rows_duplicate + detail.rows_conflict + detail.rows_rejected;
+}
+
 function DuplicateStop({ importId }: { importId: string }) {
   const t = useT();
   const format = useFormat();
@@ -126,7 +138,7 @@ function DuplicateStop({ importId }: { importId: string }) {
         {earlier.data === undefined ? null : (
           <p className={styles.ready}>
             {waiting === undefined
-              ? t('flow.duplicate', { date: format.instantDate(earlier.data.created_at), rows: earlier.data.record_count })
+              ? t('flow.duplicate', { date: format.instantDate(earlier.data.created_at), rows: fileRows(earlier.data) })
               : t(waiting, { date: format.instantDate(earlier.data.created_at) })}
           </p>
         )}
@@ -156,36 +168,54 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const announce = useAnnounce();
   const detail = useImport(importId);
   const active = useActiveJobs();
-  const [startedJobId, setStartedJobId] = useState<string>();
+  const [started, setStarted] = useState<{ id: string; kind: Job['kind'] }>();
   const [savedProfile, setSavedProfile] = useState<SavedProfile>();
   const [cancelError, setCancelError] = useState<unknown>(null);
+  const [tooLate, setTooLate] = useState(false);
+  const stepRef = useRef<HTMLDivElement>(null);
   // After a reload, the flow finds the running job of this import in the job list.
   const runningJob = active.data?.jobs.find((job) => job.import_id === importId);
-  const jobId = startedJobId ?? runningJob?.id;
+  const jobId = started?.id ?? runningJob?.id;
   const job = useJob(jobId);
-
-  if (detail.isPending) return <p>{t('common.loading')}</p>;
-  if (detail.isError) return <ProblemNote error={detail.error} />;
-  const data = detail.data;
-  const step = stepOf(data, rematch);
+  const jobKind = job.data?.kind ?? started?.kind ?? runningJob?.kind;
   const running = job.data !== undefined && !isJobDone(job.data) ? job.data : undefined;
   // A job that this page just started has no data until its first poll, but it already runs.
   const pending = jobId !== undefined && !job.isError && (job.data === undefined || running !== undefined);
+  const committing = pending && jobKind === 'import_commit';
+  const step = detail.data === undefined ? undefined : stepOf(detail.data, rematch, committing);
+  const focusAfterChange = useFocusAfterChange(step);
+  // After each step change, focus moves to the new step heading if the old step took the focus with it.
+  useEffect(() => {
+    focusAfterChange(() => stepRef.current?.querySelector('h2'));
+  }, [step, focusAfterChange]);
+  // The flow comes here from step 1, whose file control is gone, so the first step heading gets the focus too.
+  const shown = step !== undefined;
+  useEffect(() => {
+    const active = document.activeElement;
+    if (shown && (active === null || active === document.body)) stepRef.current?.querySelector('h2')?.focus();
+  }, [shown]);
 
+  if (detail.isError) return <ProblemNote error={detail.error} />;
+  if (detail.data === undefined || step === undefined) return <p>{t('common.loading')}</p>;
+  const data = detail.data;
+
+  // The server cancels the job of the import too, so nothing is written in any step.
   const cancel = async () => {
     setCancelError(null);
     try {
-      if (running !== undefined) {
-        await api.cancelJob(running.id);
-      } else {
-        client.setQueryData(keys.import(importId), await api.cancelImport(importId));
-      }
-      announce(t('flow.cancelled'));
+      const after = await api.cancelImport(importId);
+      client.setQueryData(keys.import(importId), after);
+      void client.invalidateQueries({ queryKey: keys.imports });
+      void client.invalidateQueries({ queryKey: keys.activeJobs });
+      // A commit can end in the moment before the cancellation reaches it. Then the rows stay.
+      setTooLate(after.state === 'committed');
+      announce(after.state === 'committed' ? t('flow.cancelTooLate') : t('flow.cancelled'));
     } catch (error) {
       setCancelError(error);
     }
   };
   const canCancel = CANCELLABLE.includes(data.state) || (data.state === 'committing' && running !== undefined);
+  const failedJob = job.data?.error === undefined ? undefined : job.data;
 
   let body;
   if (data.state === 'cancelled' || data.state === 'deleted') {
@@ -202,17 +232,21 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
       running === undefined ? (
         <p>{t('common.loading')}</p>
       ) : (
-        <JobStatusLine job={running} />
+        <div className={styles.step}>
+          <JobProgressLines job={running} />
+        </div>
       )
     ) : (
       <>
-        {job.data?.kind === 'import_validate' && job.data.error !== undefined ? <JobErrorNote error={job.data.error} /> : null}
+        {failedJob?.kind === 'import_validate' && failedJob.error !== undefined ? <JobErrorNote error={failedJob.error} /> : null}
         <MatchColumns
           key={data.mapping === undefined ? 'proposal' : 'mapping'}
           detail={data}
           savedProfile={savedProfile}
           onSaved={setSavedProfile}
-          onValidating={setStartedJobId}
+          onValidating={(id) => {
+            setStarted({ id, kind: 'import_validate' });
+          }}
           onBack={() => {
             go('/import');
           }}
@@ -221,16 +255,21 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
     );
   } else if (step === 3) {
     body = (
-      <ReviewProblems
-        detail={data}
-        onCommitting={setStartedJobId}
-        onBack={() => {
-          go(href('/import', { id: importId, step: 'match' }));
-        }}
-      />
+      <>
+        {failedJob?.kind === 'import_commit' && failedJob.error !== undefined ? <JobErrorNote error={failedJob.error} /> : null}
+        <ReviewProblems
+          detail={data}
+          onCommitting={(id) => {
+            setStarted({ id, kind: 'import_commit' });
+          }}
+          onBack={() => {
+            go(href('/import', { id: importId, step: 'match' }));
+          }}
+        />
+      </>
     );
   } else {
-    body = <CommitStep detail={data} job={job.data} />;
+    body = <CommitStep detail={data} job={jobKind === 'import_commit' ? job.data : undefined} />;
   }
 
   return (
@@ -246,8 +285,11 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
         }
       />
       {cancelError === null ? null : <ProblemNote error={cancelError} />}
+      {tooLate ? <p>{t('flow.cancelTooLate')}</p> : null}
       {job.isError ? <ProblemNote error={job.error} /> : null}
-      {body}
+      <div ref={stepRef} className={styles.stepFrame}>
+        {body}
+      </div>
       <ValidationWatcher job={job.data} importId={importId} rematch={rematch} />
     </>
   );
@@ -260,23 +302,40 @@ function ValidationWatcher({ job, importId, rematch }: { job: Job | undefined; i
   const done = job !== undefined && isJobDone(job) ? job : undefined;
   const doneId = done?.id;
   const doneKind = done?.kind;
+  // Each job ends once. A later "Back" to the match step must not count the same job again.
+  const handled = useRef<string>(undefined);
   useEffect(() => {
-    if (doneId === undefined) return;
+    if (doneId === undefined || handled.current === doneId) return;
+    handled.current = doneId;
     void client.invalidateQueries({ queryKey: keys.import(importId) });
     if (doneKind === 'import_validate' && rematch) go(href('/import', { id: importId }), { replace: true });
   }, [doneId, doneKind, importId, rematch, client, go]);
   return null;
 }
 
-function JobStatusLine({ job }: { job: Job }) {
+function JobProgressLines({ job }: { job: Job }) {
   const t = useT();
   return (
-    <div className={styles.step}>
+    <>
       <ProgressBar percent={job.progress} label={jobText(job, t)} />
       <p>{jobText(job, t)}</p>
       <p className="small-note">{t('flow.canLeave')}</p>
-    </div>
+    </>
   );
+}
+
+// Follows the analysis job that the commit job started and gives its count of new findings, once the run ends.
+function useNewFindings(commitJob: Job | undefined): { count: number | undefined; looking: boolean } {
+  const nextId = commitJob?.status === 'succeeded' ? commitJob.next_job_id : undefined;
+  const analysis = useFollowJob(nextId);
+  const runs = useQuery({
+    queryKey: ['analysis-runs', 'job', nextId ?? ''],
+    queryFn: () => api.analysisRuns(5),
+    enabled: analysis?.status === 'succeeded',
+  });
+  const count = runs.data?.runs.find((run) => run.job_id === nextId)?.new_findings;
+  const failed = runs.isError || (analysis !== undefined && isJobDone(analysis) && analysis.status !== 'succeeded');
+  return { count, looking: nextId !== undefined && count === undefined && !failed };
 }
 
 // Step 4: the commit job, and the result.
@@ -287,6 +346,7 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   const refreshData = useRefreshData();
   const committed = detail.state === 'committed';
   const rows = detail.record_count;
+  const findings = useNewFindings(job);
 
   useEffect(() => {
     if (!committed) return;
@@ -295,11 +355,22 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   useEffect(() => {
     if (committed && job?.status === 'succeeded') announce(t('flow.imported', { count: rows }));
   }, [committed, job?.status, announce, t, rows]);
+  useEffect(() => {
+    if (findings.count !== undefined) announce(`${t('flow.imported', { count: rows })} ${t('flow.newFindings', { count: findings.count })}`);
+  }, [findings.count, announce, t, rows]);
 
+  let content;
   if (committed) {
-    return (
-      <div className={styles.step}>
-        <p className={styles.ready}>{t('flow.imported', { count: rows })}</p>
+    content = (
+      <>
+        <p className={styles.ready}>
+          {t('flow.imported', { count: rows })}{' '}
+          {findings.count !== undefined ? (
+            t('flow.newFindings', { count: findings.count })
+          ) : findings.looking ? (
+            <span className={styles.looking}>{t('flow.findingsPending')}</span>
+          ) : null}
+        </p>
         <div className="actions">
           <button
             type="button"
@@ -311,20 +382,28 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
           >
             {t('flow.openOverview')}
           </button>
-          <AppLink href={`/data/imports/${encodeURIComponent(detail.id)}`}>{t('flow.seeImport')}</AppLink>
+          <AppLink href="/findings">{t('flow.seeFindings')}</AppLink>
         </div>
-      </div>
+      </>
     );
-  }
-  if (detail.state === 'failed') {
-    return (
-      <div className={styles.step}>
+  } else if (detail.state === 'failed') {
+    content = (
+      <>
         {job?.error === undefined ? <p>{t('flow.failed')}</p> : <JobErrorNote error={job.error} />}
         <AppLink href="/import" className="button">
           {t('flow.chooseAnother')}
         </AppLink>
-      </div>
+      </>
     );
+  } else {
+    content = job === undefined ? <p>{t('flow.importing')}</p> : <JobProgressLines job={job} />;
   }
-  return job === undefined ? <p>{t('flow.importing')}</p> : <JobStatusLine job={job} />;
+  return (
+    <div className={styles.step}>
+      <h2 className="section-heading" tabIndex={-1}>
+        {t('flow.step.import')}
+      </h2>
+      {content}
+    </div>
+  );
 }

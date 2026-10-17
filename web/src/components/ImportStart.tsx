@@ -1,4 +1,4 @@
-import { useId, useState, type DragEvent, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent, type SyntheticEvent } from 'react';
 import { useT } from '../i18n/t.ts';
 import { hasFiles } from './dragFiles.ts';
 import { ACCEPTED_EXTENSIONS, type StartState } from '../state/useStartImport.ts';
@@ -83,10 +83,24 @@ export function PathForm({ onPath }: { onPath: (path: string) => void }) {
   );
 }
 
+// The upload or the file control can take the focus with it. Then the error gets the focus, so a screen reader reads it.
+function StartError({ error }: { error: unknown }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) ref.current?.focus();
+  }, [error]);
+  return (
+    <div ref={ref} tabIndex={-1}>
+      <ProblemNote error={error} />
+    </div>
+  );
+}
+
 export function StartStatus({ state }: { state: StartState }) {
   const t = useT();
   if (state.status === 'idle') return null;
-  if (state.status === 'error') return <ProblemNote error={state.error} />;
+  if (state.status === 'error') return <StartError error={state.error} />;
   const text =
     state.fraction === null
       ? t('start.reading', { name: state.name })

@@ -436,6 +436,7 @@ export const messages = {
   'flow.step.import': 'Import',
   'flow.cancel': 'Cancel import',
   'flow.cancelled': 'Cancelled the import. Nothing was written.',
+  'flow.cancelTooLate': 'The import finished before it could be cancelled.',
   'flow.formats':
     'The tool accepts CSV, compressed CSV (.csv.gz), and Parquet files. A folder becomes one import.',
   'flow.duplicate':
@@ -450,7 +451,9 @@ export const messages = {
   'flow.canLeave': 'You can leave this page. The top bar shows the progress.',
   'flow.imported': 'Imported {count, plural, one {# row} other {# rows}}.',
   'flow.openOverview': 'Open overview',
-  'flow.seeImport': 'See the import',
+  'flow.seeFindings': 'See findings',
+  'flow.newFindings': '{count, plural, =0 {No new findings.} one {# new finding.} other {# new findings.}}',
+  'flow.findingsPending': 'Looking for new findings.',
   'flow.failed': 'The import failed. Nothing was written.',
   'flow.importing': 'Importing the rows.',
 
