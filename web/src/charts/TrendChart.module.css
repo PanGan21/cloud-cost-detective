@@ -4,9 +4,10 @@
   justify-items: start;
 }
 
+/* The top padding holds the label of the top of the scale, so the label never covers a bar. */
 .chart {
   width: 100%;
-  padding: var(--space-4) var(--space-4) var(--space-3);
+  padding: calc(var(--space-4) + 18px) var(--space-4) var(--space-3);
   background: var(--sheet);
   border: 1px solid var(--rule);
 }
@@ -34,14 +35,14 @@
   fill: var(--marker-soft);
 }
 
-/* Room above the plot for the evidence number of the marked buckets. */
+/* Room above the plot for the evidence number of the marked buckets, above the label of the scale. */
 .withMark {
-  padding-top: calc(var(--space-4) + 28px);
+  padding-top: calc(var(--space-4) + 46px);
 }
 
 .markLabel {
   position: absolute;
-  top: -28px;
+  top: -46px;
   display: flex;
   pointer-events: none;
 }
@@ -70,7 +71,7 @@
   pointer-events: none;
 }
 
-/* One recessive reference line at the highest value, labeled with that value. */
+/* One recessive reference line at the top of the scale, labeled above the plot. */
 .grid {
   stroke: var(--rule);
   stroke-width: 1;
@@ -79,6 +80,7 @@
 
 .gridLabel {
   position: absolute;
+  top: 0;
   left: 0;
   transform: translateY(-100%);
   padding-bottom: 2px;
@@ -87,6 +89,22 @@
   color: var(--graphite);
   background: var(--sheet);
   pointer-events: none;
+}
+
+/* The bottom of a scale with negative values, labeled under the plot, above the dates. */
+.bottomLabel {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--graphite);
+  pointer-events: none;
+}
+
+.belowBottomLabel {
+  padding-top: calc(var(--space-2) + 18px);
 }
 
 .buckets {
@@ -106,9 +124,9 @@ a.bucket:focus-visible {
 
 .tooltip {
   position: absolute;
-  top: 0;
+  top: var(--space-1);
   z-index: 1;
-  transform: translate(-50%, calc(-100% - var(--space-2)));
+  transform: translateX(var(--space-3));
   padding: var(--space-2) var(--space-3);
   background: var(--sheet);
   border: 1px solid var(--rule);
@@ -120,12 +138,8 @@ a.bucket:focus-visible {
   pointer-events: none;
 }
 
-.alignStart {
-  transform: translate(-10%, calc(-100% - var(--space-2)));
-}
-
-.alignEnd {
-  transform: translate(-90%, calc(-100% - var(--space-2)));
+.tooltipLeft {
+  transform: translateX(calc(-100% - var(--space-3)));
 }
 
 .tooltipLabel {

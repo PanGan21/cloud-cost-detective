@@ -17,6 +17,20 @@ export function domainOf(values: readonly number[]): Domain {
   return min === max ? { min, max: min + 1 } : { min, max };
 }
 
+const NICE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+
+// The smallest round value at or above a positive value, for example 300 for 293.09. Axis labels use it.
+export function niceCeil(value: number): number {
+  const power = 10 ** Math.floor(Math.log10(value));
+  const step = NICE_STEPS.find((item) => item * power >= value * (1 - 1e-9)) ?? 10;
+  return Number((step * power).toPrecision(12));
+}
+
+// A chart number as a plain decimal string, never in exponent notation, for the formatters of API decimals.
+export function decimalText(value: number): string {
+  return value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+}
+
 // The position of a value inside the domain, from 0 to 100 percent.
 export function percentOf(value: number, domain: Domain): number {
   return ((value - domain.min) / (domain.max - domain.min)) * 100;
@@ -34,6 +48,10 @@ function slotOf(id: string): number {
   return (hash >>> 0) % SERIES_SLOTS;
 }
 
+// Cost with no value, such as "(no resource ID)", is a hatched neutral, so it never looks like "Other" or an entity.
+// It is a CSS background. An SVG chart draws it with its own pattern.
+export const MISSING_FILL = 'repeating-linear-gradient(-45deg, var(--series-other) 0 2px, transparent 2px 4px)';
+
 // The fills of the series of one chart, in the order of the ids. A single series stays quiet. Several series
 // take the validated categorical slots by a hash of their id, so the color follows the entity, not its rank.
 // Two ids with the same slot in one chart: the later one takes the next free slot. "Other" is always neutral.
@@ -42,6 +60,7 @@ export function seriesFills(ids: readonly string[]): string[] {
   const taken = new Set<number>();
   return ids.map((id) => {
     if (id.startsWith('other:')) return 'var(--series-other)';
+    if (id.startsWith('missing:')) return MISSING_FILL;
     const start = slotOf(id);
     for (let step = 0; step < SERIES_SLOTS; step += 1) {
       const slot = (start + step) % SERIES_SLOTS;

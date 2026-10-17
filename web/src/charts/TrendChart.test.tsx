@@ -77,9 +77,28 @@ test('opens the records of a bucket, and the arrow keys move between buckets', a
   expect(opened?.periods).toEqual([{ from: '2026-10-09', to: '2026-10-09' }]);
 });
 
-test('labels the reference line with the API value of the highest bucket', async () => {
+test('labels the top of the scale with a round value above the highest bucket', async () => {
   renderDaily();
-  expect(await screen.findByText('120.40 USD')).toBeDefined();
+  expect(await screen.findByText('150 USD')).toBeDefined();
+});
+
+test('with stacked series, the top of the scale is above the tallest stack, not the tallest segment', async () => {
+  const { container } = renderWithApp(
+    <TrendChart
+      caption="Cost by service"
+      summary="Summary"
+      costKind="actual"
+      series={[
+        { id: 'value:Compute', label: 'Compute', points: [point('2026-10-08', '50'), point('2026-10-09', '60')] },
+        { id: 'value:DNS', label: 'DNS', points: [point('2026-10-08', '5'), point('2026-10-09', '15')] },
+      ]}
+      bucketLabel={(item) => item.start}
+      records={() => undefined}
+    />,
+  );
+  expect(await screen.findByText('80 USD')).toBeDefined();
+  const tops = [...container.querySelectorAll('rect[fill]')].map((rect) => Number(rect.getAttribute('y')));
+  expect(Math.min(...tops)).toBeGreaterThanOrEqual(0);
 });
 
 test('with several series a bucket shows each series in the tooltip but opens no records', async () => {
@@ -157,4 +176,33 @@ test('a baseline shows as a dashed line labeled with its value, and the mark cov
   expect(await screen.findByText('Usual cost 90.50 USD')).toBeDefined();
   // The band spans the whole slot of the marked day, not only the space beside its bar.
   expect(container.querySelector('svg rect[x="10"][width="10"][y="0"][height="100"]')).not.toBeNull();
+});
+
+test('draws no scale label over a chart with only zero values', async () => {
+  const { container } = renderWithApp(
+    <TrendChart
+      caption="Zero"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Cost', points: [point('2026-10-08', '0'), point('2026-10-09', '0')] }]}
+      bucketLabel={(item) => item.start}
+      records={() => undefined}
+    />,
+  );
+  await screen.findByText('Zero');
+  expect(container.querySelector('[class*="gridLabel"]')).toBeNull();
+});
+
+test('labels the bottom of the scale when the chart has only negative values', async () => {
+  renderWithApp(
+    <TrendChart
+      caption="Credits"
+      summary="Summary"
+      costKind="actual"
+      series={[{ id: 'total', label: 'Credits', points: [point('2026-10-08', '-25'), point('2026-10-09', '-10')] }]}
+      bucketLabel={(item) => item.start}
+      records={() => undefined}
+    />,
+  );
+  expect(await screen.findByText('−25 USD')).toBeDefined();
 });

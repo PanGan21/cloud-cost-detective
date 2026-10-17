@@ -7,7 +7,7 @@ import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { encodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
 import { useOverlayParam } from '../state/url.ts';
-import { chartNumber, domainOf, type Domain, seriesFills } from './chartNumber.ts';
+import { chartNumber, decimalText, domainOf, MISSING_FILL, niceCeil, type Domain, seriesFills } from './chartNumber.ts';
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
 import { cx } from '../components/cx.ts';
@@ -76,10 +76,11 @@ function toY(value: number, domain: Domain): number {
   return ((domain.max - value) / (domain.max - domain.min)) * HEIGHT;
 }
 
-function fillFor(costKind: CostKind, hatchId: string, fills: readonly string[], index: number): string {
+function fillFor(costKind: CostKind, hatchId: string, missingId: string, fills: readonly string[], index: number): string {
   if (costKind === 'estimated') return `url(#${hatchId})`;
   if (costKind === 'allocated') return 'var(--rule)';
-  return fills[index] ?? 'var(--series-other)';
+  const fill = fills[index] ?? 'var(--series-other)';
+  return fill === MISSING_FILL ? `url(#${missingId})` : fill;
 }
 
 // The points do not carry their grain, so the longest bucket tells it: a week has at most 7 days.
@@ -99,15 +100,6 @@ function isPartial(point: TrendPoint, grain: Grain): boolean {
   return point.provisional || point.day_count < fullDays(point, grain);
 }
 
-// The point with the highest value of all series, chosen by chart numbers. Its label is the API decimal string.
-function highestPoint(series: readonly ChartSeries[]): TrendPoint | undefined {
-  let highest: TrendPoint | undefined;
-  for (const point of series.flatMap((item) => item.points)) {
-    if (highest === undefined || chartNumber(point.amount.amount) > chartNumber(highest.amount.amount)) highest = point;
-  }
-  return highest !== undefined && chartNumber(highest.amount.amount) > 0 ? highest : undefined;
-}
-
 // The text of one bucket: the amount of each series, with "provisional" where it applies.
 function bucketLines(bucket: number, series: readonly ChartSeries[], money: (point: TrendPoint) => string): { label: string; text: string }[] {
   return series.flatMap((item) => {
@@ -121,8 +113,12 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const headingId = useId();
   const format = useFormat();
   const hatchId = useId();
+  const missingId = useId();
   const overlay = useOverlayParam('records');
   const [asTable, setAsTable] = useState(false);
+  // The table takes the height of the chart and scrolls inside it, so nothing below the chart moves.
+  const chartRef = useRef<HTMLDivElement>(null);
+  const [chartHeight, setChartHeight] = useState<number | undefined>(undefined);
   const [active, setActive] = useState<number | undefined>(undefined);
   const buckets = series[0]?.points ?? [];
   const [focusIndex, setFocusIndex] = useState<number | undefined>(undefined);
@@ -130,16 +126,23 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
   const fills = seriesFills(series.map((item) => item.id));
   const stacks = buckets.map((_, index) => stack(series, index));
   const baselineValue = baseline === undefined ? undefined : chartNumber(baseline.amount);
-  const domain = domainOf([...stacks.flatMap((item) => [item.top, item.bottom]), ...(baselineValue === undefined ? [] : [baselineValue])]);
+  const range = domainOf([...stacks.flatMap((item) => [item.top, item.bottom]), ...(baselineValue === undefined ? [] : [baselineValue])]);
+  // The ends of the scale are round values beyond the tallest stacks. A label names each end that is not zero.
+  const tallest = Math.max(0, ...stacks.map((item) => item.top));
+  const deepest = Math.min(0, ...stacks.map((item) => item.bottom));
+  const top = tallest > 0 ? niceCeil(range.max) : undefined;
+  const bottom = deepest < 0 ? -niceCeil(-range.min) : undefined;
+  const domain = { min: bottom ?? range.min, max: top ?? range.max };
+  const scaleText = (value: number) => (currency === undefined ? '' : t('format.money', { number: format.decimal(decimalText(value)), currency }));
+  const currency = buckets[0]?.amount.currency;
   const width = Math.max(buckets.length, 1) * SLOT;
   const grain = knownGrain ?? grainOf(buckets);
   const hasPartial = buckets.some((point) => isPartial(point, grain));
   const zeroY = toY(0, domain);
   const first = buckets[0];
   const last = buckets[buckets.length - 1];
-  const highest = highestPoint(series);
   const marked = buckets.flatMap((point, index) => (isMarked(point, mark) ? [index] : []));
-  const gridY = highest === undefined ? undefined : toY(chartNumber(highest.amount.amount), domain);
+  const gridY = top === undefined ? undefined : toY(top, domain);
   const baselineY = baselineValue === undefined ? undefined : toY(baselineValue, domain);
   const band = markBand(marked);
   const title = (point: TrendPoint) => {
@@ -178,9 +181,9 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
       </h2>
       <p className="sr-only">{summary}</p>
       {asTable ? (
-        <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} mark={mark} />
+        <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} mark={mark} height={chartHeight} />
       ) : (
-        <div className={cx(styles.chart, marked.length > 0 && styles.withMark)}>
+        <div ref={chartRef} className={cx(styles.chart, marked.length > 0 && styles.withMark)}>
           <div
             className={styles.plot}
             onMouseLeave={() => {
@@ -191,6 +194,9 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
               <defs>
                 <pattern id={hatchId} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                   <line x1="0" y1="0" x2="0" y2="4" stroke="var(--ink)" strokeWidth="1.5" />
+                </pattern>
+                <pattern id={missingId} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+                  <line x1="0" y1="0" x2="0" y2="4" stroke="var(--series-other)" strokeWidth="2" />
                 </pattern>
               </defs>
               {gridY === undefined ? null : (
@@ -211,7 +217,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
                           width={BAR}
                           y={toY(mark.y, domain)}
                           height={Math.max((mark.height / (domain.max - domain.min)) * HEIGHT, 0)}
-                          fill={fillFor(costKind, hatchId, fills, mark.series)}
+                          fill={fillFor(costKind, hatchId, missingId, fills, mark.series)}
                           stroke={costKind === 'allocated' ? 'var(--ink)' : 'var(--sheet)'}
                           strokeDasharray={costKind === 'allocated' ? '1 2' : undefined}
                           strokeWidth="1"
@@ -238,9 +244,14 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
               )}
             </svg>
             {mark === undefined || marked.length === 0 ? null : <MarkLabel label={mark.label} first={marked[0] ?? 0} count={buckets.length} />}
-            {highest === undefined || gridY === undefined ? null : (
-              <span className={styles.gridLabel} style={{ top: `${String(gridY)}%` }} aria-hidden="true">
-                {format.money(highest.amount)}
+            {top === undefined || currency === undefined ? null : (
+              <span className={styles.gridLabel} aria-hidden="true">
+                {scaleText(top)}
+              </span>
+            )}
+            {bottom === undefined || currency === undefined ? null : (
+              <span className={styles.bottomLabel} aria-hidden="true">
+                {scaleText(bottom)}
               </span>
             )}
             {baseline === undefined || baselineY === undefined ? null : (
@@ -299,7 +310,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
             )}
           </div>
           {first === undefined || last === undefined ? null : (
-            <div className={styles.axisLabels} aria-hidden="true">
+            <div className={cx(styles.axisLabels, bottom !== undefined && styles.belowBottomLabel)} aria-hidden="true">
               <span>{bucketLabel(first)}</span>
               <span>{bucketLabel(last)}</span>
             </div>
@@ -315,6 +326,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
         type="button"
         className="link-button"
         onClick={() => {
+          if (!asTable) setChartHeight(chartRef.current?.offsetHeight);
           setAsTable(!asTable);
         }}
       >
@@ -352,10 +364,10 @@ interface TooltipProps {
 }
 
 // Screen readers get the same text from the aria-label of the bucket, or from the table, so the tooltip is hidden from them.
+// It opens inside the plot beside the bucket, toward the wider side, so it covers no control and no label of the scale.
 function BucketTooltip({ label, lines, showLabels, position }: TooltipProps) {
-  const align = position < 0.2 ? styles.alignStart : position > 0.8 ? styles.alignEnd : undefined;
   return (
-    <div className={cx(styles.tooltip, align)} style={{ left: `${String(position * 100)}%` }} aria-hidden="true">
+    <div className={cx(styles.tooltip, position > 0.5 && styles.tooltipLeft)} style={{ left: `${String(position * 100)}%` }} aria-hidden="true">
       <p className={styles.tooltipLabel}>{label}</p>
       {lines.map((line) => (
         <p key={line.label}>{showLabels ? `${line.label}: ${line.text}` : line.text}</p>
@@ -364,11 +376,11 @@ function BucketTooltip({ label, lines, showLabels, position }: TooltipProps) {
   );
 }
 
-function TrendTable({ caption, costKind, series, bucketLabel, records, mark }: Omit<TrendChartProps, 'summary'>) {
+function TrendTable({ caption, costKind, series, bucketLabel, records, mark, height }: Omit<TrendChartProps, 'summary'> & { height: number | undefined }) {
   const t = useT();
   const buckets = series[0]?.points ?? [];
   return (
-    <div className={cx('table-frame', styles.tableFrame)}>
+    <div className={cx('table-frame', styles.tableFrame)} style={height === undefined ? undefined : { height }}>
       <table className="ledger">
         <caption className="sr-only">{caption}</caption>
         <thead>
