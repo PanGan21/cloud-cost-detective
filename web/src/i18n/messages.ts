@@ -2,6 +2,8 @@
 export const messages = {
   'app.name': 'Cloud Cost Detective',
   'app.skip': 'Skip to content',
+  'app.title': '{page} – Cloud Cost Detective',
+  'app.import': 'Import',
 
   'common.loading': 'Loading…',
   'common.close': 'Close',

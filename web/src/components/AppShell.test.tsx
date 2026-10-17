@@ -42,6 +42,7 @@ test('shows one page that says the link has expired when the server refuses the 
   expect(await screen.findByRole('heading', { level: 1, name: 'This link has expired' })).toBeDefined();
   expect(screen.getAllByText('Open the address that ccd start printed in the terminal.')).toHaveLength(1);
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
+  expect(document.title).toBe('This link has expired – Cloud Cost Detective');
 });
 
 test('keeps the expired page after the failed queries leave the cache', async () => {
@@ -63,4 +64,31 @@ test('says once, under the top bar, that the server does not answer', async () =
     expect(screen.getAllByText('The tool cannot reach its local server.')).toHaveLength(1);
   });
   expect(screen.getByText('Start it again with ccd start, then open the address that it prints.')).toBeDefined();
+});
+
+test('names the screen in the page title', async () => {
+  answerAll(problem(501, 'This endpoint is not available yet.'));
+  const { router } = renderApp('/findings');
+  await waitFor(() => {
+    expect(document.title).toBe('Findings – Cloud Cost Detective');
+  });
+  await router.navigate({ to: '/settings' });
+  await waitFor(() => {
+    expect(document.title).toBe('Settings – Cloud Cost Detective');
+  });
+  await router.navigate({ to: '/nowhere' });
+  await waitFor(() => {
+    expect(document.title).toBe('This page does not exist – Cloud Cost Detective');
+  });
+});
+
+test('moves focus to the content after a change of screen, not on the first load', async () => {
+  answerAll(problem(501, 'This endpoint is not available yet.'));
+  const { router } = renderApp('/findings');
+  await screen.findAllByText('This endpoint is not available yet.');
+  expect(document.activeElement).toBe(document.body);
+  await router.navigate({ to: '/data' });
+  await waitFor(() => {
+    expect(document.activeElement?.id).toBe('main');
+  });
 });

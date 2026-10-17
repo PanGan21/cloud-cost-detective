@@ -6,6 +6,7 @@ import { useShortcuts } from '../state/shortcuts.ts';
 import { firstValue, usePathname, useRawSearch } from '../state/url.ts';
 import { useStartImport } from '../state/useStartImport.ts';
 import styles from './AppShell.module.css';
+import { pageTitle, usePageChange } from './AppShellPage.ts';
 import { hasFiles } from './dragFiles.ts';
 import { StartStatus } from './ImportStart.tsx';
 import { JobDetails, JobLine } from './JobProgress.tsx';
@@ -15,11 +16,14 @@ import { TopBar } from './TopBar.tsx';
 import { cx } from './cx.ts';
 
 export function AppShell() {
+  const t = useT();
   const problem = useConnectionProblem();
   // The failed queries can leave the cache after the shell closes, but the token stays expired.
   const [expiredSeen, setExpiredSeen] = useState(false);
   if (problem === 'expired' && !expiredSeen) setExpiredSeen(true);
   const expired = expiredSeen || problem === 'expired';
+  const pathname = usePathname();
+  usePageChange(pageTitle(t, pathname, expired), pathname);
   if (expired) return <ExpiredLink />;
   return <Shell network={problem === 'network'} />;
 }
