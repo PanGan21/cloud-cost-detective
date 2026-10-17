@@ -7,7 +7,7 @@ import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { fieldSpec } from '../import/mappingFields.ts';
 import styles from './ProblemList.module.css';
-import { problemRows, type ExampleRows } from './problemRows.ts';
+import { problemRows, problemSentence, type ExampleRows } from './problemRows.ts';
 
 // The columns of an example row show these fields, so the value column repeats none of them.
 const SHOWN_FIELDS: readonly BillingField[] = ['ChargePeriodStart', 'ServiceName', 'BilledCost'];
@@ -116,7 +116,7 @@ export function ProblemList({ importId, problems, rejected }: { importId: string
           <ProblemLine
             key={`${problem.code}:${problem.field ?? ''}`}
             rows={problemRows(problem, importId)}
-            text={t('problems.generic', { count: problem.row_count, message: problem.message })}
+            text={problemSentence(problem, t)}
           />
         ))}
       </ul>

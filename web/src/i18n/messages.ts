@@ -396,6 +396,9 @@ export const messages = {
   'delete.done': 'Deleted {name}.',
 
   'problems.generic': '{count, plural, one {# row} other {# rows}}: {message}',
+  'problems.skipped': '{count, plural, one {# row: {message} The row is skipped.} other {# rows: {message} The rows are skipped.}}',
+  'problems.counted':
+    '{count, plural, one {# row: {message} It still counts in all totals.} other {# rows: {message} They still count in all totals.}}',
   'problems.showRows': 'Show rows',
   'problems.hideRows': 'Hide rows',
   'problems.column.row': 'Row',
@@ -513,6 +516,8 @@ export const messages = {
     '{count, plural, one {# row is already in the workspace and will be skipped.} other {# rows are already in the workspace and will be skipped.}}',
   'review.duplicatesReplaced':
     '{count, plural, one {# row is already in the workspace. The replace imports it again.} other {# rows are already in the workspace. The replace imports them again.}}',
+  'review.chargeTypeNotInFile':
+    'Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
   'review.noResourceId':
     '{count, plural, one {# row has no resource ID. It still counts in all totals.} other {# rows have no resource ID. They still count in all totals.}}',
   'review.currencies': '{count} currencies found: {currencies}. They stay separate.',

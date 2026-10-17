@@ -186,6 +186,12 @@ func (r *rowState) normalize() {
 	}
 	c.ResourceID = r.text(domain.FieldResourceID)
 	c.ResourceName = r.text(domain.FieldResourceName)
+	// A row with no resource has no resource name either, so the missing ID is the only warning.
+	if c.ResourceID == "" {
+		r.issues = slices.DeleteFunc(r.issues, func(is issue) bool {
+			return is.code == domain.ProblemOptionalFieldEmpty && is.field == domain.FieldResourceName
+		})
+	}
 	c.RegionID = r.text(domain.FieldRegionID)
 	c.SkuID = r.text(domain.FieldSkuID)
 	c.SkuPriceID = r.text(domain.FieldSkuPriceID)

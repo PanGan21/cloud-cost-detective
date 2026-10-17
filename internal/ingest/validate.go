@@ -88,7 +88,7 @@ func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalize
 		} else {
 			rec, issues = n.row(r.values)
 		}
-		problems.add(issues, n.example(r))
+		problems.add(issues, n.example(r, rec))
 		row := storage.StagedRow{Ordinal: ordinal, SourceFile: r.file, SourceRow: r.row, Record: rec}
 		if rec == nil {
 			result.RowsRejected++
@@ -181,12 +181,18 @@ func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	}
 }
 
-// example is a source row as the user knows it: its row number, charge date, service, and cost as in the source.
-func (n *normalizer) example(r sourceRow) storage.ProblemExample {
-	return storage.ProblemExample{
+// example is a source row as the user knows it: its row number, charge date, service, and cost. A row that the
+// tool could read shows its charge date and cost like the changed rows do. A rejected row shows them as in the source.
+func (n *normalizer) example(r sourceRow, rec *storage.Record) storage.ProblemExample {
+	e := storage.ProblemExample{
 		SourceRow: r.row, ChargeDate: n.value(domain.FieldChargePeriodStart, r.values),
 		Service: n.value(domain.FieldServiceName, r.values), Cost: n.value(domain.FieldBilledCost, r.values),
 	}
+	if rec != nil {
+		e.ChargeDate = rec.ChargeDate.String()
+		e.Cost = domain.Money{Amount: rec.BilledCost, Currency: rec.Currency}.Rounded().String() + " " + string(rec.Currency)
+	}
+	return e
 }
 
 func (s *problemSet) addCount(is issue, rows int64, detail string) {
@@ -245,23 +251,26 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 	field := fieldWords[f]
 	switch code {
 	case domain.ProblemRequiredFieldEmpty:
-		return fmt.Sprintf("%s is empty. The row is skipped.", field)
+		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemAmountInvalid:
-		return fmt.Sprintf("%s is not a number. The row is skipped.", field)
+		return fmt.Sprintf("%s is not a number.", field)
 	case domain.ProblemDateInvalid:
 		if f == domain.FieldChargePeriodEnd {
-			return "Charge end is not a valid date, or it is not after the charge date. The row is skipped."
+			return "Charge end is not a valid date, or it is not after the charge date."
 		}
-		return fmt.Sprintf("%s is not a valid date. The row is skipped.", field)
+		return fmt.Sprintf("%s is not a valid date.", field)
 	case domain.ProblemCurrencyInvalid:
-		return "Currency is not a known currency code, for example USD. The row is skipped."
+		return "Currency is not a known currency code, for example USD."
 	case domain.ProblemValueInvalid:
 		if f == "" {
-			return "The row has more values than the header has columns. The row is skipped."
+			return "The row has more values than the header has columns."
 		}
-		return fmt.Sprintf("%s has a value that the tool does not know. The row is skipped.", field)
+		if f == domain.FieldTags {
+			return `Tags is not a JSON object, for example {"team":"api"}, or key=value text, for example team=api;env=prod.`
+		}
+		return fmt.Sprintf("%s has a value that the tool does not know.", field)
 	case domain.ProblemOptionalFieldEmpty:
-		return fmt.Sprintf("%s is empty. These rows still count in all totals.", field)
+		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemChargeCategoryInferred:
 		return "Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
 	case domain.ProblemPurchaseNotSpread:

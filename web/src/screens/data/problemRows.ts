@@ -1,5 +1,6 @@
 import type { BillingField, ValidationProblem } from '../../api/types.ts';
 import type { MessageId } from '../../i18n/messages.ts';
+import type { Translate } from '../../i18n/t.ts';
 
 export type ProblemExample = ValidationProblem['examples'][number];
 
@@ -21,4 +22,13 @@ export function problemRows(problem: ValidationProblem, importId?: string): Exam
     field: problem.field,
     rejectedOf: problem.level === 'error' ? importId : undefined,
   };
+}
+
+// "2 rows: Cost is not a number. The rows are skipped." The server says what happened, and the UI says what the
+// tool does, so that the words fit the number of rows.
+export function problemSentence(problem: ValidationProblem, t: Translate): string {
+  const values = { count: problem.row_count, message: problem.message };
+  if (problem.level === 'error') return t('problems.skipped', values);
+  if (problem.code === 'optional_field_empty') return t('problems.counted', values);
+  return t('problems.generic', values);
 }

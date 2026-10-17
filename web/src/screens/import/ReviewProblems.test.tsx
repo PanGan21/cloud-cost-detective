@@ -150,3 +150,71 @@ describe('ReviewProblems, example rows', () => {
     expect(screen.getAllByRole('button', { name: 'Download rejected rows' })).toHaveLength(2);
   });
 });
+
+describe('ReviewProblems, errors', () => {
+  test('names the reason also when all errors have one reason', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      rows_rejected: 3,
+      partitions: [],
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          { code: 'value_invalid', level: 'error', field: 'Tags', message: 'Tags is not a JSON object.', row_count: 3, examples: [] },
+        ],
+      },
+    });
+    expect(await screen.findByText('3 rows have errors and will be skipped.')).toBeDefined();
+    expect(screen.getByText('3 rows: Tags is not a JSON object. The rows are skipped.')).toBeDefined();
+  });
+});
+
+describe('ReviewProblems, notes', () => {
+  test('shows a field that is not in the file as one note with no rows', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      partitions: [],
+      mapping: { source_time_zone: 'UTC', fields: [] },
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          {
+            code: 'charge_category_inferred',
+            level: 'warning',
+            field: 'ChargeCategory',
+            message: 'Charge type is not in the file.',
+            row_count: 5,
+            examples: [{ source_row: 2 }],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText(/^Charge type is not in the file\. The tool treats positive amounts as usage/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Show rows' })).toBeNull();
+  });
+});
+
+describe('ReviewProblems, wording', () => {
+  test('fits the consequence to one row', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      rows_rejected: 1,
+      partitions: [],
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          { code: 'date_invalid', level: 'error', field: 'ChargePeriodStart', message: 'Charge date is not a valid date.', row_count: 1, examples: [] },
+          { code: 'optional_field_empty', level: 'warning', field: 'RegionId', message: 'Region is empty.', row_count: 2, examples: [] },
+        ],
+      },
+    });
+    expect(await screen.findByText('1 row: Charge date is not a valid date. The row is skipped.')).toBeDefined();
+    expect(screen.getByText('2 rows: Region is empty. They still count in all totals.')).toBeDefined();
+  });
+});

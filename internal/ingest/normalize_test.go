@@ -279,6 +279,13 @@ func TestTagColumnPrefixReplacesTheTagColumn(t *testing.T) {
 	}
 }
 
+func TestInvalidTagsMessageGivesTheFormat(t *testing.T) {
+	msg := problemMessage(domain.ProblemValueInvalid, domain.FieldTags, "")
+	if !strings.Contains(msg, `{"team":"api"}`) || !strings.Contains(msg, "team=api") {
+		t.Fatalf("got %q", msg)
+	}
+}
+
 func TestProblemMessagesUseTheWordsOfTheUI(t *testing.T) {
 	fields := domain.BillingField("").Values()
 	for _, f := range fields {
@@ -376,5 +383,29 @@ func TestDailyTotalsAcrossDaylightSavingChange(t *testing.T) {
 	}
 	if !slices.Equal(cov.TimeZones, []string{"America/Los_Angeles", "UTC"}) {
 		t.Fatalf("got time zones %v", cov.TimeZones)
+	}
+}
+
+func TestRowWithNoResourceWarnsOnlyAboutTheID(t *testing.T) {
+	m := testMapping("UTC")
+	m.Fields = append(m.Fields,
+		domain.FieldMapping{Field: domain.FieldResourceID, Columns: []string{"resource"}},
+		domain.FieldMapping{Field: domain.FieldResourceName, Columns: []string{"name"}})
+	columns := append(slices.Clone(testColumns), "resource", "name")
+	n, err := newNormalizer(m, columns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := make([]string, len(columns))
+	row[0], row[2], row[4], row[5] = "2026-09-01", "1", "USD", "S"
+	_, issues := n.row(row)
+	var fields []domain.BillingField
+	for _, is := range issues {
+		if is.code == domain.ProblemOptionalFieldEmpty && (is.field == domain.FieldResourceID || is.field == domain.FieldResourceName) {
+			fields = append(fields, is.field)
+		}
+	}
+	if !slices.Equal(fields, []domain.BillingField{domain.FieldResourceID}) {
+		t.Fatalf("got warnings for %v, want only the resource ID", fields)
 	}
 }

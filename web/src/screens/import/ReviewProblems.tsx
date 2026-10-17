@@ -6,7 +6,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { partitionName } from '../data/importLabels.ts';
 import { DownloadRejected, ProblemLine } from '../data/ProblemList.tsx';
-import { problemRows } from '../data/problemRows.ts';
+import { problemRows, problemSentence } from '../data/problemRows.ts';
 import styles from './ImportFlow.module.css';
 
 interface ReviewProblemsProps {
@@ -15,11 +15,16 @@ interface ReviewProblemsProps {
   onBack: () => void;
 }
 
+// A problem of a field that the mapping does not have is true for the whole file, so it has no rows to show.
+function isFileNote(problem: ValidationProblem, detail: ImportDetail): boolean {
+  return problem.code === 'charge_category_inferred' && !(detail.mapping?.fields ?? []).some((item) => item.field === 'ChargeCategory');
+}
+
 function problemText(problem: ValidationProblem, t: Translate): string {
   if (problem.code === 'optional_field_empty' && problem.field === 'ResourceId') {
     return t('review.noResourceId', { count: problem.row_count });
   }
-  return t('problems.generic', { count: problem.row_count, message: problem.message });
+  return problemSentence(problem, t);
 }
 
 // Step 3: a short summary of what the commit does, and the question about restated charges.
@@ -56,29 +61,27 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
     setBusy(true);
     setError(null);
     const request: CommitRequest = conflicts ? { conflict_choice: choice } : {};
+    // The button stays off after a success: the flow moves to the import step while the job starts.
     try {
       onCommitting((await api.commitImport(detail.id, request)).job.id);
     } catch (failure) {
       setError(failure);
-    } finally {
       setBusy(false);
     }
   };
 
   return (
     <div className={styles.step}>
-      <h2 className="section-heading">{t('review.title')}</h2>
+      <h2 className="section-heading" tabIndex={-1}>
+        {t('review.title')}
+      </h2>
       <p className={styles.ready}>{t('review.ready', { count: rowsToImport })}</p>
       <ul className={styles.problemLines}>
-        {detail.rows_rejected > 0 ? (
-          <ProblemLine
-            text={t('review.errors', { count: detail.rows_rejected })}
-            rows={errors[0] === undefined || errors.length > 1 ? undefined : problemRows(errors[0], detail.id)}
-          />
-        ) : null}
-        {errors.length > 1
-          ? errors.map((problem) => <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />)
-          : null}
+        {detail.rows_rejected > 0 ? <ProblemLine text={t('review.errors', { count: detail.rows_rejected })} /> : null}
+        {/* Each reason has its own line, also when all errors have one reason. */}
+        {errors.map((problem) => (
+          <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
+        ))}
         {/* The line stays with both choices, so that the page does not move when the choice changes. */}
         {detail.rows_duplicate > 0 ? (
           <ProblemLine
@@ -89,9 +92,13 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
             }
           />
         ) : null}
-        {others.map((problem) => (
-          <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
-        ))}
+        {others.map((problem) =>
+          isFileNote(problem, detail) ? (
+            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={t('review.chargeTypeNotInFile')} />
+          ) : (
+            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
+          ),
+        )}
         {validation.currencies.length > 1 ? (
           <ProblemLine
             text={t('review.currencies', { count: validation.currencies.length, currencies: format.list(validation.currencies) })}
@@ -144,7 +151,7 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
 
       {error === null ? null : <ProblemNote error={error} />}
       <div className={styles.footer}>
-        <button type="button" className="button" onClick={onBack}>
+        <button type="button" className="button" disabled={busy} onClick={onBack}>
           {t('common.back')}
         </button>
         <button type="button" className="button button-primary" disabled={busy || rowsToImport === 0} onClick={() => void commit()}>
