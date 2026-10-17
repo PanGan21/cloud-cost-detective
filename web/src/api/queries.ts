@@ -65,12 +65,13 @@ export function useConnectionProblem(): ConnectionProblem | undefined {
   return useSyncExternalStore(subscribe, () => findConnectionProblem(client));
 }
 
+// A second tab or a later visit sees new data: these queries are cheap, so they refetch on focus.
 export function useWorkspace() {
-  return useQuery({ queryKey: keys.workspace, queryFn: api.workspace });
+  return useQuery({ queryKey: keys.workspace, queryFn: api.workspace, refetchOnWindowFocus: true });
 }
 
 export function useCoverage() {
-  return useQuery({ queryKey: keys.coverage, queryFn: api.coverage });
+  return useQuery({ queryKey: keys.coverage, queryFn: api.coverage, refetchOnWindowFocus: true });
 }
 
 export function useSettings() {
@@ -116,7 +117,12 @@ export function useViews() {
 
 // The previous answer stays on screen while a new filter loads, so the list and its tabs do not jump.
 export function useFindings(query: FindingsQuery) {
-  return useQuery({ queryKey: keys.findings(query), queryFn: () => api.findings(query), placeholderData: keepPreviousData });
+  return useQuery({
+    queryKey: keys.findings(query),
+    queryFn: () => api.findings(query),
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+  });
 }
 
 export function useFinding(key: string | undefined) {
@@ -124,6 +130,7 @@ export function useFinding(key: string | undefined) {
     queryKey: keys.finding(key ?? ''),
     queryFn: () => api.finding(key ?? ''),
     enabled: key !== undefined,
+    refetchOnWindowFocus: true,
   });
 }
 
