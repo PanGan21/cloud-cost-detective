@@ -29,6 +29,9 @@ func newSampleCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if err := waitAnalysis(cmd, c); err != nil {
+					return err
+				}
 				if flagJSON(cmd) {
 					return printJSON(cmd, job)
 				}
@@ -155,8 +158,10 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 	if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/commit", api.CommitRequest{ConflictChoice: choice}, &accepted); err != nil {
 		return err
 	}
-	_, err = c.wait(cmd, accepted.Job)
-	return err
+	if _, err := c.wait(cmd, accepted.Job); err != nil {
+		return err
+	}
+	return waitAnalysis(cmd, c)
 }
 
 // chooseMapping returns the mapping of the --mapping profile, or the
@@ -317,6 +322,9 @@ func deleteImport(cmd *cobra.Command, args []string) error {
 		}
 		job, err := c.wait(cmd, accepted.Job)
 		if err != nil {
+			return err
+		}
+		if err := waitAnalysis(cmd, c); err != nil {
 			return err
 		}
 		if flagJSON(cmd) {

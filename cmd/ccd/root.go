@@ -22,7 +22,8 @@ func newRootCommand() *cobra.Command {
 	root.PersistentFlags().Bool("json", false, "write the result as JSON")
 	root.AddCommand(
 		newOpenAPICommand(), newStartCommand(), newSampleCommand(), newImportCommand(), newImportsCommand(),
-		newMappingsCommand(), newSummaryCommand(), newCompareCommand(), newSettingsCommand(), newJobsCommand(), newWorkspaceCommand(),
+		newMappingsCommand(), newSummaryCommand(), newCompareCommand(), newAnalyzeCommand(), newFindingsCommand(),
+		newReviewCommand(), newRulesCommand(), newSettingsCommand(), newJobsCommand(), newWorkspaceCommand(),
 	)
 	return root
 }

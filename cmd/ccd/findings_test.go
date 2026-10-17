@@ -1,0 +1,172 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+func decodeJSON[T any](t *testing.T, out string) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return v
+}
+
+func TestFindingsCommandsInDirectMode(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	cli := func(args ...string) (string, error) { return run(t, ctx, append(args, "--workspace", ws)...) }
+	if _, err := cli("findings"); err != nil {
+		t.Fatalf("an empty workspace has no findings, not an error: %v", err)
+	}
+	if _, err := cli("analyze"); exitCode(err) != exitData {
+		t.Fatalf("analyze of an empty workspace: got %v, want a data error", err)
+	}
+	if _, err := cli("sample"); err != nil {
+		t.Fatal(err)
+	}
+
+	// The sample import starts an analysis run, and the command waits for it.
+	out, err := cli("findings", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := decodeJSON[api.FindingList](t, out)
+	if list.Total != 4 {
+		t.Fatalf("got %d findings, want 4", list.Total)
+	}
+	out, err = cli("findings")
+	if err != nil || !strings.Contains(out, "Data Transfer cost in prod-main spiked on Aug 26") || !strings.Contains(out, "one-time") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	if _, err := cli("findings", "--fail-on", "confidence>=high and impact>=100"); exitCode(err) != exitFailOn {
+		t.Fatalf("--fail-on: got %v, want exit code 10", err)
+	}
+	if _, err := cli("findings", "--fail-on", "impact>=100000"); err != nil {
+		t.Fatalf("--fail-on with no match: got %v", err)
+	}
+	if _, err := cli("findings", "--status", "closed"); exitCode(err) != exitUsage {
+		t.Fatalf("unknown status: got %v", err)
+	}
+
+	key := list.Findings[0].Key
+	out, err = cli("review", key, "dismiss", "expected", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := decodeJSON[api.ReviewResult](t, out); res.Event.SuppressionID == "" || res.Finding.Status != domain.ReviewDismissed {
+		t.Fatalf("got %+v", res)
+	}
+	if _, err := cli("review", key, "dismiss", "expected"); exitCode(err) != exitData {
+		t.Fatalf("second dismissal: got %v, want a data error", err)
+	}
+	if _, err := cli("review", key, "dismiss"); exitCode(err) != exitUsage {
+		t.Fatalf("dismissal with no reason: got %v", err)
+	}
+	out, err = cli("findings", "--status", "dismissed", "--json")
+	if err != nil || decodeJSON[api.FindingList](t, out).Total != 1 {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	out, err = cli("review", key, "undo")
+	if err != nil || !strings.Contains(out, "open again") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	if _, err := cli("review", key, "undo"); exitCode(err) != exitData {
+		t.Fatalf("undo with nothing to undo: got %v", err)
+	}
+
+	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "4"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "0.1"); exitCode(err) != exitData {
+		t.Fatalf("value out of range: got %v", err)
+	}
+	if _, err := cli("rules", "set", "anomaly.spike", "nope", "1"); exitCode(err) != exitUsage {
+		t.Fatalf("unknown parameter: got %v", err)
+	}
+	out, err = cli("rules", "list", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := decodeJSON[api.RuleList](t, out)
+	if rules.Rules[3].ID != "anomaly.spike" || rules.Rules[3].Params[0].Value.String() != "4" || rules.Rules[3].LastRun == nil {
+		t.Fatalf("got %+v", rules.Rules[3])
+	}
+	out, err = cli("analyze", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run := decodeJSON[api.AnalysisRun](t, out); run.ID != 3 || len(run.Rules) != 7 {
+		t.Fatalf("got run %+v", run)
+	}
+	out, err = cli("rules")
+	if err != nil || !strings.Contains(out, "anomaly.off_schedule (Spending outside working hours, on)") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+}
+
+// --fail-on reads all pages of the list, not only the first page.
+func TestFailOnChecksAllPages(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	cli := func(args ...string) (string, error) { return run(t, ctx, append(args, "--workspace", ws)...) }
+	if _, err := cli("sample"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := cli("findings", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := decodeJSON[api.FindingList](t, out)
+	first, last := list.Findings[0], list.Findings[len(list.Findings)-1]
+	if len(list.Findings) < 2 || first.Priority.CmpTo(last.Priority) <= 0 {
+		t.Fatalf("the sample needs findings with different priorities: %+v", list.Findings)
+	}
+	page := findingsPage
+	findingsPage = 1
+	t.Cleanup(func() { findingsPage = page })
+	if _, err := cli("findings", "--fail-on", "priority<="+last.Priority.String()); exitCode(err) != exitFailOn {
+		t.Fatalf("got %v, want exit code 10", err)
+	}
+}
+
+func TestParseFailOn(t *testing.T) {
+	f := api.FindingSummary{
+		Confidence: domain.ConfidenceMedium, Risk: domain.RiskLow,
+		Impact: domain.MustMoney("150", "USD"), Priority: domain.MustDecimal("90"),
+	}
+	for text, want := range map[string]bool{
+		"confidence>=medium":               true,
+		"confidence>=high":                 false,
+		"confidence>=high and impact>=100": false,
+		"confidence>=low AND impact>=100":  true,
+		"impact > 150":                     false,
+		"impact<=150 and risk=low":         true,
+		"priority>=90 and risk!=high":      true,
+		"risk==medium":                     false,
+	} {
+		conds, err := parseFailOn(text)
+		if err != nil {
+			t.Fatalf("%s: %v", text, err)
+		}
+		err = failOnError(conds, text, []api.FindingSummary{f})
+		if got := err != nil; got != want {
+			t.Errorf("%s: got match %t, want %t", text, got, want)
+		}
+		if err != nil && exitCode(err) != exitFailOn {
+			t.Errorf("%s: got exit code %d", text, exitCode(err))
+		}
+	}
+	for _, bad := range []string{"cost>=1", "confidence>=very", "impact>=lots", "impact"} {
+		if _, err := parseFailOn(bad); err == nil {
+			t.Errorf("%q: no error", bad)
+		}
+	}
+}

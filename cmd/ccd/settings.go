@@ -109,10 +109,18 @@ func fetchSettings(cmd *cobra.Command, c *client) (api.Settings, error) {
 	return s, err
 }
 
+// putSettings saves the settings and waits for the analysis run that a new settle or lookback window starts.
 func putSettings(cmd *cobra.Command, c *client, s api.Settings) (api.Settings, error) {
-	var out api.Settings
-	err := c.do(cmd.Context(), http.MethodPut, "/settings", s, &out)
-	return out, err
+	var out api.SettingsUpdate
+	if err := c.do(cmd.Context(), http.MethodPut, "/settings", s, &out); err != nil {
+		return api.Settings{}, err
+	}
+	if out.Job != nil {
+		if _, err := c.wait(cmd, *out.Job); err != nil {
+			return api.Settings{}, err
+		}
+	}
+	return out.Settings, nil
 }
 
 func getSettings(cmd *cobra.Command, args []string) error {
