@@ -68,3 +68,15 @@ export function addRatios(ratios: readonly string[]): DecimalLiteral {
   const fraction = digits.slice(digits.length - scale);
   return `${negative ? '-' : ''}${whole}${scale > 0 ? `.${fraction}` : ''}` as DecimalLiteral;
 }
+
+// The shortest text of a decimal from the API, for an input field: "20.0000000000" becomes "20".
+export function plainDecimal(value: string): string {
+  const literal = decimalLiteral(value);
+  if (!literal.includes('.')) return literal;
+  const trimmed = literal.replace(/0+$/, '').replace(/\.$/, '');
+  return trimmed === '-0' ? '0' : trimmed;
+}
+
+export function isDecimal(value: string): boolean {
+  return DECIMAL_PATTERN.test(value);
+}

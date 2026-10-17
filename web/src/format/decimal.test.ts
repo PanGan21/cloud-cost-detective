@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { absDecimal, addRatios, compareDecimals, decimalLiteral, decimalSign, ratioToPercent } from './decimal.ts';
+import { absDecimal, addRatios, compareDecimals, decimalLiteral, decimalSign, plainDecimal, ratioToPercent } from './decimal.ts';
 
 describe('decimal strings', () => {
   test('accepts only the plain form that the API sends', () => {
@@ -7,6 +7,13 @@ describe('decimal strings', () => {
     for (const bad of ['1e3', 'NaN', 'Infinity', '', '.5', '1.', '+1', '1,5']) {
       expect(() => decimalLiteral(bad)).toThrow(/is not a decimal/);
     }
+  });
+
+  test('drops the trailing zeros for an input field', () => {
+    expect(plainDecimal('20.0000000000')).toBe('20');
+    expect(plainDecimal('3.5000')).toBe('3.5');
+    expect(plainDecimal('100')).toBe('100');
+    expect(plainDecimal('-0.000')).toBe('0');
   });
 
   test('reads the sign without arithmetic', () => {

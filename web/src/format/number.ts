@@ -35,6 +35,14 @@ export function formatMoneyNumber(locale: string, amount: string, currency: stri
   return formatDecimal(locale, amount, { fractionDigits: { min: digits, max: digits }, signed });
 }
 
+// The rule texts show a cost for each unit with 4 decimals, so the numbers next to them do too. A currency with more minor units keeps them.
+const RATE_DIGITS = 4;
+
+export function formatRateNumber(locale: string, rate: string, currency: string): string {
+  const digits = Math.max(RATE_DIGITS, minorUnits(currency));
+  return formatDecimal(locale, rate, { fractionDigits: { min: digits, max: digits }, signed: false });
+}
+
 export function formatPercentNumber(locale: string, ratio: string, signed: boolean): string {
   return formatDecimal(locale, ratioToPercent(ratio), { fractionDigits: { min: 1, max: 1 }, signed });
 }
@@ -49,4 +57,9 @@ export function supportedLocale(preference: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+// A no-break space keeps a number and its unit on one line.
+export function withUnit(number: string, unit: string): string {
+  return unit === '' ? number : `${number}\u00a0${unit}`;
 }

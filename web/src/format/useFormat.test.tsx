@@ -39,3 +39,23 @@ test('a list of elements uses the UI language too', async () => {
   renderWithApp(<Nodes />, { locale: 'de-DE' });
   expect((await screen.findByTestId('nodes')).textContent).toBe('USD, EUR, and GBP');
 });
+
+function Periods() {
+  const format = useFormat();
+  return <p data-testid="periods">{[format.period({ from: '2026-08-26', to: '2026-08-26' }), format.period({ from: '2026-08-26', to: '2026-08-28' })].join('|')}</p>;
+}
+
+test('a period of one day shows one date', async () => {
+  renderWithApp(<Periods />);
+  expect((await screen.findByTestId('periods')).textContent).toBe('Aug 26, 2026|Aug 26 to Aug 28, 2026');
+});
+
+function Rates() {
+  const format = useFormat();
+  return <p data-testid="rates">{[format.rate('0.2', 'USD'), format.rate('0.23', 'USD'), format.rate('0.03', 'USD'), format.rate('1.23456', 'CLF')].join('|')}</p>;
+}
+
+test('unit rates have the same decimals, and at least the decimals of the currency', async () => {
+  renderWithApp(<Rates />);
+  expect((await screen.findByTestId('rates')).textContent).toBe('0.2000|0.2300|0.0300|1.2346');
+});

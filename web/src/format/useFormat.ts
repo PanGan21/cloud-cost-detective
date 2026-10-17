@@ -2,16 +2,20 @@ import { useMemo, type ReactNode } from 'react';
 import { useIntl } from 'react-intl';
 import type { Money, Period } from '../api/types.ts';
 import { isWholeMonth, parseIsoDate } from './dates.ts';
-import { formatCount, formatMoneyNumber, formatPercentNumber } from './number.ts';
+import { formatCount, formatDecimal, formatMoneyNumber, formatPercentNumber, formatRateNumber } from './number.ts';
 
 export interface Formatters {
   // Plain text for places that cannot hold the Amount component, such as chart tooltips.
   money: (money: Money) => string;
   // A list such as "USD and EUR", in the UI language.
-  list: (items: readonly string[], type?: 'conjunction' | 'unit') => string;
+  list: (items: readonly string[], type?: 'conjunction' | 'disjunction' | 'unit') => string;
   // The same list for items that are not plain text, such as amounts.
   listNodes: (items: readonly ReactNode[]) => ReactNode[];
   percent: (ratio: string, signed?: boolean) => string;
+  // A decimal from the API that is not money, for example a rule limit or a quantity.
+  decimal: (value: string) => string;
+  // A cost for each unit, such as "0.2300 USD per hour", with the same decimals in every place.
+  rate: (value: string, currency: string) => string;
   count: (value: number) => string;
   date: (iso: string) => string;
   dateWithYear: (iso: string) => string;
@@ -50,15 +54,19 @@ export function useFormat(): Formatters {
         intl.formatMessage({ id: 'format.money' }, { number: formatMoneyNumber(locale, money.amount, money.currency, false), currency: money.currency }),
       percent: (ratio, signed = false) =>
         intl.formatMessage({ id: 'format.percent' }, { number: formatPercentNumber(locale, ratio, signed) }),
+      decimal: (value) => formatDecimal(locale, value, { fractionDigits: { min: 0, max: 4 }, signed: false }),
+      rate: (value, currency) => formatRateNumber(locale, value, currency),
       count: (value) => formatCount(locale, value),
       date,
       dateWithYear,
       month: calendar({ month: 'long' }),
       monthYear,
-      period: (period) =>
-        isWholeMonth(period)
+      period: (period) => {
+        if (period.from === period.to) return dateWithYear(period.from);
+        return isWholeMonth(period)
           ? monthYear(period.from)
-          : intl.formatMessage({ id: 'format.range' }, { from: date(period.from), to: dateWithYear(period.to) }),
+          : intl.formatMessage({ id: 'format.range' }, { from: date(period.from), to: dateWithYear(period.to) });
+      },
       instant: instant({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
       instantDate: instant({ month: 'short', day: 'numeric', year: 'numeric' }),
     };
