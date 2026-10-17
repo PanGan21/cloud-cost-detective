@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -226,5 +227,58 @@ func TestImportStateChangesAreChecked(t *testing.T) {
 	}
 	if _, found, err := s.FindImportByFingerprint(ctx, "f-i1"); err != nil || found {
 		t.Fatalf("a cancelled import blocks a new import of the file: %v %v", found, err)
+	}
+}
+
+// Migration 3 adds columns to tables that a workspace of schema 2 already fills.
+func TestReviewMigrationKeepsTheRowsOfSchema2(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), DatabaseFile)
+	db, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	all, err := migrations()
+	if err != nil || len(all) < 3 {
+		t.Fatalf("got %d migrations, %v", len(all), err)
+	}
+	if err := runMigrations(ctx, db, path, all[:2]); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO evidence_item VALUES ('anomaly.a.0123456789abcdef', 'E1', 0, 'Cost', '{"text": "x"}', NULL, NULL)`,
+		`INSERT INTO suppression VALUES ('s1', 'anomaly.a', '{}', '{}', 'expected', TIMESTAMP '2026-10-01 09:00:00', NULL, 'anomaly.a.0123456789abcdef')`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runMigrations(ctx, db, path, all); err != nil {
+		t.Fatal(err)
+	}
+	var label string
+	var total sql.NullBool
+	if err := db.QueryRowContext(ctx, "SELECT label, value_is_total FROM evidence_item").Scan(&label, &total); err != nil {
+		t.Fatal(err)
+	}
+	if label != "Cost" || (total.Valid && total.Bool) {
+		t.Errorf("got evidence %q with value_is_total %+v, want Cost with false or NULL", label, total)
+	}
+	var id string
+	var deleted, reopened sql.NullString
+	if err := db.QueryRowContext(ctx, "SELECT id, CAST(deleted_at AS VARCHAR), CAST(reopened_keys AS VARCHAR) FROM suppression").
+		Scan(&id, &deleted, &reopened); err != nil {
+		t.Fatal(err)
+	}
+	if id != "s1" || deleted.Valid || reopened.Valid {
+		t.Errorf("got suppression %s with deleted_at %+v and reopened_keys %+v, want a suppression that is not deleted", id, deleted, reopened)
+	}
+	var indexes int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM duckdb_indexes() WHERE index_name = 'evidence_item_finding_idx'").Scan(&indexes); err != nil {
+		t.Fatal(err)
+	}
+	if indexes != 1 {
+		t.Errorf("got %d evidence indexes, want 1", indexes)
 	}
 }
