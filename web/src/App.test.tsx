@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type {
   BreakdownResponse,
@@ -18,6 +18,7 @@ import type {
 } from './api/types.ts';
 import { App } from './App.tsx';
 import { createAppRouter } from './router.tsx';
+import { findingList, newCostSummary, spikeRule, spikeSummary } from './test/findings.ts';
 
 const usd = (amount: string) => ({ amount, currency: 'USD' });
 const ref = { function: 'compare' as const, params: {} };
@@ -194,6 +195,9 @@ const FULL: Answers = {
   'POST /query/summary': summary,
   'POST /query/breakdown': breakdown,
   'POST /query/trend': trend,
+  'GET /findings': findingList([newCostSummary, spikeSummary], 9),
+  'GET /rules': { rules: [spikeRule] },
+  'GET /suppressions': { suppressions: [] },
 };
 
 function serve(answers: Answers) {
@@ -255,6 +259,35 @@ describe('the app', () => {
     // The tag rows of the period have no "(no tag)" row, so all cost has tags, whatever the workspace share is.
     expect(screen.queryByText(/have tags/)).toBeNull();
     expect(screen.getByText('Data: Jun 3 to Oct 10, 1 account, last 2 days provisional')).toBeDefined();
+  });
+
+  test('shows what to look at next, and marks the contributor that a finding explains', async () => {
+    serve(FULL);
+    renderApp('/');
+    const next = await screen.findByRole('heading', { name: 'What to look at next' });
+    const section = next.closest('section') ?? document.body;
+    expect(await within(section).findByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeDefined();
+    expect(within(section).getByText('+190.00 USD').parentElement?.textContent).toBe('+190.00 USD, if it continues');
+    expect(within(section).getByText('Medium confidence')).toBeDefined();
+    expect(within(section).getByRole('link', { name: 'See all 2 findings' }).getAttribute('href')).toBe('/findings?currency=USD');
+    // The Vector DB finding is in September, so its bridge row carries the evidence mark. The Aug 26 spike is not.
+    const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
+    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: New service: Vector DB, 190 USD']);
+    expect(marks[0]?.getAttribute('href')).toBe('/findings/anomaly.new_cost.fedcba9876543210');
+    expect(await screen.findByRole('link', { name: 'Findings 9 open findings' })).toBeDefined();
+  });
+
+  test('marks the contributor of a finding that is not in the top 3', async () => {
+    const other = (n: number) => ({ ...spikeSummary, key: `anomaly.spike.${String(n)}`, title: `Spike ${String(n)}` });
+    serve({ ...FULL, 'GET /findings': findingList([other(1), other(2), other(3), newCostSummary]) });
+    renderApp('/');
+    const next = await screen.findByRole('heading', { name: 'What to look at next' });
+    const section = next.closest('section') ?? document.body;
+    expect(await within(section).findByRole('link', { name: 'Spike 3' })).toBeDefined();
+    expect(within(section).queryByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeNull();
+    expect(within(section).getByRole('link', { name: 'See all 4 findings' })).toBeDefined();
+    const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
+    expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: New service: Vector DB, 190 USD']);
   });
 
   test('shows the Explore table with the row for missing values', async () => {

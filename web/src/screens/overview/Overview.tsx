@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { useAnalytics, useCoverage } from '../../api/queries.ts';
+import { useAnalytics, useCoverage, useFindings } from '../../api/queries.ts';
 import type {
   CompareRequest,
   CompareResponse,
   ContributorsRequest,
   ContributorsResponse,
   Coverage,
+  FindingSummary,
   Measure,
   Money,
   Period,
@@ -28,15 +29,19 @@ import { filterForKey, MEASURES } from '../../state/exploreQuery.ts';
 import { lastFullMonth, monthToken, parseMonth, previousPeriod } from '../../state/periods.ts';
 import { clearReveal, isRevealPending } from '../../state/reveal.ts';
 import { firstValue, href, useGo, usePathname, useRawSearch, withParam, type RawSearch } from '../../state/url.ts';
+import { findingHref } from '../findings/findingText.ts';
 import { AnswerSentence } from './AnswerSentence.tsx';
 import { DailyCost } from './DailyCost.tsx';
-import { exploreHref, pickGroup, recordsTarget, type OverviewState } from './model.ts';
+import { explainingFinding, exploreHref, pickGroup, recordsTarget, type OverviewState } from './model.ts';
 import styles from './Overview.module.css';
 import { OtherCurrencies } from './OtherCurrencies.tsx';
+import { WhatNext } from './WhatNext.tsx';
 import { WhereMoneyGoes } from './WhereMoneyGoes.tsx';
 
 const BRIDGE_DIMENSION = 'service';
 const BRIDGE_LIMIT = 5;
+// The API maximum: the bridge marks the contributor of any open finding, not only the top ones.
+const FINDINGS_LIMIT = 500;
 
 function periodName(period: Period, other: Period, format: Formatters): string {
   if (!isWholeMonth(period)) return format.period(period);
@@ -113,6 +118,7 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
   const compare = useAnalytics('compare', api.compare, compareRequest);
   const contributors = useAnalytics('contributors', api.contributors, contributorsRequest);
   const summary = useAnalytics('summary', api.summary, summaryRequest);
+  const findings = useFindings({ status: 'open', currency: state.currency, limit: FINDINGS_LIMIT });
   const months = state.coverage.first_date === undefined || state.coverage.data_end_date === undefined ? [] : monthsBetween(state.coverage.first_date, state.coverage.data_end_date);
 
   return (
@@ -140,11 +146,14 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
 
       <section className={styles.bridge}>
         <QueryStatus query={contributors} />
-        {contributors.data === undefined ? null : <OverviewBridge state={state} response={contributors.data} />}
+        {contributors.data === undefined ? null : (
+          <OverviewBridge state={state} response={contributors.data} findings={findings.data?.findings ?? []} />
+        )}
         {summary.isError ? <ProblemNote error={summary.error} /> : null}
         {summary.data === undefined ? null : <CreditsLine state={state} response={summary.data} />}
       </section>
 
+      <WhatNext currency={state.currency} query={findings} />
       <WhereMoneyGoes state={state} />
       <DailyCost state={state} />
       <OtherCurrencies state={state} groups={summary.data?.groups ?? []} queryRef={summary.data?.query_ref ?? null} search={search} />
@@ -233,7 +242,7 @@ function OverviewAnswer({ state, compare, contributors }: { state: OverviewState
   );
 }
 
-function bridgeRows(state: OverviewState, response: ContributorsResponse, t: Translate, format: Formatters): BridgeRow[] | undefined {
+function bridgeRows(state: OverviewState, response: ContributorsResponse, findings: readonly FindingSummary[], t: Translate, format: Formatters): BridgeRow[] | undefined {
   const group = pickGroup(response.groups, state.currency);
   if (group === undefined) return undefined;
   const both = [state.period, state.comparison];
@@ -258,6 +267,7 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, t: Tra
           : name;
     const filter = filterForKey(contributor.dimension, contributor.key);
     const filters = filter === undefined ? [] : [filter];
+    const finding = filter === undefined ? undefined : explainingFinding(findings, filter, state.period);
     rows.push({
       id: `${contributor.dimension}:${contributor.key.kind}:${contributor.key.value ?? ''}`,
       type: 'change',
@@ -267,6 +277,7 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, t: Tra
       href: filter === undefined ? undefined : exploreHref(state, filters),
       records: filter === undefined ? undefined : recordsTarget(state, contributor.change, group.cost_kind, [name, minus], both, filters, response.query_ref),
       split: contributor.split,
+      finding: finding === undefined ? undefined : { href: findingHref(finding.key), title: finding.title },
     });
   }
   if (group.rest !== undefined && group.rest.count > 0) {
@@ -289,14 +300,14 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, t: Tra
   return rows;
 }
 
-function OverviewBridge({ state, response }: { state: OverviewState; response: ContributorsResponse }) {
+function OverviewBridge({ state, response, findings }: { state: OverviewState; response: ContributorsResponse; findings: readonly FindingSummary[] }) {
   const t = useT();
   const format = useFormat();
   const [reveal] = useState(isRevealPending);
   useEffect(() => {
     if (reveal) clearReveal();
   }, [reveal]);
-  const rows = bridgeRows(state, response, t, format);
+  const rows = bridgeRows(state, response, findings, t, format);
   if (rows === undefined) return null;
   const first = rows[0];
   const last = rows[rows.length - 1];

@@ -1,4 +1,4 @@
-import type { BreakdownGroup, CostKind, Coverage, Measure, Money, Period, QueryRef } from '../../api/types.ts';
+import type { BreakdownGroup, CostKind, Coverage, FindingSummary, Measure, Money, Period, QueryRef } from '../../api/types.ts';
 import { absDecimal, addRatios, decimalSign } from '../../format/decimal.ts';
 import { nextDimension } from '../../state/dimensions.ts';
 import { DEFAULT_EXPLORE_QUERY, exploreSearch, type QueryFilter } from '../../state/exploreQuery.ts';
@@ -64,4 +64,37 @@ export function taggedShare(rows: BreakdownGroup['rows']): string | undefined {
   if (missing.share === undefined) return undefined;
   const negated = decimalSign(missing.share) < 0 ? absDecimal(missing.share) : `-${missing.share}`;
   return addRatios(['1', negated]);
+}
+
+// The dimensions above each dimension in the scope of a finding. A finding on a service also names its provider and billing account.
+const SCOPE_CHAIN = ['provider', 'billing_account', 'service'];
+
+function parentDimensions(dimension: string): string[] {
+  const position = SCOPE_CHAIN.indexOf(dimension);
+  return position < 0 ? [] : SCOPE_CHAIN.slice(0, position);
+}
+
+// The finding is on the filter's value. Its other filters are only on the parents of that dimension.
+function explainsFilter(finding: FindingSummary, filter: QueryFilter): boolean {
+  const filters = finding.scope.filters ?? [];
+  const own = filters.filter((candidate) => candidate.dimension === filter.dimension);
+  const match = own[0];
+  if (own.length !== 1 || match === undefined) return false;
+  const parents = parentDimensions(filter.dimension);
+  if (!filters.every((candidate) => candidate === match || parents.includes(candidate.dimension))) return false;
+  const values = match.values ?? [];
+  return (
+    (match.missing === true) === filter.missing &&
+    values.length === filter.values.length &&
+    values.every((value) => filter.values.includes(value))
+  );
+}
+
+// The finding that explains a bridge contributor: its scope is that contributor, and its event, if any, is in the period.
+export function explainingFinding(findings: readonly FindingSummary[], filter: QueryFilter, period: Period): FindingSummary | undefined {
+  return findings.find((finding) => {
+    if (!explainsFilter(finding, filter)) return false;
+    if (finding.event_start === undefined) return true;
+    return finding.event_start <= period.to && (finding.event_end ?? finding.event_start) >= period.from;
+  });
 }

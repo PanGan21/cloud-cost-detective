@@ -189,6 +189,10 @@ export const messages = {
   'overview.otherCurrencyNoCost': 'Also in this workspace: costs in {currency}. Shown separately.',
   'overview.openCurrency': 'Open {currency} overview',
   'overview.currencyNote': 'The tool shows {currencies} costs separately. It does not convert currencies.',
+  'overview.next': 'What to look at next',
+  'overview.seeAll': '{count, plural, one {See # finding} other {See all # findings}}',
+  'overview.confidence': '{value, select, high {High confidence} medium {Medium confidence} low {Low confidence} other {{value}}}',
+  'overview.noFindings': 'No open findings in {currency}. The analysis runs after each import.',
 
   'bridge.zoomed': 'The bars do not start at zero, so the changes are easier to see.',
   'bridge.new': 'New: {name}',
