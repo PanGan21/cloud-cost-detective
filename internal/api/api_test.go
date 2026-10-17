@@ -630,3 +630,13 @@ func TestRecordsScopeKeepsOneCurrency(t *testing.T) {
 	bad := `{"period":{"from":"2026-09-01","to":"2026-09-30"},"scope":{"currencies":["XYZ"]}}`
 	decodeProblem(t, s.do(t, http.MethodPost, "/api/v1/query/records", "application/json", strings.NewReader(bad)), http.StatusUnprocessableEntity)
 }
+
+func TestCancelAfterTheCommitKeepsTheImport(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	detail := importFlow(t, s, "billing.csv", []byte(billingCSV))
+	var after ImportDetail
+	s.json(t, http.MethodPost, "/api/v1/imports/"+detail.ID+"/cancel", nil, http.StatusOK, &after)
+	if after.State != domain.ImportCommitted || after.RecordCount != detail.RecordCount {
+		t.Fatalf("got %+v", after.ImportSummary)
+	}
+}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"mime"
@@ -243,7 +244,7 @@ func registerImports(api huma.API, s *server) {
 		s.commitImport)
 	huma.Register(api, operation(http.MethodPost, "/imports/{id}/cancel", "cancel-import", "Imports",
 		"Cancel an import",
-		"Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written.", stateErrs),
+		"Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.", stateErrs),
 		s.cancelImport)
 	huma.Register(api, accepted(operation(http.MethodDelete, "/imports/{id}", "delete-import", "Imports",
 		"Delete an import",
@@ -490,8 +491,9 @@ func (s *server) setImportMapping(ctx context.Context, in *setMappingInput) (*im
 }
 
 // startImportJob checks that the import is in the state and that no job
-// works on it, then starts the job.
-func (s *server) startImportJob(ctx context.Context, id string, state domain.ImportState, kind domain.JobKind, fn jobs.Func) (*jobAcceptedOutput, error) {
+// works on it, then starts the job. The job line names the file, for
+// example "Importing billing-sep.csv", so the step is the format with the name.
+func (s *server) startImportJob(ctx context.Context, id string, state domain.ImportState, kind domain.JobKind, step string, fn func(storage.Progress) jobs.Func) (*jobAcceptedOutput, error) {
 	imp, err := s.Store.GetImport(ctx, id)
 	if err != nil {
 		return nil, problemOf(err)
@@ -503,7 +505,11 @@ func (s *server) startImportJob(ctx context.Context, id string, state domain.Imp
 	if err := s.requireIdle(id); err != nil {
 		return nil, err
 	}
-	j, err := s.Jobs.Submit(ctx, kind, id, fn)
+	message := fmt.Sprintf(step, imp.SourceName)
+	j, err := s.Jobs.Submit(ctx, kind, id, func(ctx context.Context, r *jobs.Run) error {
+		r.Progress(0, message)
+		return fn(func(percent int, _ string) { r.Progress(percent, message) })(ctx, r)
+	})
 	if err != nil {
 		return nil, problemOf(err)
 	}
@@ -511,8 +517,10 @@ func (s *server) startImportJob(ctx context.Context, id string, state domain.Imp
 }
 
 func (s *server) validateImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
-	return s.startImportJob(ctx, in.ID, domain.ImportMapped, domain.JobImportValidate, func(ctx context.Context, r *jobs.Run) error {
-		return s.Ingest.Validate(ctx, in.ID, r.Progress)
+	return s.startImportJob(ctx, in.ID, domain.ImportMapped, domain.JobImportValidate, "Checking rows of %s", func(progress storage.Progress) jobs.Func {
+		return func(ctx context.Context, _ *jobs.Run) error {
+			return s.Ingest.Validate(ctx, in.ID, progress)
+		}
 	})
 }
 
@@ -521,9 +529,11 @@ func (s *server) commitImport(ctx context.Context, in *commitInput) (*jobAccepte
 	if err := s.Ingest.CheckCommit(ctx, in.ID, choice); err != nil {
 		return nil, problemOf(err)
 	}
-	return s.startImportJob(ctx, in.ID, domain.ImportValidated, domain.JobImportCommit, s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
-		return s.Ingest.Commit(ctx, in.ID, choice, r.Progress)
-	}))
+	return s.startImportJob(ctx, in.ID, domain.ImportValidated, domain.JobImportCommit, "Importing %s", func(progress storage.Progress) jobs.Func {
+		return s.thenAnalyze(func(ctx context.Context, _ *jobs.Run) error {
+			return s.Ingest.Commit(ctx, in.ID, choice, progress)
+		})
+	})
 }
 
 // cancelWait is how long the cancellation of an import waits for its job to stop.
@@ -545,8 +555,10 @@ func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutpu
 	if err != nil {
 		return nil, problemOf(err)
 	}
-	// A cancelled commit job has already cancelled the import.
-	if imp.State != domain.ImportCancelled {
+	// A cancelled commit job has already cancelled the import. A commit that
+	// ended before the cancellation reached it keeps its rows: the answer then
+	// has the committed import, and the client says that the import finished.
+	if imp.State != domain.ImportCancelled && imp.State != domain.ImportCommitted {
 		if err := s.Ingest.Cancel(ctx, in.ID, "user cancelled the import"); err != nil {
 			return nil, problemOf(err)
 		}
@@ -555,9 +567,11 @@ func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutpu
 }
 
 func (s *server) deleteImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
-	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
-		return s.Ingest.Delete(ctx, in.ID, r.Progress)
-	}))
+	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, "Deleting %s", func(progress storage.Progress) jobs.Func {
+		return s.thenAnalyze(func(ctx context.Context, _ *jobs.Run) error {
+			return s.Ingest.Delete(ctx, in.ID, progress)
+		})
+	})
 }
 
 func (s *server) downloadRejectedRows(ctx context.Context, in *importPath) (*huma.StreamResponse, error) {

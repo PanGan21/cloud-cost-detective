@@ -227,7 +227,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an import
-         * @description Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written.
+         * @description Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.
          */
         post: operations["cancel-import"];
         delete?: never;

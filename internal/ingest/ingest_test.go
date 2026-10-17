@@ -283,3 +283,16 @@ func TestReceiveRejectsFilesThatHoldNoBill(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitOfARunningImportSaysToWait(t *testing.T) {
+	in, store := newTestIngester(t)
+	ctx := context.Background()
+	imp := receiveCSV(t, in, "a.csv", header+"2026-09-01,1,1,USD,Compute,aws,acct-1,usage,sku-a,1,Hrs,\n", "UTC")
+	if err := store.StartCommit(ctx, imp.ID); err != nil {
+		t.Fatal(err)
+	}
+	e, ok := domain.AsError(in.CheckCommit(ctx, imp.ID, ""))
+	if !ok || e.Kind != domain.KindConflict || e.Fix != "This import is already running. Wait for it to finish." {
+		t.Fatalf("got %+v", e)
+	}
+}

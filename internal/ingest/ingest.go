@@ -395,8 +395,14 @@ func (in *Ingester) CheckCommit(ctx context.Context, id string, choice domain.Co
 	if err != nil {
 		return err
 	}
-	if imp.State != domain.ImportValidated {
+	switch imp.State {
+	case domain.ImportValidated:
+	case domain.ImportCommitting:
+		return domain.Errorf(domain.KindConflict, "This import is already running. Wait for it to finish.", "Import %s is importing its rows now.", id)
+	case domain.ImportReceived, domain.ImportMapped:
 		return domain.Errorf(domain.KindConflict, "Validate the import first.", "Import %s is %s, not validated.", id, imp.State)
+	default:
+		return domain.Errorf(domain.KindConflict, "Open the import to see what it needs next.", "Import %s is %s, so it cannot be imported again.", id, imp.State)
 	}
 	if choice == "" && imp.RowsConflict > 0 {
 		return errChoiceNeeded(imp.RowsConflict)
