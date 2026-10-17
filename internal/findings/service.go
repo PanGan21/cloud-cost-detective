@@ -108,8 +108,12 @@ func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
+	reviewed, err := s.store.ReviewedKeys(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
 	run.FinishedAt = s.now()
-	changes, err := reconcile(run, outcomes, current, sups)
+	changes, err := reconcile(run, outcomes, current, sups, reviewed)
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}

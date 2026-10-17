@@ -14,6 +14,9 @@ type Outcome struct {
 	Rule   Rule
 	Params Params
 	Result Result
+	// SameEvent holds the findings that the run left out, because a finding
+	// of another rule shows the same event (section 5.4.2).
+	SameEvent []Finding
 }
 
 // Run evaluates the rules that are on, in rule ID order. A rule that is off
@@ -77,62 +80,74 @@ func evaluate(ctx context.Context, r Rule, rc RuleContext, params Params) (Resul
 }
 
 // dropSameEvents leaves out each event finding that shares a day with a
-// finding of its SameEventAs in the run.
+// finding of its SameEventAs in the run, and keeps it in SameEvent.
 func dropSameEvents(out []Outcome) error {
-	events := map[string][]domain.Period{}
+	events := Events{}
 	for _, o := range out {
 		for _, f := range o.Result.Findings {
 			if f.EventStart == nil || f.EventEnd == nil {
 				continue
 			}
-			k, err := refKey(Ref{RuleID: o.Rule.ID(), Scope: f.Scope})
+			key, err := domain.ScopeKey(f.Scope)
 			if err != nil {
-				return err
+				return fmt.Errorf("rule %s: %w", o.Rule.ID(), err)
 			}
-			events[k] = append(events[k], domain.Period{From: *f.EventStart, To: *f.EventEnd})
+			events.Add(o.Rule.ID(), key, domain.Period{From: *f.EventStart, To: *f.EventEnd})
 		}
 	}
 	for i := range out {
-		var kept []Finding
-		for _, f := range out[i].Result.Findings {
-			same, err := sameEvent(f, events)
-			if err != nil {
-				return err
-			}
-			if !same {
-				kept = append(kept, f)
-			}
+		if err := out[i].LeaveOut(events); err != nil {
+			return err
 		}
-		out[i].Result.Findings = kept
 	}
 	return nil
 }
 
-// sameEvent reports whether a finding of SameEventAs shares a day with the event of f.
-func sameEvent(f Finding, events map[string][]domain.Period) (bool, error) {
+// LeaveOut moves each finding that an event in events already shows from
+// the result to SameEvent.
+func (o *Outcome) LeaveOut(events Events) error {
+	var kept []Finding
+	for _, f := range o.Result.Findings {
+		same, err := events.Shows(f)
+		if err != nil {
+			return err
+		}
+		if same {
+			o.SameEvent = append(o.SameEvent, f)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	o.Result.Findings = kept
+	return nil
+}
+
+// Events holds the days of the event findings, by rule ID and scope key.
+type Events map[string][]domain.Period
+
+// Add adds the event of a finding of a rule.
+func (e Events) Add(ruleID, scopeKey string, p domain.Period) {
+	k := ruleID + " " + scopeKey
+	e[k] = append(e[k], p)
+}
+
+// Shows reports whether an event of a finding of SameEventAs shares a day with the event of f.
+func (e Events) Shows(f Finding) (bool, error) {
 	if f.EventStart == nil || f.EventEnd == nil {
 		return false, nil
 	}
 	for _, r := range f.SameEventAs {
-		k, err := refKey(r)
+		key, err := domain.ScopeKey(r.Scope)
 		if err != nil {
-			return false, err
+			return false, fmt.Errorf("rule %s: %w", r.RuleID, err)
 		}
-		if slices.ContainsFunc(events[k], func(p domain.Period) bool {
+		if slices.ContainsFunc(e[r.RuleID+" "+key], func(p domain.Period) bool {
 			return p.From.Compare(*f.EventEnd) <= 0 && f.EventStart.Compare(p.To) <= 0
 		}) {
 			return true, nil
 		}
 	}
 	return false, nil
-}
-
-func refKey(r Ref) (string, error) {
-	key, err := domain.ScopeKey(r.Scope)
-	if err != nil {
-		return "", fmt.Errorf("rule %s: %w", r.RuleID, err)
-	}
-	return r.RuleID + " " + key, nil
 }
 
 var needWords = map[domain.DataNeed]string{

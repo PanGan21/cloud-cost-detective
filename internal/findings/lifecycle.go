@@ -2,6 +2,7 @@ package findings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
@@ -31,18 +32,30 @@ const hiddenNote = "Hidden by suppression"
 // reconcile compares the findings of a run with the stored findings
 // (section 5.6, lifecycle). The review status belongs to the user, so it
 // changes only for a new finding that an active suppression hides.
-func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []storage.Finding, sups []storage.Suppression) (storage.AnalysisChanges, error) {
+// reviewed holds the keys of the findings with review actions.
+func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []storage.Finding, sups []storage.Suppression,
+	reviewed map[string]bool) (storage.AnalysisChanges, error) {
 	byKey := make(map[string]storage.Finding, len(current))
 	for _, f := range current {
 		byKey[f.Key] = f
 	}
+	evaluated := map[string]bool{}
+	params := map[string]detection.Params{}
+	versions := map[string]string{}
+	for _, o := range outcomes {
+		evaluated[o.Rule.ID()] = o.Result.Status == domain.RuleEvaluated
+		params[o.Rule.ID()] = o.Params
+		versions[o.Rule.ID()] = o.Rule.Version()
+	}
+	outcomes, err := leaveOutKeptEvents(outcomes, current, evaluated)
+	if err != nil {
+		return storage.AnalysisChanges{}, err
+	}
 	c := storage.AnalysisChanges{Run: run}
 	c.Run.Rules = []storage.RuleRun{}
 	seen := map[string]bool{}
-	evaluated := map[string]bool{}
 	for _, o := range outcomes {
 		c.Run.Rules = append(c.Run.Rules, ruleRun(o))
-		evaluated[o.Rule.ID()] = o.Result.Status == domain.RuleEvaluated
 		for _, d := range o.Result.Findings {
 			f, err := stored(run, o, d)
 			if err != nil {
@@ -62,19 +75,86 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 			c.Upsert = append(c.Upsert, f)
 			c.Events = append(c.Events, events...)
 		}
+		// One event, one finding: a stored finding that a finding of another
+		// rule now shows did not end. An open one with no review actions goes.
+		// Any other one stays as it is, so that its review history stays.
+		for _, d := range o.SameEvent {
+			f, err := stored(run, o, d)
+			if err != nil {
+				return storage.AnalysisChanges{}, err
+			}
+			old, exists := byKey[f.Key]
+			if !exists {
+				continue
+			}
+			seen[f.Key] = true
+			if old.Status == domain.ReviewOpen && !reviewed[f.Key] {
+				c.Deleted = append(c.Deleted, f.Key)
+			}
+		}
 	}
 	// A rule that did not run checked nothing, so its findings keep their
 	// state. A run on a workspace with no cost data ends all findings.
 	noData := run.ReferenceDate == nil
 	for _, f := range current {
-		checked := noData || evaluated[f.RuleID]
+		unchanged := f.RuleVersion == versions[f.RuleID] && sameParams(f.Params, params[f.RuleID])
+		checked := noData || (evaluated[f.RuleID] && !(unchanged && outsideWindow(run, f)))
 		if seen[f.Key] || f.DetectionState == domain.DetectionNoLongerDetected || !checked {
 			continue
 		}
-		c.Ended = append(c.Ended, f.Key)
-		c.Events = append(c.Events, event(run, f.Key, domain.EventNoLongerDetected, ""))
+		byLimits := !noData && !sameParams(f.Params, params[f.RuleID])
+		c.Ended = append(c.Ended, storage.EndedFinding{Key: f.Key, ByLimits: byLimits})
+		note := ""
+		if byLimits {
+			note = limitsNote
+		}
+		c.Events = append(c.Events, event(run, f.Key, domain.EventNoLongerDetected, note))
 	}
 	return c, nil
+}
+
+// limitsNote is the history note of a finding that ended in a run with other limits.
+const limitsNote = "No longer passes the limits you set."
+
+// outsideWindow reports whether the event of a finding ends before the
+// lookback window of the run, on days that still have data. The rule did not
+// examine those days.
+func outsideWindow(run storage.AnalysisRun, f storage.Finding) bool {
+	if f.EventStart == nil || f.EventEnd == nil || run.ReferenceDate == nil || run.Coverage.FirstDate == nil {
+		return false
+	}
+	return f.EventEnd.Compare(run.ReferenceDate.AddDays(1-run.LookbackDays)) < 0 && f.EventStart.Compare(*run.Coverage.FirstDate) >= 0
+}
+
+// sameParams reports whether the parameters that both sets have are equal. A
+// parameter that a new rule version adds does not count as a change of the limits.
+func sameParams(a map[string]domain.Decimal, b detection.Params) bool {
+	for name, v := range a {
+		if w, ok := b[name]; ok && v.CmpTo(w) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// leaveOutKeptEvents leaves out each finding of the run whose event an
+// active finding of a rule that did not run already shows. That rule keeps
+// its findings, so the event keeps one finding (section 5.4.2).
+func leaveOutKeptEvents(outcomes []detection.Outcome, current []storage.Finding, evaluated map[string]bool) ([]detection.Outcome, error) {
+	kept := detection.Events{}
+	for _, f := range current {
+		if evaluated[f.RuleID] || f.DetectionState != domain.DetectionActive || f.EventStart == nil || f.EventEnd == nil {
+			continue
+		}
+		kept.Add(f.RuleID, f.ScopeKey, domain.Period{From: *f.EventStart, To: *f.EventEnd})
+	}
+	out := slices.Clone(outcomes)
+	for i := range out {
+		if err := out[i].LeaveOut(kept); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 func ruleRun(o detection.Outcome) storage.RuleRun {

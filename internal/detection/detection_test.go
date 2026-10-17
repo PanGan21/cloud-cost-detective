@@ -165,15 +165,21 @@ func TestDropSameEventsDoesNotDependOnTheOrder(t *testing.T) {
 		if err := dropSameEvents(out); err != nil {
 			t.Fatal(err)
 		}
-		var titles []string
+		var titles, same []string
 		for _, o := range out {
 			for _, f := range o.Result.Findings {
 				titles = append(titles, f.Title)
+			}
+			for _, f := range o.SameEvent {
+				same = append(same, f.Title)
 			}
 		}
 		slices.Sort(titles)
 		if want := []string{"Compute 2026-09-01", "vm-4 2026-09-05"}; !slices.Equal(titles, want) {
 			t.Errorf("%s: got %v, want %v", name, titles, want)
+		}
+		if want := []string{"vm-4 2026-09-01"}; !slices.Equal(same, want) {
+			t.Errorf("%s: got left out %v, want %v", name, same, want)
 		}
 	}
 }

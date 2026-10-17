@@ -71,11 +71,14 @@ type Finding struct {
 	Status             domain.ReviewStatus
 	DetectionState     domain.DetectionState
 	NoLongerDetectedAt *time.Time
-	SuppressionID      string
-	FirstSeenRun       int64
-	LastSeenRun        int64
-	FirstSeenAt        time.Time
-	UpdatedAt          time.Time
+	// EndedByLimits is true when the run that ended the finding used other
+	// limits than the run that last found it.
+	EndedByLimits bool
+	SuppressionID string
+	FirstSeenRun  int64
+	LastSeenRun   int64
+	FirstSeenAt   time.Time
+	UpdatedAt     time.Time
 	// Evidence is read only by GetFinding.
 	Evidence []domain.EvidenceItem
 }
@@ -124,13 +127,21 @@ func (s Suppression) Active(at time.Time) bool {
 }
 
 // AnalysisChanges is what one analysis run writes: the run, the findings that
-// it found or reproduced, the keys of the findings that it no longer
-// detects, and the history events.
+// it found or reproduced, the findings that it no longer detects, the keys of
+// the findings that a finding of another rule now shows, and the history events.
 type AnalysisChanges struct {
-	Run    AnalysisRun
-	Upsert []Finding
-	Ended  []string
-	Events []FindingEvent
+	Run     AnalysisRun
+	Upsert  []Finding
+	Ended   []EndedFinding
+	Deleted []string
+	Events  []FindingEvent
+}
+
+// EndedFinding is a finding that an analysis run no longer detects.
+type EndedFinding struct {
+	Key string
+	// ByLimits is true when the run used other limits than the run that last found the finding.
+	ByLimits bool
 }
 
 // NextRunID returns the ID of the next analysis run. Runs count up from 1.
@@ -153,11 +164,17 @@ func (s *Store) SaveAnalysis(ctx context.Context, c AnalysisChanges) error {
 				return err
 			}
 		}
-		for _, key := range c.Ended {
-			_, err := tx.ExecContext(ctx, `UPDATE finding SET detection_state = ?, no_longer_detected_at = ?, updated_at = ?
-				WHERE "key" = ?`, string(domain.DetectionNoLongerDetected), c.Run.FinishedAt, c.Run.FinishedAt, key)
+		for _, e := range c.Ended {
+			_, err := tx.ExecContext(ctx, `UPDATE finding SET detection_state = ?, no_longer_detected_at = ?, updated_at = ?,
+				ended_by_limits = ? WHERE "key" = ?`, string(domain.DetectionNoLongerDetected), c.Run.FinishedAt, c.Run.FinishedAt,
+				e.ByLimits, e.Key)
 			if err != nil {
-				return fmt.Errorf("end finding %s: %w", key, err)
+				return fmt.Errorf("end finding %s: %w", e.Key, err)
+			}
+		}
+		for _, key := range c.Deleted {
+			if err := deleteFinding(ctx, tx, key); err != nil {
+				return err
 			}
 		}
 		for _, e := range c.Events {
@@ -169,6 +186,20 @@ func (s *Store) SaveAnalysis(ctx context.Context, c AnalysisChanges) error {
 		}
 		return nil
 	})
+}
+
+// deleteFinding deletes a finding with its evidence and its history. Only a
+// finding with no review actions is deleted, so the caller checks that.
+func deleteFinding(ctx context.Context, tx *sql.Tx, key string) error {
+	for _, q := range []string{
+		`DELETE FROM finding WHERE "key" = ?`, "DELETE FROM evidence_item WHERE finding_key = ?",
+		"DELETE FROM finding_event WHERE finding_key = ?",
+	} {
+		if _, err := tx.ExecContext(ctx, q, key); err != nil {
+			return fmt.Errorf("delete finding %s: %w", key, err)
+		}
+	}
+	return nil
 }
 
 func insertRun(ctx context.Context, tx *sql.Tx, r AnalysisRun) error {
@@ -202,12 +233,12 @@ func upsertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO finding VALUES (?, ?, ?, CAST(? AS JSON), ?, CAST(? AS DATE), CAST(? AS DATE), ?,
 			CAST(? AS JSON), ?, CAST(? AS JSON), ?, CAST(? AS JSON), ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON),
-			?, CAST(? AS DECIMAL(38, 10)), ?, CAST(? AS DECIMAL(38, 10)), ?, ?, ?, ?, ?, ?, ?, ?)`,
+			?, CAST(? AS DECIMAL(38, 10)), ?, CAST(? AS DECIMAL(38, 10)), ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.Key, f.RuleID, f.RuleVersion, texts[0], f.ScopeKey, dateValue(f.EventStart), dateValue(f.EventEnd), f.Title,
 		texts[1], f.WhyItMatters, texts[2], string(f.Confidence), texts[3], string(f.Risk), texts[4], texts[5], texts[6],
 		string(f.Impact.Currency), f.Impact.Amount.Round(10).String(), string(f.ImpactLabel), f.Priority.Round(10).String(),
 		string(f.Status), string(f.DetectionState), timeValue(f.NoLongerDetectedAt), nullString(f.SuppressionID),
-		f.FirstSeenRun, f.LastSeenRun, f.FirstSeenAt, f.UpdatedAt)
+		f.FirstSeenRun, f.LastSeenRun, f.FirstSeenAt, f.UpdatedAt, f.EndedByLimits)
 	if err != nil {
 		return fmt.Errorf("save finding %s: %w", f.Key, err)
 	}
@@ -257,7 +288,7 @@ const findingColumns = `"key", rule_id, rule_version, CAST(scope AS VARCHAR), sc
 	CAST(observation AS VARCHAR), why_it_matters, CAST(params AS VARCHAR), confidence, CAST(confidence_reasons AS VARCHAR),
 	risk, CAST(risk_reasons AS VARCHAR), CAST(missing_data AS VARCHAR), CAST(next_steps AS VARCHAR), currency,
 	CAST(impact AS VARCHAR), impact_label, CAST(priority AS VARCHAR), status, detection_state, no_longer_detected_at,
-	COALESCE(suppression_id, ''), first_seen_run, last_seen_run, first_seen_at, updated_at`
+	COALESCE(suppression_id, ''), first_seen_run, last_seen_run, first_seen_at, updated_at, COALESCE(ended_by_limits, false)`
 
 func scanFinding(r rowScanner) (Finding, error) {
 	var (
@@ -270,7 +301,7 @@ func scanFinding(r rowScanner) (Finding, error) {
 	err := r.Scan(&f.Key, &f.RuleID, &f.RuleVersion, &scope, &f.ScopeKey, &eventStart, &eventEnd, &f.Title,
 		&observation, &f.WhyItMatters, &params, &confidence, &confReasons, &risk, &riskReasons, &missing, &nextSteps,
 		&currency, &impact, &impactLabel, &priority, &status, &state, &noLongerDetected,
-		&f.SuppressionID, &f.FirstSeenRun, &f.LastSeenRun, &f.FirstSeenAt, &f.UpdatedAt)
+		&f.SuppressionID, &f.FirstSeenRun, &f.LastSeenRun, &f.FirstSeenAt, &f.UpdatedAt, &f.EndedByLimits)
 	if err != nil {
 		return Finding{}, err
 	}
@@ -405,6 +436,24 @@ func (s *Store) ReviewEvents(ctx context.Context, key string) ([]ReviewEvent, er
 		return nil, fmt.Errorf("read the review actions of finding %s: %w", key, err)
 	}
 	return out, nil
+}
+
+// ReviewedKeys returns the keys of the findings that have review actions, also undone ones.
+func (s *Store) ReviewedKeys(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT finding_key FROM review_event")
+	if err != nil {
+		return nil, fmt.Errorf("read the reviewed findings: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, fmt.Errorf("read the reviewed findings: %w", err)
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
 }
 
 // LatestReviews returns the latest review action that is not undone of each finding that has one, by finding key.

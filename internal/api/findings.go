@@ -30,6 +30,7 @@ type FindingSummary struct {
 	Status             domain.ReviewStatus   `json:"status" doc:"The review status. It belongs to the user."`
 	DetectionState     domain.DetectionState `json:"detection_state" doc:"It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding."`
 	NoLongerDetectedAt *time.Time            `json:"no_longer_detected_at,omitempty" doc:"When the finding became no_longer_detected."`
+	EndedByLimits      bool                  `json:"ended_by_limits,omitempty" doc:"True when the run that ended the finding used other limits than the run that last found it. Only for no_longer_detected."`
 	FirstSeenAt        time.Time             `json:"first_seen_at"`
 	UpdatedAt          time.Time             `json:"updated_at" doc:"When an analysis run last changed the finding."`
 	Suppression        *Suppression          `json:"suppression,omitempty" doc:"The suppression that hid the finding. The row shows it with its expiry date."`
@@ -231,7 +232,7 @@ func summaryOf(f storage.Finding, sup *findings.SuppressionInfo, review *storage
 	out := FindingSummary{
 		Key: f.Key, RuleID: f.RuleID, Type: t, Title: f.Title, Scope: f.Scope, EventStart: f.EventStart, EventEnd: f.EventEnd,
 		Impact: f.Impact, ImpactLabel: f.ImpactLabel, Priority: f.Priority, Confidence: f.Confidence, Risk: f.Risk,
-		Status: f.Status, DetectionState: f.DetectionState, NoLongerDetectedAt: f.NoLongerDetectedAt,
+		Status: f.Status, DetectionState: f.DetectionState, NoLongerDetectedAt: f.NoLongerDetectedAt, EndedByLimits: f.EndedByLimits,
 		FirstSeenAt: f.FirstSeenAt, UpdatedAt: f.UpdatedAt,
 	}
 	if sup != nil {

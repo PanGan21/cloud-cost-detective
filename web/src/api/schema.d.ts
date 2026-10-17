@@ -1248,6 +1248,8 @@ export interface components {
             confidence_reasons: string[];
             /** @description It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding. */
             detection_state: components["schemas"]["DetectionState"];
+            /** @description True when the run that ended the finding used other limits than the run that last found it. Only for no_longer_detected. */
+            ended_by_limits?: boolean;
             /** @description The last day of the event. Only for event rules. */
             event_end?: components["schemas"]["Date"];
             /** @description The first day of the event. Only for event rules. */
@@ -1343,6 +1345,8 @@ export interface components {
             confidence: components["schemas"]["Confidence"];
             /** @description It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding. */
             detection_state: components["schemas"]["DetectionState"];
+            /** @description True when the run that ended the finding used other limits than the run that last found it. Only for no_longer_detected. */
+            ended_by_limits?: boolean;
             /** @description The last day of the event. Only for event rules. */
             event_end?: components["schemas"]["Date"];
             /** @description The first day of the event. Only for event rules. */

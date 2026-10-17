@@ -1,6 +1,7 @@
 package findings
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"testing"
@@ -13,11 +14,12 @@ import (
 
 // fakeRule is a rule whose findings the test gives directly.
 type fakeRule struct {
+	id      string
 	kind    domain.RuleKind
 	version string
 }
 
-func (fakeRule) ID() string                       { return "anomaly.fake" }
+func (r fakeRule) ID() string                     { return cmp.Or(r.id, "anomaly.fake") }
 func (r fakeRule) Version() string                { return r.version }
 func (r fakeRule) Kind() domain.RuleKind          { return r.kind }
 func (fakeRule) Name() string                     { return "Fake rule" }
@@ -68,7 +70,7 @@ func (ts *testService) run(t *testing.T, version string, found ...detection.Find
 	ts.clock = ts.clock.Add(time.Hour)
 	r := fakeRule{kind: domain.RuleEvent, version: version}
 	ref := domain.MustDate("2026-10-08")
-	run, err := ts.save(context.Background(), storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90},
+	run, err := ts.save(context.Background(), testRun(ref),
 		[]detection.Outcome{{Rule: r, Params: detection.Params{}, Result: detection.Result{Status: domain.RuleEvaluated, Findings: found}}})
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +116,7 @@ func TestRuleThatDidNotRunKeepsItsFindings(t *testing.T) {
 	ref := domain.MustDate("2026-10-08")
 	for _, status := range []domain.RuleStatus{domain.RuleTurnedOff, domain.RuleMissingData, domain.RuleNotEnoughHistory} {
 		ts.clock = ts.clock.Add(time.Hour)
-		_, err := ts.save(context.Background(), storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90},
+		_, err := ts.save(context.Background(), testRun(ref),
 			[]detection.Outcome{{Rule: fakeRule{kind: domain.RuleEvent, version: "1.0"}, Params: detection.Params{}, Result: detection.Result{Status: status}}})
 		if err != nil {
 			t.Fatal(err)
@@ -173,7 +175,7 @@ func TestRunKeepsTheNotesOfARule(t *testing.T) {
 	ts := newTestService(t)
 	ref := domain.MustDate("2026-10-08")
 	note := "Left out 1 SKU with more than one unit: vm-4 in acct-1."
-	_, err := ts.save(context.Background(), storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90}, []detection.Outcome{{
+	_, err := ts.save(context.Background(), testRun(ref), []detection.Outcome{{
 		Rule: fakeRule{kind: domain.RuleEvent, version: "1.0"}, Params: detection.Params{},
 		Result: detection.Result{Status: domain.RuleEvaluated, Notes: []string{note}},
 	}})
@@ -583,5 +585,141 @@ func TestRestoreExpiredSuppression(t *testing.T) {
 		eventFinding("Compute", "2026-09-20", "100"), eventFinding("Compute", "2026-10-01", "100"))
 	if f := ts.status(t, computeKey(t, "2026-10-01")); f.Status != domain.ReviewOpen {
 		t.Errorf("an expired suppression must not hide a new finding: got %s", f.Status)
+	}
+}
+
+// firstDataDate is the first date with data in the runs of the tests.
+var firstDataDate = domain.MustDate("2026-06-01")
+
+func testRun(ref domain.Date) storage.AnalysisRun {
+	first := firstDataDate
+	return storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90, Coverage: storage.RunCoverage{FirstDate: &first}}
+}
+
+// saveOutcomes saves an analysis run with the outcomes, one hour after the last run, with a lookback window of 90 days.
+func (ts *testService) saveOutcomes(t *testing.T, outcomes ...detection.Outcome) {
+	t.Helper()
+	ts.clock = ts.clock.Add(time.Hour)
+	ref := domain.MustDate("2026-10-08")
+	if _, err := ts.save(context.Background(), testRun(ref), outcomes); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The rule did not examine the days before the lookback window, so an event on those days keeps its state.
+func TestEventBeforeTheLookbackWindowKeepsItsState(t *testing.T) {
+	ts := newTestService(t)
+	ts.run(t, "1.0", eventFinding("Compute", "2026-07-01", "100"), eventFinding("Storage", "2026-09-20", "100"))
+	ts.run(t, "1.0")
+	if f := ts.only(t, domain.TabOpen); f.EventStart.String() != "2026-07-01" || f.DetectionState != domain.DetectionActive {
+		t.Fatalf("got %+v", f)
+	}
+	if f := ts.only(t, domain.TabEnded); f.EventStart.String() != "2026-09-20" || f.EndedByLimits {
+		t.Fatalf("got %+v", f)
+	}
+
+	// The window is the only reason to keep it. A new rule version, new limits, or data that no longer covers the event end it.
+	ts.run(t, "1.1")
+	if l := ts.list(t, domain.TabEnded); len(l.Findings) != 2 {
+		t.Fatalf("new rule version: got %+v", l.Findings)
+	}
+	ts = newTestService(t)
+	r := fakeRule{kind: domain.RuleEvent, version: "1.0"}
+	old := eventFinding("Compute", "2026-07-01", "100")
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(1)},
+		Result: detection.Result{Status: domain.RuleEvaluated, Findings: []detection.Finding{old}}})
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(2)}, Result: detection.Result{Status: domain.RuleEvaluated}})
+	if f := ts.only(t, domain.TabEnded); !f.EndedByLimits {
+		t.Fatalf("new limits: got %+v", f)
+	}
+	ts = newTestService(t)
+	ts.run(t, "1.0", eventFinding("Compute", "2026-07-01", "100"))
+	firstDataDate = domain.MustDate("2026-08-01")
+	defer func() { firstDataDate = domain.MustDate("2026-06-01") }()
+	ts.run(t, "1.0")
+	if f := ts.only(t, domain.TabEnded); f.EventStart.String() != "2026-07-01" {
+		t.Fatalf("data gone: got %+v", f)
+	}
+}
+
+// A parameter that a new rule version adds is not a change of the limits.
+func TestNewParameterIsNotNewLimits(t *testing.T) {
+	ts := newTestService(t)
+	r := fakeRule{kind: domain.RuleEvent, version: "1.0"}
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(1)},
+		Result: detection.Result{Status: domain.RuleEvaluated, Findings: []detection.Finding{eventFinding("Compute", "2026-09-01", "100")}}})
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(1), "new": domain.DecimalOf(3)},
+		Result: detection.Result{Status: domain.RuleEvaluated}})
+	if f := ts.only(t, domain.TabEnded); f.EndedByLimits {
+		t.Fatalf("got %+v", f)
+	}
+}
+
+// A finding that ends in a run with other limits says so, so that it does not read as "not detected".
+func TestFindingThatEndsAfterNewLimits(t *testing.T) {
+	ts := newTestService(t)
+	r := fakeRule{kind: domain.RuleEvent, version: "1.0"}
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(1)},
+		Result: detection.Result{Status: domain.RuleEvaluated, Findings: []detection.Finding{eventFinding("Compute", "2026-09-01", "100")}}})
+	ts.saveOutcomes(t, detection.Outcome{Rule: r, Params: detection.Params{"min": domain.DecimalOf(2)},
+		Result: detection.Result{Status: domain.RuleEvaluated}})
+	f := ts.only(t, domain.TabEnded)
+	d, err := ts.Get(context.Background(), f.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := d.Runs[len(d.Runs)-1]; !f.EndedByLimits || last.Kind != domain.EventNoLongerDetected || last.Note != limitsNote {
+		t.Fatalf("got %+v with history %+v", f, d.Runs)
+	}
+}
+
+// One event, one finding: the kept finding of a rule that did not run also shows its event.
+func TestSameEventWithARuleThatDidNotRun(t *testing.T) {
+	ts := newTestService(t)
+	spike := fakeRule{id: "anomaly.spike", kind: domain.RuleEvent, version: "1.0"}
+	usage := fakeRule{id: "anomaly.usage_change", kind: domain.RuleEvent, version: "1.0"}
+	usageFinding := eventFinding("vm-4", "2026-09-01", "50")
+	usageFinding.SameEventAs = []detection.Ref{{RuleID: spike.ID(), Scope: scope("Compute")}}
+	outcome := func(r fakeRule, status domain.RuleStatus, found ...detection.Finding) detection.Outcome {
+		return detection.Outcome{Rule: r, Params: detection.Params{}, Result: detection.Result{Status: status, Findings: found}}
+	}
+	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated, eventFinding("Compute", "2026-09-01", "100")))
+
+	// The spike rule is off. Its finding stays, so the usage finding is left out.
+	ts.saveOutcomes(t, outcome(spike, domain.RuleTurnedOff), outcome(usage, domain.RuleEvaluated, usageFinding))
+	if f := ts.only(t, domain.TabOpen); f.RuleID != spike.ID() {
+		t.Fatalf("got %+v", f)
+	}
+
+	// A usage finding from a run in which the spike rule found nothing goes when a spike finding shows the event. It does not end.
+	ts = newTestService(t)
+	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated), outcome(usage, domain.RuleEvaluated, usageFinding))
+	if f := ts.only(t, domain.TabOpen); f.RuleID != usage.ID() {
+		t.Fatalf("got %+v", f)
+	}
+	shown := detection.Outcome{Rule: usage, Params: detection.Params{}, Result: detection.Result{Status: domain.RuleEvaluated},
+		SameEvent: []detection.Finding{usageFinding}}
+	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated, eventFinding("Compute", "2026-09-01", "100")), shown)
+	if f := ts.only(t, domain.TabOpen); f.RuleID != spike.ID() {
+		t.Fatalf("got %+v", f)
+	}
+	if l := ts.list(t, domain.TabEnded); len(l.Findings) != 0 {
+		t.Fatalf("the usage finding must not end: got %+v", l.Findings)
+	}
+
+	// A usage finding with review actions keeps them: it stays as it is, also when the user undid the review.
+	ts = newTestService(t)
+	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated), outcome(usage, domain.RuleEvaluated, usageFinding))
+	f := ts.only(t, domain.TabOpen)
+	if _, err := ts.Review(context.Background(), f.Key, ReviewRequest{Action: domain.ActionAcknowledge}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ts.Undo(context.Background(), f.Key, ts.lastReview(t, f.Key)); err != nil {
+		t.Fatal(err)
+	}
+	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated, eventFinding("Compute", "2026-09-01", "100")), shown)
+	d, err := ts.Get(context.Background(), f.Key)
+	if err != nil || len(d.Reviews) != 1 || d.Finding.DetectionState != domain.DetectionActive {
+		t.Fatalf("got %+v, %v", d, err)
 	}
 }

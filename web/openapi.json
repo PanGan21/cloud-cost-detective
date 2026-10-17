@@ -1198,6 +1198,10 @@
             "$ref": "#/components/schemas/DetectionState",
             "description": "It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding."
           },
+          "ended_by_limits": {
+            "description": "True when the run that ended the finding used other limits than the run that last found it. Only for no_longer_detected.",
+            "type": "boolean"
+          },
           "event_end": {
             "$ref": "#/components/schemas/Date",
             "description": "The last day of the event. Only for event rules."
@@ -1454,6 +1458,10 @@
           "detection_state": {
             "$ref": "#/components/schemas/DetectionState",
             "description": "It belongs to the tool. no_longer_detected: the latest run did not reproduce the finding."
+          },
+          "ended_by_limits": {
+            "description": "True when the run that ended the finding used other limits than the run that last found it. Only for no_longer_detected.",
+            "type": "boolean"
           },
           "event_end": {
             "$ref": "#/components/schemas/Date",
