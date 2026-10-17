@@ -11,7 +11,9 @@ import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
+import { RulesSection } from './RulesSection.tsx';
 import styles from './Settings.module.css';
+import { SuppressionsSection } from './SuppressionsSection.tsx';
 import { cx } from '../../components/cx.ts';
 
 const MIB = 1_048_576;
@@ -19,8 +21,10 @@ const MAX_SETTLE_DAYS = 14;
 const MIN_LOOKBACK_DAYS = 7;
 const MAX_LOOKBACK_DAYS = 365;
 const SECTIONS = [
+  { id: 'rules', label: 'settings.rules' },
   { id: 'data', label: 'settings.data' },
   { id: 'appearance', label: 'settings.appearance' },
+  { id: 'suppressions', label: 'settings.suppressions' },
   { id: 'workspace', label: 'settings.workspace' },
 ] as const satisfies readonly { id: string; label: MessageId }[];
 const THEMES: readonly { value: Theme; label: MessageId }[] = [
@@ -31,7 +35,8 @@ const THEMES: readonly { value: Theme; label: MessageId }[] = [
 const LOCALES = ['en-US', 'en-GB', 'en-IN', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'nl-NL', 'pt-BR', 'sv-SE', 'pl-PL', 'ja-JP', 'zh-CN', 'ko-KR'];
 const NUMBER_EXAMPLE = '-1234.5';
 
-// One page with sections and a list of anchors (section 13.5.10). This release has the Data, Appearance, and Workspace sections.
+// One page with sections and a list of anchors (section 13.5.10). This release has the Rules, Data, Appearance,
+// Suppressions, and Workspace sections.
 export function SettingsScreen() {
   const t = useT();
   const settings = useSettings();
@@ -50,8 +55,10 @@ export function SettingsScreen() {
           </ul>
         </nav>
         <div className={styles.content}>
+          <RulesSection />
           <QueryStatus query={settings} />
           {settings.data === undefined ? null : <SettingsForm settings={settings.data} />}
+          <SuppressionsSection />
           <WorkspaceSection />
         </div>
       </div>

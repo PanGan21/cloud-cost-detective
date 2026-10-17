@@ -1,0 +1,247 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useId, useState, type SyntheticEvent } from 'react';
+import { api } from '../../api/endpoints.ts';
+import { keys, useRules } from '../../api/queries.ts';
+import type { Rule, RuleList, RuleParam, RuleSettingsRequest } from '../../api/types.ts';
+import { cx } from '../../components/cx.ts';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { compareDecimals, isDecimal, plainDecimal } from '../../format/decimal.ts';
+import { withUnit } from '../../format/number.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
+import { useFollowJob } from '../../state/useFollowJob.ts';
+import { didNotRun, skippedData } from '../findings/findingText.ts';
+import styles from './Settings.module.css';
+
+type Values = Record<string, string>;
+
+// Only the limits that differ from their default go to the server, so a later default still applies to the others.
+function userValues(params: readonly RuleParam[], values: Values): Values {
+  const changed: Values = {};
+  for (const param of params) {
+    const value = values[param.name] ?? param.value;
+    if (compareDecimals(value, param.default) !== 0) changed[param.name] = value;
+  }
+  return changed;
+}
+
+function currentValues(params: readonly RuleParam[]): Values {
+  return Object.fromEntries(params.map((param) => [param.name, param.value]));
+}
+
+function draftOf(params: readonly RuleParam[]): Values {
+  return Object.fromEntries(params.map((param) => [param.name, plainDecimal(param.value)]));
+}
+
+function paramProblem(param: RuleParam, text: string, t: Translate, decimal: (value: string) => string): string | undefined {
+  const value = text.trim();
+  if (!isDecimal(value)) return t('settings.paramErrorNumber');
+  const { min, max } = param;
+  const low = min !== undefined && compareDecimals(value, min) < 0;
+  const high = max !== undefined && compareDecimals(value, max) > 0;
+  if (min !== undefined && max !== undefined) return low || high ? t('settings.paramError', { min: decimal(min), max: decimal(max) }) : undefined;
+  if (low) return t('settings.paramErrorMin', { min: decimal(min) });
+  if (high) return t('settings.paramErrorMax', { max: decimal(max) });
+  return undefined;
+}
+
+// One row for each rule: on or off, its limits with the default next to each value, and "Reset to default" (section 13.5.10).
+export function RulesSection() {
+  const t = useT();
+  const rules = useRules();
+  // The section follows the run that a saved rule starts.
+  const [jobId, setJobId] = useState<string>();
+  useFollowJob(jobId);
+  return (
+    <section id="rules" className="section" aria-labelledby="settings-rules">
+      <h2 id="settings-rules" className="section-heading">
+        {t('settings.rules')}
+      </h2>
+      <p className="small-note">{t('settings.rulesHelp')}</p>
+      <QueryStatus query={rules} />
+      {rules.data === undefined ? null : (
+        <ul className={styles.rules}>
+          {rules.data.rules.map((rule) => (
+            <RuleRow key={rule.id} rule={rule} onJobStarted={setJobId} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function RuleRow({ rule, onJobStarted }: { rule: Rule; onJobStarted: (jobId: string) => void }) {
+  const t = useT();
+  const format = useFormat();
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const descriptionId = useId();
+  const [draft, setDraft] = useState<Values>(() => draftOf(rule.params));
+  // The draft as it was at the last save or the last change on the server.
+  const [syncedDraft, setSyncedDraft] = useState(draft);
+  // New values from the server replace only the fields that the user did not change after that point.
+  // The row stays mounted, so the focused button keeps focus.
+  const serverValues = JSON.stringify(currentValues(rule.params));
+  const [draftSource, setDraftSource] = useState(serverValues);
+  if (draftSource !== serverValues) {
+    const next = Object.fromEntries(
+      rule.params.map((param) => {
+        const typed = draft[param.name];
+        return [param.name, typed === undefined || typed === syncedDraft[param.name] ? plainDecimal(param.value) : typed];
+      }),
+    );
+    setDraftSource(serverValues);
+    setDraft(next);
+    setSyncedDraft(next);
+  }
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const problems = Object.fromEntries(rule.params.map((param) => [param.name, paramProblem(param, draft[param.name] ?? '', t, format.decimal)]));
+  const invalid = Object.values(problems).some((problem) => problem !== undefined);
+  const trimmed = Object.fromEntries(Object.entries(draft).map(([name, value]) => [name, value.trim()]));
+  const changed = rule.params.some((param) => {
+    const value = trimmed[param.name] ?? '';
+    return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
+  });
+  const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
+
+  const save = async (request: RuleSettingsRequest) => {
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const update = await api.updateRule(rule.id, request);
+      client.setQueryData<RuleList>(keys.rules, (list) =>
+        list === undefined ? list : { rules: list.rules.map((item) => (item.id === update.rule.id ? update.rule : item)) },
+      );
+      if (update.job !== undefined) {
+        onJobStarted(update.job.id);
+        await client.invalidateQueries({ queryKey: keys.activeJobs });
+      }
+      announce(t('settings.ruleSaved', { name: rule.name }));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submit = (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (invalid || !changed || saving) return;
+    setSyncedDraft(draft);
+    void save({ enabled: rule.enabled, params: userValues(rule.params, trimmed) });
+  };
+
+  return (
+    <li className={styles.rule}>
+      <div className={styles.ruleHead}>
+        <h3 className={styles.ruleName}>{rule.name}</h3>
+        <label className={styles.toggle}>
+          <input
+            type="checkbox"
+            checked={rule.enabled}
+            aria-label={t('settings.ruleOnLabel', { name: rule.name })}
+            aria-describedby={descriptionId}
+            aria-disabled={saving}
+            onChange={() => {
+              void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
+            }}
+          />
+          {t('settings.ruleOn')}
+        </label>
+      </div>
+      <p id={descriptionId} className="small-note">
+        {rule.description}
+      </p>
+      {/* The switch above already says that a rule is off. */}
+      {didNotRun(rule) && rule.last_run.status !== 'turned_off' && rule.last_run.reason !== undefined ? (
+        <p className="small-note">{t('settings.ruleDidNotRun', { reason: rule.last_run.reason })}</p>
+      ) : null}
+      {skippedData(rule).map((note) => (
+        <p key={note} className={cx('small-note', styles.note)}>
+          {note}
+        </p>
+      ))}
+      {rule.params.length === 0 ? null : (
+        <form className={styles.ruleForm} onSubmit={submit} noValidate>
+          {rule.params.map((param) => (
+            <ParamField
+              key={param.name}
+              param={param}
+              value={draft[param.name] ?? ''}
+              problem={problems[param.name]}
+              onChange={(value) => {
+                setDraft({ ...draft, [param.name]: value });
+              }}
+            />
+          ))}
+          {/* The buttons use aria-disabled, because a disabled button loses focus after a save or a reset. */}
+          <div className="actions">
+            <button type="submit" className="button" aria-disabled={saving || invalid || !changed}>
+              {t('settings.ruleSave')}
+            </button>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={saving || atDefaults}
+              onClick={() => {
+                if (atDefaults || saving) return;
+                setSyncedDraft(draft);
+                void save({ enabled: rule.enabled, params: {} });
+              }}
+            >
+              {t('settings.ruleReset')}
+            </button>
+          </div>
+        </form>
+      )}
+      {error === null ? null : <ProblemNote error={error} />}
+    </li>
+  );
+}
+
+interface ParamFieldProps {
+  param: RuleParam;
+  value: string;
+  problem: string | undefined;
+  onChange: (value: string) => void;
+}
+
+function ParamField({ param, value, problem, onChange }: ParamFieldProps) {
+  const t = useT();
+  const format = useFormat();
+  const id = useId();
+  const unit = t('param.unit', { unit: param.unit, currency: t('param.billCurrency') });
+  const defaultText = withUnit(format.decimal(param.default), unit);
+  return (
+    <div className={styles.param}>
+      <label htmlFor={id}>{param.label}</label>
+      <div className={styles.paramInput}>
+        <input
+          id={id}
+          className={cx('input', styles.number)}
+          type="text"
+          inputMode="decimal"
+          value={value}
+          aria-invalid={problem !== undefined}
+          aria-describedby={problem === undefined ? `${id}-help` : `${id}-help ${id}-error`}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+        />
+        <span className={styles.unit}>{unit}</span>
+        <span className="small-note">{t('param.default', { value: defaultText })}</span>
+      </div>
+      <p id={`${id}-help`} className="small-note">
+        {param.explanation}
+      </p>
+      {problem === undefined ? null : (
+        <p id={`${id}-error`} className="field-error">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
