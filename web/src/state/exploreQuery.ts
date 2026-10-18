@@ -7,6 +7,8 @@ export interface QueryFilter {
   dimension: string;
   values: string[];
   missing: boolean;
+  // True when the filter keeps every record except these values, for example the "Other" part of a share bar.
+  exclude?: boolean;
 }
 
 // The table columns that the column menu adds.
@@ -52,17 +54,21 @@ function pick<T extends string>(allowed: readonly T[], value: string | undefined
 }
 
 // A filter parameter is "dimension=value". A dimension with no "=" selects the records with no value.
+// "dimension!=value" and "dimension!" leave those records out. One dimension has one kind of filter.
 function parseFilters(params: readonly string[]): QueryFilter[] {
   const filters: QueryFilter[] = [];
   for (const param of params) {
     const split = param.indexOf('=');
-    const dimension = split === -1 ? param : param.slice(0, split);
+    const name = split === -1 ? param : param.slice(0, split);
+    const exclude = name.endsWith('!');
+    const dimension = exclude ? name.slice(0, -1) : name;
     if (!isDimension(dimension)) continue;
     let filter = filters.find((item) => item.dimension === dimension);
     if (filter === undefined) {
-      filter = { dimension, values: [], missing: false };
+      filter = exclude ? { dimension, values: [], missing: false, exclude } : { dimension, values: [], missing: false };
       filters.push(filter);
     }
+    if ((filter.exclude === true) !== exclude) continue;
     if (split === -1) {
       filter.missing = true;
     } else {
@@ -74,10 +80,10 @@ function parseFilters(params: readonly string[]): QueryFilter[] {
 }
 
 function filterParams(filters: readonly QueryFilter[]): string[] {
-  return filters.flatMap((filter) => [
-    ...filter.values.map((value) => `${filter.dimension}=${value}`),
-    ...(filter.missing ? [filter.dimension] : []),
-  ]);
+  return filters.flatMap((filter) => {
+    const name = filter.exclude === true ? `${filter.dimension}!` : filter.dimension;
+    return [...filter.values.map((value) => `${name}=${value}`), ...(filter.missing ? [name] : [])];
+  });
 }
 
 export function parseExploreQuery(search: RawSearch): ExploreQuery {
@@ -103,6 +109,19 @@ export function parseExploreQuery(search: RawSearch): ExploreQuery {
   };
 }
 
+// The parts of an address that the parser did not keep because they are not valid. Explore says so in a note.
+// The period has its own note, because a period can also be in the future.
+export function droppedParts(search: RawSearch, query: ExploreQuery): ('by' | 'measure' | 'grain' | 'compare' | 'filter')[] {
+  const parts: ('by' | 'measure' | 'grain' | 'compare' | 'filter')[] = [];
+  for (const key of ['by', 'measure', 'grain', 'compare'] as const) {
+    const raw = firstValue(search, key);
+    if (raw !== undefined && raw !== query[key]) parts.push(key);
+  }
+  const kept = filterParams(query.filters);
+  if (allValues(search, 'filter').some((param) => !kept.includes(param))) parts.push('filter');
+  return parts;
+}
+
 export function exploreSearch(query: ExploreQuery): RawSearch {
   const search: RawSearch = {
     measure: query.measure,
@@ -124,6 +143,7 @@ function toApiFilter(filter: QueryFilter): Filter {
   const apiFilter: Filter = { dimension: filter.dimension };
   if (filter.values.length > 0) apiFilter.values = [...filter.values];
   if (filter.missing) apiFilter.missing = true;
+  if (filter.exclude === true) apiFilter.exclude = true;
   return apiFilter;
 }
 
@@ -138,6 +158,13 @@ export function filterForKey(dimension: string, key: DimensionKey): QueryFilter 
   if (key.kind === 'value' && key.value !== undefined) return { dimension, values: [key.value], missing: false };
   if (key.kind === 'missing') return { dimension, values: [], missing: true };
   return undefined;
+}
+
+// The filter that leaves out the shown values of a dimension and the records with no value, which have a
+// part of their own. It selects the "Other" part of a share bar or of a bridge.
+export function otherFilter(dimension: string, shown: readonly DimensionKey[], missingShown: boolean): QueryFilter {
+  const values = shown.flatMap((key) => (key.kind === 'value' && key.value !== undefined ? [key.value] : []));
+  return { dimension, values, missing: missingShown, exclude: true };
 }
 
 export function withFilter(filters: readonly QueryFilter[], filter: QueryFilter): QueryFilter[] {

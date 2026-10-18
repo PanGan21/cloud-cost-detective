@@ -200,14 +200,26 @@ describe('RecordsDrawer amounts in the period', () => {
     expect(screen.getByText('Source: bill.csv, row 1,576')).toBeDefined();
   });
 
-  test('opens Explore by the dimension of an exclude filter, without the filter', async () => {
-    vi.spyOn(api, 'records').mockResolvedValue({ records: [], sources: [], total_count: 0, query_ref: { function: 'records', params: {} } });
-    const scope = { filters: [{ dimension: 'provider', values: ['aws'] }, { dimension: 'sku', values: ['vm'], missing: true, exclude: true }] };
-    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target(scope))}` });
+  test('opens Explore by the dimension of an exclude filter, with the filter', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({
+      records: [],
+      sources: [],
+      total_count: 0,
+      query_ref: { function: 'records', params: {} },
+    });
+    const scope = {
+      filters: [
+        { dimension: 'provider', values: ['aws'] },
+        { dimension: 'sku', values: ['vm'], missing: true, exclude: true },
+      ],
+    };
+    renderWithApp(<RecordsDrawer />, {
+      path: `/?records=${encodeRecordsTarget(target(scope))}`,
+    });
     const link = await screen.findByRole('link', { name: 'Open in Explore' });
     const href = decodeURIComponent(link.getAttribute('href') ?? '');
     expect(href).toContain('by=sku');
     expect(href).toContain('filter=provider=aws');
-    expect(href).not.toContain('filter=sku');
+    expect(href).toContain('filter=sku!=vm&filter=sku!');
   });
 });

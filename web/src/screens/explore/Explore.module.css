@@ -137,11 +137,32 @@
   cursor: pointer;
 }
 
+/* The custom dates open over the page below the sentence, so they never move the notes and the table. */
 .custom {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+}
+
+/* Until the chart comes, its place keeps the height of a chart, so the table below does not move. */
+.chartLoading {
+  min-height: 390px;
+}
+
+@media (max-width: 639px) {
+  .chartLoading {
+    min-height: 430px;
+  }
 }
 
 .filterMenu {
@@ -314,6 +335,32 @@
   gap: var(--space-3);
 }
 
+.viewButtons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.renameForm {
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* "Save view" and the saved views menu sit together at the right of the sentence. */
+.views {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2) var(--space-4);
+}
+
+.views > .filterMenu .filterPanel {
+  right: 0;
+}
+
 @media (max-width: 639px) {
   .sentenceLine {
     font-size: 18px;
@@ -329,4 +376,23 @@
 .sentenceLine .filterMenu summary {
   font-size: 18px;
   line-height: 36px;
+}
+
+.emptyState {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.emptyState > p {
+  max-width: var(--text-width);
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
 }

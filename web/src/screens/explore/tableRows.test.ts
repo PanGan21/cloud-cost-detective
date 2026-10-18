@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { BreakdownGroup, CompareGroup, CompareValues, DimensionKey, TrendGroup, TrendPoint } from '../../api/types.ts';
-import { tableRows } from './tableRows.ts';
+import { byDailyChange, chartValues, tableRows } from './tableRows.ts';
+import type { ExploreRow } from './ExploreTable.tsx';
 
 const usd = (amount: string) => ({ amount, currency: 'USD' });
 const value = (name: string): DimensionKey => ({ kind: 'value', value: name });
@@ -76,5 +77,33 @@ describe('tableRows', () => {
       ['0.6', '600'],
       ['0.4', undefined],
     ]);
+  });
+
+  test('with unequal coverage, sorts the value rows by the change each day with data, and keeps "other" and missing last', () => {
+    const row = (key: DimensionKey, daily: string): ExploreRow => ({
+      key,
+      amount: usd('1'),
+      values: values('1'),
+      daily: {
+        days_a: 28,
+        days_b: 90,
+        a: usd('0'),
+        b: usd('0'),
+        change: usd(daily),
+      },
+      share: undefined,
+      spark: undefined,
+      split: undefined,
+    });
+    const rows = [
+      row(value('Gone'), '-1'),
+      row(value('Mover'), '-9.5'),
+      row(other(3), '-20'),
+      row({ kind: 'missing' }, '30'),
+      row(value('Up'), '4'),
+    ];
+    const sorted = byDailyChange(rows);
+    expect(sorted.map((item) => item.key.value ?? item.key.kind)).toEqual(['Mover', 'Up', 'Gone', 'other', 'missing']);
+    expect(chartValues(sorted, 2)).toEqual(['Mover', 'Up']);
   });
 });

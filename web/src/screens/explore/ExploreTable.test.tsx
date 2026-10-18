@@ -25,6 +25,13 @@ const ROW: ExploreRow = {
   key: { kind: 'value', value: 'Compute' },
   amount: usd('150'),
   values,
+  daily: {
+    days_a: 28,
+    days_b: 90,
+    a: usd('3.57'),
+    b: usd('1.67'),
+    change: usd('-1.9'),
+  },
   share: '1',
   spark: undefined,
   split: { available: true, volume: usd('20'), price: usd('10'), new_or_removed: usd('20') },
@@ -68,4 +75,18 @@ test('adds the "New or removed" part next to usage and price, so the three add u
   const texts = [...cells].map((cell) => cell.textContent);
   expect(texts).toEqual(expect.arrayContaining(['+20.00 USD', '+10.00 USD']));
   expect(texts.filter((text) => text === '+20.00 USD')).toHaveLength(2);
+});
+
+test('with unequal coverage, adds the change each day with data, and leaves out the usage and price split', async () => {
+  renderTable(false, { dailyAverage: true, usage: true, price: true });
+  const table = await screen.findByRole('table');
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map((cell) => cell.textContent);
+  expect(headers).toContain('Change each day with data');
+  expect(headers).not.toContain('Usage effect');
+  expect(headers).not.toContain('New or removed');
+  const texts = [...(within(table).getAllByRole('row')[1]?.querySelectorAll('td') ?? [])].map((cell) => cell.textContent);
+  // The daily average is over the days with data, not over all days of the period.
+  expect(texts).toEqual(expect.arrayContaining(['−1.90 USD', '1.67 USD']));
 });

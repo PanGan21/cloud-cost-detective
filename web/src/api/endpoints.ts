@@ -93,6 +93,7 @@ export const api = {
 
   views: () => apiJson<SavedViewList>('GET', '/views'),
   createView: (request: SavedViewRequest) => apiJson<SavedView>('POST', '/views', request),
+  updateView: (viewId: string, request: SavedViewRequest) => apiJson<SavedView>('PUT', `/views/${id(viewId)}`, request),
   deleteView: (viewId: string) => apiNoContent('DELETE', `/views/${id(viewId)}`),
 
   analysisRuns: (limit: number) => apiJson<AnalysisRunList>('GET', `/analysis-runs?limit=${String(limit)}`),

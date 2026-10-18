@@ -57,3 +57,32 @@ export function keyLabel(dimension: string, key: DimensionKey, t: Translate): st
 export function restLabel(dimension: string, count: number, t: Translate): string {
   return t('dimension.rest', { ...selector(dimension), count });
 }
+
+// "Service is Compute or Storage", or "Service is not Compute" for a filter that leaves values out.
+// The short form for the breadcrumbs is "Service: Compute or Storage".
+export function filterText(
+  filter: {
+    dimension: string;
+    values: readonly string[];
+    missing: boolean;
+    exclude?: boolean;
+  },
+  t: Translate,
+  short = false,
+): string {
+  const values = [
+    ...filter.values.map((value) => keyLabel(filter.dimension, { kind: 'value', value }, t)),
+    ...(filter.missing ? [keyLabel(filter.dimension, { kind: 'missing' }, t)] : []),
+  ].join(t('explore.or'));
+  const dimension = dimensionHeading(filter.dimension, t);
+  const exclude = filter.exclude === true;
+  if (short)
+    return t(exclude ? 'explore.crumbNot' : 'explore.crumb', {
+      dimension,
+      values,
+    });
+  return t(exclude ? 'explore.filterChipNot' : 'explore.filterChip', {
+    dimension,
+    values,
+  });
+}

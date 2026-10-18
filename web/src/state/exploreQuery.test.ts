@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'vitest';
-import { breadcrumbs, DEFAULT_EXPLORE_QUERY, drillDown, exploreSearch, parseExploreQuery, type ExploreQuery } from './exploreQuery.ts';
+import {
+  breadcrumbs,
+  DEFAULT_EXPLORE_QUERY,
+  drillDown,
+  droppedParts,
+  exploreSearch,
+  parseExploreQuery,
+  toScope,
+  type ExploreQuery,
+} from './exploreQuery.ts';
 import { parseSearch, stringifySearch } from './url.ts';
 
 function throughUrl(query: ExploreQuery): ExploreQuery {
@@ -35,6 +44,43 @@ describe('the Explore query in the URL', () => {
         expect(throughUrl(query)).toEqual(query);
       }
     }
+  });
+
+  test('round-trips a filter that leaves values out, and the scope leaves them out', () => {
+    const query: ExploreQuery = {
+      ...DEFAULT_EXPLORE_QUERY,
+      filters: [
+        {
+          dimension: 'service',
+          values: ['Compute', 'GPU'],
+          missing: true,
+          exclude: true,
+        },
+      ],
+    };
+    expect(stringifySearch(exploreSearch(query))).toContain('filter=service%21%3DCompute');
+    expect(throughUrl(query)).toEqual(query);
+    expect(toScope(query.filters, [])).toEqual({
+      filters: [
+        {
+          dimension: 'service',
+          values: ['Compute', 'GPU'],
+          missing: true,
+          exclude: true,
+        },
+      ],
+    });
+    // One dimension holds one kind of filter, so a later "keep" parameter on it is ignored.
+    expect(parseExploreQuery(parseSearch('?filter=service!=A&filter=service=B')).filters).toEqual([
+      { dimension: 'service', values: ['A'], missing: false, exclude: true },
+    ]);
+  });
+
+  test('names the parts of an address that are not valid', () => {
+    const search = parseSearch('?by=Service&measure=net&grain=week&compare=sometime&filter=service=A&filter=nothing=x');
+    expect(droppedParts(search, parseExploreQuery(search))).toEqual(['by', 'measure', 'compare', 'filter']);
+    const valid = parseSearch('?by=service&filter=service!=A&filter=service!');
+    expect(droppedParts(valid, parseExploreQuery(valid))).toEqual([]);
   });
 
   test('uses readable parameter names', () => {

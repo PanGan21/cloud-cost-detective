@@ -25,3 +25,15 @@ test('with a filter on the dimension, "other" keeps the filtered values that hav
 test('with a filter whose values all have rows, "other" has no records', () => {
   expect(otherScope([{ dimension: 'service', values: ['Compute'], missing: false }], 'service', SHOWN, 'actual', USD)).toBeUndefined();
 });
+
+test('with a filter that leaves values out, "other" leaves out those values and the shown ones', () => {
+  const filters = [{ dimension: 'service', values: ['GPU'], missing: false, exclude: true }];
+  expect(otherScope(filters, 'service', SHOWN, 'actual', USD)?.filters).toEqual([
+    {
+      dimension: 'service',
+      values: ['GPU', 'Compute', 'Storage'],
+      missing: true,
+      exclude: true,
+    },
+  ]);
+});

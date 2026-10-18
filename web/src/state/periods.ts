@@ -24,6 +24,18 @@ export function lastFullMonth(referenceDate: string): Period {
   return month.to === referenceDate ? month : shiftMonths(month, -1);
 }
 
+// The newest month that has data on all of its days up to the reference date. If no month is complete,
+// the month of the reference date, which is the newest month with data. The Overview opens on it.
+export function defaultMonth(firstDate: string, referenceDate: string): Period {
+  const full = lastFullMonth(referenceDate);
+  return full.from >= firstDate ? full : monthOf(referenceDate);
+}
+
+// A period after the data end date has no data yet, so a link with one is not valid.
+export function isFuturePeriod(period: Period, dataEndDate: string): boolean {
+  return period.from > dataEndDate;
+}
+
 function lastDays(referenceDate: string, days: number): Period {
   return { from: addDays(referenceDate, 1 - days), to: referenceDate };
 }
@@ -45,6 +57,10 @@ function presetPeriod(preset: PeriodPreset, referenceDate: string): Period {
 
 export function rangeToken(period: Period): string {
   return `${period.from}${RANGE_SEPARATOR}${period.to}`;
+}
+
+export function isRelativePreset(token: string): boolean {
+  return token === 'last-7-days' || token === 'last-30-days' || token === 'last-90-days';
 }
 
 export function parseRange(token: string): Period | undefined {

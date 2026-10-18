@@ -1,6 +1,6 @@
 import { api } from '../../api/endpoints.ts';
 import { useAnalytics } from '../../api/queries.ts';
-import type { CompareValues, CostKind, DimensionKey, Money, Period, PriceVolumeSplit, QueryRef, Scope, TrendPoint } from '../../api/types.ts';
+import type { CompareValues, CostKind, DataDayAverages, DimensionKey, Money, Period, PriceVolumeSplit, QueryRef, Scope, TrendPoint } from '../../api/types.ts';
 import { Sparkline } from '../../charts/Sparkline.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -20,6 +20,8 @@ export interface ExploreRow {
   key: DimensionKey;
   amount: Money;
   values: CompareValues | undefined;
+  // The daily averages over the days with data. They compare when the totals do not.
+  daily: DataDayAverages | undefined;
   share: string | undefined;
   spark: TrendPoint[] | undefined;
   split: PriceVolumeSplit | undefined;
@@ -64,8 +66,18 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
   const periodLabel = format.period(period);
   const comparisonLabel = comparison === null ? '' : format.period(comparison);
   const changeLabel = t('records.context.minus', { b: periodLabel, a: comparisonLabel });
+  // The records of a change list both periods, each with its total, so the change has its two parts.
+  const changeTarget = (row: ExploreRow, values: CompareValues, previous: Period): RecordsTarget | undefined => {
+    const base = target(row, values.change, [period, previous], changeLabel);
+    return base === undefined ? undefined : { ...base, periodAmounts: [values.b, values.a] };
+  };
+  // With unequal coverage, the change of the totals says little, so a column shows the change each day with data.
+  // The usage and price split then splits a change of totals, so it stays off (section 13.5.4).
+  const showDaily = comparison !== null && !comparable;
+  const showUsage = comparison !== null && comparable && columns.usage;
+  const showPrice = comparison !== null && comparable && columns.price;
   // Usage and price leave out the items that exist in only one period, so that part shows next to them.
-  const showSplit = comparison !== null && (columns.usage || columns.price);
+  const showSplit = showUsage || showPrice;
 
   return (
     <div className="table-frame">
@@ -86,6 +98,11 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                 </th>
               </>
             )}
+            {showDaily ? (
+              <th scope="col" className="number">
+                {t('explore.table.dailyChange')}
+              </th>
+            ) : null}
             <th scope="col" className="number">
               {t('explore.table.share')}
             </th>
@@ -94,12 +111,12 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                 {t('explore.table.dailyAverage')}
               </th>
             ) : null}
-            {comparison !== null && columns.usage ? (
+            {showUsage ? (
               <th scope="col" className="number">
                 {t('explore.table.usage')}
               </th>
             ) : null}
-            {comparison !== null && columns.price ? (
+            {showPrice ? (
               <th scope="col" className="number">
                 {t('explore.table.price')}
               </th>
@@ -146,7 +163,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                           signed
                           tone={comparable}
                           mono
-                          records={target(row, row.values.change, [period, comparison], changeLabel)}
+                          records={changeTarget(row, row.values, comparison)}
                         />
                         {arrow === undefined ? null : (
                           <span className={decimalSign(row.values.change.amount) > 0 ? 'up' : 'down'} aria-hidden="true">
@@ -157,20 +174,25 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                     </td>
                   </>
                 )}
+                {showDaily ? (
+                  <td className="number" data-label={t('explore.table.dailyChange')}>
+                    {row.daily === undefined ? '–' : <Amount money={row.daily.change} kind={costKind} signed mono />}
+                  </td>
+                ) : null}
                 <td className="number" data-label={t('explore.table.share')}>
                   {row.share === undefined ? '–' : format.percent(row.share)}
                 </td>
-                {comparison !== null && columns.dailyAverage && row.values !== undefined ? (
+                {comparison !== null && columns.dailyAverage ? (
                   <td className="number" data-label={t('explore.table.dailyAverage')}>
-                    <Amount money={row.values.daily_average_b} kind={costKind} mono />
+                    {row.daily === undefined ? '–' : <Amount money={row.daily.b} kind={costKind} mono />}
                   </td>
                 ) : null}
-                {comparison !== null && columns.usage ? (
+                {showUsage ? (
                   <td className="number" data-label={t('explore.table.usage')}>
                     {splitAmount(row.split?.volume)}
                   </td>
                 ) : null}
-                {comparison !== null && columns.price ? (
+                {showPrice ? (
                   <td className="number" data-label={t('explore.table.price')}>
                     {splitAmount(row.split?.price)}
                   </td>

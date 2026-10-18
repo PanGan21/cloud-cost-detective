@@ -3,7 +3,7 @@ import type { CostKind, Coverage, Grain, Period } from '../../api/types.ts';
 import { monthsBetween } from '../../format/dates.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
-import { dimensionHeading, dimensionName, keyLabel } from '../../i18n/labels.ts';
+import { dimensionName, filterText } from '../../i18n/labels.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, MAIN_DIMENSIONS, tagDimension } from '../../state/dimensions.ts';
@@ -137,7 +137,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
             ))}
             {customPeriod === undefined ? null : <option value={query.period}>{format.period(customPeriod)}</option>}
             {!isPeriodPreset(query.period) && customPeriod === undefined && !months.some((month) => monthToken(month) === query.period) ? (
-              <option value={query.period}>{query.period}</option>
+              <option value={query.period}>{period === undefined ? query.period : format.period(period)}</option>
             ) : null}
             <option value={CUSTOM}>{t('explore.custom')}</option>
           </select>
@@ -237,11 +237,7 @@ function RangeSizer() {
 
 function FilterChip({ filter, onRemove }: { filter: QueryFilter; onRemove: (button: HTMLElement) => void }) {
   const t = useT();
-  const values = [
-    ...filter.values.map((value) => keyLabel(filter.dimension, { kind: 'value', value }, t)),
-    ...(filter.missing ? [keyLabel(filter.dimension, { kind: 'missing' }, t)] : []),
-  ].join(t('explore.or'));
-  return <Chip text={t('explore.filterChip', { dimension: dimensionHeading(filter.dimension, t), values })} onRemove={onRemove} />;
+  return <Chip text={filterText(filter, t)} onRemove={onRemove} />;
 }
 
 function Chip({ text, onRemove }: { text: string; onRemove: (button: HTMLElement) => void }) {
