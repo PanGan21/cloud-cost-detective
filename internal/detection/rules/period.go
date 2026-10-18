@@ -17,7 +17,7 @@ import (
 type periodChange struct{}
 
 func (periodChange) ID() string            { return "anomaly.period_change" }
-func (periodChange) Version() string       { return "1.0" }
+func (periodChange) Version() string       { return "1.1" }
 func (periodChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (periodChange) Name() string          { return "Period changes" }
 func (periodChange) Description() string {
@@ -80,10 +80,7 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 	if err := errors.Join(err1, err2); err != nil {
 		return detection.Result{}, err
 	}
-	cs := comparisons(rc.FirstDate, rc.ReferenceDate)
-	if len(cs) == 0 {
-		// The last full week and the week before it need up to 20 days.
-		need := lastSunday(rc.ReferenceDate).AddDays(-13).DaysUntil(rc.ReferenceDate) + 1
+	if need, ok := periodHistory(rc); !ok {
 		return detection.NotEnoughHistory(rc.HistoryDays(), need), nil
 	}
 	sp, err := fetchSpends(ctx, rc)
@@ -91,9 +88,8 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 		return detection.Result{}, err
 	}
 	res := detection.Result{Status: domain.RuleEvaluated}
-	for _, c := range cs {
+	for _, weekly := range []bool{false, true} {
 		// A monthly charge falls in one week of each month, so a week comparison leaves recurring charges out.
-		weekly := c.b.Days() == 7
 		accounts, err := fetchGroups(ctx, rc, accountDims, costFilters(weekly), false)
 		if err != nil {
 			return detection.Result{}, err
@@ -105,13 +101,13 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 		var changed []group
 		var changes []change
 		for _, g := range services {
-			if ch, ok := compareGroup(g, c, minChange, minShare, sp); ok {
+			if ch, ok := compareGroup(g, weekly, minChange, minShare, sp); ok {
 				changed, changes = append(changed, g), append(changes, ch)
 			}
 		}
 		// An account total is left out when one of its services explains the change.
 		for _, g := range accounts {
-			if ch, ok := compareGroup(g, c, minChange, minShare, sp); ok && !hasParent(g, changed, accountDims) {
+			if ch, ok := compareGroup(g, weekly, minChange, minShare, sp); ok && !hasParent(g, changed, accountDims) {
 				changed, changes = append(changed, g), append(changes, ch)
 			}
 		}
@@ -126,19 +122,56 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 	return res, nil
 }
 
-// compareGroup checks the daily average increase of the group (section 5.3.4, rule 7).
-func compareGroup(g group, c comparison, minChange, minShare domain.Decimal, sp spends) (change, bool) {
+// periodHistory reports whether an account has a period to compare. Else it
+// returns the days that the account with the most history needs: the last
+// full week and the week before it need up to 20 days.
+func periodHistory(rc detection.RuleContext) (int, bool) {
+	var longest detection.AccountCoverage
+	for _, a := range rc.Accounts {
+		if len(comparisons(a.FirstDate, a.ReferenceDate)) > 0 {
+			return 0, true
+		}
+		if longest.FirstDate.IsZero() || a.FirstDate.DaysUntil(a.ReferenceDate) > longest.FirstDate.DaysUntil(longest.ReferenceDate) {
+			longest = a
+		}
+	}
+	ref := longest.ReferenceDate
+	return lastSunday(ref).AddDays(-13).DaysUntil(ref) + 1, false
+}
+
+// comparisonOf returns the month or the week comparison of the account of g.
+func comparisonOf(g group, weekly bool) (comparison, bool) {
+	for _, c := range comparisons(g.cov.FirstDate, g.cov.ReferenceDate) {
+		if (c.b.Days() == 7) == weekly {
+			return c, true
+		}
+	}
+	return comparison{}, false
+}
+
+// compareGroup checks the daily average increase of the group in the last
+// full month or week of its account (section 5.3.4, rule 7).
+func compareGroup(g group, weekly bool, minChange, minShare domain.Decimal, sp spends) (change, bool) {
+	c, ok := comparisonOf(g, weekly)
+	if !ok {
+		return change{}, false
+	}
 	d := g.days
 	ch := change{c: c, sumA: sum(d.cost, d.index(c.a.From), d.index(c.a.To)), sumB: sum(d.cost, d.index(c.b.From), d.index(c.b.To))}
-	ch.avgA = ch.sumA.Quo(domain.DecimalOf(int64(c.a.Days())))
-	ch.avgB = ch.sumB.Quo(domain.DecimalOf(int64(c.b.Days())))
-	ch.gaps = d.gaps(d.index(c.a.From), d.index(c.b.To))
+	// The daily averages use the days with data, so that a gap in the data does not look like a change.
+	gapsA, gapsB := d.gaps(d.index(c.a.From), d.index(c.a.To)), d.gaps(d.index(c.b.From), d.index(c.b.To))
+	ch.gaps = gapsA + gapsB
+	if gapsA == c.a.Days() || gapsB == c.b.Days() {
+		return ch, false
+	}
+	ch.avgA = ch.sumA.Quo(domain.DecimalOf(int64(c.a.Days() - gapsA)))
+	ch.avgB = ch.sumB.Quo(domain.DecimalOf(int64(c.b.Days() - gapsB)))
 	if ch.avgA.Sign() <= 0 {
 		return ch, false
 	}
 	diff := ch.avgB.Sub(ch.avgA)
 	ch.impact = diff.Mul(monthDays)
-	ok := diff.Sign() > 0 && diff.Mul(hundred).CmpTo(ch.avgA.Mul(minChange)) >= 0 &&
+	ok = diff.Sign() > 0 && diff.Mul(hundred).CmpTo(ch.avgA.Mul(minChange)) >= 0 &&
 		ch.impact.CmpTo(share(sp.at(g, d.len()-1), minShare)) >= 0
 	return ch, ok
 }
@@ -166,9 +199,9 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 	if g.value(domain.DimensionService) != "" {
 		what = g.subject() + " cost"
 	}
-	method := "Daily average of the last full month against the month before"
+	method := "Daily average of the usage cost of the last full month against the month before"
 	if c.b.Days() == 7 {
-		method = "Daily average of the last full week against the week before, with no recurring charges"
+		method = "Daily average of the usage cost of the last full week against the week before, with no recurring charges"
 	}
 	dr := draft{
 		group: g, event: &b, label: domain.ImpactIfItContinues, impact: g.money(ch.impact), riskPeriod: b, baseRisk: domain.RiskLow,
@@ -194,6 +227,10 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 	}
 	if e, ok := topContributor(top, g); ok {
 		dr.evidence = append(dr.evidence, e)
+	}
+	if c.b.Days() == 7 {
+		dr.lower = append(dr.lower, "The baseline is one week, so one unusual week can look like a change.")
+		dr.missingData = append(dr.missingData, "More weeks at the new level, to show that the change continues.")
 	}
 	dr.daysWithNoData(ch.gaps, "of the two periods")
 	return dr, rf.err

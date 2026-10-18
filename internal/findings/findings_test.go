@@ -49,7 +49,11 @@ func newTestService(t *testing.T) *testService {
 
 func scope(service string) domain.Scope {
 	return domain.Scope{
-		Filters:    []domain.Filter{{Dimension: domain.DimensionService, Values: []string{service}}},
+		Filters: []domain.Filter{
+			{Dimension: domain.DimensionProvider, Values: []string{"AWS"}},
+			{Dimension: domain.DimensionBillingAccount, Values: []string{"prod"}},
+			{Dimension: domain.DimensionService, Values: []string{service}},
+		},
 		Currencies: []domain.Currency{"USD"}, CostKinds: []domain.CostKind{domain.CostKindActual},
 	}
 }
@@ -593,7 +597,9 @@ var firstDataDate = domain.MustDate("2026-06-01")
 
 func testRun(ref domain.Date) storage.AnalysisRun {
 	first := firstDataDate
-	return storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90, Coverage: storage.RunCoverage{FirstDate: &first}}
+	return storage.AnalysisRun{ReferenceDate: &ref, LookbackDays: 90, Coverage: storage.RunCoverage{FirstDate: &first, Accounts: []storage.RunAccount{
+		{Provider: "AWS", BillingAccountID: "prod", Currency: "USD", FirstDate: first, ReferenceDate: ref},
+	}}}
 }
 
 // saveOutcomes saves an analysis run with the outcomes, one hour after the last run, with a lookback window of 90 days.

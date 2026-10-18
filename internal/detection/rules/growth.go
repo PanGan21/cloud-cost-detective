@@ -15,7 +15,7 @@ import (
 type sustainedGrowth struct{}
 
 func (sustainedGrowth) ID() string            { return "anomaly.sustained_growth" }
-func (sustainedGrowth) Version() string       { return "1.0" }
+func (sustainedGrowth) Version() string       { return "1.1" }
 func (sustainedGrowth) Kind() domain.RuleKind { return domain.RuleContinuous }
 func (sustainedGrowth) Name() string          { return "Sustained growth" }
 func (sustainedGrowth) Description() string {
@@ -184,7 +184,7 @@ func (sustainedGrowth) draft(g group, fit trendFit) (draft, error) {
 		{ID: "E1", Label: "Weekly cost, first and last week", Value: moneyValue(g.money(lastCost)),
 			Previous: ptr(moneyValue(g.money(firstCost))), QueryRef: rf.compare(g.query, firstWeek, lastWeek), ValueIsTotal: true},
 		{ID: "E2", Label: "Growth each week", Value: slope, QueryRef: rf.records(g.query, window)},
-		{ID: "E3", Label: fmt.Sprintf("Weeks with growth, each against the week before, in the last %s", plural(fit.counted+1, "week")),
+		{ID: "E3", Label: fmt.Sprintf("Weeks with growth in the last %s, each against the week before", plural(fit.counted, "week")),
 			Value: numberValue(domain.DecimalOf(int64(fit.growing)), "weeks"), QueryRef: rf.records(g.query, recent)},
 	}
 	if n < 2*recentWeeks {

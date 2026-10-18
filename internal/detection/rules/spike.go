@@ -14,7 +14,7 @@ import (
 type spike struct{}
 
 func (spike) ID() string            { return "anomaly.spike" }
-func (spike) Version() string       { return "1.0" }
+func (spike) Version() string       { return "1.1" }
 func (spike) Kind() domain.RuleKind { return domain.RuleEvent }
 func (spike) Name() string          { return "Spikes" }
 func (spike) Description() string {
@@ -214,7 +214,7 @@ func (r spike) Evaluate(ctx context.Context, rc detection.RuleContext) (detectio
 	for _, g := range services {
 		for _, e := range costEvents(g, l, sp) {
 			serviceEvents = append(serviceEvents, groupEvent{g, e})
-			if inLookback(rc, g.days, e.end) {
+			if inLookback(rc, g, e.end) {
 				found = append(found, groupEvent{g, e})
 			}
 		}
@@ -222,7 +222,7 @@ func (r spike) Evaluate(ctx context.Context, rc detection.RuleContext) (detectio
 	// An account event is left out when a service event of the account explains it.
 	for _, g := range accounts {
 		for _, e := range costEvents(g, l, sp) {
-			if inLookback(rc, g.days, e.end) && !explained(g, e, serviceEvents) {
+			if inLookback(rc, g, e.end) && !explained(g, e, serviceEvents) {
 				found = append(found, groupEvent{g, e})
 			}
 		}
@@ -253,7 +253,7 @@ func costEvents(g group, l spikeLimits, sp spends) []event {
 }
 
 // explained reports whether a service event of the account of g shares a day
-// with e. All groups start on the first date, so their day indexes match.
+// with e. The groups of one account and currency have the same day indexes.
 func explained(g group, e event, services []groupEvent) bool {
 	for _, s := range services {
 		if sameParent(g, s.g, accountDims) && s.e.start <= e.end && e.start <= s.e.end {
@@ -294,8 +294,8 @@ func (spike) draft(g group, e event, sp spends) (draft, error) {
 	dr.evidence = []domain.EvidenceItem{
 		{ID: "E1", Label: "Cost " + spanText(p), Value: moneyValue(g.money(e.value)), Previous: ptr(moneyValue(g.money(e.usual))),
 			QueryRef: rf.records(g.query, p), ValueIsTotal: true},
-		{ID: "E2", Label: scoreLabel, Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
-		{ID: "E3", Label: "Monthly spend before the event", Value: moneyValue(g.money(monthly)),
+		{ID: "E2", Label: scoreLabel(e.first), Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
+		{ID: "E3", Label: "Monthly usage cost of the account before the event", Value: moneyValue(g.money(monthly)),
 			QueryRef:     rf.summary(spendScope(g), d.period(max(0, e.start-monthlyWindow), max(0, e.start-1))),
 			ValueIsTotal: e.start >= monthlyWindow},
 	}
@@ -337,7 +337,14 @@ func scoreText(s stats.Score, what string) string {
 }
 
 // scoreLabel is the label of the evidence of the highest score of an event.
-const scoreLabel = "Largest rise, compared with the normal ups and downs"
+// The records of the evidence are all days of the baseline period, so the
+// label names the days that the score used.
+func scoreLabel(c dayCheck) string {
+	if c.sameWeekday {
+		return fmt.Sprintf("Largest rise, compared with the same weekday in the %d weeks before", weekdayWeeks)
+	}
+	return fmt.Sprintf("Largest rise, compared with the %d days before", c.baseTo-c.baseFrom+1)
+}
 
 func scoreValue(s stats.Score) domain.ObservedValue {
 	if s.Unbounded {

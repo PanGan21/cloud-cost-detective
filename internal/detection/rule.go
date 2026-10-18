@@ -41,22 +41,53 @@ type Params map[string]domain.Decimal
 
 // RuleContext is what a rule reads. Each rule gets its numbers from Analytics.
 type RuleContext struct {
-	// ReferenceDate is "today": the data end date minus the settle window.
-	ReferenceDate domain.Date
-	// FirstDate is the first charge date with data.
-	FirstDate domain.Date
-	// Lookback holds the days that event rules examine. It ends at the reference date.
-	Lookback domain.Period
-	// MissingDays are the days from the first date to the reference date with no data in any account.
-	MissingDays []domain.Date
-	Params      Params
-	Analytics   *analytics.Engine
-	Available   []domain.DataNeed
+	// Accounts holds the coverage of each account and currency. A rule
+	// examines the data of an account up to the reference date of that account.
+	Accounts []AccountCoverage
+	// LookbackDays is the number of days that event rules examine. The window
+	// of each account ends at the reference date of the account.
+	LookbackDays int
+	Params       Params
+	Analytics    *analytics.Engine
+	Available    []domain.DataNeed
 }
 
-// HistoryDays returns the number of settled days with data: from the first date to the reference date.
+// Span returns the days from the first date of all accounts to the latest
+// reference date, and false when no account has settled days.
+func (rc RuleContext) Span() (domain.Period, bool) {
+	if len(rc.Accounts) == 0 {
+		return domain.Period{}, false
+	}
+	p := domain.Period{From: rc.Accounts[0].FirstDate, To: rc.Accounts[0].ReferenceDate}
+	for _, a := range rc.Accounts[1:] {
+		if a.FirstDate.Compare(p.From) < 0 {
+			p.From = a.FirstDate
+		}
+		if a.ReferenceDate.Compare(p.To) > 0 {
+			p.To = a.ReferenceDate
+		}
+	}
+	return p, true
+}
+
+// Account returns the coverage of an account in a currency, and false when it has no settled days.
+func (rc RuleContext) Account(a Account) (AccountCoverage, bool) {
+	for _, c := range rc.Accounts {
+		if c.Account == a {
+			return c, true
+		}
+	}
+	return AccountCoverage{}, false
+}
+
+// HistoryDays returns the largest number of settled days of one account:
+// from its first date to its reference date.
 func (rc RuleContext) HistoryDays() int {
-	return max(0, rc.FirstDate.DaysUntil(rc.ReferenceDate)+1)
+	n := 0
+	for _, a := range rc.Accounts {
+		n = max(n, a.FirstDate.DaysUntil(a.ReferenceDate)+1)
+	}
+	return n
 }
 
 // Result is what a rule found in one analysis run.

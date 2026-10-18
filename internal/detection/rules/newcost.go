@@ -14,7 +14,7 @@ import (
 type newCost struct{}
 
 func (newCost) ID() string            { return "anomaly.new_cost" }
-func (newCost) Version() string       { return "1.0" }
+func (newCost) Version() string       { return "1.1" }
 func (newCost) Kind() domain.RuleKind { return domain.RuleEvent }
 func (newCost) Name() string          { return "New costs" }
 func (newCost) Description() string {
@@ -24,7 +24,7 @@ func (newCost) Requires() []domain.DataNeed { return []domain.DataNeed{domain.Ne
 func (newCost) DefaultParams() []detection.Param {
 	return []detection.Param{
 		param("min_share_of_monthly_percent", "Minimum share of monthly spend",
-			"A new cost is a finding when its cost since the first day reaches this part of the monthly spend, or the minimum amount.",
+			"A new cost is a finding when its cost since the first day reaches this part of the monthly usage cost of its account, or the minimum amount.",
 			domain.ParamPercent, "2", "0", "100"),
 		param("min_amount", "Minimum amount",
 			"A new cost is a finding when its cost since the first day reaches this amount, or the share of monthly spend.",
@@ -100,21 +100,15 @@ func hasParent(g group, parents []group, dims []domain.Dimension) bool {
 	return false
 }
 
-type accountKey struct{ provider, account string }
-
-func (g group) accountKey() accountKey {
-	return accountKey{g.value(domain.DimensionProvider), g.account()}
-}
-
-// accountStarts returns the index of the first day with cost of each account.
-func accountStarts(ctx context.Context, rc detection.RuleContext) (map[accountKey]int, error) {
+// accountStarts returns the index of the first day with cost of each account and currency.
+func accountStarts(ctx context.Context, rc detection.RuleContext) (map[detection.Account]int, error) {
 	groups, err := fetchGroups(ctx, rc, accountDims, costFilters(false), false)
 	if err != nil {
 		return nil, err
 	}
-	out := map[accountKey]int{}
+	out := map[detection.Account]int{}
 	for _, g := range groups {
-		k := g.accountKey()
+		k := g.cov.Account
 		first := g.days.firstCost()
 		if v, ok := out[k]; first >= 0 && (!ok || first < v) {
 			out[k] = first
@@ -125,11 +119,11 @@ func accountStarts(ctx context.Context, rc detection.RuleContext) (map[accountKe
 
 // isNew reports whether the first cost of the group is inside the lookback
 // window, after enough days of data of its account, and large enough.
-func (newCost) isNew(rc detection.RuleContext, g group, l newCostLimits, sp spends, starts map[accountKey]int) (int, bool) {
+func (newCost) isNew(rc detection.RuleContext, g group, l newCostLimits, sp spends, starts map[detection.Account]int) (int, bool) {
 	d := g.days
 	first := d.firstCost()
-	start, ok := starts[g.accountKey()]
-	if first < 0 || !ok || first < d.index(rc.Lookback.From) || first-start < l.history {
+	start, ok := starts[g.cov.Account]
+	if first < 0 || !ok || !inLookback(rc, g, first) || first-start < l.history {
 		return 0, false
 	}
 	last := d.len() - 1
@@ -141,8 +135,8 @@ func (newCost) isNew(rc detection.RuleContext, g group, l newCostLimits, sp spen
 	return first, big
 }
 
-func (r newCost) add(ctx context.Context, rc detection.RuleContext, res *detection.Result, g group, first int, starts map[accountKey]int) error {
-	dr, err := r.draft(g, first, starts[g.accountKey()])
+func (r newCost) add(ctx context.Context, rc detection.RuleContext, res *detection.Result, g group, first int, starts map[detection.Account]int) error {
+	dr, err := r.draft(g, first, starts[g.cov.Account])
 	if err != nil {
 		return err
 	}
@@ -191,7 +185,7 @@ func (newCost) draft(g group, first, accountStart int) (draft, error) {
 		{ID: "E2", Label: "Average daily cost, last " + plural(last-from+1, "day"), Value: moneyValue(g.money(daily)),
 			QueryRef: rf.records(g.query, d.period(from, last))},
 		{ID: "E3", Label: "Days of data with no cost before the first day", Value: numberValue(domain.DecimalOf(int64(before)), "days"),
-			QueryRef: rf.records(g.query, d.period(accountStart, first-1))},
+			QueryRef: rf.records(g.query, d.period(accountStart, first-1)), NoRecordsExpected: true},
 	}
 	if n := last - first + 1; n < recentDays {
 		dr.lower = append(dr.lower, fmt.Sprintf("The cost started %s ago, so its daily level is not settled yet.", plural(n, "day")))

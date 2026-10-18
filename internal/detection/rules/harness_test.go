@@ -27,6 +27,10 @@ type charge struct {
 	cents, quantity        int64
 	unit                   string
 	frequency, tags        string
+	// category is usage when it is empty. account is acct-1 when it is empty. currency is USD when it is empty.
+	category, account, currency string
+	// length is the number of days of the charge, 1 when it is zero.
+	length int
 }
 
 // data collects charges and writes them as a billing file in the format of the sample.
@@ -54,6 +58,9 @@ func (d *data) csv() []byte {
 	for i, c := range d.charges {
 		day := start.AddDays(c.day)
 		cost := fmt.Sprintf("%d.%02d", c.cents/100, c.cents%100)
+		if c.cents < 0 {
+			cost = fmt.Sprintf("-%d.%02d", -c.cents/100, -c.cents%100)
+		}
 		quantity, unit := "", ""
 		if c.quantity > 0 {
 			quantity, unit = fmt.Sprint(c.quantity), cmp.Or(c.unit, "Hours")
@@ -63,8 +70,9 @@ func (d *data) csv() []byte {
 			frequency = "usage_based"
 		}
 		_ = w.Write([]string{
-			day.String(), day.AddDays(1).String(), cost, cost, cost, "USD", c.service, "Test Cloud", "acct-1", "",
-			c.resource, c.resource, "", c.sku, "", "standard", quantity, unit, "usage", frequency, "", c.tags,
+			day.String(), day.AddDays(max(c.length, 1)).String(), cost, cost, cost, cmp.Or(c.currency, "USD"), c.service, "Test Cloud",
+			cmp.Or(c.account, "acct-1"), "",
+			c.resource, c.resource, "", c.sku, "", "standard", quantity, unit, cmp.Or(c.category, "usage"), frequency, "", c.tags,
 			fmt.Sprintf("li-%d", i),
 		})
 	}
@@ -101,8 +109,13 @@ func (d *data) workspace(t *testing.T) *analytics.Engine {
 	if err := in.Commit(ctx, id, "", none); err != nil {
 		t.Fatal(err)
 	}
-	return analytics.New(store.DB())
+	e := analytics.New(store.DB())
+	stores[e] = store
+	return e
 }
+
+// stores holds the store of the analytics engine of each test workspace.
+var stores = map[*analytics.Engine]*storage.Store{}
 
 // evaluate runs the rule with its defaults, as an analysis run on the
 // reference date ref, or on the reference date of the data when ref is zero.
@@ -133,16 +146,18 @@ func evaluateWith(t *testing.T, e *analytics.Engine, r detection.Rule, ref domai
 // or on the reference date of the data when ref is zero.
 func ruleContext(t *testing.T, e *analytics.Engine, ref domain.Date, lookback int) detection.RuleContext {
 	t.Helper()
-	cov, err := e.Coverage(context.Background())
+	dates, err := e.AccountDates(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.IsZero() {
-		ref = *cov.ReferenceDate
+	accounts := detection.Accounts(dates)
+	for i := range accounts {
+		if !ref.IsZero() {
+			accounts[i].ReferenceDate = ref
+		}
 	}
 	return detection.RuleContext{
-		ReferenceDate: ref, FirstDate: *cov.FirstDate, Lookback: domain.Period{From: ref.AddDays(1 - lookback), To: ref},
-		MissingDays: cov.MissingDays, Analytics: e,
+		Accounts: accounts, LookbackDays: lookback, Analytics: e,
 		Available: []domain.DataNeed{domain.NeedCostDaily, domain.NeedConsumedQuantity},
 	}
 }

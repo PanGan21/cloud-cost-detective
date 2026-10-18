@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -729,5 +730,152 @@ func TestOffScheduleNeedsHourlyDataAndASchedule(t *testing.T) {
 	if i < 0 || out[i].Result.Status != domain.RuleMissingData ||
 		len(out[i].Result.Needs) != 2 || out[i].Result.Reason != "Needs hourly cost data and a schedule of working hours." {
 		t.Fatalf("got %+v", out)
+	}
+}
+
+// More days of data never move the start of an event or split it, also on a
+// noisy price, so that each event keeps one finding from run to run.
+func TestUnitRateChangeStartIsStableWhenDataArrives(t *testing.T) {
+	d := &data{}
+	seed := uint32(7)
+	for day := range 80 {
+		seed = seed*1664525 + 1013904223
+		d.add(charge{day: day, service: "BigQuery", sku: "Analysis", quantity: 4, cents: 100 + int64(seed>>16)%200})
+	}
+	e := d.workspace(t)
+	starts := func(ref int) map[string]bool {
+		out := map[string]bool{}
+		for _, f := range evaluated(t, evaluate(t, e, unitRateChange{}, start.AddDays(ref))) {
+			out[f.EventStart.String()] = true
+		}
+		return out
+	}
+	total := 0
+	for ref := 40; ref < 79; ref++ {
+		before, after := starts(ref), starts(ref+1)
+		total += len(before)
+		for s := range before {
+			if !after[s] {
+				t.Fatalf("the event from %s on day %d is gone on day %d: %v", s, ref, ref+1, after)
+			}
+		}
+	}
+	if total == 0 {
+		t.Fatal("the test data has no events")
+	}
+}
+
+// A credit on one day makes the days around it look like a change. The
+// anomaly rules leave out credits, so flat usage gives no finding.
+func TestCreditInTheBaselineMakesNoFinding(t *testing.T) {
+	d := &data{}
+	// Day 69 is Sunday Mar 15. The credit falls on Sunday Mar 8, in the week before the last full week.
+	d.daily(0, 69, charge{service: "Compute"}, func(int) int64 { return 10000 })
+	d.add(charge{day: 62, service: "Compute", cents: -30000, category: "credit", frequency: "one_time"})
+	e := d.workspace(t)
+	ref := start.AddDays(69)
+	for _, r := range []detection.Rule{periodChange{}, spike{}, sustainedGrowth{}, newCost{}} {
+		if found := evaluated(t, evaluate(t, e, r, ref)); len(found) != 0 {
+			t.Errorf("%s: got %+v", r.ID(), found)
+		}
+	}
+}
+
+// A week compared with one week before is a short baseline, so the confidence is not high.
+func TestWeekChangeIsNotHighConfidence(t *testing.T) {
+	d := &data{}
+	d.daily(0, 69, charge{service: "Compute"}, func(day int) int64 {
+		if day >= 63 {
+			return 15000
+		}
+		return 10000
+	})
+	found := evaluated(t, evaluate(t, d.workspace(t), periodChange{}, start.AddDays(69)))
+	if len(found) != 1 || found[0].EventStart.String() != "2026-03-09" || found[0].Confidence != domain.ConfidenceMedium {
+		t.Fatalf("got %+v", found)
+	}
+}
+
+// Each account has its own reference date. New data of one account does not
+// change the findings of another account.
+func TestNewDataOfOneAccountKeepsTheFindingsOfAnother(t *testing.T) {
+	a := &data{}
+	spikeAt := func(c charge, to int) func(*data) {
+		return func(d *data) {
+			d.daily(0, to, c, func(day int) int64 {
+				if day == 50 {
+					return 40000
+				}
+				return wobble(10000, day, 5)
+			})
+			price(d, to+1, 40, 0)
+		}
+	}
+	spikeAt(charge{service: "Data Transfer"}, 60)(a)
+	// A monthly charge spreads past the last day of the account. It must not move the data end of the account.
+	a.add(charge{day: 45, service: "Support", cents: 10000, frequency: "recurring", length: 30})
+	// The same account in a second currency has a data end of its own.
+	a.daily(0, 90, charge{service: "CDN", currency: "EUR"}, func(day int) int64 { return 2000 + int64(day)*30 })
+	b := &data{charges: append([]charge{}, a.charges...)}
+	b.daily(0, 120, charge{service: "Storage", account: "acct-2"}, func(day int) int64 { return 5000 + int64(day)*40 })
+	alone, both := a.workspace(t), b.workspace(t)
+	total := 0
+	for _, r := range All() {
+		if r.ID() == "anomaly.off_schedule" {
+			continue
+		}
+		var got [2][]string
+		for i, e := range []*analytics.Engine{alone, both} {
+			res := evaluate(t, e, r, domain.Date{})
+			for _, f := range res.Findings {
+				if filterValue(f.Scope, domain.DimensionBillingAccount) == "acct-1" && f.Scope.Currencies[0] == "USD" {
+					got[i] = append(got[i], identity(f)+" "+f.Title+" "+f.Impact.String())
+				}
+			}
+		}
+		if !slices.Equal(got[0], got[1]) {
+			t.Errorf("%s: alone %v\nwith new data of acct-2 %v", r.ID(), got[0], got[1])
+		}
+		total += len(got[0])
+	}
+	if total < 2 {
+		t.Fatalf("the test data of acct-1 must give findings: got %d", total)
+	}
+}
+
+// Each account and currency has its own dates. A long charge counts with its
+// first day, so it does not move the data end of its account.
+func TestAccountsHaveTheirOwnDates(t *testing.T) {
+	d := &data{}
+	d.daily(0, 60, charge{service: "Compute"}, func(int) int64 { return 1000 })
+	d.add(charge{day: 45, service: "Support", cents: 10000, frequency: "recurring", length: 30})
+	d.daily(10, 90, charge{service: "CDN", currency: "EUR"}, func(int) int64 { return 1000 })
+	d.daily(0, 120, charge{service: "Storage", account: "acct-2"}, func(int) int64 { return 1000 })
+	rc := ruleContext(t, d.workspace(t), domain.Date{}, domain.DefaultLookbackDays)
+	got := map[string]string{}
+	for _, a := range rc.Accounts {
+		got[a.ID+" "+string(a.Currency)] = a.FirstDate.String() + " " + a.ReferenceDate.String()
+	}
+	want := map[string]string{
+		"acct-1 USD": start.String() + " " + start.AddDays(58).String(),
+		"acct-1 EUR": start.AddDays(10).String() + " " + start.AddDays(88).String(),
+		"acct-2 USD": start.String() + " " + start.AddDays(118).String(),
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// A unit that appears only after the reference date of its account has no
+// settled day, so the SKU still has one unit.
+func TestUnitAfterTheReferenceDateIsLeftOut(t *testing.T) {
+	d := &data{}
+	price(d, 61, 40, 0)
+	d.add(charge{day: 60, service: "Compute", sku: "vm-4", quantity: 3600, unit: "Seconds", cents: 100})
+	// Another account reads to day 118, so the query of the rule includes day 60.
+	d.daily(0, 120, charge{service: "Storage", account: "acct-2"}, func(int) int64 { return 1000 })
+	res := evaluate(t, d.workspace(t), unitRateChange{}, domain.Date{})
+	if found := evaluated(t, res); len(found) != 1 || len(res.Notes) != 0 {
+		t.Fatalf("got %+v, notes %v", found, res.Notes)
 	}
 }

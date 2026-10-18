@@ -22,7 +22,7 @@ var (
 	}
 	minShareParam = func(def string) detection.Param {
 		return param("min_share_of_monthly_percent", "Minimum share of monthly spend",
-			"The amount must be at least this part of the monthly spend in its currency.", domain.ParamPercent, def, "0", "100")
+			"The amount must be at least this part of the monthly usage cost of its account in its currency.", domain.ParamPercent, def, "0", "100")
 	}
 	minHistoryParam = param("min_history_days", "Minimum history",
 		"The days of data that the rule needs before it examines a day.", domain.ParamDays, "14", "7", "90")

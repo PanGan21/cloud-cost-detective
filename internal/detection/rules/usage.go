@@ -14,7 +14,7 @@ import (
 type usageChange struct{}
 
 func (usageChange) ID() string            { return "anomaly.usage_change" }
-func (usageChange) Version() string       { return "1.0" }
+func (usageChange) Version() string       { return "1.1" }
 func (usageChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (usageChange) Name() string          { return "Usage changes" }
 func (usageChange) Description() string {
@@ -59,7 +59,7 @@ func (r usageChange) Evaluate(ctx context.Context, rc detection.RuleContext) (de
 			return d.quantity[i].Sub(usual).Mul(d.cost[i]).Quo(d.quantity[i])
 		})
 		for _, e := range events(checks) {
-			if !inLookback(rc, d, e.end) {
+			if !inLookback(rc, g, e.end) {
 				continue
 			}
 			dr, err := r.draft(g, e)
@@ -143,7 +143,7 @@ func (usageChange) draft(g group, e event) (draft, error) {
 	dr.evidence = []domain.EvidenceItem{
 		{ID: "E1", Label: "Usage " + spanText(p), Value: numberValue(e.value, unit), Previous: ptr(numberValue(e.usual, unit)),
 			QueryRef: rf.records(g.query, p)},
-		{ID: "E2", Label: scoreLabel, Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
+		{ID: "E2", Label: scoreLabel(e.first), Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
 		{ID: "E3", Label: "Cost of the extra usage", Value: moneyValue(g.money(e.excess)), QueryRef: rf.records(g.query, p)},
 	}
 	weekdayHistory(&dr, e)

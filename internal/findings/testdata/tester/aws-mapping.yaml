@@ -1,0 +1,39 @@
+name: My AWS export
+source_time_zone: UTC
+fields:
+  - field: ChargePeriodStart
+    columns: [ChargePeriodStart]
+  - field: ChargePeriodEnd
+    columns: [ChargePeriodEnd]
+  - field: BilledCost
+    columns: [BilledCost]
+  - field: EffectiveCost
+    columns: [EffectiveCost]
+  - field: BillingCurrency
+    columns: [BillingCurrency]
+  - field: ServiceName
+    columns: [ServiceName]
+  - field: ProviderName
+    columns: [ProviderName]
+  - field: BillingAccountId
+    columns: [BillingAccountId]
+  - field: SubAccountId
+    columns: [SubAccountId]
+  - field: ResourceId
+    columns: [ResourceId]
+  - field: RegionId
+    columns: [RegionId]
+  - field: SkuId
+    columns: [SkuId]
+  - field: ConsumedQuantity
+    columns: [ConsumedQuantity]
+  - field: ConsumedUnit
+    columns: [ConsumedUnit]
+  - field: ChargeCategory
+    columns: [ChargeCategory]
+  - field: ChargeFrequency
+    columns: [ChargeFrequency]
+  - field: Tags
+    columns: [Tags]
+  - field: x_LineItemId
+    columns: [x_LineItemId]

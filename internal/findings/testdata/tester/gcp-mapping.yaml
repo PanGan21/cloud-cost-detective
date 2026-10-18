@@ -1,0 +1,33 @@
+name: Google Cloud export
+source_time_zone: UTC
+fields:
+  - field: ChargePeriodStart
+    columns: [usage_start_time]
+  - field: BilledCost
+    columns: [cost]
+  - field: BillingCurrency
+    columns: [currency]
+  - field: ServiceName
+    columns: [service_description]
+  - field: BillingAccountId
+    columns: [billing_account_id]
+  - field: ResourceName
+    columns: [resource_name]
+  - field: ResourceId
+    columns: [resource_name]
+  - field: ProviderName
+    constant: Google Cloud
+  - field: Tags
+    column_prefix: label_
+  - field: RegionId
+    columns: [location_region]
+  - field: SubAccountId
+    columns: [project_id]
+  - field: SkuId
+    columns: [sku_description]
+  - field: ConsumedQuantity
+    columns: [usage_amount]
+  - field: ConsumedUnit
+    columns: [usage_unit]
+  - field: ChargePeriodEnd
+    columns: [usage_end_time]

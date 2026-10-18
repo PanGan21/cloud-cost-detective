@@ -33,13 +33,11 @@ var (
 	skuDims      = []domain.Dimension{domain.DimensionProvider, domain.DimensionBillingAccount, domain.DimensionSKU}
 )
 
-// costFilters leave out purchase and tax rows (section 5.4.2), and with
-// noRecurring also the recurring charges.
+// costFilters keep only usage rows (section 5.4.2), and with noRecurring
+// leave out the recurring charges too. A credit, a refund, or an adjustment
+// falls on one day, so it would make the days around it look like a change.
 func costFilters(noRecurring bool) []domain.Filter {
-	out := []domain.Filter{{Dimension: domain.DimensionChargeCategory, Values: []string{
-		string(domain.ChargeCategoryUsage), string(domain.ChargeCategoryCredit),
-		string(domain.ChargeCategoryRefund), string(domain.ChargeCategoryAdjustment),
-	}}}
+	out := []domain.Filter{{Dimension: domain.DimensionChargeCategory, Values: []string{string(domain.ChargeCategoryUsage)}}}
 	if noRecurring {
 		out = append(out, domain.Filter{Dimension: domain.DimensionChargeFrequency, Values: []string{
 			string(domain.ChargeFrequencyUsageBased), string(domain.ChargeFrequencyOneTime),
@@ -51,6 +49,7 @@ func costFilters(noRecurring bool) []domain.Filter {
 // group is one series with the scope of its findings and the scope of its
 // queries, which also has the cost filters of the rule.
 type group struct {
+	cov    detection.AccountCoverage
 	dims   []domain.Dimension
 	series analytics.Series
 	days   days
@@ -74,7 +73,8 @@ func (g group) money(d domain.Decimal) domain.Money {
 // scale is the number of decimal places of the values of a finding, the same as the amounts in storage.
 const scale = 10
 
-// subject is the name of the costs of the group, for example "Data Transfer".
+// subject is the name of the costs of the group, for example "Data Transfer",
+// or "all costs" for an account. The next steps use it inside a sentence.
 func (g group) subject() string {
 	switch {
 	case slices.Contains(g.dims, domain.DimensionResource):
@@ -84,7 +84,7 @@ func (g group) subject() string {
 	case slices.Contains(g.dims, domain.DimensionSKU):
 		return g.value(domain.DimensionSKU)
 	}
-	return "All costs"
+	return "all costs"
 }
 
 func (g group) account() string { return g.value(domain.DimensionBillingAccount) }
@@ -103,25 +103,39 @@ func sameParent(a, b group, parent []domain.Dimension) bool {
 	return a.series.Currency == b.series.Currency && a.series.CostKind == b.series.CostKind
 }
 
-// fetchGroups reads the daily series of the dimensions from the first date to the reference date.
+// fetchGroups reads the daily series of the dimensions. The dimensions start
+// with the provider and the billing account. The days of a series go from the
+// first date to the reference date of its account and currency, so all
+// groups of one account and currency have the same day indexes.
 func fetchGroups(ctx context.Context, rc detection.RuleContext, dims []domain.Dimension, filters []domain.Filter, quantity bool) ([]group, error) {
-	p := domain.Period{From: rc.FirstDate, To: rc.ReferenceDate}
+	span, ok := rc.Span()
+	if !ok {
+		return nil, nil
+	}
 	list, err := rc.Analytics.Series(ctx, analytics.SeriesRequest{
-		Scope: domain.Scope{Filters: filters}, Period: p, Dimensions: dims, Quantity: quantity,
+		Scope: domain.Scope{Filters: filters}, Period: span, Dimensions: dims, Quantity: quantity,
 	})
 	if err != nil {
 		return nil, err
 	}
-	missing := missingSet(rc.MissingDays)
-	out := make([]group, len(list))
-	for i, s := range list {
+	out := make([]group, 0, len(list))
+	for _, s := range list {
+		cov, ok := rc.Account(detection.Account{Provider: s.Values[0], ID: s.Values[1], Currency: s.Currency})
+		if !ok {
+			continue
+		}
+		p := domain.Period{From: cov.FirstDate, To: cov.ReferenceDate}
+		// A series with days only after the reference date of its account has no settled day.
+		if !slices.ContainsFunc(s.Days, func(d analytics.SeriesDay) bool { return p.Contains(d.Date) }) {
+			continue
+		}
 		scope := domain.Scope{Currencies: []domain.Currency{s.Currency}, CostKinds: []domain.CostKind{s.CostKind}}
 		for j, d := range dims {
 			scope.Filters = append(scope.Filters, domain.Filter{Dimension: d, Values: []string{s.Values[j]}})
 		}
 		query := scope
 		query.Filters = append(slices.Clone(scope.Filters), filters...)
-		out[i] = group{dims: dims, series: s, days: denseDays(s, p, missing), scope: scope, query: query}
+		out = append(out, group{cov: cov, dims: dims, series: s, days: denseDays(s, p, missingSet(cov.MissingDays)), scope: scope, query: query})
 	}
 	return out, nil
 }
@@ -187,7 +201,7 @@ func missingSet(days []domain.Date) map[domain.Date]bool {
 }
 
 // days holds one value for each day of a period. A day with no records of the
-// series has zero cost. A day with no data in the whole workspace is missing.
+// series has zero cost. A day with no data in the account and currency is missing.
 type days struct {
 	from     domain.Date
 	cost     []domain.Decimal
@@ -203,8 +217,10 @@ func denseDays(s analytics.Series, p domain.Period, missing map[domain.Date]bool
 		d.missing[i] = missing[p.From.AddDays(i)]
 	}
 	for _, day := range s.Days {
-		i := p.From.DaysUntil(day.Date)
-		d.cost[i], d.quantity[i] = day.Cost, day.Quantity
+		if p.Contains(day.Date) {
+			i := p.From.DaysUntil(day.Date)
+			d.cost[i], d.quantity[i] = day.Cost, day.Quantity
+		}
 	}
 	return d
 }
@@ -239,24 +255,27 @@ func (d days) firstCost() int {
 	return slices.IndexFunc(d.cost, func(v domain.Decimal) bool { return v.Sign() > 0 })
 }
 
-// spendKey is the currency and the cost kind of a monthly spend.
+// spendKey is the account, the currency, and the cost kind of a monthly spend.
 type spendKey struct {
-	currency domain.Currency
-	kind     domain.CostKind
+	account detection.Account
+	kind    domain.CostKind
 }
 
-// spends holds the daily total of each currency and cost kind, for the
-// limits that are a share of the monthly spend.
+func (g group) spendKey() spendKey { return spendKey{g.cov.Account, g.series.CostKind} }
+
+// spends holds the daily total of each account, currency, and cost kind, for
+// the limits that are a share of the monthly spend. The spend of an account
+// does not change when another account gets new data.
 type spends map[spendKey]days
 
 func fetchSpends(ctx context.Context, rc detection.RuleContext) (spends, error) {
-	groups, err := fetchGroups(ctx, rc, nil, costFilters(false), false)
+	groups, err := fetchGroups(ctx, rc, accountDims, costFilters(false), false)
 	if err != nil {
 		return nil, err
 	}
 	out := spends{}
 	for _, g := range groups {
-		out[spendKey{g.series.Currency, g.series.CostKind}] = g.days
+		out[g.spendKey()] = g.days
 	}
 	return out, nil
 }
@@ -268,12 +287,12 @@ const monthlyWindow = 30
 // days of data, the sum is scaled to 30.44 days. Event rules use it, so that
 // a day never depends on later days (section 5.4.2, "History").
 func (s spends) before(g group, i int) domain.Decimal {
-	return monthly(s[spendKey{g.series.Currency, g.series.CostKind}], i-monthlyWindow, i-1)
+	return monthly(s[g.spendKey()], i-monthlyWindow, i-1)
 }
 
 // at returns the monthly spend of the 30 days that end at day i.
 func (s spends) at(g group, i int) domain.Decimal {
-	return monthly(s[spendKey{g.series.Currency, g.series.CostKind}], i-monthlyWindow+1, i)
+	return monthly(s[g.spendKey()], i-monthlyWindow+1, i)
 }
 
 func monthly(d days, i, j int) domain.Decimal {
@@ -311,9 +330,10 @@ func spans(pass []bool) []span {
 	return out
 }
 
-// inLookback reports whether an event that ends on day index end ends inside the lookback window.
-func inLookback(rc detection.RuleContext, d days, end int) bool {
-	return end >= d.index(rc.Lookback.From)
+// inLookback reports whether an event of g that ends on day index end ends
+// inside the lookback window of the account of g.
+func inLookback(rc detection.RuleContext, g group, end int) bool {
+	return end >= g.days.index(g.cov.Lookback(rc.LookbackDays).From)
 }
 
 // period returns the dates of the days from index i to index j.
@@ -360,9 +380,13 @@ func options(scope domain.Scope) analytics.QueryOptions {
 	return analytics.QueryOptions{Scope: scope, Measure: domain.MeasureEffective, TagValues: domain.TagValuesAsCharged}
 }
 
-// spendScope is the scope of the monthly spend of the group: its currency and cost kind.
+// spendScope is the scope of the monthly spend of the group: its account, currency, and cost kind.
 func spendScope(g group) domain.Scope {
-	return domain.Scope{Filters: costFilters(false), Currencies: g.scope.Currencies, CostKinds: g.scope.CostKinds}
+	filters := []domain.Filter{
+		{Dimension: domain.DimensionProvider, Values: []string{g.cov.Provider}},
+		{Dimension: domain.DimensionBillingAccount, Values: []string{g.cov.ID}},
+	}
+	return domain.Scope{Filters: append(filters, costFilters(false)...), Currencies: g.scope.Currencies, CostKinds: g.scope.CostKinds}
 }
 
 func moneyValue(m domain.Money) domain.ObservedValue { return domain.ObservedValue{Money: &m} }

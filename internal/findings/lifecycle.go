@@ -114,16 +114,31 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 }
 
 // limitsNote is the history note of a finding that ended in a run with other limits.
-const limitsNote = "No longer passes the limits you set."
+const limitsNote = "It no longer passes the limits you set."
 
 // outsideWindow reports whether the event of a finding ends before the
-// lookback window of the run, on days that still have data. The rule did not
-// examine those days.
+// lookback window of its account in the run, on days that the account still
+// covers. The rule did not examine those days.
 func outsideWindow(run storage.AnalysisRun, f storage.Finding) bool {
-	if f.EventStart == nil || f.EventEnd == nil || run.ReferenceDate == nil || run.Coverage.FirstDate == nil {
+	a, ok := runAccount(run, f.Scope)
+	if f.EventStart == nil || f.EventEnd == nil || !ok {
 		return false
 	}
-	return f.EventEnd.Compare(run.ReferenceDate.AddDays(1-run.LookbackDays)) < 0 && f.EventStart.Compare(*run.Coverage.FirstDate) >= 0
+	return f.EventEnd.Compare(a.ReferenceDate.AddDays(1-run.LookbackDays)) < 0 && f.EventStart.Compare(a.FirstDate) >= 0
+}
+
+// runAccount returns the coverage of the account of a scope in the run.
+func runAccount(run storage.AnalysisRun, s domain.Scope) (storage.RunAccount, bool) {
+	acc, ok := detection.AccountOf(s)
+	if !ok {
+		return storage.RunAccount{}, false
+	}
+	for _, a := range run.Coverage.Accounts {
+		if a.Provider == acc.Provider && a.BillingAccountID == acc.ID && a.Currency == acc.Currency {
+			return a, true
+		}
+	}
+	return storage.RunAccount{}, false
 }
 
 // sameParams reports whether the parameters that both sets have are equal. A

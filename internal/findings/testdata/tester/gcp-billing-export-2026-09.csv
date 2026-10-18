@@ -1,0 +1,91 @@
+usage_start_time,usage_end_time,cost,currency,service_description,sku_description,project_id,billing_account_id,location_region,resource_name,usage_amount,usage_unit,label_env,label_team,credits_amount
+2026-09-01 00:00:00 UTC,2026-09-02 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-01 00:00:00 UTC,2026-09-02 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-01 00:00:00 UTC,2026-09-02 00:00:00 UTC,2.64,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-02 00:00:00 UTC,2026-09-03 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-02 00:00:00 UTC,2026-09-03 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-02 00:00:00 UTC,2026-09-03 00:00:00 UTC,2.73,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-03 00:00:00 UTC,2026-09-04 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-03 00:00:00 UTC,2026-09-04 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-03 00:00:00 UTC,2026-09-04 00:00:00 UTC,1.56,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-04 00:00:00 UTC,2026-09-05 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-04 00:00:00 UTC,2026-09-05 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-04 00:00:00 UTC,2026-09-05 00:00:00 UTC,1.83,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-05 00:00:00 UTC,2026-09-06 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-05 00:00:00 UTC,2026-09-06 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-05 00:00:00 UTC,2026-09-06 00:00:00 UTC,1.72,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-06 00:00:00 UTC,2026-09-07 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-06 00:00:00 UTC,2026-09-07 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-06 00:00:00 UTC,2026-09-07 00:00:00 UTC,2.77,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-07 00:00:00 UTC,2026-09-08 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-07 00:00:00 UTC,2026-09-08 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-07 00:00:00 UTC,2026-09-08 00:00:00 UTC,2.92,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-08 00:00:00 UTC,2026-09-09 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-08 00:00:00 UTC,2026-09-09 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-08 00:00:00 UTC,2026-09-09 00:00:00 UTC,1.30,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-09 00:00:00 UTC,2026-09-10 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-09 00:00:00 UTC,2026-09-10 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-09 00:00:00 UTC,2026-09-10 00:00:00 UTC,1.35,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-10 00:00:00 UTC,2026-09-11 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-10 00:00:00 UTC,2026-09-11 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-10 00:00:00 UTC,2026-09-11 00:00:00 UTC,1.46,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-11 00:00:00 UTC,2026-09-12 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-11 00:00:00 UTC,2026-09-12 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-11 00:00:00 UTC,2026-09-12 00:00:00 UTC,1.47,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-12 00:00:00 UTC,2026-09-13 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-12 00:00:00 UTC,2026-09-13 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-12 00:00:00 UTC,2026-09-13 00:00:00 UTC,1.97,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-13 00:00:00 UTC,2026-09-14 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-13 00:00:00 UTC,2026-09-14 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-13 00:00:00 UTC,2026-09-14 00:00:00 UTC,2.18,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-14 00:00:00 UTC,2026-09-15 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-14 00:00:00 UTC,2026-09-15 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-14 00:00:00 UTC,2026-09-15 00:00:00 UTC,1.53,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-15 00:00:00 UTC,2026-09-16 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-15 00:00:00 UTC,2026-09-16 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-15 00:00:00 UTC,2026-09-16 00:00:00 UTC,1.01,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-16 00:00:00 UTC,2026-09-17 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-16 00:00:00 UTC,2026-09-17 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-16 00:00:00 UTC,2026-09-17 00:00:00 UTC,1.84,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-17 00:00:00 UTC,2026-09-18 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-17 00:00:00 UTC,2026-09-18 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-17 00:00:00 UTC,2026-09-18 00:00:00 UTC,1.74,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-18 00:00:00 UTC,2026-09-19 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-18 00:00:00 UTC,2026-09-19 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-18 00:00:00 UTC,2026-09-19 00:00:00 UTC,2.13,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-19 00:00:00 UTC,2026-09-20 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-19 00:00:00 UTC,2026-09-20 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-19 00:00:00 UTC,2026-09-20 00:00:00 UTC,2.91,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-20 00:00:00 UTC,2026-09-21 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-20 00:00:00 UTC,2026-09-21 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-20 00:00:00 UTC,2026-09-21 00:00:00 UTC,2.38,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-21 00:00:00 UTC,2026-09-22 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-21 00:00:00 UTC,2026-09-22 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-21 00:00:00 UTC,2026-09-22 00:00:00 UTC,2.03,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-22 00:00:00 UTC,2026-09-23 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-22 00:00:00 UTC,2026-09-23 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-22 00:00:00 UTC,2026-09-23 00:00:00 UTC,2.24,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-23 00:00:00 UTC,2026-09-24 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-23 00:00:00 UTC,2026-09-24 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-23 00:00:00 UTC,2026-09-24 00:00:00 UTC,2.35,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-24 00:00:00 UTC,2026-09-25 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-24 00:00:00 UTC,2026-09-25 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-24 00:00:00 UTC,2026-09-25 00:00:00 UTC,1.11,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-25 00:00:00 UTC,2026-09-26 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-25 00:00:00 UTC,2026-09-26 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-25 00:00:00 UTC,2026-09-26 00:00:00 UTC,2.80,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-26 00:00:00 UTC,2026-09-27 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-26 00:00:00 UTC,2026-09-27 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-26 00:00:00 UTC,2026-09-27 00:00:00 UTC,2.56,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-27 00:00:00 UTC,2026-09-28 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-27 00:00:00 UTC,2026-09-28 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-27 00:00:00 UTC,2026-09-28 00:00:00 UTC,2.75,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-28 00:00:00 UTC,2026-09-29 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-28 00:00:00 UTC,2026-09-29 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-28 00:00:00 UTC,2026-09-29 00:00:00 UTC,2.60,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-29 00:00:00 UTC,2026-09-30 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-29 00:00:00 UTC,2026-09-30 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-29 00:00:00 UTC,2026-09-30 00:00:00 UTC,1.78,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,
+2026-09-30 00:00:00 UTC,2026-10-01 00:00:00 UTC,14.40,EUR,Compute Engine,N2 Instance Core running in Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/shop-prod-3812/zones/europe-west1-b/instances/web-1,24,hour,prod,shop,0
+2026-09-30 00:00:00 UTC,2026-10-01 00:00:00 UTC,3.10,EUR,Cloud Storage,Standard Storage Belgium,shop-prod-3812,01A2B3-C4D5E6-F7A8B9,europe-west1,projects/_/buckets/shop-media,120.5,gibibyte month,prod,,
+2026-09-30 00:00:00 UTC,2026-10-01 00:00:00 UTC,1.80,EUR,BigQuery,Analysis,shop-data-1121,01A2B3-C4D5E6-F7A8B9,EU,,0.4,tebibyte,,data,

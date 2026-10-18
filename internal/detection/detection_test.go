@@ -137,7 +137,10 @@ func TestNotEnoughHistory(t *testing.T) {
 	if r.Status != domain.RuleNotEnoughHistory || r.Reason != "Needs 14 days of history. You have 9." {
 		t.Fatalf("got %+v", r)
 	}
-	rc := RuleContext{FirstDate: domain.MustDate("2026-09-01"), ReferenceDate: domain.MustDate("2026-09-09")}
+	rc := RuleContext{Accounts: []AccountCoverage{
+		{FirstDate: domain.MustDate("2026-09-01"), ReferenceDate: domain.MustDate("2026-09-09")},
+		{FirstDate: domain.MustDate("2026-08-01"), ReferenceDate: domain.MustDate("2026-08-05")},
+	}}
 	if rc.HistoryDays() != 9 {
 		t.Fatalf("got %d history days", rc.HistoryDays())
 	}

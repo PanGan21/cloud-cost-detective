@@ -71,11 +71,12 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
-	ref := *cov.ReferenceDate
-	rc := detection.RuleContext{
-		ReferenceDate: ref, FirstDate: *cov.FirstDate, Lookback: domain.Period{From: ref.AddDays(1 - lookback), To: ref},
-		MissingDays: cov.MissingDays, Analytics: s.engine, Available: available,
+	accounts, err := s.accounts(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
 	}
+	ref := *cov.ReferenceDate
+	rc := detection.RuleContext{Accounts: accounts, LookbackDays: lookback, Analytics: s.engine, Available: available}
 	outcomes, err := detection.Run(ctx, s.rules, settings, rc, func(done, total int, name string) {
 		progress(10+80*done/max(total, 1), "Running the rule "+name)
 	})
@@ -88,8 +89,28 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 		Coverage: storage.RunCoverage{
 			FirstDate: cov.FirstDate, DataEndDate: cov.DataEndDate,
 			DataDays: cov.FirstDate.DaysUntil(*cov.DataEndDate) + 1 - len(cov.MissingDays),
+			Accounts: runAccounts(accounts),
 		},
 	}, outcomes)
+}
+
+// accounts returns the coverage of each account and currency that the rules read.
+func (s *Service) accounts(ctx context.Context) ([]detection.AccountCoverage, error) {
+	dates, err := s.engine.AccountDates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return detection.Accounts(dates), nil
+}
+
+func runAccounts(accounts []detection.AccountCoverage) []storage.RunAccount {
+	out := make([]storage.RunAccount, len(accounts))
+	for i, a := range accounts {
+		out[i] = storage.RunAccount{
+			Provider: a.Provider, BillingAccountID: a.ID, Currency: a.Currency, FirstDate: a.FirstDate, ReferenceDate: a.ReferenceDate,
+		}
+	}
+	return out
 }
 
 // save gives the run its ID and writes it with the findings of its outcomes.

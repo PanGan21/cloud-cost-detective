@@ -47,6 +47,17 @@ type RunCoverage struct {
 	FirstDate   *domain.Date `json:"first_date,omitempty"`
 	DataEndDate *domain.Date `json:"data_end_date,omitempty"`
 	DataDays    int          `json:"data_days"`
+	// Accounts holds the days that the rules read in each account and currency.
+	Accounts []RunAccount `json:"accounts,omitempty"`
+}
+
+// RunAccount is the data that an analysis run read in one account and currency.
+type RunAccount struct {
+	Provider         string          `json:"provider"`
+	BillingAccountID string          `json:"billing_account_id"`
+	Currency         domain.Currency `json:"currency"`
+	FirstDate        domain.Date     `json:"first_date"`
+	ReferenceDate    domain.Date     `json:"reference_date"`
 }
 
 // Finding is one row of the finding table with its evidence.
