@@ -144,7 +144,7 @@ test('the defaults, the preview, and an HTML export', async ({ page }) => {
   expect(text).toContain('What to look at first');
   // The plain report shows the account IDs, so the redacted test below checks real IDs.
   for (const id of await accountIds(page)) expect(text, `account ID ${id}`).toContain(id);
-  await expect(page.getByText('Exported report-2026-09.html')).toBeAttached();
+  await expect(page.getByText('Exported report-2026-09.html.')).toBeAttached();
   await expect(page.getByRole('button', { name: 'Download report-2026-09.html' })).toBeVisible();
   expect(errors).toEqual([]);
 });

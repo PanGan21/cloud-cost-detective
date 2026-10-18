@@ -98,6 +98,7 @@
 
 /* The report is a printed document, so the preview is a sheet of fixed size with no rounded corners. */
 .sheet {
+  position: relative;
   height: 36rem;
   margin-top: var(--space-2);
   background: var(--sheet);
@@ -116,8 +117,54 @@
   color-scheme: light;
 }
 
+/* The frame cannot show a focus ring of its own, so the sheet shows it while the report has focus. */
+.sheetFocused {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* In a dark app, the light report sits on a dark mat and is a little less bright, so it does not glare. */
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"])) .sheet {
+    padding: var(--space-3);
+    background: var(--paper);
+  }
+
+  :global(:root:not([data-theme="light"])) .frame {
+    filter: brightness(0.9);
+  }
+}
+
+:global(:root[data-theme="dark"]) .sheet {
+  padding: var(--space-3);
+  background: var(--paper);
+}
+
+:global(:root[data-theme="dark"]) .frame {
+  filter: brightness(0.9);
+}
+
 .sheetMessage {
   padding: var(--space-4);
+}
+
+/* A note on top of the sheet says why the preview is old or missing. */
+.sheetNote {
+  position: absolute;
+  top: var(--space-5);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  width: min(26rem, calc(100% - 2 * var(--space-5)));
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--sheet);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-left: 4px solid var(--graphite);
+  box-shadow: var(--shadow);
 }
 
 /* The previous preview stays, dimmed, while a changed one loads, so the panel does not jump. */

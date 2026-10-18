@@ -1,11 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { ApiError } from '../api/client.ts';
 import { api } from '../api/endpoints.ts';
 import { keys } from '../api/queries.ts';
 import type { Report } from '../api/types.ts';
 import { useFocusAfterChange } from '../components/useFocusAfterChange.ts';
 import { useT } from '../i18n/t.ts';
 import { useAnnounce } from './announce.ts';
+
+// A report that another window deleted answers 404.
+export function isGone(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
 
 export interface ReportDeletion {
   remove: (report: Report) => Promise<void>;
@@ -41,7 +47,14 @@ export function useDeleteReport(focusTarget: () => HTMLElement | null | undefine
       await client.invalidateQueries({ queryKey: keys.reports });
       setDeleted(report);
     } catch (failure) {
-      setError(failure);
+      if (isGone(failure)) {
+        // The row of the report leaves the list, so focus goes to the target.
+        await client.invalidateQueries({ queryKey: keys.reports });
+        focusTarget()?.focus();
+        announce(t('reports.goneElsewhere'));
+      } else {
+        setError(failure);
+      }
     } finally {
       setBusy(false);
     }

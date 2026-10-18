@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
-import type { Coverage, Period, Report, ReportFormat, ReportRequest, ReviewStatus } from '../../api/types.ts';
+import type { Coverage, Period, Report, ReportFormat, ReportPreview, ReportRequest, ReviewStatus } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
 import { MonthSelect } from '../../components/MonthSelect.tsx';
@@ -14,7 +14,7 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
-import { useDeleteReport, type ReportDeletion } from '../../state/useDeleteReport.ts';
+import { isGone, useDeleteReport, type ReportDeletion } from '../../state/useDeleteReport.ts';
 import styles from './Reports.module.css';
 
 const STATUSES: readonly ReviewStatus[] = ['open', 'acknowledged', 'dismissed', 'resolved'];
@@ -94,6 +94,9 @@ function defaultChoices(coverage: Coverage): Choices | undefined {
   };
 }
 
+// The status line says "Exporting…" only when an export takes longer than this, so a fast export does not flash it.
+const EXPORTING_NOTE_MS = 300;
+
 // While coverage loads, the form shows with its final structure and no dates, so the list below does not move.
 const LOADING_CHOICES: Choices = {
   period: { from: '', to: '' },
@@ -167,6 +170,8 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
   const noStatus = choices.statuses.length === 0;
 
   const update = (patch: Partial<Choices>) => {
+    // A choice of a status fixes the "Not exported" message, so that message ends.
+    if (noStatus && patch.statuses !== undefined && patch.statuses.length > 0) announce('');
     setChoices({ ...choices, ...patch });
     setError(null);
     setDownloadError(null);
@@ -183,17 +188,24 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
     setExporting(true);
     setError(null);
     setDownloadError(null);
+    const slow = setTimeout(() => {
+      announce(t('reports.exporting'));
+    }, EXPORTING_NOTE_MS);
     try {
       const report = await api.createReport(reportRequest(choices));
+      clearTimeout(slow);
       await client.invalidateQueries({ queryKey: keys.reports });
       // The report is stored now, so a failed download must not lead to a second export.
       try {
         const name = await api.downloadReport(report);
         announce(t('reports.exported', { name }));
       } catch (failure) {
+        announce('');
         setDownloadError({ name: report.file_name, failure });
       }
     } catch (failure) {
+      clearTimeout(slow);
+      announce('');
       setError(failure);
     } finally {
       setExporting(false);
@@ -328,19 +340,38 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
           )}
         </div>
       </form>
-      <Preview choices={choices} ready={coverage !== undefined} />
+      <Preview choices={choices} ready={coverage !== undefined} noStatus={noStatus} />
     </div>
   );
 }
 
 // The start of the report. The server sends it as a complete HTML document with no scripts.
-function Preview({ choices, ready }: { choices: Choices; ready: boolean }) {
+function Preview({ choices, ready, noStatus }: { choices: Choices; ready: boolean; noStatus: boolean }) {
   const t = useT();
   const headingId = useId();
   // The preview is the same for each format, so a new format does not load a new one.
-  // With no status, the form is not valid: the previous preview stays, dimmed.
-  const preview = useReportPreview(!ready || choices.statuses.length === 0 ? undefined : { ...reportRequest(choices), format: 'html' });
-  const stale = preview.isPlaceholderData;
+  // With no status, the form is not valid, so no preview loads.
+  const preview = useReportPreview(!ready || noStatus ? undefined : { ...reportRequest(choices), format: 'html' });
+  // A failed request has no data, so the last preview that loaded stays, dimmed, and a note says why.
+  const [last, setLast] = useState<ReportPreview | undefined>(undefined);
+  if (preview.data !== undefined && preview.data !== last) setLast(preview.data);
+  const shown = preview.data ?? (preview.isError ? last : undefined);
+  const failed = preview.isError && !noStatus;
+  const stale = noStatus || failed || preview.isPlaceholderData;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [frameFocused, setFrameFocused] = useState(false);
+  useEffect(() => {
+    // Focus in the frame is in its own document, so the frame never matches :focus. The window loses focus to it instead.
+    const update = () => {
+      setFrameFocused(frame.current !== null && document.activeElement === frame.current);
+    };
+    window.addEventListener('blur', update);
+    window.addEventListener('focus', update);
+    return () => {
+      window.removeEventListener('blur', update);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
   return (
     <section className={styles.preview} aria-labelledby={headingId}>
       <h2 id={headingId} className="section-heading">
@@ -348,21 +379,38 @@ function Preview({ choices, ready }: { choices: Choices; ready: boolean }) {
       </h2>
       <p className="small-note">{t('reports.previewHelp')}</p>
       {/* The sheet keeps its size. While a changed preview loads, the previous one stays, dimmed. */}
-      <div className={cx(styles.sheet, stale && styles.stale)} aria-busy={preview.isFetching}>
-        {preview.data === undefined ? (
+      <div className={cx(styles.sheet, frameFocused && styles.sheetFocused)} aria-busy={preview.isFetching}>
+        {shown === undefined ? null : (
+          <iframe
+            ref={frame}
+            className={cx(styles.frame, stale && styles.stale)}
+            title={t('reports.previewFrame', { title: shown.title })}
+            sandbox=""
+            srcDoc={shown.html}
+          />
+        )}
+        {noStatus ? (
+          <p className={styles.sheetNote}>{t('reports.previewNoStatus')}</p>
+        ) : failed ? (
+          <div className={styles.sheetNote} role="status">
+            <p>{shown === undefined ? t('reports.previewFailed') : `${t('reports.previewFailed')} ${t('reports.previewOld')}`}</p>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                void preview.refetch();
+              }}
+            >
+              {t('problem.tryAgain')}
+            </button>
+          </div>
+        ) : shown === undefined ? (
           <div className={styles.sheetMessage}>
             <QueryStatus query={preview} />
           </div>
-        ) : (
-          <iframe
-            className={styles.frame}
-            title={t('reports.previewFrame', { title: preview.data.title })}
-            sandbox=""
-            srcDoc={preview.data.html}
-          />
-        )}
+        ) : null}
       </div>
-      {preview.isError && preview.data !== undefined ? <ProblemNote error={preview.error} /> : null}
+      {failed ? <ProblemNote error={preview.error} /> : null}
     </section>
   );
 }
@@ -373,7 +421,7 @@ function EarlierReports() {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const deletion = useDeleteReport(() => heading.current);
-  const download = useDownloadReport();
+  const download = useDownloadReport(() => heading.current);
   const list = reports.data?.reports ?? [];
   const error = download.error !== null ? download.error : deletion.error;
   return (
@@ -398,8 +446,10 @@ function EarlierReports() {
   );
 }
 
-function useDownloadReport() {
+// The download of a report that another window deleted reloads the list, and focus goes to `focusTarget`.
+function useDownloadReport(focusTarget: () => HTMLElement | null) {
   const t = useT();
+  const client = useQueryClient();
   const announce = useAnnounce();
   const [error, setError] = useState<unknown>(null);
   const start = async (report: Report) => {
@@ -408,7 +458,13 @@ function useDownloadReport() {
       const name = await api.downloadReport(report);
       announce(t('reports.downloaded', { name }));
     } catch (failure) {
-      setError(failure);
+      if (!isGone(failure)) {
+        setError(failure);
+        return;
+      }
+      await client.invalidateQueries({ queryKey: keys.reports });
+      focusTarget()?.focus();
+      announce(t('reports.goneElsewhere'));
     }
   };
   return { start, error };

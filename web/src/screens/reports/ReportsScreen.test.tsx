@@ -112,7 +112,7 @@ test('sends the chosen statuses, format, and option, downloads the file, and say
     redact: true,
   });
   expect(download).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
-  expect(await screen.findByText('Exported report-2026-09.md')).toBeDefined();
+  expect(await screen.findByText('Exported report-2026-09.md.')).toBeDefined();
   expect(document.activeElement).toBe(exportButton);
 });
 
@@ -149,7 +149,7 @@ test('lists earlier reports and downloads one again', async () => {
   expect(row.getByText(/Oct 1, 9:00/)).toBeDefined();
   await userEvent.click(row.getByRole('button', { name: 'Download report-2026-09.html' }));
   expect(download).toHaveBeenCalledWith(september);
-  expect(await screen.findByText('Downloaded report-2026-09.html')).toBeDefined();
+  expect(await screen.findByText('Downloaded report-2026-09.html.')).toBeDefined();
 });
 
 test('says where reports appear when there are none', async () => {
@@ -206,16 +206,108 @@ test('a failed download after the export says that the report is stored', async 
   expect(create).toHaveBeenCalledTimes(1);
 });
 
-test('with no status, the previous preview stays, dimmed', async () => {
+test('with no status, the preview says what to choose, and the stale message ends after a choice', async () => {
   const preview = vi.mocked(api.previewReport);
   await renderReady();
   const frame = await screen.findByTitle('Preview of Cost report, 2026-09-01');
-  expect(frame.parentElement?.className).not.toMatch(/stale/);
+  expect(frame.className).not.toMatch(/stale/);
   for (const name of ['Open', 'Acknowledged', 'Resolved']) {
     await userEvent.click(screen.getByRole('checkbox', { name }));
   }
-  expect(screen.getByTitle('Preview of Cost report, 2026-09-01').parentElement?.className).toMatch(/stale/);
+  expect(screen.getByText('Choose at least one review status to see the preview.')).toBeDefined();
+  expect(screen.getByTitle('Preview of Cost report, 2026-09-01').className).toMatch(/stale/);
   expect(preview.mock.calls.every(([request]) => (request.statuses ?? []).length > 0)).toBe(true);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Export report' }));
+  expect(await screen.findByText('Not exported. Choose at least one review status.')).toBeDefined();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Open' }));
+  expect(screen.queryByText('Not exported. Choose at least one review status.')).toBeNull();
+  expect(screen.queryByText('Choose at least one review status to see the preview.')).toBeNull();
+});
+
+test('a preview that fails keeps the last one, dimmed, and can try again', async () => {
+  const preview = vi.mocked(api.previewReport);
+  await renderReady();
+  await screen.findByTitle('Preview of Cost report, 2026-09-01');
+  preview.mockRejectedValue(
+    new ApiError('problem', 500, {
+      type: 'about:blank',
+      status: 500,
+      title: 'Internal Server Error',
+      detail: 'The preview broke.',
+    }),
+  );
+  await userEvent.selectOptions(screen.getByLabelText('Period'), '2026-07');
+  expect(await screen.findByText('The preview did not load. The preview shows earlier choices.')).toBeDefined();
+  expect(screen.getByTitle('Preview of Cost report, 2026-09-01').className).toMatch(/stale/);
+
+  preview.mockImplementation((request) =>
+    Promise.resolve({
+      title: `Cost report, ${request.period?.from ?? ''}`,
+      html: '<p>Preview</p>',
+    }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByTitle('Preview of Cost report, 2026-07-01')).toBeDefined();
+  expect(screen.queryByText(/The preview did not load/)).toBeNull();
+});
+
+test('a slow export says that it runs', async () => {
+  let finish: (report: Report) => void = () => undefined;
+  vi.spyOn(api, 'createReport').mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  vi.spyOn(api, 'downloadReport').mockResolvedValue('report-2026-09.html');
+  await renderReady();
+  await userEvent.click(await screen.findByRole('button', { name: 'Export report' }));
+  expect(screen.queryByText('Exporting…')).toBeNull();
+  expect(await screen.findByText('Exporting…')).toBeDefined();
+  act(() => {
+    finish(september);
+  });
+  expect(await screen.findByText('Exported report-2026-09.html.')).toBeDefined();
+});
+
+test('a report that another window deleted leaves the list, and the screen says why', async () => {
+  const list = vi.spyOn(api, 'reports').mockResolvedValue({ reports: [september] });
+  const gone = new ApiError('problem', 404, {
+    type: 'about:blank',
+    status: 404,
+    title: 'Not Found',
+    detail: 'This report does not exist.',
+  });
+  vi.spyOn(api, 'downloadReport').mockImplementation(() => {
+    list.mockResolvedValue({ reports: [] });
+    return Promise.reject(gone);
+  });
+  await renderReady();
+  await userEvent.click(await screen.findByRole('button', { name: 'Download report-2026-09.html' }));
+  expect(await screen.findByText('This report was deleted in another window.')).toBeDefined();
+  expect(await screen.findByText('Reports that you export appear here.')).toBeDefined();
+  expect(screen.queryByText('This report does not exist.')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Earlier reports' }));
+});
+
+test('the delete of a report that another window deleted reloads the list', async () => {
+  const list = vi.spyOn(api, 'reports').mockResolvedValue({ reports: [september] });
+  vi.spyOn(api, 'deleteReport').mockImplementation(() => {
+    list.mockResolvedValue({ reports: [] });
+    return Promise.reject(
+      new ApiError('problem', 404, {
+        type: 'about:blank',
+        status: 404,
+        title: 'Not Found',
+        detail: 'This report does not exist.',
+      }),
+    );
+  });
+  await renderReady();
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete report-2026-09.html' }));
+  expect(await screen.findByText('This report was deleted in another window.')).toBeDefined();
+  expect(await screen.findByText('Reports that you export appear here.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
 });
 
 test('when the undo message ends, focus goes to the list heading', async () => {
