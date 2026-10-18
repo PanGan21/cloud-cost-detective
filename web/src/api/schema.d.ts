@@ -1315,6 +1315,8 @@ export interface components {
             id: string;
             /** @description What the value is, for example "Weekly cost, last 6 weeks". */
             label: string;
+            /** @description True when the evidence shows that the scope had no cost in the period of query_ref, so its records are empty on purpose. */
+            no_records_expected?: boolean;
             /** @description An earlier value to show before the value, as in "291.00 → 413.20 USD". */
             previous?: components["schemas"]["ObservedValue"];
             /** @description The query that selects the records used for the value. */

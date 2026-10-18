@@ -1099,6 +1099,10 @@
             "description": "What the value is, for example \"Weekly cost, last 6 weeks\".",
             "type": "string"
           },
+          "no_records_expected": {
+            "description": "True when the evidence shows that the scope had no cost in the period of query_ref, so its records are empty on purpose.",
+            "type": "boolean"
+          },
           "previous": {
             "$ref": "#/components/schemas/ObservedValue",
             "description": "An earlier value to show before the value, as in \"291.00 → 413.20 USD\"."

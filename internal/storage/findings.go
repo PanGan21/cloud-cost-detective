@@ -272,8 +272,8 @@ func insertEvidence(ctx context.Context, tx *sql.Tx, key string, position int, e
 			return fmt.Errorf("save the evidence of finding %s: %w", key, err)
 		}
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO evidence_item VALUES (?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?)",
-		key, e.ID, position, e.Label, value, previous, ref, e.ValueIsTotal)
+	_, err = tx.ExecContext(ctx, "INSERT INTO evidence_item VALUES (?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, ?)",
+		key, e.ID, position, e.Label, value, previous, ref, e.ValueIsTotal, e.NoRecordsExpected)
 	if err != nil {
 		return fmt.Errorf("save the evidence of finding %s: %w", key, err)
 	}
@@ -377,7 +377,7 @@ func (s *Store) GetFinding(ctx context.Context, key string) (Finding, error) {
 
 func (s *Store) evidence(ctx context.Context, key string) ([]domain.EvidenceItem, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT evidence_id, label, CAST("value" AS VARCHAR), CAST(previous AS VARCHAR),
-		CAST(query_ref AS VARCHAR), COALESCE(value_is_total, false) FROM evidence_item WHERE finding_key = ? ORDER BY "position"`, key)
+		CAST(query_ref AS VARCHAR), COALESCE(value_is_total, false), COALESCE(no_records_expected, false) FROM evidence_item WHERE finding_key = ? ORDER BY "position"`, key)
 	if err != nil {
 		return nil, fmt.Errorf("read the evidence of finding %s: %w", key, err)
 	}
@@ -387,7 +387,7 @@ func (s *Store) evidence(ctx context.Context, key string) ([]domain.EvidenceItem
 		var e domain.EvidenceItem
 		var value string
 		var previous, ref sql.NullString
-		if err := rows.Scan(&e.ID, &e.Label, &value, &previous, &ref, &e.ValueIsTotal); err != nil {
+		if err := rows.Scan(&e.ID, &e.Label, &value, &previous, &ref, &e.ValueIsTotal, &e.NoRecordsExpected); err != nil {
 			return nil, fmt.Errorf("read the evidence of finding %s: %w", key, err)
 		}
 		if err := json.Unmarshal([]byte(value), &e.Value); err != nil {
