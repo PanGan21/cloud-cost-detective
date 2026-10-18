@@ -1,0 +1,287 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// Report is one row of the report table.
+type Report struct {
+	ID            string
+	CreatedAt     time.Time
+	Format        domain.ReportFormat
+	Period        domain.Period
+	ComparePeriod domain.Period
+	Statuses      []domain.ReviewStatus
+	Redacted      bool
+	// FindingCount is the length of the findings list of the snapshot. Reports and GetReport set it.
+	FindingCount int
+	// Snapshot is read only by GetReport.
+	Snapshot json.RawMessage
+}
+
+const reportColumns = `id, created_at, format, CAST(period AS VARCHAR), CAST(compare_period AS VARCHAR),
+	CAST(statuses AS VARCHAR), redacted, COALESCE(json_array_length(snapshot, '$.findings'), 0)`
+
+// CreateReport stores a new report.
+func (s *Store) CreateReport(ctx context.Context, r Report) error {
+	texts := make([]any, 0, 3)
+	for _, v := range []any{r.Period, r.ComparePeriod, r.Statuses} {
+		t, err := jsonText(v)
+		if err != nil {
+			return fmt.Errorf("save report: %w", err)
+		}
+		texts = append(texts, t)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO report VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, CAST(? AS JSON), NULL)`,
+		r.ID, r.CreatedAt, string(r.Format), texts[0], texts[1], texts[2], r.Redacted, string(r.Snapshot))
+	if err != nil {
+		return fmt.Errorf("save report: %w", err)
+	}
+	return nil
+}
+
+// Reports returns the reports that the user did not delete, newest first, with no snapshots.
+func (s *Store) Reports(ctx context.Context) ([]Report, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+reportColumns+" FROM report WHERE deleted_at IS NULL ORDER BY created_at DESC, id")
+	if err != nil {
+		return nil, fmt.Errorf("list reports: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Report{}
+	for rows.Next() {
+		r, err := scanReport(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list reports: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetReport returns one report that the user did not delete, with its snapshot, or ErrNotFound.
+func (s *Store) GetReport(ctx context.Context, id string) (Report, error) {
+	row := s.db.QueryRowContext(ctx, "SELECT "+reportColumns+", CAST(snapshot AS VARCHAR) FROM report WHERE id = ? AND deleted_at IS NULL", id)
+	var snapshot string
+	r, err := scanReport(row, &snapshot)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Report{}, fmt.Errorf("report %s: %w", id, ErrNotFound)
+	}
+	if err != nil {
+		return Report{}, fmt.Errorf("read report %s: %w", id, err)
+	}
+	r.Snapshot = json.RawMessage(snapshot)
+	return r, nil
+}
+
+func scanReport(r rowScanner, extra ...any) (Report, error) {
+	var out Report
+	var format, period, compare, statuses string
+	var count int64
+	dest := append([]any{&out.ID, &out.CreatedAt, &format, &period, &compare, &statuses, &out.Redacted, &count}, extra...)
+	if err := r.Scan(dest...); err != nil {
+		return Report{}, err
+	}
+	out.Format, out.FindingCount = domain.ReportFormat(format), int(count)
+	for _, x := range []struct {
+		text string
+		dst  any
+	}{{period, &out.Period}, {compare, &out.ComparePeriod}, {statuses, &out.Statuses}} {
+		if err := json.Unmarshal([]byte(x.text), x.dst); err != nil {
+			return Report{}, err
+		}
+	}
+	return out, nil
+}
+
+// purgeReportsSQL removes the deleted reports for good.
+const purgeReportsSQL = "DELETE FROM report WHERE deleted_at IS NOT NULL"
+
+// DeleteReport marks a report as deleted at the time. Only the latest delete
+// can be undone, so it first removes the reports of earlier deletes for good.
+func (s *Store) DeleteReport(ctx context.Context, id string, at time.Time) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, purgeReportsSQL); err != nil {
+			return fmt.Errorf("delete report %s: %w", id, err)
+		}
+		res, err := tx.ExecContext(ctx, "UPDATE report SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", at, id)
+		if err != nil {
+			return fmt.Errorf("delete report %s: %w", id, err)
+		}
+		return requireOne(res, "report", id)
+	})
+}
+
+// RestoreReport undoes DeleteReport.
+func (s *Store) RestoreReport(ctx context.Context, id string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var deleted bool
+		err := tx.QueryRowContext(ctx, "SELECT deleted_at IS NOT NULL FROM report WHERE id = ?", id).Scan(&deleted)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("report %s: %w", id, ErrNotFound)
+		}
+		if err != nil {
+			return fmt.Errorf("restore report %s: %w", id, err)
+		}
+		if !deleted {
+			return domain.Errorf(domain.KindConflict, "Nothing to do. Only a deleted report can be restored.", "Report %s is not deleted.", id)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE report SET deleted_at = NULL WHERE id = ?", id); err != nil {
+			return fmt.Errorf("restore report %s: %w", id, err)
+		}
+		return nil
+	})
+}
+
+// PurgeDeletedReports removes the deleted reports for good.
+func (s *Store) PurgeDeletedReports(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, purgeReportsSQL); err != nil {
+		return fmt.Errorf("remove deleted reports: %w", err)
+	}
+	return nil
+}
+
+// PseudonymKind is the kind of identifier that a pseudonym replaces.
+type PseudonymKind string
+
+const (
+	PseudonymAccount  PseudonymKind = "account"
+	PseudonymResource PseudonymKind = "resource"
+)
+
+// Pseudonyms returns the pseudonym of each value, for example "account-1". A
+// value with no pseudonym gets the next free number, in the order of values.
+// With save false, the new pseudonyms are not stored.
+func (s *Store) Pseudonyms(ctx context.Context, kind PseudonymKind, values []string, save bool) (map[string]string, error) {
+	out := make(map[string]string, len(values))
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT real_value, pseudonym FROM pseudonym WHERE kind = ?", string(kind))
+		if err != nil {
+			return fmt.Errorf("read pseudonyms: %w", err)
+		}
+		known := map[string]string{}
+		for rows.Next() {
+			var real, pseudonym string
+			if err := rows.Scan(&real, &pseudonym); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("read pseudonyms: %w", err)
+			}
+			known[real] = pseudonym
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return fmt.Errorf("read pseudonyms: %w", err)
+		}
+		next := len(known) + 1
+		for _, v := range values {
+			if p, ok := known[v]; ok {
+				out[v] = p
+				continue
+			}
+			p := string(kind) + "-" + strconv.Itoa(next)
+			next++
+			known[v], out[v] = p, p
+			if !save {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO pseudonym VALUES (?, ?, ?)", string(kind), v, p); err != nil {
+				return fmt.Errorf("save pseudonym: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Identifiers are the identifiers that redaction replaces.
+type Identifiers struct {
+	// Accounts holds the billing account IDs and the sub-account IDs.
+	Accounts []string
+	// Resources holds the resource IDs.
+	Resources []string
+	// ResourceNames maps each resource name to a resource ID that has it.
+	ResourceNames map[string]string
+}
+
+// Identifiers returns the account IDs, resource IDs, and resource names that a
+// report can show. They come from all cost records, also the superseded ones,
+// from the scopes of all findings, because a reviewed finding stays after the
+// deletion of its import, and from the pseudonym map.
+func (s *Store) Identifiers(ctx context.Context) (Identifiers, error) {
+	out := Identifiers{ResourceNames: map[string]string{}}
+	var err error
+	if out.Accounts, err = s.identifierList(ctx, `SELECT billing_account_id FROM cost_record UNION
+		SELECT sub_account_id FROM cost_record WHERE sub_account_id IS NOT NULL UNION
+		SELECT real_value FROM pseudonym WHERE kind = 'account'`); err != nil {
+		return Identifiers{}, err
+	}
+	if out.Resources, err = s.identifierList(ctx, `SELECT resource_id FROM cost_record WHERE resource_id IS NOT NULL UNION
+		SELECT real_value FROM pseudonym WHERE kind = 'resource'`); err != nil {
+		return Identifiers{}, err
+	}
+	if err := s.findingIdentifiers(ctx, &out); err != nil {
+		return Identifiers{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT resource_name, min(resource_id) FROM cost_record
+		WHERE resource_name IS NOT NULL AND resource_id IS NOT NULL GROUP BY resource_name`)
+	if err != nil {
+		return Identifiers{}, fmt.Errorf("read resource names: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name, id string
+		if err := rows.Scan(&name, &id); err != nil {
+			return Identifiers{}, fmt.Errorf("read resource names: %w", err)
+		}
+		out.ResourceNames[name] = id
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) identifierList(ctx context.Context, query string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, query+" ORDER BY 1")
+	if err != nil {
+		return nil, fmt.Errorf("read identifiers: %w", err)
+	}
+	out, err := scanStrings(rows)
+	if err != nil {
+		return nil, fmt.Errorf("read identifiers: %w", err)
+	}
+	return out, nil
+}
+
+// findingIdentifiers adds the account and resource values of the scopes of all findings.
+func (s *Store) findingIdentifiers(ctx context.Context, out *Identifiers) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT CAST(scope AS VARCHAR) FROM finding")
+	if err != nil {
+		return fmt.Errorf("read the scopes of the findings: %w", err)
+	}
+	scopes, err := scanStrings(rows)
+	if err != nil {
+		return fmt.Errorf("read the scopes of the findings: %w", err)
+	}
+	for _, text := range scopes {
+		var scope domain.Scope
+		if err := json.Unmarshal([]byte(text), &scope); err != nil {
+			return fmt.Errorf("read the scopes of the findings: %w", err)
+		}
+		for _, f := range scope.Filters {
+			switch f.Dimension {
+			case domain.DimensionBillingAccount, domain.DimensionSubAccount:
+				out.Accounts = append(out.Accounts, f.Values...)
+			case domain.DimensionResource:
+				out.Resources = append(out.Resources, f.Values...)
+			}
+		}
+	}
+	return nil
+}

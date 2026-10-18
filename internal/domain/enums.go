@@ -101,3 +101,18 @@ const (
 
 func (TagValues) Values() []TagValues { return []TagValues{TagValuesAsCharged, TagValuesLatest} }
 func (t TagValues) Valid() bool       { return slices.Contains(t.Values(), t) }
+
+// ReportFormat is the file format of a report (section 5.7).
+type ReportFormat string
+
+const (
+	ReportHTML     ReportFormat = "html"
+	ReportMarkdown ReportFormat = "md"
+	ReportCSV      ReportFormat = "csv"
+	ReportJSON     ReportFormat = "json"
+)
+
+func (ReportFormat) Values() []ReportFormat {
+	return []ReportFormat{ReportHTML, ReportMarkdown, ReportCSV, ReportJSON}
+}
+func (f ReportFormat) Valid() bool { return slices.Contains(f.Values(), f) }
