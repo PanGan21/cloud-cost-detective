@@ -1,9 +1,14 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { ApiError } from '../api/client.ts';
 import { App } from '../App.tsx';
 import { createAppRouter } from '../router.tsx';
+import { ScreenError } from '../screens/ScreenError.tsx';
+import { renderWithApp } from '../test/render.tsx';
+import { restoreReturnPath } from './returnPath.ts';
 
 function answerAll(response: () => Promise<Response>) {
   vi.stubGlobal('fetch', vi.fn(response));
@@ -39,8 +44,13 @@ afterEach(() => {
 test('shows one page that says the link has expired when the server refuses the token', async () => {
   answerAll(problem(401, 'This link has expired.'));
   renderApp('/findings');
-  expect(await screen.findByRole('heading', { level: 1, name: 'This link has expired' })).toBeDefined();
-  expect(screen.getAllByText('Open the address that ccd start printed in the terminal.')).toHaveLength(1);
+  expect(
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'This link has expired',
+    }),
+  ).toBeDefined();
+  expect(screen.getAllByText('Open the address that ccd start printed, then open this link again.')).toHaveLength(1);
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
   expect(document.title).toBe('This link has expired – Cloud Cost Detective');
 });
@@ -63,7 +73,9 @@ test('says once, under the top bar, that the server does not answer', async () =
   await waitFor(() => {
     expect(screen.getAllByText('The tool cannot reach its local server.')).toHaveLength(1);
   });
-  expect(screen.getByText('Start it again with ccd start, then open the address that it prints.')).toBeDefined();
+  expect(screen.getByText(/Start it again with ccd start, then open the address that it prints\./)).toBeDefined();
+  // The page keeps room for the message, so a focused control does not scroll under it.
+  expect(document.documentElement.style.getPropertyValue('--connection-height')).toMatch(/px$/);
 });
 
 test('names the screen in the page title', async () => {
@@ -91,4 +103,56 @@ test('moves focus to the content after a change of screen, not on the first load
   await waitFor(() => {
     expect(document.activeElement?.id).toBe('main');
   });
+});
+
+test('focus in the old screen moves to the content when the new screen shows, not to the body', async () => {
+  answerAll(problem(501, 'This endpoint is not available yet.'));
+  const { router } = renderApp('/findings');
+  await screen.findAllByText('This endpoint is not available yet.');
+  const main = document.getElementById('main') as HTMLElement;
+  const [control] = within(main).getAllByRole('combobox');
+  if (control === undefined) throw new Error('The findings screen has no select.');
+  control.focus();
+  expect(document.activeElement).toBe(control);
+  await router.navigate({ to: '/data' });
+  await waitFor(() => {
+    expect(document.activeElement?.id).toBe('main');
+  });
+});
+
+test('a link that opens with no token is opened again after the user opens the address of ccd start', async () => {
+  answerAll(problem(401, 'This link has expired.'));
+  renderApp('/findings?status=dismissed');
+  await screen.findByRole('heading', {
+    level: 1,
+    name: 'This link has expired',
+  });
+  expect(sessionStorage.getItem('ccd.returnPath')).toBe('/findings?status=dismissed');
+
+  window.history.replaceState(null, '', '/');
+  restoreReturnPath();
+  expect(window.location.pathname + window.location.search).toBe('/findings?status=dismissed');
+  expect(sessionStorage.getItem('ccd.returnPath')).toBeNull();
+});
+
+test('a remembered path that leads to another site is not used', () => {
+  sessionStorage.setItem('ccd.returnPath', '//evil.example/x');
+  window.history.replaceState(null, '', '/');
+  restoreReturnPath();
+  expect(window.location.pathname).toBe('/');
+});
+
+test('a screen that did not load offers to try again', async () => {
+  renderWithApp(<ScreenError error={new Error('The screen file did not load.')} reset={() => undefined} info={{ componentStack: '' }} />);
+  expect(await screen.findByRole('heading', { name: 'This screen did not load' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
+});
+
+test('after a network failure, try again loads the route again', async () => {
+  const reset = vi.fn();
+  const { router } = renderWithApp(<ScreenError error={new ApiError('network', 0)} reset={reset} info={{ componentStack: '' }} />);
+  const invalidate = vi.spyOn(router, 'invalidate').mockResolvedValue();
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(reset).toHaveBeenCalled();
+  expect(invalidate).toHaveBeenCalled();
 });

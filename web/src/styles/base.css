@@ -7,7 +7,8 @@
 html {
   -webkit-text-size-adjust: 100%;
   /* An anchor such as /settings#rules scrolls its section clear of the sticky top bar. */
-  scroll-padding-top: calc(var(--bar-height) + var(--space-4));
+  /* --connection-height is the height of the connection message while it shows (AppShell.tsx). */
+  scroll-padding-top: calc(var(--bar-height) + var(--connection-height, 0px) + var(--space-4));
 }
 
 body {

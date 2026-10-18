@@ -1,12 +1,13 @@
-import { Outlet } from '@tanstack/react-router';
-import { useCallback, useState, type DragEvent } from 'react';
+import { Outlet, useLocation, useRouterState } from '@tanstack/react-router';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useConnectionProblem, useWorkspace } from '../api/queries.ts';
 import { useT } from '../i18n/t.ts';
 import { useShortcuts } from '../state/shortcuts.ts';
 import { firstValue, usePathname, useRawSearch } from '../state/url.ts';
 import { useStartImport } from '../state/useStartImport.ts';
 import styles from './AppShell.module.css';
-import { pageTitle, usePageChange } from './AppShellPage.ts';
+import { pageTitle, ScreenTitleContext, usePageChange } from './AppShellPage.ts';
+import { rememberReturnPath } from './returnPath.ts';
 import { hasFiles } from './dragFiles.ts';
 import { StartStatus } from './ImportStart.tsx';
 import { JobDetails, JobLine } from './JobProgress.tsx';
@@ -23,14 +24,29 @@ export function AppShell() {
   if (problem === 'expired' && !expiredSeen) setExpiredSeen(true);
   const expired = expiredSeen || problem === 'expired';
   const pathname = usePathname();
-  usePageChange(pageTitle(t, pathname, expired), pathname);
+  // Focus moves after the new screen shows. While a lazy screen loads, the old one stays, and its removal would drop focus to the body.
+  const shown = useRouterState({
+    select: (state) => state.resolvedLocation?.pathname ?? state.location.pathname,
+  });
+  const [screenTitle, setScreenTitle] = useState<string | undefined>(undefined);
+  const title = screenTitle === undefined || expired ? pageTitle(t, pathname, expired) : t('app.title', { page: screenTitle });
+  usePageChange(title, shown);
   if (expired) return <ExpiredLink />;
-  return <Shell network={problem === 'network'} />;
+  return (
+    <ScreenTitleContext value={setScreenTitle}>
+      <Shell network={problem === 'network'} />
+    </ScreenTitleContext>
+  );
 }
 
 // The server makes a new access token at each start, so this page can only send the user back to the terminal.
+// The tab remembers the link, so the app opens it again after the user opens the new address.
 function ExpiredLink() {
   const t = useT();
+  const href = useLocation({ select: (location) => location.href });
+  useEffect(() => {
+    rememberReturnPath(href);
+  }, [href]);
   return (
     <div className={styles.shell}>
       <TopBar minimal />
@@ -91,12 +107,7 @@ function Shell({ network }: { network: boolean }) {
         {t('app.skip')}
       </a>
       <TopBar minimal={minimal} />
-      {network ? (
-        <div className={styles.connection} role="alert">
-          <p className={styles.connectionDetail}>{t('problem.network')}</p>
-          <p>{t('problem.networkFix')}</p>
-        </div>
-      ) : null}
+      {network ? <ConnectionMessage /> : null}
       <JobLine />
       {start.state.status === 'idle' ? null : (
         <div className={styles.banner}>
@@ -120,6 +131,36 @@ function Shell({ network }: { network: boolean }) {
           <p>{t('start.dropAnywhere')}</p>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+// The message sits in the page flow under the top bar, so it covers nothing at the top of the page.
+// It stays while the page scrolls, so the page keeps its height in --connection-height, and the
+// scroll padding keeps a focused control below it.
+function ConnectionMessage() {
+  const t = useT();
+  const message = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = message.current;
+    if (element === null) return;
+    const root = document.documentElement;
+    const update = () => {
+      root.style.setProperty('--connection-height', `${String(element.offsetHeight)}px`);
+    };
+    update();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty('--connection-height');
+    };
+  }, []);
+  return (
+    <div ref={message} className={styles.connection} role="alert">
+      <p>
+        <strong className={styles.connectionDetail}>{t('problem.network')}</strong> {t('problem.networkFix')}
+      </p>
     </div>
   );
 }

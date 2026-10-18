@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { takeAccessTokenFromUrl } from './api/client.ts';
 import { createQueryClient } from './api/queries.ts';
 import { App } from './App.tsx';
+import { restoreReturnPath } from './components/returnPath.ts';
 import { createAppRouter } from './router.tsx';
 
 const root = document.getElementById('root');
@@ -15,6 +16,7 @@ if (root === null) {
 }
 
 takeAccessTokenFromUrl();
+restoreReturnPath();
 
 createRoot(root).render(
   <StrictMode>

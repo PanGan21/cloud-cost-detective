@@ -9,3 +9,8 @@
   color: var(--on-ink);
   border-radius: var(--radius-control);
 }
+
+/* The status message covers the bottom of the page, like the undo message, so the page keeps the same room to scroll the last rows above it. */
+:global(body):has(.toast) :global(.page) {
+  padding-bottom: calc(var(--space-8) + 64px);
+}

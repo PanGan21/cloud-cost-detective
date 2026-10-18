@@ -1,6 +1,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { usePageChange } from './AppShellPage.ts';
+import { useState } from 'react';
+import { ScreenTitleContext, usePageChange, useScreenTitle } from './AppShellPage.ts';
 
 afterEach(cleanup);
 
@@ -33,4 +34,23 @@ test('does not take focus from a screen that set its own focus', () => {
     view.rerender(<Page key="explore" pathname="/explore" focusOwnField />);
   });
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Field');
+});
+
+function Screen({ title }: { title: string }) {
+  useScreenTitle(title);
+  return null;
+}
+
+// Like the shell: the route names the page, unless the screen names it.
+function Shell({ showScreen }: { showScreen: boolean }) {
+  const [page, setPage] = useState<string | undefined>(undefined);
+  usePageChange(page ?? 'Findings', '/findings');
+  return <ScreenTitleContext value={setPage}>{showScreen ? <Screen title='Spike in Data Transfer' /> : null}</ScreenTitleContext>;
+}
+
+test('a screen names its page in the tab until it closes', () => {
+  const view = render(<Shell showScreen />);
+  expect(document.title).toBe('Spike in Data Transfer');
+  view.rerender(<Shell showScreen={false} />);
+  expect(document.title).toBe('Findings');
 });
