@@ -27,6 +27,20 @@ func recordsFrom(tagValues domain.TagValues) source {
 	return source{records: true, from: "(SELECT * FROM cost_record WHERE superseded_by_import IS NULL)"}
 }
 
+// untilDataEnd cuts p at the data end date, as the other functions do. The
+// parts of a long charge after that date count only when data for those days
+// arrives (section 5.3.4, rule 3). It reports false when no day of p is left.
+func (e *Engine) untilDataEnd(ctx context.Context, p domain.Period) (domain.Period, bool, error) {
+	_, end, err := e.dataDates(ctx)
+	if err != nil || end == nil {
+		return p, false, err
+	}
+	if p.To.Compare(*end) > 0 {
+		p.To = *end
+	}
+	return p, p.From.Compare(p.To) <= 0, nil
+}
+
 // recordsWhere selects the records in the scope that have cost in the
 // period. A charge longer than one day is in the period when one of its
 // days is.
@@ -215,8 +229,13 @@ func (e *Engine) Records(ctx context.Context, req RecordsRequest) (RecordsRespon
 		return RecordsResponse{}, err
 	}
 	src := recordsFrom(req.TagValues)
+	resp := RecordsResponse{QueryRef: ref, Records: []CostRecord{}, Sources: []RecordSource{}}
+	p, ok, err := e.untilDataEnd(ctx, req.Period)
+	if err != nil || !ok {
+		return resp, err
+	}
+	req.Period = p
 	w := recordsWhere(src, req.Scope, req.Period)
-	resp := RecordsResponse{QueryRef: ref, Records: []CostRecord{}}
 	if err := e.db.QueryRowContext(ctx, "SELECT count(*) FROM "+src.from+w.sql(), w.args...).Scan(&resp.TotalCount); err != nil {
 		return RecordsResponse{}, fmt.Errorf("count cost records: %w", err)
 	}
@@ -289,31 +308,44 @@ var csvHeader = []string{
 	"resource_id", "resource_name", "region_id", "sku_id", "sku_price_id", "pricing_category", "consumed_quantity",
 	"consumed_unit", "charge_category", "charge_frequency", "charge_frequency_inferred", "cost_kind", "billed_cost",
 	"effective_cost", "list_cost", "currency", "tags", "missing_fields",
+	"period_billed_cost", "period_effective_cost", "period_list_cost",
 }
 
 // WriteRecordsCSV writes all active cost records in the scope and the period
-// as CSV. Text that a spreadsheet could run as a formula is escaped.
+// as CSV. The period columns hold the cost of each record inside the period,
+// so they add up to the number. Text that a spreadsheet could run as a formula is escaped.
 func (e *Engine) WriteRecordsCSV(ctx context.Context, req RecordsCSVRequest, out io.Writer) error {
 	req.TagValues = defaultTagValues(req.TagValues)
 	if err := validateScope(req.Scope); err != nil {
 		return err
 	}
-	src := recordsFrom(req.TagValues)
-	w := recordsWhere(src, req.Scope, req.Period)
-	rows, err := e.db.QueryContext(ctx, "SELECT "+recordColumns+" FROM "+src.from+w.sql()+recordOrder, w.args...)
-	if err != nil {
-		return fmt.Errorf("read cost records: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
 	cw := csv.NewWriter(out)
 	if err := cw.Write(csvHeader); err != nil {
 		return err
 	}
+	p, ok, err := e.untilDataEnd(ctx, req.Period)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		cw.Flush()
+		return cw.Error()
+	}
+	src := recordsFrom(req.TagValues)
+	w := recordsWhere(src, req.Scope, p)
+	rows, err := e.db.QueryContext(ctx, "SELECT "+recordColumns+periodColumns+" FROM "+src.from+w.sql()+recordOrder,
+		append(periodArgs(p), w.args...)...)
+	if err != nil {
+		return fmt.Errorf("read cost records: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		c, err := scanRecord(rows, nil)
+		var inPeriod RecordPeriodCost
+		c, err := scanRecord(rows, &inPeriod)
 		if err != nil {
 			return err
 		}
+		c.PeriodCost = &inPeriod
 		if err := cw.Write(csvRow(c)); err != nil {
 			return err
 		}
@@ -329,12 +361,15 @@ func csvRow(c CostRecord) []string {
 	// Marshal cannot fail for a map of strings and a list of strings.
 	tags, _ := json.Marshal(c.Tags)
 	missing, _ := json.Marshal(c.MissingFields)
-	quantity, list := "", ""
+	quantity, list, periodList := "", "", ""
 	if c.ConsumedQuantity != nil {
 		quantity = c.ConsumedQuantity.String()
 	}
 	if c.ListCost != nil {
 		list = c.ListCost.Amount.String()
+	}
+	if c.PeriodCost.ListCost != nil {
+		periodList = c.PeriodCost.ListCost.Amount.String()
 	}
 	t := domain.SafeCSVText
 	return []string{
@@ -345,5 +380,6 @@ func csvRow(c CostRecord) []string {
 		string(c.PricingCategory), quantity, t(c.ConsumedUnit), string(c.ChargeCategory), string(c.ChargeFrequency),
 		strconv.FormatBool(c.ChargeFrequencyInferred), string(c.CostKind), c.BilledCost.Amount.String(),
 		c.EffectiveCost.Amount.String(), list, string(c.BilledCost.Currency), t(string(tags)), t(string(missing)),
+		c.PeriodCost.BilledCost.Amount.String(), c.PeriodCost.EffectiveCost.Amount.String(), periodList,
 	}
 }

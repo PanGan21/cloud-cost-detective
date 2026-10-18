@@ -86,7 +86,8 @@ func TestRecordsInPeriodAddUpToTheSummary(t *testing.T) {
 		"2026-09-15T00:00:00Z,2026-10-15T00:00:00Z,30.00,30.00,,USD,Support,aws,acct-1,usage,recurring\n" +
 		"2026-09-05T00:00:00Z,2026-09-25T00:00:00Z,-4.00,-4.00,,USD,Compute,aws,acct-1,credit,one-time\n" +
 		"2026-09-12T00:00:00Z,2026-09-13T00:00:00Z,2.25,2.25,2.50,USD,Compute,aws,acct-1,usage,usage-based\n" +
-		"2026-09-01T00:00:00Z,2026-10-01T00:00:00Z,9.00,9.00,,EUR,DNS,aws,acct-eu,usage,recurring\n")
+		"2026-09-01T00:00:00Z,2026-10-01T00:00:00Z,9.00,9.00,,EUR,DNS,aws,acct-eu,usage,recurring\n" +
+		"2026-10-10T00:00:00Z,2026-10-11T00:00:00Z,1.00,1.00,1.00,USD,Compute,aws,acct-1,usage,usage-based\n")
 	e := engineWith(t, data)
 	ctx := context.Background()
 	periods := map[string]domain.Period{

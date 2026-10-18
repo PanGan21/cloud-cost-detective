@@ -107,7 +107,9 @@ func (e *Engine) rollupKeys(ctx context.Context) ([]string, error) {
 }
 
 // source picks the rollup if it has every dimension of the query, and the
-// cost records otherwise (section 5.3.3, rule 7).
+// cost records otherwise (section 5.3.3, rule 7). It ends at the data end
+// date, so the parts of a long charge after that date are not read yet
+// (section 5.3.4, rule 3).
 func (e *Engine) source(ctx context.Context, tagValues domain.TagValues, scope domain.Scope, dims ...domain.Dimension) (source, error) {
 	keys, err := e.rollupKeys(ctx)
 	if err != nil {
@@ -126,10 +128,23 @@ func (e *Engine) source(ctx context.Context, tagValues domain.TagValues, scope d
 			useRecords = true
 		}
 	}
+	src := partsSource(tagValues)
 	if !useRecords {
-		return source{from: "daily_cost", tagCols: tagCols}, nil
+		src = source{from: "daily_cost", tagCols: tagCols}
 	}
-	return partsSource(tagValues), nil
+	return e.untilEnd(ctx, src)
+}
+
+// untilEnd limits a source to the days up to the data end date.
+func (e *Engine) untilEnd(ctx context.Context, src source) (source, error) {
+	_, end, err := e.dataDates(ctx)
+	if err != nil {
+		return source{}, err
+	}
+	if end != nil {
+		src.from = "(SELECT * FROM " + src.from + " WHERE charge_date <= CAST(" + sqlString(end.String()) + " AS DATE))"
+	}
+	return src, nil
 }
 
 // partsSource reads the daily parts of the active cost records.
@@ -237,6 +252,24 @@ func (t timeline) provisionalDays(p domain.Period) int {
 	return from.DaysUntil(to) + 1
 }
 
+// settled is the part of p up to the reference date. It is empty when p
+// starts after the reference date.
+func (t timeline) settled(p domain.Period) domain.Period {
+	if t.hasData && p.To.Compare(t.reference) > 0 {
+		p.To = t.reference
+	}
+	return p
+}
+
+// referenceDate is the last settled day (section 5.3.4, rule 2). Data that
+// ends on the last day of a month is a closed bill, so no day is provisional.
+func referenceDate(end domain.Date, settle int) domain.Date {
+	if end.AddDays(1).Time().Day() == 1 {
+		return end
+	}
+	return end.AddDays(-settle)
+}
+
 func maxDate(a, b domain.Date) domain.Date {
 	if a.Compare(b) > 0 {
 		return a
@@ -263,20 +296,38 @@ func (e *Engine) settleWindow(ctx context.Context) (int, error) {
 	return days, nil
 }
 
+// dataDates returns the first and the last charge date of the active
+// records, or nil when there are none. A charge longer than one day counts
+// with its first day only, so a monthly charge does not move the data end
+// date into the future (section 5.3.4, rule 3).
+func (e *Engine) dataDates(ctx context.Context) (*domain.Date, *domain.Date, error) {
+	var first, end sql.NullTime
+	err := e.db.QueryRowContext(ctx, "SELECT min(charge_date), max(charge_date) FROM cost_record WHERE superseded_by_import IS NULL").
+		Scan(&first, &end)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the data end date: %w", err)
+	}
+	if !first.Valid || !end.Valid {
+		return nil, nil, nil
+	}
+	f, l := domain.DateOf(first.Time), domain.DateOf(end.Time)
+	return &f, &l, nil
+}
+
 func (e *Engine) timeline(ctx context.Context) (timeline, error) {
 	settle, err := e.settleWindow(ctx)
 	if err != nil {
 		return timeline{}, err
 	}
-	var first, end sql.NullTime
-	if err := e.db.QueryRowContext(ctx, "SELECT min(charge_date), max(charge_date) FROM daily_cost").Scan(&first, &end); err != nil {
-		return timeline{}, fmt.Errorf("read the data end date: %w", err)
+	first, end, err := e.dataDates(ctx)
+	if err != nil {
+		return timeline{}, err
 	}
 	t := timeline{settle: settle}
-	if first.Valid && end.Valid {
+	if first != nil {
 		t.hasData = true
-		t.first, t.end = domain.DateOf(first.Time), domain.DateOf(end.Time)
-		t.reference = t.end.AddDays(-settle)
+		t.first, t.end = *first, *end
+		t.reference = referenceDate(t.end, settle)
 	}
 	return t, nil
 }

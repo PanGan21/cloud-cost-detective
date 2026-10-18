@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -32,8 +31,14 @@ func (e *Engine) Coverage(ctx context.Context) (Coverage, error) {
 	}
 	first, end, ref := tl.first, tl.end, tl.reference
 	c.FirstDate, c.DataEndDate, c.ReferenceDate = &first, &end, &ref
+	accounts, err := e.AccountDates(ctx)
+	if err != nil {
+		return Coverage{}, err
+	}
+	coverageDays(&c, tl, accounts)
+	coverageAccounts(&c, accounts)
 	steps := []func(context.Context, *Coverage, timeline) error{
-		e.coverageDays, e.coverageAccounts, e.coverageCurrencies, e.coverageTimeZones, e.coverageTagKeys, e.coverageFlags,
+		e.coverageCurrencies, e.coverageTimeZones, e.coverageTagKeys, e.coverageFlags,
 	}
 	for _, step := range steps {
 		if err := step(ctx, &c, tl); err != nil {
@@ -43,22 +48,22 @@ func (e *Engine) Coverage(ctx context.Context) (Coverage, error) {
 	return c, nil
 }
 
-func (e *Engine) coverageDays(ctx context.Context, c *Coverage, tl timeline) error {
-	rows, err := e.db.QueryContext(ctx, "SELECT DISTINCT charge_date FROM daily_cost ORDER BY 1")
-	if err != nil {
-		return fmt.Errorf("read days with data: %w", err)
+// coverageDays finds the days with no data in any account, and counts the
+// provisional days with data. The days with data are the charge dates of the
+// records, so the parts of a monthly charge do not hide a day with no usage.
+func coverageDays(c *Coverage, tl timeline, accounts []AccountDates) {
+	var days []domain.Date
+	for _, a := range accounts {
+		days = append(days, a.Days...)
 	}
-	days, err := scanDates(rows)
-	if err != nil {
-		return fmt.Errorf("read days with data: %w", err)
-	}
+	slices.SortFunc(days, domain.Date.Compare)
+	days = slices.Compact(days)
 	c.MissingDays = missingDays(days, tl.first, tl.end)
 	for _, d := range days {
 		if tl.provisional(d) {
 			c.ProvisionalDays++
 		}
 	}
-	return nil
 }
 
 // missingDays returns the dates from first to last that are not in days. Days must be sorted.
@@ -76,48 +81,25 @@ func missingDays(days []domain.Date, first, last domain.Date) []domain.Date {
 	return out
 }
 
-func (e *Engine) coverageAccounts(ctx context.Context, c *Coverage, _ timeline) error {
-	rows, err := e.db.QueryContext(ctx, `SELECT provider, billing_account_id, charge_date, string_agg(DISTINCT currency, ',' ORDER BY currency)
-		FROM daily_cost GROUP BY ALL ORDER BY provider, billing_account_id, charge_date`)
-	if err != nil {
-		return fmt.Errorf("read account coverage: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	var days []domain.Date
-	var current *AccountCoverage
-	finish := func() {
-		if current != nil {
-			current.FirstDate, current.LastDate = days[0], days[len(days)-1]
-			current.MissingDays = missingDays(days, days[0], days[len(days)-1])
-			c.Accounts = append(c.Accounts, *current)
+// coverageAccounts joins the currencies and the days with data of each billing account.
+func coverageAccounts(c *Coverage, accounts []AccountDates) {
+	var days [][]domain.Date
+	for _, a := range accounts {
+		n := len(c.Accounts)
+		if n == 0 || c.Accounts[n-1].Provider != a.Provider || c.Accounts[n-1].BillingAccountID != a.BillingAccountID {
+			c.Accounts = append(c.Accounts, AccountCoverage{Provider: a.Provider, BillingAccountID: a.BillingAccountID, Currencies: []domain.Currency{}})
+			days = append(days, nil)
 		}
+		c.Accounts[len(c.Accounts)-1].Currencies = append(c.Accounts[len(c.Accounts)-1].Currencies, a.Currency)
+		days[len(days)-1] = append(days[len(days)-1], a.Days...)
 	}
-	for rows.Next() {
-		var provider, account, currencies string
-		var day time.Time
-		if err := rows.Scan(&provider, &account, &day, &currencies); err != nil {
-			return fmt.Errorf("read account coverage: %w", err)
-		}
-		if current == nil || current.Provider != provider || current.BillingAccountID != account {
-			finish()
-			current = &AccountCoverage{Provider: provider, BillingAccountID: account, Currencies: []domain.Currency{}}
-			days = nil
-		}
-		days = append(days, domain.DateOf(day))
-		for _, cur := range strings.Split(currencies, ",") {
-			if !slices.Contains(current.Currencies, domain.Currency(cur)) {
-				current.Currencies = append(current.Currencies, domain.Currency(cur))
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("read account coverage: %w", err)
-	}
-	finish()
 	for i := range c.Accounts {
-		slices.Sort(c.Accounts[i].Currencies)
+		d := days[i]
+		slices.SortFunc(d, domain.Date.Compare)
+		d = slices.Compact(d)
+		c.Accounts[i].FirstDate, c.Accounts[i].LastDate = d[0], d[len(d)-1]
+		c.Accounts[i].MissingDays = missingDays(d, d[0], d[len(d)-1])
 	}
-	return nil
 }
 
 // coverageCurrencies calculates, for each currency, the part of the cost with
@@ -244,15 +226,56 @@ func scanStrings(rows *sql.Rows) ([]string, error) {
 	return out, rows.Err()
 }
 
-func scanDates(rows *sql.Rows) ([]domain.Date, error) {
-	defer func() { _ = rows.Close() }()
-	var out []domain.Date
-	for rows.Next() {
-		var t time.Time
-		if err := rows.Scan(&t); err != nil {
-			return nil, err
-		}
-		out = append(out, domain.DateOf(t))
+// AccountDates are the dates of the data of one billing account in one currency.
+type AccountDates struct {
+	Provider         string
+	BillingAccountID string
+	Currency         domain.Currency
+	FirstDate        domain.Date
+	DataEndDate      domain.Date
+	ReferenceDate    domain.Date
+	// Days are the days with data, sorted: the charge dates of the records. A long charge counts with its first day.
+	Days []domain.Date
+}
+
+// AccountDates returns the dates of each account and currency with the rules
+// of the workspace (section 5.3.4): the data end date is the newest charge
+// date of a record, where a long charge counts with its first day, and the
+// reference date follows the closed-month rule. Sorted by account and currency.
+// Coverage and detection both use it, so they agree on the days with data.
+func (e *Engine) AccountDates(ctx context.Context) ([]AccountDates, error) {
+	settle, err := e.settleWindow(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT provider, billing_account_id, currency, charge_date
+		FROM cost_record WHERE superseded_by_import IS NULL ORDER BY ALL`)
+	if err != nil {
+		return nil, fmt.Errorf("read the days with data of each account: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []AccountDates
+	for rows.Next() {
+		var a AccountDates
+		var currency string
+		var day time.Time
+		if err := rows.Scan(&a.Provider, &a.BillingAccountID, &currency, &day); err != nil {
+			return nil, fmt.Errorf("read the days with data of each account: %w", err)
+		}
+		a.Currency = domain.Currency(currency)
+		if n := len(out); n == 0 || out[n-1].Provider != a.Provider || out[n-1].BillingAccountID != a.BillingAccountID || out[n-1].Currency != a.Currency {
+			out = append(out, a)
+		}
+		last := &out[len(out)-1]
+		last.Days = append(last.Days, domain.DateOf(day))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the days with data of each account: %w", err)
+	}
+	for i := range out {
+		a := &out[i]
+		a.FirstDate, a.DataEndDate = a.Days[0], a.Days[len(a.Days)-1]
+		a.ReferenceDate = referenceDate(a.DataEndDate, settle)
+	}
+	return out, nil
 }

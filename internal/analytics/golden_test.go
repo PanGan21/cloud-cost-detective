@@ -87,8 +87,8 @@ func TestGoldenSummary(t *testing.T) {
 	if res.MainCurrency != "USD" || res.Groups[0].Currency != "EUR" || res.Groups[2].CostKind != domain.CostKindAllocated {
 		t.Errorf("got main currency %s and order %+v", res.MainCurrency, res.Groups)
 	}
-	// Coverage: data from 2026-08-01 to 2026-09-30, so the reference date is 2026-09-28.
-	if res.Period.ProvisionalDays != 2 || !res.Period.Partial || res.Period.DaysWithData != 7 {
+	// Coverage: data from 2026-08-01 to 2026-09-30. September is complete, so no day is provisional.
+	if res.Period.ProvisionalDays != 0 || !res.Period.Partial || res.Period.DaysWithData != 7 {
 		t.Errorf("got period status %+v", res.Period)
 	}
 	list, err := e.Summary(context.Background(), analytics.SummaryRequest{QueryOptions: analytics.QueryOptions{Measure: domain.MeasureList}, Period: september})
@@ -181,7 +181,7 @@ func TestGoldenTrend(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	points := res.Groups[0].Series[0].Points
-	if points[3].Provisional || !points[4].Provisional {
+	if points[3].Provisional || points[4].Provisional {
 		t.Errorf("provisional flags: %+v", points)
 	}
 	split, err := e.Trend(context.Background(), analytics.TrendRequest{QueryOptions: usdActual, Period: september, Grain: domain.GrainMonth, Dimension: domain.DimensionService, TopN: 1})
@@ -320,7 +320,7 @@ func TestGoldenCoverageAndMonthlySpend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.FirstDate.String() != "2026-08-01" || c.ReferenceDate.String() != "2026-09-28" || c.ProvisionalDays != 1 {
+	if c.FirstDate.String() != "2026-08-01" || c.ReferenceDate.String() != "2026-09-30" || c.ProvisionalDays != 0 {
 		t.Fatalf("got %+v", c)
 	}
 	if len(c.Accounts) != 2 || c.Accounts[0].BillingAccountID != "acct-1" || c.Currencies[0].Currency != "USD" {
@@ -330,7 +330,7 @@ func TestGoldenCoverageAndMonthlySpend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(spends) != 1 || spends[0].Amount.Amount.String() != "333.0000000000" || spends[0].Scaled || spends[0].DaysOfData != 30 {
+	if len(spends) != 1 || spends[0].Amount.Amount.String() != "337.0000000000" || spends[0].Scaled || spends[0].DaysOfData != 30 {
 		t.Fatalf("got %+v", spends)
 	}
 }
