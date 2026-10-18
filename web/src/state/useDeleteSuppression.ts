@@ -21,6 +21,8 @@ export interface SuppressionDeletion {
   end: () => void;
   deleting: string | undefined;
   deleted: DeletedSuppression | null;
+  // Counts the failed restores. Each one gives the undo message its full time again.
+  failedRestores: number;
   error: unknown;
 }
 
@@ -34,6 +36,7 @@ export function useDeleteSuppression(focusTarget: () => HTMLElement | null | und
   const [deleting, setDeleting] = useState<string>();
   const [deleted, setDeleted] = useState<DeletedSuppression | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [failedRestores, setFailedRestores] = useState(0);
   const focusAfterChange = useFocusAfterChange(deleted);
 
   const refresh = () =>
@@ -72,9 +75,10 @@ export function useDeleteSuppression(focusTarget: () => HTMLElement | null | und
     } catch (failure) {
       // The undo message stays, so the user can try again.
       setError(failure);
+      setFailedRestores((count) => count + 1);
     } finally {
       setDeleting(undefined);
     }
   };
-  return { remove, restore, end, deleting, deleted, error };
+  return { remove, restore, end, deleting, deleted, failedRestores, error };
 }

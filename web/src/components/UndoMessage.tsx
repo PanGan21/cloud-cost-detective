@@ -6,7 +6,8 @@ import styles from './UndoMessage.module.css';
 const VISIBLE_MS = 10_000;
 
 // The result of a reversible action with an "Undo" button for 10 seconds (section 13.5.6).
-export function UndoMessage({ message, onUndo, onTimeout }: { message: string; onUndo: () => void; onTimeout: () => void }) {
+// A new `attempt`, such as a failed undo, starts the time again, so the user can try again.
+export function UndoMessage({ message, onUndo, onTimeout, attempt = 0 }: { message: string; onUndo: () => void; onTimeout: () => void; attempt?: number }) {
   const t = useT();
   const messageId = useId();
   const undo = useRef<HTMLButtonElement>(null);
@@ -28,9 +29,18 @@ export function UndoMessage({ message, onUndo, onTimeout }: { message: string; o
     return () => {
       clearTimeout(timer);
     };
-  }, [message]);
+  }, [message, attempt]);
   return (
-    <div className={styles.message} role="status">
+    // Escape ends the message as the timeout does. A press outside does not, so the chance to undo stays.
+    <div
+      className={styles.message}
+      role="status"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        timeout.current();
+      }}
+    >
       <span id={messageId}>{message}</span>
       <button ref={undo} type="button" className={styles.undo} aria-describedby={messageId} onClick={onUndo}>
         {t('common.undo')}

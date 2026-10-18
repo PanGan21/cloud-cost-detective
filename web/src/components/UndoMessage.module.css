@@ -31,3 +31,8 @@
 .undo:focus-visible {
   outline-color: var(--marker);
 }
+
+/* The message covers the bottom of the page, so the page gets room to scroll the last rows above it. */
+:global(body):has(.message) :global(.page) {
+  padding-bottom: calc(var(--space-8) + 64px);
+}

@@ -48,6 +48,7 @@ export function SuppressionUndo({ deletion }: { deletion: SuppressionDeletion })
   return (
     <UndoMessage
       key={deleted.id}
+      attempt={deletion.failedRestores}
       message={t('suppression.deleted', { count: deleted.count })}
       onUndo={() => void deletion.restore()}
       onTimeout={deletion.end}
