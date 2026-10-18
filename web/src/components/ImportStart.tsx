@@ -35,12 +35,10 @@ export function FileDrop({ onFile }: { onFile: (file: File) => void }) {
       onDrop={drop}
     >
       <p>{t('start.dropHere')}</p>
-      <label htmlFor={inputId} className="button">
-        {t('start.chooseFile')}
-      </label>
+      {/* The hidden input comes first, so that its focus can show on the visible button next to it. */}
       <input
         id={inputId}
-        className="sr-only"
+        className={cx('sr-only', styles.fileInput)}
         type="file"
         accept={ACCEPTED_EXTENSIONS.join(',')}
         onChange={(event) => {
@@ -49,6 +47,9 @@ export function FileDrop({ onFile }: { onFile: (file: File) => void }) {
           event.target.value = '';
         }}
       />
+      <label htmlFor={inputId} className="button">
+        {t('start.chooseFile')}
+      </label>
     </div>
   );
 }

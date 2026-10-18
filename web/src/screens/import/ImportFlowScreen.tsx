@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useActiveJobs, useImport, useJob, useRefreshData, useWorkspace } from '../../api/queries.ts';
-import { isJobDone, type ImportDetail, type Job } from '../../api/types.ts';
+import { isJobDone, type AnalysisRun, type ImportDetail, type Job } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { FileDrop, PathForm, StartStatus } from '../../components/ImportStart.tsx';
 import { jobText } from '../../components/jobText.ts';
@@ -75,7 +75,7 @@ function StepHeader({ current, actions }: { current: Step; actions?: ReactNode }
             className={item.step === current ? styles.currentStep : undefined}
             aria-current={item.step === current ? 'step' : undefined}
           >
-            <span className={styles.stepNumber}>{item.step}</span>{' '}
+            <span className={styles.stepNumber}>{item.step}</span>
             <span className={styles.stepLabel} data-label={t(item.label)}>
               {t(item.label)}
             </span>
@@ -93,14 +93,8 @@ function ChooseFile() {
   const start = useStartImport();
   return (
     <>
-      <StepHeader
-        current={1}
-        actions={
-          <AppLink href="/" className="button">
-            {t('flow.cancel')}
-          </AppLink>
-        }
-      />
+      {/* Nothing has started yet, so there is nothing to cancel. The header keeps the space of the action. */}
+      <StepHeader current={1} />
       <div className={styles.step}>
         <h2 className="section-heading">{t('flow.step.choose')}</h2>
         <p className="text-block">{t('flow.formats')}</p>
@@ -126,38 +120,48 @@ function fileRows(detail: ImportDetail): number {
 }
 
 function DuplicateStop({ importId }: { importId: string }) {
-  const t = useT();
-  const format = useFormat();
   const earlier = useImport(importId);
-  const waiting = earlier.data === undefined ? undefined : WAITING_TEXT[earlier.data.state];
   return (
     <>
       <StepHeader current={1} />
-      <div className={styles.step}>
-        <QueryStatus query={earlier} />
-        {earlier.data === undefined ? null : (
-          <p className={styles.ready}>
-            {waiting === undefined
-              ? t('flow.duplicate', { date: format.instantDate(earlier.data.created_at), rows: fileRows(earlier.data) })
-              : t(waiting, { date: format.instantDate(earlier.data.created_at) })}
-          </p>
-        )}
-        <div className="actions">
-          {waiting === undefined ? (
-            <AppLink href={`/data/imports/${encodeURIComponent(importId)}`} className="button button-primary">
-              {t('flow.openImport')}
-            </AppLink>
-          ) : (
-            <AppLink href={href('/import', { id: importId })} className="button button-primary">
-              {t('importDetail.continue')}
-            </AppLink>
-          )}
-          <AppLink href="/import" className="button">
-            {t('flow.chooseAnother')}
-          </AppLink>
-        </div>
-      </div>
+      <QueryStatus query={earlier} />
+      <AlreadyImported importId={importId} earlier={earlier.data} />
     </>
+  );
+}
+
+// The file is already imported, or waits in an unfinished import, so the flow stops and says where.
+function AlreadyImported({ importId, earlier }: { importId: string; earlier: ImportDetail | undefined }) {
+  const t = useT();
+  const format = useFormat();
+  const waiting = earlier === undefined ? undefined : WAITING_TEXT[earlier.state];
+  return (
+    <div className={styles.step}>
+      {earlier === undefined ? null : (
+        <p className={styles.ready}>
+          {waiting === undefined
+            ? t('flow.duplicate', {
+                date: format.instantDate(earlier.created_at),
+                rows: fileRows(earlier),
+              })
+            : t(waiting, { date: format.instantDate(earlier.created_at) })}
+        </p>
+      )}
+      <div className="actions">
+        {waiting === undefined ? (
+          <AppLink href={`/data/imports/${encodeURIComponent(importId)}`} className="button button-primary">
+            {t('flow.openImport')}
+          </AppLink>
+        ) : (
+          <AppLink href={href('/import', { id: importId })} className="button button-primary">
+            {t('importDetail.continue')}
+          </AppLink>
+        )}
+        <AppLink href="/import" className="button">
+          {t('flow.chooseAnother')}
+        </AppLink>
+      </div>
+    </div>
   );
 }
 
@@ -166,7 +170,6 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const go = useGo();
   const client = useQueryClient();
   const announce = useAnnounce();
-  const detail = useImport(importId);
   const active = useActiveJobs();
   const [started, setStarted] = useState<{ id: string; kind: Job['kind'] }>();
   const [savedProfile, setSavedProfile] = useState<SavedProfile>();
@@ -181,6 +184,13 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const running = job.data !== undefined && !isJobDone(job.data) ? job.data : undefined;
   // A job that this page just started has no data until its first poll, but it already runs.
   const pending = jobId !== undefined && !job.isError && (job.data === undefined || running !== undefined);
+  // Another tab can import or cancel the same import. When this window gets the focus back, it shows the real state.
+  const detail = useImport(importId, {
+    refetchOnWindowFocus: pending ? false : 'always',
+  });
+  // The state in which this page first saw the import. A commit that this page did not start happened elsewhere.
+  const [firstState, setFirstState] = useState<ImportDetail['state']>();
+  if (firstState === undefined && detail.data !== undefined) setFirstState(detail.data.state);
   const committing = pending && jobKind === 'import_commit';
   const step = detail.data === undefined ? undefined : stepOf(detail.data, rematch, committing);
   const focusAfterChange = useFocusAfterChange(step);
@@ -217,8 +227,22 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const canCancel = CANCELLABLE.includes(data.state) || (data.state === 'committing' && running !== undefined);
   const failedJob = job.data?.error === undefined ? undefined : job.data;
 
+  const reload = () => {
+    void client.invalidateQueries({ queryKey: keys.import(importId) });
+    void client.invalidateQueries({ queryKey: keys.imports });
+  };
+  // A row check that this page started leaves started set, so only a commit of this page counts.
+  const committedElsewhere =
+    data.state === 'committed' &&
+    started?.kind !== 'import_commit' &&
+    firstState !== undefined &&
+    firstState !== 'committed' &&
+    firstState !== 'committing';
+
   let body;
-  if (data.state === 'cancelled' || data.state === 'deleted') {
+  if (committedElsewhere) {
+    body = <AlreadyImported importId={importId} earlier={data} />;
+  } else if (data.state === 'cancelled' || data.state === 'deleted') {
     body = (
       <div className={styles.step}>
         <p>{data.state === 'cancelled' ? t('flow.stateCancelled') : t('flow.stateDeleted')}</p>
@@ -265,6 +289,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
           onBack={() => {
             go(href('/import', { id: importId, step: 'match' }));
           }}
+          onStale={reload}
         />
       </>
     );
@@ -325,7 +350,7 @@ function JobProgressLines({ job }: { job: Job }) {
 }
 
 // Follows the analysis job that the commit job started and gives its count of new findings, once the run ends.
-function useNewFindings(commitJob: Job | undefined): { count: number | undefined; looking: boolean } {
+function useNewFindings(commitJob: Job | undefined, detail: ImportDetail): { count: number | undefined; looking: boolean } {
   const nextId = commitJob?.status === 'succeeded' ? commitJob.next_job_id : undefined;
   const analysis = useFollowJob(nextId);
   const runs = useQuery({
@@ -333,9 +358,51 @@ function useNewFindings(commitJob: Job | undefined): { count: number | undefined
     queryFn: () => api.analysisRuns(5),
     enabled: analysis?.status === 'succeeded',
   });
+  const afterReload = useRunAfterCommit(commitJob === undefined ? detail : undefined);
+  if (commitJob === undefined) return afterReload;
   const count = runs.data?.runs.find((run) => run.job_id === nextId)?.new_findings;
   const failed = runs.isError || (analysis !== undefined && isJobDone(analysis) && analysis.status !== 'succeeded');
-  return { count, looking: nextId !== undefined && count === undefined && !failed };
+  return {
+    count,
+    looking: nextId !== undefined && count === undefined && !failed,
+  };
+}
+
+// The fallback after a reload. While the page knows the commit job, useNewFindings matches the run by the
+// next_job_id of that job. After a reload, the page no longer knows the job, and a run does not name its
+// import. So the fallback takes the first run that started after the commit. That is the run of the commit,
+// unless another import started a run in the same moment.
+function useRunAfterCommit(detail: ImportDetail | undefined): {
+  count: number | undefined;
+  looking: boolean;
+} {
+  const committedAt = detail?.state === 'committed' ? detail.events.find((event) => event.to_state === 'committed')?.at : undefined;
+  const runs = useQuery({
+    queryKey: ['analysis-runs', 'after', committedAt ?? ''],
+    queryFn: () => api.analysisRuns(20),
+    enabled: committedAt !== undefined,
+    refetchInterval: (query) => (awaitsRun(query.state.data?.runs ?? [], committedAt) ? 2000 : false),
+  });
+  const run = runAfter(runs.data?.runs ?? [], committedAt);
+  if (run?.finished_at !== undefined) return { count: run.new_findings ?? 0, looking: false };
+  return {
+    count: undefined,
+    looking: !runs.isError && awaitsRun(runs.data?.runs ?? [], committedAt),
+  };
+}
+
+// An analysis starts right after its commit. An old commit with no finished run after it gets no count.
+const ANALYSIS_WAIT_MS = 5 * 60_000;
+
+function awaitsRun(runs: readonly AnalysisRun[], at: string | undefined): boolean {
+  if (at === undefined || runAfter(runs, at)?.finished_at !== undefined) return false;
+  return Date.now() - Date.parse(at) < ANALYSIS_WAIT_MS;
+}
+
+function runAfter(runs: readonly AnalysisRun[], at: string | undefined): AnalysisRun | undefined {
+  if (at === undefined) return undefined;
+  const after = runs.filter((run) => Date.parse(run.started_at) >= Date.parse(at));
+  return after.sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at))[0];
 }
 
 // Step 4: the commit job, and the result.
@@ -346,7 +413,7 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   const refreshData = useRefreshData();
   const committed = detail.state === 'committed';
   const rows = detail.record_count;
-  const findings = useNewFindings(job);
+  const findings = useNewFindings(job, detail);
 
   useEffect(() => {
     if (!committed) return;

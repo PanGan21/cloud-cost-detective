@@ -428,6 +428,11 @@ export const messages = {
 
   'problems.generic': '{count, plural, one {# row} other {# rows}}: {message}',
   'problems.skipped': '{count, plural, one {# row: {message} The row is skipped.} other {# rows: {message} The rows are skipped.}}',
+  'problems.spread':
+    '{count, plural, one {# row is longer than one day. Daily totals spread it over its days.} other {# rows are longer than one day. Daily totals spread them over their days.}}',
+  'problems.split':
+    '{count, plural, one {# row covers two dates in {zone}. Daily totals split it.} other {# rows cover two dates in {zone}. Daily totals split them.}}',
+  'problems.emptyInFile': '{field} is empty in this file.',
   'problems.counted':
     '{count, plural, one {# row: {message} It still counts in all totals.} other {# rows: {message} They still count in all totals.}}',
   'problems.showRows': 'Show rows',
@@ -547,6 +552,11 @@ export const messages = {
     'Choose the column that holds the account, or type one value for all rows. The tool needs it to replace restated charges.',
   'mapping.serverFix': 'Change the column match above, then continue.',
   'mapping.error.timeZone': 'Choose a time zone, for example UTC.',
+  'mapping.field.decimal': 'Decimal separator',
+  'mapping.decimal.point': 'Point (12.40)',
+  'mapping.decimal.comma': 'Comma (12,40)',
+  'mapping.help.decimal': 'How the file writes amounts.',
+  'mapping.notABill': 'This file has no cost or date columns. Is it a billing export?',
 
   'review.title': 'Review problems',
   'review.notChecked': 'The rows are not checked yet.',
@@ -556,7 +566,7 @@ export const messages = {
   'review.duplicates':
     '{count, plural, one {# row is already in the workspace and will be skipped.} other {# rows are already in the workspace and will be skipped.}}',
   'review.duplicatesReplaced':
-    '{count, plural, one {# row is already in the workspace. The replace imports it again.} other {# rows are already in the workspace. The replace imports them again.}}',
+    '{count, plural, one {# row is already in the workspace. This row is imported again with the replacement.} other {# rows are already in the workspace. These rows are imported again with the replacement.}}',
   'review.chargeTypeNotInFile':
     'Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
   'review.noResourceId':
@@ -574,6 +584,7 @@ export const messages = {
     'The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them.',
   'review.skip': 'Keep the old data and skip {count, plural, one {this row} other {these # rows}}',
   'review.import': 'Import {count, plural, one {# row} other {# rows}}',
+  'review.nothingNew': 'Nothing new to import',
 
   'confidence.word': '{value, select, high {High} medium {Medium} low {Low} other {{value}}}',
   'risk.word': '{value, select, low {Low} medium {Medium} high {High} other {{value}}}',

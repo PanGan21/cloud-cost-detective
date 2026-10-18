@@ -26,9 +26,12 @@ export function problemRows(problem: ValidationProblem, importId?: string): Exam
 
 // "2 rows: Cost is not a number. The rows are skipped." The server says what happened, and the UI says what the
 // tool does, so that the words fit the number of rows.
-export function problemSentence(problem: ValidationProblem, t: Translate): string {
+// zone is the source time zone of the import, which the rows that cover two dates name.
+export function problemSentence(problem: ValidationProblem, t: Translate, zone = 'UTC'): string {
   const values = { count: problem.row_count, message: problem.message };
   if (problem.level === 'error') return t('problems.skipped', values);
+  if (problem.code === 'charge_period_spread') return t('problems.spread', values);
+  if (problem.code === 'charge_period_split') return t('problems.split', { count: problem.row_count, zone });
   if (problem.code === 'optional_field_empty') return t('problems.counted', values);
   return t('problems.generic', values);
 }

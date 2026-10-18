@@ -1,11 +1,16 @@
 import { cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ApiError } from '../../api/client.ts';
+import { api } from '../../api/endpoints.ts';
 import type { ImportDetail, SourcePartition } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ReviewProblems } from './ReviewProblems.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function partition(month: string, rows: { fresh: number; duplicate: number; conflict: number }): SourcePartition {
   return {
@@ -47,8 +52,8 @@ const detail: ImportDetail = {
   validation: { rows_ready: 5, problems: [], currencies: ['USD'] },
 };
 
-function renderReview(review: ImportDetail = detail) {
-  renderWithApp(<ReviewProblems detail={review} onCommitting={() => undefined} onBack={() => undefined} />);
+function renderReview(review: ImportDetail = detail, onStale: () => void = () => undefined) {
+  renderWithApp(<ReviewProblems detail={review} onCommitting={() => undefined} onBack={() => undefined} onStale={onStale} />);
 }
 
 describe('ReviewProblems', () => {
@@ -99,7 +104,9 @@ describe('ReviewProblems, restated rows', () => {
 
   test('keeps the line about rows in the workspace with both choices', async () => {
     renderReview(september);
-    expect(await screen.findByText('11,982 rows are already in the workspace. The replace imports them again.')).toBeDefined();
+    expect(
+      await screen.findByText('11,982 rows are already in the workspace. These rows are imported again with the replacement.'),
+    ).toBeDefined();
     await userEvent.click(screen.getByRole('radio', { name: /Keep the old data/ }));
     expect(screen.getByText('11,982 rows are already in the workspace and will be skipped.')).toBeDefined();
   });
@@ -216,5 +223,112 @@ describe('ReviewProblems, wording', () => {
     });
     expect(await screen.findByText('1 row: Charge date is not a valid date. The row is skipped.')).toBeDefined();
     expect(screen.getByText('2 rows: Region is empty. They still count in all totals.')).toBeDefined();
+  });
+});
+
+describe('ReviewProblems, usability', () => {
+  const onlyRestated = {
+    ...detail,
+    rows_new: 0,
+    rows_duplicate: 143,
+    rows_conflict: 9,
+    partitions: [partition('2026-09-01', { fresh: 0, duplicate: 143, conflict: 9 })],
+    validation: {
+      rows_ready: 0,
+      currencies: ['USD'],
+      problems: [
+        {
+          code: 'optional_field_empty' as const,
+          level: 'warning' as const,
+          field: 'SubAccountId' as const,
+          message: 'Sub-account is empty.',
+          row_count: 152,
+          examples: [{ source_row: 2 }],
+        },
+        {
+          code: 'charge_period_spread' as const,
+          level: 'info' as const,
+          field: 'ChargePeriodEnd' as const,
+          message: 'Charges are longer than one day.',
+          row_count: 1,
+          examples: [],
+        },
+      ],
+    },
+  };
+
+  test('says that nothing is new when the old data stays, and keeps the button off', async () => {
+    renderReview(onlyRestated);
+    expect(await screen.findByRole('button', { name: 'Import 152 rows' })).toBeDefined();
+    await userEvent.click(screen.getByRole('radio', { name: /Keep the old data/ }));
+    const button = screen.getByRole('button', {
+      name: 'Nothing new to import',
+    });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('puts the help of Replace on a line of its own', async () => {
+    renderReview(onlyRestated);
+    const help = await screen.findByText(/^This replaces the 152 records/);
+    expect(help.className).toMatch(/radioHelp/);
+  });
+
+  test('shows a field that is empty in every row once, as a note about the file', async () => {
+    renderReview(onlyRestated);
+    expect(await screen.findByText('Sub-account is empty in this file.')).toBeDefined();
+    expect(screen.queryByText(/152 rows: Sub-account/)).toBeNull();
+  });
+
+  test('says one row is longer than one day in the singular', async () => {
+    renderReview(onlyRestated);
+    expect(await screen.findByText('1 row is longer than one day. Daily totals spread it over its days.')).toBeDefined();
+  });
+
+  test('shows the question about restated rows before the warnings', async () => {
+    renderReview(onlyRestated);
+    const question = await screen.findByText('Cloud providers sometimes restate past charges. What should happen?');
+    const note = screen.getByText('Sub-account is empty in this file.');
+    expect(question.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test('loads the import again on a conflict, and keeps the error while the step stays', async () => {
+    const problem = {
+      type: 'about:blank',
+      title: 'Conflict',
+      status: 409,
+      detail: 'billing-sep.csv is already imported.',
+      fix: 'Open that import to see its rows.',
+    };
+    vi.spyOn(api, 'commitImport').mockRejectedValue(new ApiError('problem', 409, problem));
+    const onStale = vi.fn();
+    renderReview(detail, onStale);
+    await userEvent.click(await screen.findByRole('button', { name: 'Import 12,005 rows' }));
+    expect(onStale).toHaveBeenCalled();
+    // While the import is still validated here, the step keeps the error.
+    expect(screen.getByText('billing-sep.csv is already imported.')).toBeDefined();
+  });
+
+  test('names the time zone of rows that cover two dates', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      partitions: [],
+      source_time_zone: 'America/Los_Angeles',
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          {
+            code: 'charge_period_split',
+            level: 'info',
+            field: 'ChargePeriodEnd',
+            message: 'Charges of one day or less cover two dates in America/Los_Angeles. Daily totals split them.',
+            row_count: 2,
+            examples: [],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText('2 rows cover two dates in America/Los_Angeles. Daily totals split them.')).toBeDefined();
   });
 });

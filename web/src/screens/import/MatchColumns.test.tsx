@@ -190,3 +190,83 @@ describe('MatchColumns', () => {
     expect(setMapping).not.toHaveBeenCalled();
   });
 });
+
+describe('MatchColumns, usability', () => {
+  test('moves the focus to the first field with an error when Continue fails', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    await renderMatch({
+      ...detail,
+      mapping: { source_time_zone: 'UTC', fields: [] },
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Charge date' }));
+    expect(setMapping).not.toHaveBeenCalled();
+  });
+
+  test('asks if a file with no cost or date column is a bill', async () => {
+    await renderMatch({
+      ...detail,
+      columns: [{ name: 'email', samples: ['ann@example.com'] }],
+      mapping: { source_time_zone: 'UTC', fields: [] },
+    });
+    expect(screen.getByText('This file has no cost or date columns. Is it a billing export?')).toBeDefined();
+  });
+
+  test('keeps the decimal comma of the proposal and sends the choice', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({
+      job: { id: 'job-1' },
+    } as Awaited<ReturnType<typeof api.validateImport>>);
+    await renderMatch({
+      ...detail,
+      mapping: {
+        ...(detail.mapping ?? { source_time_zone: 'UTC', fields: [] }),
+        decimal_separator: 'comma',
+      },
+    });
+
+    const decimal = screen.getByRole('combobox', { name: 'Decimal separator' });
+    expect(decimal).toHaveProperty('value', 'comma');
+    expect(screen.queryByText(/no cost or date columns/)).toBeNull();
+    await userEvent.selectOptions(decimal, 'point');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(setMapping.mock.calls[0]?.[1].mapping.decimal_separator).toBe('point');
+  });
+
+  test('keeps the detected decimal comma when the user chooses a profile with no separator', async () => {
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [
+        {
+          id: 'generic',
+          name: 'Generic FOCUS',
+          version: 1,
+          built_in: true,
+          mapping: detail.mapping ?? { source_time_zone: 'UTC', fields: [] },
+        },
+      ],
+    });
+    renderWithApp(
+      <MatchColumns
+        detail={{
+          ...detail,
+          mapping: {
+            ...(detail.mapping ?? { source_time_zone: 'UTC', fields: [] }),
+            decimal_separator: 'comma',
+          },
+        }}
+        savedProfile={undefined}
+        onSaved={() => undefined}
+        onValidating={() => undefined}
+        onBack={() => undefined}
+      />,
+    );
+    await screen.findByRole('option', { name: 'Generic FOCUS (built-in)' });
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Saved profile:' }), 'generic');
+
+    expect(screen.getByRole('combobox', { name: 'Decimal separator' })).toHaveProperty('value', 'comma');
+  });
+});

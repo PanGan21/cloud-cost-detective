@@ -101,11 +101,13 @@ export function useImports() {
   return useQuery({ queryKey: keys.imports, queryFn: api.imports });
 }
 
-export function useImport(importId: string | undefined) {
+// refetchOnWindowFocus shows the real state of an import that another tab changed.
+export function useImport(importId: string | undefined, options: { refetchOnWindowFocus?: boolean | 'always' } = {}) {
   return useQuery({
     queryKey: keys.import(importId ?? ''),
     queryFn: () => api.import(importId ?? ''),
     enabled: importId !== undefined,
+    refetchOnWindowFocus: options.refetchOnWindowFocus ?? false,
   });
 }
 

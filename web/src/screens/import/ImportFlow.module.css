@@ -17,11 +17,19 @@
   color: var(--graphite);
 }
 
+/* The number and the label sit apart by a gap, not by a space, because a bold space is wider. */
+.steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* A drawn line, not a "──" text: that glyph comes from a fallback font, whose width changes between page loads. */
 .steps li + li::before {
-  content: '──';
-  margin-right: var(--space-5);
-  color: var(--rule);
-  font-weight: 400;
+  content: "";
+  width: 24px;
+  margin-right: calc(var(--space-5) - 6px);
+  border-top: 1px solid var(--rule);
 }
 
 .currentStep {
@@ -99,7 +107,9 @@
 }
 
 .fieldInputs :global(.select),
-.fieldInputs :global(.input) {
+.fieldInputs :global(.input),
+.fieldRow > :global(.select),
+.fieldRow > :global(.input) {
   width: 100%;
 }
 
@@ -109,6 +119,12 @@
 
 .valueSpace {
   visibility: hidden;
+}
+
+.notABill {
+  padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--marker);
+  background: var(--paper);
 }
 
 .samples {
@@ -190,6 +206,25 @@
 
 .radio input {
   margin-top: 6px;
+}
+
+/* The help of a choice is a line of its own under the choice. */
+.radioHelp {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+/* The labels share one grid cell, so the widest one sets the width. Only the first one shows. */
+.sameWidth {
+  display: inline-grid;
+}
+
+.sameWidth > * {
+  grid-area: 1 / 1;
+}
+
+.widthCopy {
+  visibility: hidden;
 }
 
 /* The steps wrap at these widths, and a separator must not start a line. */

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useMappings } from '../../api/queries.ts';
@@ -73,12 +73,21 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const t = useT();
   const client = useQueryClient();
   const profiles = useMappings();
-  const ids = { profile: useId(), timeZone: useId(), timeZoneError: useId(), saveAs: useId() };
+  const ids = {
+    profile: useId(),
+    timeZone: useId(),
+    timeZoneError: useId(),
+    decimal: useId(),
+    saveAs: useId(),
+  };
   const proposed = initialMapping(detail.mapping);
   const [mapping, setMapping] = useState<Mapping>(proposed);
   const [profileId, setProfileId] = useState(detail.mapping_profile_id ?? '');
   const [saveAs, setSaveAs] = useState(savedProfile?.name ?? '');
   const [showErrors, setShowErrors] = useState(false);
+  // Counts the failed attempts to continue. Each one moves the focus to the first field with an error.
+  const [failedSubmits, setFailedSubmits] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -88,6 +97,18 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const tagPrefixEmpty = tagPrefix !== undefined && tagPrefix.trim() === '';
   const updatesProfile = savedProfile !== undefined && profileId === savedProfile.id && saveAs.trim() !== '';
   const fieldsValid = missing.length === 0 && timeZoneValid && !tagPrefixEmpty;
+  // A file with neither a date nor a cost column that the tool knows is often not a bill.
+  const notABill =
+    detail.state === 'received' &&
+    !hasValue(fieldMapping(proposed, 'ChargePeriodStart')) &&
+    !hasValue(fieldMapping(proposed, 'BilledCost'));
+
+  useEffect(() => {
+    if (failedSubmits === 0) return;
+    // The browser scrolls the focused field into view, also on a small screen where the errors are far below.
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [failedSubmits]);
+
   const update = (field: BillingField, next: FieldMapping | undefined) => {
     setMapping(withFieldMapping(mapping, field, next));
   };
@@ -95,13 +116,17 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const chooseProfile = (id: string) => {
     setProfileId(id);
     const profile = profiles.data?.profiles.find((item) => item.id === id);
-    setMapping(profile === undefined ? proposed : initialMapping(profile.mapping));
+    const next = profile === undefined ? proposed : initialMapping(profile.mapping);
+    // The detected separator belongs to the file. A profile with no separator keeps it.
+    const separator = next.decimal_separator ?? mapping.decimal_separator;
+    setMapping(separator === undefined ? next : { ...next, decimal_separator: separator });
   };
 
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
     if (!fieldsValid) {
       setShowErrors(true);
+      setFailedSubmits((count) => count + 1);
       return;
     }
     setBusy(true);
@@ -144,7 +169,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     ));
 
   return (
-    <form className={styles.step} onSubmit={(event) => void submit(event)} noValidate>
+    <form ref={formRef} className={styles.step} onSubmit={(event) => void submit(event)} noValidate>
       <div className={cx('section-header', styles.matchHeader)}>
         <h2 className="section-heading" tabIndex={-1}>
           {t('mapping.title')}
@@ -169,6 +194,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         </div>
       </div>
       {profiles.isError ? <ProblemNote error={profiles.error} /> : null}
+      {notABill ? <p className={styles.notABill}>{t('mapping.notABill')}</p> : null}
 
       <fieldset className={styles.fields}>
         <legend className={styles.legend}>{t('mapping.required')}</legend>
@@ -204,6 +230,26 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
             </p>
           ) : null}
         </div>
+        <div className={styles.fieldRow}>
+          <label htmlFor={ids.decimal} className={styles.fieldLabel}>
+            {t('mapping.field.decimal')}
+          </label>
+          <select
+            id={ids.decimal}
+            className="select"
+            value={mapping.decimal_separator ?? 'point'}
+            onChange={(event) => {
+              setMapping({
+                ...mapping,
+                decimal_separator: event.target.value === 'comma' ? 'comma' : 'point',
+              });
+            }}
+          >
+            <option value="point">{t('mapping.decimal.point')}</option>
+            <option value="comma">{t('mapping.decimal.comma')}</option>
+          </select>
+          <span className={styles.samples}>{t('mapping.help.decimal')}</span>
+        </div>
       </fieldset>
       <details className={styles.more}>
         <summary>{t('mapping.more')}</summary>
@@ -216,8 +262,10 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         <p className="small-note">{t('mapping.tagColumns')}</p>
       ) : null}
 
-      <div className={styles.inline}>
-        <label htmlFor={ids.saveAs}>{t('mapping.saveAs')}</label>
+      <div className={styles.fieldRow}>
+        <label htmlFor={ids.saveAs} className={styles.fieldLabel}>
+          {t('mapping.saveAs')}
+        </label>
         <input
           id={ids.saveAs}
           className="input"
@@ -228,7 +276,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
             setSaveAs(event.target.value);
           }}
         />
-        {updatesProfile ? <span className="small-note">{t('mapping.updatesProfile', { name: savedProfile.name })}</span> : null}
+        {updatesProfile ? <span className={styles.samples}>{t('mapping.updatesProfile', { name: savedProfile.name })}</span> : null}
       </div>
       {showErrors && !fieldsValid ? <p className="field-error">{t('mapping.fixErrors')}</p> : null}
       {error === null ? null : <ProblemNote error={error} />}
@@ -317,6 +365,7 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
         <input
           id={constantId}
           className="input mono"
+          aria-invalid={(item?.column_prefix ?? '').trim() === ''}
           value={item?.column_prefix ?? ''}
           onChange={(event) => {
             onChange({ field: spec.field, column_prefix: event.target.value });

@@ -1,4 +1,5 @@
-import { cleanup, screen } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
@@ -54,6 +55,15 @@ describe('ImportFlowScreen, same file again', () => {
     expect(screen.getByRole('link', { name: 'Open that import' })).toBeDefined();
   });
 });
+
+// The window loses the focus to another tab and gets it back.
+function regainFocus() {
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  focusManager.setFocused(undefined);
+}
 
 function job(kind: Job['kind']): Job {
   return { id: 'job-1', kind, status: 'running', message: 'Importing big.csv', progress: 40, import_id: 'imp-1', created_at: '2026-10-02T10:00:00Z' };
@@ -147,5 +157,135 @@ describe('ImportFlowScreen, import steps', () => {
     expect(cancelImport).toHaveBeenCalledWith('imp-1');
     expect(await screen.findByText('The import finished before it could be cancelled.', { selector: 'p' })).toBeDefined();
     expect(screen.queryByText(/Nothing was written/)).toBeNull();
+  });
+});
+
+describe('ImportFlowScreen, usability', () => {
+  test('shows no "Cancel import" before anything has started', async () => {
+    vi.spyOn(api, 'workspace').mockResolvedValue({
+      empty: true,
+      local_path_imports: false,
+    } as Awaited<ReturnType<typeof api.workspace>>);
+    renderWithApp(<ImportFlowScreen />, { path: '/import' });
+
+    expect(await screen.findByRole('heading', { name: 'Choose file' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Cancel import' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Cancel import' })).toBeNull();
+  });
+
+  test('says that another tab imported the file when this window gets the focus back', async () => {
+    let state: ImportDetail['state'] = 'validated';
+    vi.spyOn(api, 'import').mockImplementation(() =>
+      Promise.resolve({
+        ...validated,
+        state,
+        record_count: state === 'committed' ? 3 : 0,
+      }),
+    );
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+    await screen.findByRole('button', { name: 'Import 3 rows' });
+
+    state = 'committed';
+    regainFocus();
+
+    expect(await screen.findByText('This file is already imported (Oct 2, 2026, 3 rows). Nothing new to add.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Open that import' }).getAttribute('href')).toBe('/data/imports/imp-1');
+    expect(screen.queryByRole('button', { name: 'Import 3 rows' })).toBeNull();
+  });
+
+  test('says that another tab imported the file also after this tab checked the rows', async () => {
+    const mapped: ImportDetail = {
+      ...earlierImport('mapped', 0),
+      columns: [
+        { name: 'date', samples: ['2026-09-01'] },
+        { name: 'cost', samples: ['1.00'] },
+        { name: 'service', samples: ['Compute'] },
+      ],
+      mapping: {
+        source_time_zone: 'UTC',
+        fields: [
+          { field: 'ChargePeriodStart', columns: ['date'] },
+          { field: 'BilledCost', columns: ['cost'] },
+          { field: 'BillingCurrency', constant: 'USD' },
+          { field: 'ServiceName', columns: ['service'] },
+        ],
+      },
+    };
+    let state: ImportDetail['state'] = 'mapped';
+    vi.spyOn(api, 'import').mockImplementation(() =>
+      Promise.resolve(state === 'mapped' ? mapped : { ...validated, state, record_count: state === 'committed' ? 3 : 0 }),
+    );
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'setMapping').mockResolvedValue(mapped);
+    vi.spyOn(api, 'validateImport').mockImplementation(() => {
+      state = 'validated';
+      return Promise.resolve({ job: job('import_validate') });
+    });
+    vi.spyOn(api, 'job').mockResolvedValue({
+      ...job('import_validate'),
+      status: 'succeeded',
+      progress: 100,
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Import 3 rows' });
+    state = 'committed';
+    regainFocus();
+
+    expect(await screen.findByText('This file is already imported (Oct 2, 2026, 3 rows). Nothing new to add.')).toBeDefined();
+    expect(screen.queryByText(/^Imported 3 rows/)).toBeNull();
+  });
+
+  test('gives the new findings also after a reload of the done step', async () => {
+    vi.spyOn(api, 'import').mockResolvedValue({
+      ...validated,
+      state: 'committed',
+      record_count: 3,
+      events: [
+        {
+          at: '2026-10-02T10:00:05Z',
+          from_state: 'committing',
+          to_state: 'committed',
+        },
+      ],
+    });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'analysisRuns').mockResolvedValue({
+      runs: [
+        {
+          id: 3,
+          started_at: '2026-10-02T11:00:00Z',
+          finished_at: '2026-10-02T11:00:01Z',
+          engine_version: 'dev',
+          coverage: { data_days: 30 },
+          rules: [],
+          new_findings: 9,
+        },
+        {
+          id: 2,
+          started_at: '2026-10-02T10:00:06Z',
+          finished_at: '2026-10-02T10:00:07Z',
+          engine_version: 'dev',
+          coverage: { data_days: 30 },
+          rules: [],
+          new_findings: 0,
+        },
+        {
+          id: 1,
+          started_at: '2026-10-01T10:00:06Z',
+          finished_at: '2026-10-01T10:00:07Z',
+          engine_version: 'dev',
+          coverage: { data_days: 30 },
+          rules: [],
+          new_findings: 4,
+        },
+      ],
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    expect(await screen.findByText('Imported 3 rows. No new findings.')).toBeDefined();
   });
 });

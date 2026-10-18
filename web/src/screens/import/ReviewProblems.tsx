@@ -1,34 +1,54 @@
 import { useId, useState } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { CommitRequest, ConflictChoice, ImportDetail, ValidationProblem } from '../../api/types.ts';
+import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { partitionName } from '../data/importLabels.ts';
 import { DownloadRejected, ProblemLine } from '../data/ProblemList.tsx';
 import { problemRows, problemSentence } from '../data/problemRows.ts';
+import { fieldSpec } from './mappingFields.ts';
 import styles from './ImportFlow.module.css';
 
 interface ReviewProblemsProps {
   detail: ImportDetail;
   onCommitting: (jobId: string) => void;
   onBack: () => void;
+  // The import changed state elsewhere, for example in another tab.
+  onStale: () => void;
 }
 
-// A problem of a field that the mapping does not have is true for the whole file, so it has no rows to show.
-function isFileNote(problem: ValidationProblem, detail: ImportDetail): boolean {
-  return problem.code === 'charge_category_inferred' && !(detail.mapping?.fields ?? []).some((item) => item.field === 'ChargeCategory');
+// The rows of the file, whatever happened to them.
+function fileRows(detail: ImportDetail): number {
+  return detail.rows_new + detail.rows_duplicate + detail.rows_conflict + detail.rows_rejected;
 }
 
-function problemText(problem: ValidationProblem, t: Translate): string {
+// A problem that is true for the whole file has no rows to show: a field that the mapping does not have,
+// or an optional field that is empty in every row.
+function fileNote(problem: ValidationProblem, detail: ImportDetail, t: Translate): string | undefined {
+  if (problem.code === 'charge_category_inferred' && !(detail.mapping?.fields ?? []).some((item) => item.field === 'ChargeCategory')) {
+    return t('review.chargeTypeNotInFile');
+  }
+  if (problem.code === 'optional_field_empty' && problem.row_count === fileRows(detail) && problem.field !== undefined) {
+    const spec = fieldSpec(problem.field);
+    return t('problems.emptyInFile', {
+      field: spec === undefined ? problem.field : t(spec.label),
+    });
+  }
+  return undefined;
+}
+
+function problemText(problem: ValidationProblem, t: Translate, zone: string | undefined): string {
   if (problem.code === 'optional_field_empty' && problem.field === 'ResourceId') {
     return t('review.noResourceId', { count: problem.row_count });
   }
-  return problemSentence(problem, t);
+  return problemSentence(problem, t, zone);
 }
 
 // Step 3: a short summary of what the commit does, and the question about restated charges.
-export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsProps) {
+export function ReviewProblems({ detail, onCommitting, onBack, onStale }: ReviewProblemsProps) {
   const t = useT();
   const format = useFormat();
   const choiceName = useId();
@@ -47,9 +67,14 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
     conflicted.map((partition) => partitionName(partition, format, t)),
   );
   // rows_ready counts new rows only. A replacement also writes the conflict and duplicate rows of the replaced partitions.
-  const replacedDuplicates = choice === 'replace' ? conflicted.reduce((sum, partition) => sum + partition.rows_duplicate, 0) : 0;
-  const replacedConflicts = choice === 'replace' ? detail.rows_conflict : 0;
-  const rowsToImport = validation.rows_ready + replacedConflicts + replacedDuplicates;
+  const duplicatesInConflict = conflicted.reduce((sum, partition) => sum + partition.rows_duplicate, 0);
+  const replacedDuplicates = choice === 'replace' ? duplicatesInConflict : 0;
+  const counts = {
+    replace: validation.rows_ready + detail.rows_conflict + duplicatesInConflict,
+    skip: validation.rows_ready,
+  };
+  const rowsToImport = conflicts ? counts[choice === 'replace' ? 'replace' : 'skip'] : validation.rows_ready;
+  const importLabel = (count: number) => (count === 0 ? t('review.nothingNew') : t('review.import', { count }));
   const skippedDuplicates = detail.rows_duplicate - replacedDuplicates;
   const replacedRecords = format.list(
     conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
@@ -65,8 +90,11 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
     try {
       onCommitting((await api.commitImport(detail.id, request)).job.id);
     } catch (failure) {
-      setError(failure);
       setBusy(false);
+      setError(failure);
+      // The import can have changed elsewhere, so the flow loads it again. If it moved on, the flow shows
+      // where it is now. If not, for example while a job works on it, this step stays with the error.
+      if (failure instanceof ApiError && failure.status === 409) onStale();
     }
   };
 
@@ -76,37 +104,6 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
         {t('review.title')}
       </h2>
       <p className={styles.ready}>{t('review.ready', { count: rowsToImport })}</p>
-      <ul className={styles.problemLines}>
-        {detail.rows_rejected > 0 ? <ProblemLine text={t('review.errors', { count: detail.rows_rejected })} /> : null}
-        {/* Each reason has its own line, also when all errors have one reason. */}
-        {errors.map((problem) => (
-          <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
-        ))}
-        {/* The line stays with both choices, so that the page does not move when the choice changes. */}
-        {detail.rows_duplicate > 0 ? (
-          <ProblemLine
-            text={
-              skippedDuplicates > 0
-                ? t('review.duplicates', { count: skippedDuplicates })
-                : t('review.duplicatesReplaced', { count: detail.rows_duplicate })
-            }
-          />
-        ) : null}
-        {others.map((problem) =>
-          isFileNote(problem, detail) ? (
-            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={t('review.chargeTypeNotInFile')} />
-          ) : (
-            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={problemText(problem, t)} rows={problemRows(problem, detail.id)} />
-          ),
-        )}
-        {validation.currencies.length > 1 ? (
-          <ProblemLine
-            text={t('review.currencies', { count: validation.currencies.length, currencies: format.list(validation.currencies) })}
-          />
-        ) : null}
-      </ul>
-      {detail.rows_rejected > 0 ? <DownloadRejected importId={detail.id} /> : null}
-
       {conflicts ? (
         <div className={styles.conflicts}>
           <ul className={styles.problemLines}>
@@ -128,8 +125,7 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
               />
               <span>
                 {t('review.replace', { partitions })}
-                <span className="small-note">
-                  {' '}
+                <span className={cx('small-note', styles.radioHelp)}>
                   {t('review.replaceWarning', { records: replacedRecords })} {t('review.replaceHelp')}
                 </span>
               </span>
@@ -149,16 +145,74 @@ export function ReviewProblems({ detail, onCommitting, onBack }: ReviewProblemsP
         </div>
       ) : null}
 
+      <ul className={styles.problemLines}>
+        {detail.rows_rejected > 0 ? <ProblemLine text={t('review.errors', { count: detail.rows_rejected })} /> : null}
+        {/* Each reason has its own line, also when all errors have one reason. */}
+        {errors.map((problem) => (
+          <ProblemLine
+            key={`${problem.code}:${problem.field ?? ''}`}
+            text={problemText(problem, t, detail.source_time_zone)}
+            rows={problemRows(problem, detail.id)}
+          />
+        ))}
+        {/* The line stays with both choices, so that the page does not move when the choice changes. */}
+        {detail.rows_duplicate > 0 ? (
+          <ProblemLine
+            text={
+              skippedDuplicates > 0
+                ? t('review.duplicates', { count: skippedDuplicates })
+                : t('review.duplicatesReplaced', {
+                    count: detail.rows_duplicate,
+                  })
+            }
+          />
+        ) : null}
+        {others.map((problem) => {
+          const note = fileNote(problem, detail, t);
+          return note === undefined ? (
+            <ProblemLine
+              key={`${problem.code}:${problem.field ?? ''}`}
+              text={problemText(problem, t, detail.source_time_zone)}
+              rows={problemRows(problem, detail.id)}
+            />
+          ) : (
+            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={note} />
+          );
+        })}
+        {validation.currencies.length > 1 ? (
+          <ProblemLine
+            text={t('review.currencies', {
+              count: validation.currencies.length,
+              currencies: format.list(validation.currencies),
+            })}
+          />
+        ) : null}
+      </ul>
+      {detail.rows_rejected > 0 ? <DownloadRejected importId={detail.id} /> : null}
+
       {error === null ? null : <ProblemNote error={error} />}
       <div className={styles.footer}>
         <button type="button" className="button" disabled={busy} onClick={onBack}>
           {t('common.back')}
         </button>
         <button type="button" className="button button-primary" disabled={busy || rowsToImport === 0} onClick={() => void commit()}>
-          {t('review.import', { count: rowsToImport })}
+          <SameWidth shown={importLabel(rowsToImport)} others={conflicts ? [importLabel(counts.replace), importLabel(counts.skip)] : []} />
         </button>
       </div>
     </div>
   );
 }
 
+// The button keeps the width of its widest label, so that it does not move when the choice changes its label.
+function SameWidth({ shown, others }: { shown: string; others: string[] }) {
+  return (
+    <span className={styles.sameWidth}>
+      <span>{shown}</span>
+      {others.map((other, index) => (
+        <span key={index} aria-hidden="true" className={styles.widthCopy}>
+          {other}
+        </span>
+      ))}
+    </span>
+  );
+}

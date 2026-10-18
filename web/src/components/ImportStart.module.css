@@ -15,6 +15,12 @@
     border-color 120ms ease-out;
 }
 
+/* The file input is hidden, so its button shows the focus ring of the input. */
+.fileInput:focus-visible + label {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .over {
   border-color: var(--ink);
   background: var(--marker-soft);
