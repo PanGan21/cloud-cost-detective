@@ -268,7 +268,7 @@ func TestReceiveRejectsFilesThatHoldNoBill(t *testing.T) {
 		files map[string][]byte
 		want  string
 	}{
-		"header only":   {map[string][]byte{"h.csv": []byte(header)}, "The file has a header row but no data rows."},
+		"header only":   {map[string][]byte{"h.csv": []byte(header)}, "x has a header row but no data rows."},
 		"binary":        {map[string][]byte{"b.csv": []byte("\x00\x01\x02not csv\xff\xfe\n1,2\n")}, "b.csv is not a text CSV file."},
 		"control bytes": {map[string][]byte{"b.csv": []byte("\x01\x02\x7f\x1b,\x03x\n\x05,\x06\n")}, "b.csv is not a text CSV file."},
 		"bad file in a folder": {

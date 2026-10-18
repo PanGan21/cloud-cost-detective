@@ -59,6 +59,10 @@ func (in *Ingester) ReceiveUpload(ctx context.Context, name string, body io.Read
 // ReceivePath receives a local file, or all supported files of a local
 // folder and its subfolders as one import.
 func (in *Ingester) ReceivePath(ctx context.Context, p string) (Received, error) {
+	p, err := expandHome(p)
+	if err != nil {
+		return Received{}, err
+	}
 	if !filepath.IsAbs(p) {
 		return Received{}, domain.Errorf(domain.KindInvalid, "Give the full path, for example /home/me/billing.csv.", "The path %q is not absolute.", p)
 	}
@@ -96,6 +100,19 @@ func (in *Ingester) ReceiveFiles(ctx context.Context, method domain.InputMethod,
 		inputs[i] = input{n, func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }}
 	}
 	return in.receive(ctx, method, name, inputs, len(inputs) > 1, 0)
+}
+
+// expandHome changes a leading "~" into the home folder, like a shell does.
+// The server runs on the computer of the user, so it is the same folder.
+func expandHome(p string) (string, error) {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", domain.Errorf(domain.KindInvalid, "Give the full path, for example /home/me/billing.csv.", "The tool cannot find the home folder: %v.", err)
+	}
+	return filepath.Join(home, p[1:]), nil
 }
 
 func fileInput(name, p string) input {
@@ -185,7 +202,7 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 		return storage.Import{}, err
 	}
 	if len(preview) == 0 {
-		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Export a period that has costs.", "The file has a header row but no data rows.")
+		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Export a period that has costs.", "%s has a header row but no data rows.", name)
 	}
 	profiles, err := in.store.ListProfiles(ctx)
 	if err != nil {
@@ -419,14 +436,17 @@ func (in *Ingester) CheckCommit(ctx context.Context, id string, choice domain.Co
 	if err != nil {
 		return err
 	}
+	name := imp.SourceName
 	switch imp.State {
 	case domain.ImportValidated:
 	case domain.ImportCommitting:
-		return domain.Errorf(domain.KindConflict, "This import is already running. Wait for it to finish.", "Import %s is importing its rows now.", id)
+		return domain.Errorf(domain.KindConflict, "This import is already running. Wait for it to finish.", "%s is importing now.", name)
 	case domain.ImportReceived, domain.ImportMapped:
-		return domain.Errorf(domain.KindConflict, "Validate the import first.", "Import %s is %s, not validated.", id, imp.State)
+		return domain.Errorf(domain.KindConflict, "Match the columns and check the rows first.", "The rows of %s are not checked yet.", name)
+	case domain.ImportCommitted:
+		return domain.Errorf(domain.KindConflict, "Open that import to see its rows.", "%s is already imported.", name)
 	default:
-		return domain.Errorf(domain.KindConflict, "Open the import to see what it needs next.", "Import %s is %s, so it cannot be imported again.", id, imp.State)
+		return domain.Errorf(domain.KindConflict, "Start a new import of the file.", "The import of %s is %s, so it cannot import its rows.", name, imp.State)
 	}
 	if choice == "" && imp.RowsConflict > 0 {
 		return errChoiceNeeded(imp.RowsConflict)

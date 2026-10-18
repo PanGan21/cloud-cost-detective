@@ -202,12 +202,30 @@ func (r *rowState) normalize() {
 	c.SkuPriceID = r.text(domain.FieldSkuPriceID)
 	c.ConsumedUnit = r.text(domain.FieldConsumedUnit)
 	c.LineItemID = r.text(domain.FieldLineItemID)
+	r.dropUsageWarnings()
 	r.tags()
 	r.billingPeriod()
 	if !r.rejected() {
 		r.spread()
 	}
 	slices.Sort(c.MissingFields)
+}
+
+// usageFields are empty on rows with no usage, so an empty value there is no warning.
+var usageFields = []domain.BillingField{domain.FieldSkuID, domain.FieldSkuPriceID, domain.FieldConsumedQuantity, domain.FieldConsumedUnit}
+
+// dropUsageWarnings removes the warnings about empty usage fields of a
+// credit, refund, or tax row. These rows have no usage, so the fields are
+// normally empty. The fields stay in missing_fields.
+func (r *rowState) dropUsageWarnings() {
+	switch r.rec.ChargeCategory {
+	case domain.ChargeCategoryCredit, domain.ChargeCategoryRefund, domain.ChargeCategoryTax:
+	default:
+		return
+	}
+	r.issues = slices.DeleteFunc(r.issues, func(is issue) bool {
+		return is.code == domain.ProblemOptionalFieldEmpty && slices.Contains(usageFields, is.field)
+	})
 }
 
 func (r *rowState) timeZone() {
