@@ -115,7 +115,7 @@ func changeRatio(a domain.Money, ratio *domain.Decimal) string {
 func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup) error {
 	t := newTable(cmd.OutOrStdout())
 	for _, c := range g.Contributors {
-		label := keyText(c.Key)
+		label := c.Key.Text()
 		if c.Status == analytics.ContributorNew {
 			label = "New: " + label
 		}

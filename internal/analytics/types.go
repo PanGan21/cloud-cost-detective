@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -39,6 +40,20 @@ type DimensionKey struct {
 	Value      string  `json:"value,omitempty" doc:"The dimension value. Only for kind value."`
 	Label      string  `json:"label,omitempty" doc:"A display name for the value, for example the resource name of a resource ID."`
 	OtherCount int     `json:"other_count,omitempty" doc:"The number of values in the row. Only for kind other."`
+}
+
+// Text is the name of the row, for example "Other (3 values)" or "i-1 (web)".
+func (k DimensionKey) Text() string {
+	switch k.Kind {
+	case KeyMissing:
+		return "(no value)"
+	case KeyOther:
+		return fmt.Sprintf("Other (%d values)", k.OtherCount)
+	}
+	if k.Label != "" && k.Label != k.Value {
+		return k.Value + " (" + k.Label + ")"
+	}
+	return k.Value
 }
 
 // CostGroup is the currency and the cost kind of a result group. No result

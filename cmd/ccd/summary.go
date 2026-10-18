@@ -91,7 +91,7 @@ func summary(cmd *cobra.Command, c *client, req analytics.SummaryRequest) error 
 	fmt.Fprintln(t, "CURRENCY\tCOST KIND\tGROSS\tCREDITS\tREFUNDS\tNET\tRECORDS")
 	for _, g := range res.Groups {
 		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", g.Currency, g.CostKind, money(g.Gross), money(g.Credits),
-			money(g.Refunds), money(g.Net), grouped(strconv.FormatInt(g.RecordCount, 10)))
+			money(g.Refunds), money(g.Net), domain.Grouped(strconv.FormatInt(g.RecordCount, 10), "-"))
 	}
 	if err := t.Flush(); err != nil {
 		return err
@@ -118,7 +118,7 @@ func breakdown(cmd *cobra.Command, c *client, req analytics.BreakdownRequest) er
 		fmt.Fprintf(out, "\n%s, %s: %s\n", g.Currency, g.CostKind, money(g.Total))
 		t := newTable(out)
 		for _, r := range g.Rows {
-			fmt.Fprintf(t, "  %s\t%s\t%s\n", keyText(r.Key), money(r.Amount), percent(r.Share))
+			fmt.Fprintf(t, "  %s\t%s\t%s\n", r.Key.Text(), money(r.Amount), percent(r.Share))
 		}
 		if err := t.Flush(); err != nil {
 			return err
