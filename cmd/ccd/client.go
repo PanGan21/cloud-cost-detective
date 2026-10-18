@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"time"
 
@@ -175,9 +176,23 @@ const jobPoll = 200 * time.Millisecond
 // A failed job is a data error.
 func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 	last := ""
+	errOut := cmd.ErrOrStderr()
+	live := isTerminal(errOut)
+	if live {
+		// The progress line stays on one terminal line and goes when the job is done.
+		defer func() {
+			if last != "" {
+				fmt.Fprint(errOut, "\r\033[K")
+			}
+		}()
+	}
 	for !job.Status.Done() {
 		if line := fmt.Sprintf("%s (%d %%)", job.Message, job.Progress); line != last && !flagJSON(cmd) {
-			fmt.Fprintln(cmd.ErrOrStderr(), line)
+			if live {
+				fmt.Fprint(errOut, "\r\033[K"+line)
+			} else {
+				fmt.Fprintln(errOut, line)
+			}
 			last = line
 		}
 		select {
@@ -203,4 +218,14 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 		return job, errors.New("the job was cancelled")
 	}
 	return job, nil
+}
+
+// isTerminal reports whether w is a terminal, so that a line can be written again in place.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
