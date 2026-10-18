@@ -10,7 +10,7 @@ import { AppShell } from './components/AppShell.tsx';
 import { NotFound } from './screens/NotFound.tsx';
 import { ScreenError } from './screens/ScreenError.tsx';
 import { HomeScreen } from './screens/overview/HomeScreen.tsx';
-import { parseSearch, stringifySearch } from './state/url.ts';
+import { parseSearch, scrollKey, stringifySearch } from './state/url.ts';
 
 // A screen file can fail to load for two reasons. If the server stopped, the error says so.
 // If the server runs a newer build, the file is gone: the router then reloads the page once.
@@ -78,6 +78,7 @@ export function createAppRouter(history?: RouterHistory) {
     parseSearch,
     stringifySearch,
     scrollRestoration: true,
+    getScrollRestorationKey: scrollKey,
     defaultErrorComponent: ScreenError,
     ...(history === undefined ? {} : { history }),
   });

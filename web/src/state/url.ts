@@ -74,6 +74,13 @@ export function useGo(): (target: string, options?: { replace?: boolean }) => vo
   );
 }
 
+// An overlay entry keeps the scroll key of the page under it, so that opening or closing the overlay does not scroll the page.
+export function scrollKey(location: { href: string; state: object }): string {
+  const state = location.state as { scrollKey?: unknown; __TSR_key?: unknown };
+  if (typeof state.scrollKey === 'string') return state.scrollKey;
+  return typeof state.__TSR_key === 'string' ? state.__TSR_key : location.href;
+}
+
 // Opens or closes an overlay that lives in the URL, such as ?records= or ?job=. Opening adds a
 // history entry, so the browser back button closes the overlay.
 export function useOverlayParam(key: string): {
@@ -87,16 +94,24 @@ export function useOverlayParam(key: string): {
   const router = useRouter();
   const value = firstValue(search, key);
   const hrefFor = useCallback((next: string) => href(pathname, withParam(search, key, next)), [pathname, search, key]);
-  const open = useCallback((next: string) => {
-    router.history.push(hrefFor(next), { overlay: key });
-  }, [router, hrefFor, key]);
+  const open = useCallback(
+    (next: string) => {
+      router.history.push(hrefFor(next), {
+        overlay: key,
+        scrollKey: scrollKey(router.history.location),
+      });
+    },
+    [router, hrefFor, key],
+  );
   const close = useCallback(() => {
     const state = router.history.location.state as { overlay?: unknown };
     if (state.overlay === key && router.history.canGoBack()) {
       router.history.back();
       return;
     }
-    router.history.replace(href(pathname, withParam(search, key, undefined)));
+    router.history.replace(href(pathname, withParam(search, key, undefined)), {
+      scrollKey: scrollKey(router.history.location),
+    });
   }, [router, pathname, search, key]);
   return { value, hrefFor, open, close };
 }
