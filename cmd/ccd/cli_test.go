@@ -377,8 +377,36 @@ func TestWorkspaceCommands(t *testing.T) {
 	if err != nil || !strings.Contains(out, "* team") {
 		t.Fatalf("got %v: %s", err, out)
 	}
-	if _, err := run(t, ctx, "workspace", "delete", "team"); err != nil {
+	// --workspace chooses the current workspace of the command: one in the root, or a folder anywhere.
+	root := filepath.Join(os.Getenv("HOME"), ".cloud-cost-detective")
+	if _, err := run(t, ctx, "workspace", "create", "other"); err != nil {
 		t.Fatal(err)
+	}
+	out, err = run(t, ctx, "--workspace", filepath.Join(root, "other"), "workspace")
+	if err != nil || !strings.Contains(out, "* other") || strings.Contains(out, "* team") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	elsewhere := t.TempDir()
+	out, err = run(t, ctx, "--workspace", elsewhere, "workspace")
+	if err != nil || !strings.Contains(out, "* "+filepath.Base(elsewhere)+"\t"+elsewhere) || strings.Contains(out, "* team") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Join(root, "other"), link); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(t, ctx, "--workspace", link, "workspace")
+	if err != nil || !strings.Contains(out, "* other") || strings.Count(out, "*") != 1 {
+		t.Fatalf("a link to a workspace: got %v: %s", err, out)
+	}
+	out, err = run(t, ctx, "--workspace", filepath.Join(t.TempDir(), "missing"), "workspace")
+	if err != nil || strings.Contains(out, "*") {
+		t.Fatalf("a folder that does not exist: got %v: %s", err, out)
+	}
+	for _, name := range []string{"team", "other"} {
+		if _, err := run(t, ctx, "workspace", "delete", name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	out, err = run(t, ctx, "workspace", "list", "--json")
 	if err != nil || strings.TrimSpace(out) != "[]" {

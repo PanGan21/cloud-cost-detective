@@ -91,13 +91,24 @@ func listWorkspaces(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	current, err := storage.CurrentWorkspace(root)
+	// --workspace chooses the current workspace for this command, also a folder outside the workspace root.
+	current, name, err := workspaceDir(flagWorkspace(cmd))
 	if err != nil {
 		return err
 	}
-	entries := make([]workspaceEntry, len(names))
-	for i, n := range names {
-		entries[i] = workspaceEntry{Name: n, Path: filepath.Join(root, n), Current: n == current}
+	// A --workspace folder that does not exist is no workspace, so it is not current.
+	currentReal, currentExists := realPath(current)
+	entries := make([]workspaceEntry, 0, len(names)+1)
+	listed := false
+	for _, n := range names {
+		path := filepath.Join(root, n)
+		real, _ := realPath(path)
+		isCurrent := currentExists && real == currentReal
+		entries = append(entries, workspaceEntry{Name: n, Path: path, Current: isCurrent})
+		listed = listed || isCurrent
+	}
+	if !listed && currentExists && flagWorkspace(cmd) != "" {
+		entries = append(entries, workspaceEntry{Name: name, Path: current, Current: true})
 	}
 	if flagJSON(cmd) {
 		return printJSON(cmd, entries)
@@ -114,4 +125,14 @@ func listWorkspaces(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s %s\t%s\n", mark, e.Name, e.Path)
 	}
 	return nil
+}
+
+// realPath is the path with its symbolic links resolved, so that two paths of one folder compare equal.
+// It is false when the path does not exist.
+func realPath(path string) (string, bool) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return path, false
+	}
+	return real, true
 }
