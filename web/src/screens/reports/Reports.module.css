@@ -1,0 +1,190 @@
+/* The form and the preview sit side by side on wide screens, and stack on narrow ones (section 13.7). */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7);
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .layout {
+    grid-template-columns: minmax(0, 27rem) minmax(0, 1fr);
+  }
+}
+
+.form {
+  display: grid;
+  gap: var(--space-5);
+}
+
+/* Each row has its label in a left column, like the lines of a printed form. */
+.row {
+  display: flow-root;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 7rem;
+  border: 0;
+}
+
+.rowLabel {
+  float: left;
+  width: 6.5rem;
+  margin-left: -7rem;
+  padding-top: 6px;
+  color: var(--graphite);
+}
+
+/* A legend sits next to choices of 24 px, not next to a 36 px control. */
+.legend {
+  padding: 0;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: var(--space-1) var(--space-5);
+}
+
+.choices {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 24px;
+}
+
+.choice input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 4px 0 0;
+  accent-color: var(--ink);
+}
+
+.choiceNote {
+  padding-left: calc(16px + var(--space-2));
+}
+
+/* The help text and the error of a field share one place. */
+.fieldNote {
+  display: grid;
+  margin-top: var(--space-2);
+}
+
+.fieldNote > * {
+  grid-area: 1 / 1;
+}
+
+.hiddenNote {
+  visibility: hidden;
+}
+
+.submit {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  padding-top: var(--space-2);
+}
+
+.preview {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* The report is a printed document, so the preview is a sheet of fixed size with no rounded corners. */
+.sheet {
+  height: 36rem;
+  margin-top: var(--space-2);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  border-top: 3px solid var(--ink);
+  overflow: hidden;
+}
+
+.frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* The report has its own light print style, also when the app is dark. */
+  background: #ffffff;
+  color-scheme: light;
+}
+
+.sheetMessage {
+  padding: var(--space-4);
+}
+
+/* The previous preview stays, dimmed, while a changed one loads, so the panel does not jump. */
+.stale {
+  opacity: 0.55;
+  transition: opacity 150ms ease-out;
+}
+
+.reportCell > span {
+  display: block;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* "IDs hidden" sits under the format, so two exports that differ only in it look different. */
+.formatCell {
+  display: inline-grid;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.emptyState {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--text-width);
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+@media (max-width: 1023px) {
+  .sheet {
+    height: 28rem;
+  }
+}
+
+@media (max-width: 479px) {
+  .row {
+    padding-left: 0;
+  }
+
+  .rowLabel {
+    float: none;
+    display: block;
+    width: auto;
+    margin: 0 0 var(--space-1);
+    padding-top: 0;
+  }
+
+  .checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rowActions {
+    justify-content: flex-start;
+  }
+}

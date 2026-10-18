@@ -7,6 +7,7 @@ const PAGE_NAMES: Record<string, MessageId> = {
   '': 'nav.overview',
   explore: 'nav.explore',
   findings: 'nav.findings',
+  reports: 'nav.reports',
   data: 'nav.data',
   import: 'app.import',
   settings: 'nav.settings',

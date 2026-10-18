@@ -154,6 +154,21 @@
   }
 }
 
+/* Six links leave little room at the narrowest one-row width, so the gaps get smaller and the short coverage line stays readable. */
+@media (min-width: 800px) and (max-width: 949px) {
+  .row {
+    column-gap: var(--space-4);
+  }
+
+  .nav {
+    gap: var(--space-3);
+  }
+
+  .settings {
+    margin-left: var(--space-3);
+  }
+}
+
 /* Next to the links, the full coverage line does not fit, so it shows the short text. */
 @media (min-width: 800px) and (max-width: 1199px) {
   .coverageFull {

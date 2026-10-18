@@ -1,0 +1,501 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { api } from '../../api/endpoints.ts';
+import { keys, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
+import type { Coverage, Period, Report, ReportFormat, ReportRequest, ReviewStatus } from '../../api/types.ts';
+import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
+import { MonthSelect } from '../../components/MonthSelect.tsx';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { UndoMessage } from '../../components/UndoMessage.tsx';
+import { monthsBetween } from '../../format/dates.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import type { MessageId } from '../../i18n/messages.ts';
+import { useT } from '../../i18n/t.ts';
+import { useAnnounce } from '../../state/announce.ts';
+import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
+import { useDeleteReport, type ReportDeletion } from '../../state/useDeleteReport.ts';
+import styles from './Reports.module.css';
+
+const STATUSES: readonly ReviewStatus[] = ['open', 'acknowledged', 'dismissed', 'resolved'];
+const DEFAULT_STATUSES: readonly ReviewStatus[] = ['open', 'acknowledged', 'resolved'];
+const FORMATS: readonly { value: ReportFormat; label: MessageId }[] = [
+  { value: 'html', label: 'reports.format.html' },
+  { value: 'md', label: 'reports.format.md' },
+  { value: 'csv', label: 'reports.format.csv' },
+  { value: 'json', label: 'reports.format.json' },
+];
+
+interface Choices {
+  period: Period;
+  comparison: Period;
+  statuses: readonly ReviewStatus[];
+  format: ReportFormat;
+  redact: boolean;
+}
+
+// Reports has one form and one preview, and the list of earlier reports (section 13.5.8).
+export function ReportsScreen() {
+  const t = useT();
+  const workspace = useWorkspace();
+  if (workspace.data === undefined) {
+    return (
+      <div className="page">
+        <h1 className="screen-title">{t('reports.title')}</h1>
+        <QueryStatus query={workspace} />
+      </div>
+    );
+  }
+  // A workspace with no cost data has nothing to report, so the form does not show.
+  if (workspace.data.empty) return <NoData />;
+  return (
+    <div className="page">
+      <ExportSection />
+      <EarlierReports />
+    </div>
+  );
+}
+
+function NoData() {
+  return (
+    <div className="page">
+      <NoDataNote />
+    </div>
+  );
+}
+
+function NoDataNote() {
+  const t = useT();
+  return (
+    <>
+      <h1 className="screen-title">{t('reports.title')}</h1>
+      <div className={styles.emptyState}>
+        <p>{t('reports.noData')}</p>
+        <p className={styles.emptyActions}>
+          <AppLink href="/import">{t('reports.noData.import')}</AppLink>
+          <AppLink href="/">{t('reports.noData.sample')}</AppLink>
+        </p>
+      </div>
+    </>
+  );
+}
+
+// The defaults of section 5.7: the last full month, compared with the month before it.
+function defaultChoices(coverage: Coverage): Choices | undefined {
+  const referenceDate = coverage.reference_date ?? coverage.data_end_date;
+  if (referenceDate === undefined) return undefined;
+  const period = lastFullMonth(referenceDate);
+  return {
+    period,
+    comparison: previousPeriod(period),
+    statuses: DEFAULT_STATUSES,
+    format: 'html',
+    redact: false,
+  };
+}
+
+// While coverage loads, the form shows with its final structure and no dates, so the list below does not move.
+const LOADING_CHOICES: Choices = {
+  period: { from: '', to: '' },
+  comparison: { from: '', to: '' },
+  statuses: DEFAULT_STATUSES,
+  format: 'html',
+  redact: false,
+};
+
+function ExportSection() {
+  const t = useT();
+  const coverage = useCoverage();
+  if (coverage.isError) {
+    return (
+      <>
+        <h1 className="screen-title">{t('reports.title')}</h1>
+        <ProblemNote error={coverage.error} />
+      </>
+    );
+  }
+  if (coverage.data === undefined) return <ExportForm key="loading" coverage={undefined} defaults={LOADING_CHOICES} />;
+  const defaults = defaultChoices(coverage.data);
+  if (defaults === undefined) return <NoDataNote />;
+  return <ExportForm key="ready" coverage={coverage.data} defaults={defaults} />;
+}
+
+function LoadingSelect({ id }: { id: string }) {
+  const t = useT();
+  return (
+    <select id={id} className="select" disabled>
+      <option>{t('common.loading')}</option>
+    </select>
+  );
+}
+
+function reportRequest(choices: Choices): ReportRequest {
+  return {
+    period: choices.period,
+    compare_period: choices.comparison,
+    statuses: STATUSES.filter((status) => choices.statuses.includes(status)),
+    format: choices.format,
+    redact: choices.redact,
+  };
+}
+
+function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; defaults: Choices }) {
+  const t = useT();
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const ids = {
+    heading: useId(),
+    period: useId(),
+    compare: useId(),
+    statuses: useId(),
+    format: useId(),
+    redact: useId(),
+  };
+  const firstStatus = useRef<HTMLInputElement>(null);
+  const [choices, setChoices] = useState(defaults);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [downloadError, setDownloadError] = useState<{
+    name: string;
+    failure: unknown;
+  } | null>(null);
+  const months =
+    coverage?.first_date === undefined || coverage.data_end_date === undefined
+      ? []
+      : monthsBetween(coverage.first_date, coverage.data_end_date);
+  const earlier = months.filter((month) => month.from < choices.period.from);
+  const noStatus = choices.statuses.length === 0;
+
+  const update = (patch: Partial<Choices>) => {
+    setChoices({ ...choices, ...patch });
+    setError(null);
+    setDownloadError(null);
+  };
+
+  const submit = async (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (exporting || coverage === undefined) return;
+    if (noStatus) {
+      firstStatus.current?.focus();
+      announce(t('reports.notExported', { problem: t('reports.error.noStatus') }));
+      return;
+    }
+    setExporting(true);
+    setError(null);
+    setDownloadError(null);
+    try {
+      const report = await api.createReport(reportRequest(choices));
+      await client.invalidateQueries({ queryKey: keys.reports });
+      // The report is stored now, so a failed download must not lead to a second export.
+      try {
+        const name = await api.downloadReport(report);
+        announce(t('reports.exported', { name }));
+      } catch (failure) {
+        setDownloadError({ name: report.file_name, failure });
+      }
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <div className={styles.layout}>
+      <form className={styles.form} aria-labelledby={ids.heading} onSubmit={(event) => void submit(event)} noValidate>
+        <h1 id={ids.heading} className="screen-title">
+          {t('reports.title')}
+        </h1>
+        <div className={styles.row}>
+          <label htmlFor={ids.period} className={styles.rowLabel}>
+            {t('reports.period')}
+          </label>
+          {coverage === undefined ? (
+            <LoadingSelect id={ids.period} />
+          ) : (
+            <MonthSelect
+              id={ids.period}
+              months={months}
+              value={choices.period}
+              onChange={(token) => {
+                const period = parseMonth(token);
+                // A new period compares with the month before it again, as on the Overview.
+                if (period !== undefined) update({ period, comparison: previousPeriod(period) });
+              }}
+            />
+          )}
+        </div>
+        <div className={styles.row}>
+          <label htmlFor={ids.compare} className={styles.rowLabel}>
+            {t('reports.compare')}
+          </label>
+          {coverage === undefined ? (
+            <LoadingSelect id={ids.compare} />
+          ) : (
+            <MonthSelect
+              id={ids.compare}
+              months={earlier}
+              value={choices.comparison}
+              onChange={(token) => {
+                const comparison = parseMonth(token);
+                if (comparison !== undefined) update({ comparison });
+              }}
+            />
+          )}
+        </div>
+        <fieldset
+          className={styles.row}
+          aria-describedby={noStatus ? `${ids.statuses}-error` : `${ids.statuses}-help`}
+          aria-invalid={noStatus}
+        >
+          <legend className={cx(styles.rowLabel, styles.legend)}>{t('reports.findings')}</legend>
+          <div className={styles.checks}>
+            {STATUSES.map((status, index) => (
+              <label key={status} className={styles.choice}>
+                <input
+                  ref={index === 0 ? firstStatus : undefined}
+                  type="checkbox"
+                  checked={choices.statuses.includes(status)}
+                  onChange={(event) => {
+                    update({
+                      statuses: event.target.checked ? [...choices.statuses, status] : choices.statuses.filter((item) => item !== status),
+                    });
+                  }}
+                />
+                {t('findings.tab', { tab: status })}
+              </label>
+            ))}
+          </div>
+          {/* The help text and the error share one place, so the fields below do not move. */}
+          <div className={styles.fieldNote}>
+            <p id={`${ids.statuses}-help`} className={cx('small-note', noStatus && styles.hiddenNote)}>
+              {t('reports.findingsHelp')}
+            </p>
+            {noStatus ? (
+              <p id={`${ids.statuses}-error`} className="field-error">
+                {t('reports.error.noStatus')}
+              </p>
+            ) : null}
+          </div>
+        </fieldset>
+        <fieldset className={styles.row}>
+          <legend className={cx(styles.rowLabel, styles.legend)}>{t('reports.format')}</legend>
+          <div className={styles.choices}>
+            {FORMATS.map((format) => (
+              <label key={format.value} className={styles.choice}>
+                <input
+                  type="radio"
+                  name={ids.format}
+                  value={format.value}
+                  checked={choices.format === format.value}
+                  onChange={() => {
+                    update({ format: format.value });
+                  }}
+                />
+                {t(format.label)}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className={styles.row}>
+          <legend className={cx(styles.rowLabel, styles.legend)}>{t('reports.options')}</legend>
+          <div className={styles.choices}>
+            {/* "Include AI explanations" shows here when the AI assistant is on (milestone M4). */}
+            <label className={styles.choice}>
+              <input
+                type="checkbox"
+                checked={choices.redact}
+                aria-describedby={`${ids.redact}-help`}
+                onChange={(event) => {
+                  update({ redact: event.target.checked });
+                }}
+              />
+              {t('reports.redact')}
+            </label>
+            <p id={`${ids.redact}-help`} className={cx('small-note', styles.choiceNote)}>
+              {t('reports.redactHelp')}
+            </p>
+          </div>
+        </fieldset>
+        <div className={styles.submit}>
+          {/* aria-disabled, not disabled, so the button keeps focus while the report exports. */}
+          <button type="submit" className="button button-primary" aria-disabled={exporting || coverage === undefined}>
+            {t('reports.export')}
+          </button>
+          {error === null ? null : <ProblemNote error={error} />}
+          {downloadError === null ? null : (
+            <ProblemNote error={downloadError.failure} title={t('reports.downloadFailed', { name: downloadError.name })} />
+          )}
+        </div>
+      </form>
+      <Preview choices={choices} ready={coverage !== undefined} />
+    </div>
+  );
+}
+
+// The start of the report. The server sends it as a complete HTML document with no scripts.
+function Preview({ choices, ready }: { choices: Choices; ready: boolean }) {
+  const t = useT();
+  const headingId = useId();
+  // The preview is the same for each format, so a new format does not load a new one.
+  // With no status, the form is not valid: the previous preview stays, dimmed.
+  const preview = useReportPreview(!ready || choices.statuses.length === 0 ? undefined : { ...reportRequest(choices), format: 'html' });
+  const stale = preview.isPlaceholderData;
+  return (
+    <section className={styles.preview} aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-heading">
+        {t('reports.preview')}
+      </h2>
+      <p className="small-note">{t('reports.previewHelp')}</p>
+      {/* The sheet keeps its size. While a changed preview loads, the previous one stays, dimmed. */}
+      <div className={cx(styles.sheet, stale && styles.stale)} aria-busy={preview.isFetching}>
+        {preview.data === undefined ? (
+          <div className={styles.sheetMessage}>
+            <QueryStatus query={preview} />
+          </div>
+        ) : (
+          <iframe
+            className={styles.frame}
+            title={t('reports.previewFrame', { title: preview.data.title })}
+            sandbox=""
+            srcDoc={preview.data.html}
+          />
+        )}
+      </div>
+      {preview.isError && preview.data !== undefined ? <ProblemNote error={preview.error} /> : null}
+    </section>
+  );
+}
+
+function EarlierReports() {
+  const t = useT();
+  const reports = useReports();
+  const headingId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const deletion = useDeleteReport(() => heading.current);
+  const download = useDownloadReport();
+  const list = reports.data?.reports ?? [];
+  const error = download.error !== null ? download.error : deletion.error;
+  return (
+    <section className="section" aria-labelledby={headingId}>
+      <h2 ref={heading} id={headingId} className="section-heading" tabIndex={-1}>
+        {t('reports.earlier')}
+      </h2>
+      <QueryStatus query={reports} />
+      {reports.data !== undefined && list.length === 0 ? <p>{t('reports.empty')}</p> : null}
+      {list.length === 0 ? null : <ReportTable reports={list} deletion={deletion} onDownload={(report) => void download.start(report)} />}
+      {error === null ? null : <ProblemNote error={error} />}
+      {deletion.deleted === null ? null : (
+        <UndoMessage
+          key={deletion.deleted.id}
+          attempt={deletion.failedRestores}
+          message={t('reports.deleted', { name: deletion.deleted.file_name })}
+          onUndo={() => void deletion.restore()}
+          onTimeout={deletion.end}
+        />
+      )}
+    </section>
+  );
+}
+
+function useDownloadReport() {
+  const t = useT();
+  const announce = useAnnounce();
+  const [error, setError] = useState<unknown>(null);
+  const start = async (report: Report) => {
+    setError(null);
+    try {
+      const name = await api.downloadReport(report);
+      announce(t('reports.downloaded', { name }));
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+  return { start, error };
+}
+
+function ReportTable({
+  reports,
+  deletion,
+  onDownload,
+}: {
+  reports: readonly Report[];
+  deletion: ReportDeletion;
+  onDownload: (report: Report) => void;
+}) {
+  const t = useT();
+  const format = useFormat();
+  return (
+    <div className="table-frame">
+      <table className="ledger stack-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('reports.table.report')}</th>
+            <th scope="col">{t('reports.table.exported')}</th>
+            <th scope="col">{t('reports.table.format')}</th>
+            <th scope="col" className="number">
+              {t('reports.table.findings')}
+            </th>
+            <th scope="col">
+              <span className="sr-only">{t('reports.download')}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {reports.map((report) => (
+            <tr key={report.id}>
+              <th scope="row" className={styles.reportCell}>
+                <span>{report.title}</span>
+                <span className="small-note">
+                  {t('reports.compared', {
+                    period: format.period(report.compare_period),
+                  })}
+                </span>
+              </th>
+              <td data-label={t('reports.table.exported')} className={styles.nowrap}>
+                {format.instant(report.created_at)}
+              </td>
+              <td data-label={t('reports.table.format')}>
+                <span className={styles.formatCell}>
+                  {t('reports.formatName', { format: report.format })}
+                  {report.redacted ? <span className="small-note">{t('reports.redacted')}</span> : null}
+                </span>
+              </td>
+              <td data-label={t('reports.table.findings')} className="number">
+                {format.count(report.finding_count)}
+              </td>
+              <td>
+                <span className={styles.rowActions}>
+                  <button
+                    type="button"
+                    className="button"
+                    aria-label={t('reports.downloadLabel', {
+                      name: report.file_name,
+                    })}
+                    data-nav-row=""
+                    onClick={() => {
+                      onDownload(report);
+                    }}
+                  >
+                    {t('reports.download')}
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    aria-disabled={deletion.busy}
+                    aria-label={t('reports.deleteLabel', {
+                      name: report.file_name,
+                    })}
+                    onClick={() => void deletion.remove(report)}
+                  >
+                    {t('reports.delete')}
+                  </button>
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

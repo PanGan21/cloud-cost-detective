@@ -47,6 +47,11 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: '/reports',
+    component: lazyRouteComponent(screen(() => import('./screens/reports/ReportsScreen.tsx')), 'ReportsScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: '/data',
     component: lazyRouteComponent(screen(() => import('./screens/data/DataScreen.tsx')), 'DataScreen'),
   }),

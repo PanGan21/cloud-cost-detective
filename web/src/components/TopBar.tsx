@@ -13,6 +13,7 @@ const SECTIONS = [
   { href: '/', label: 'nav.overview' },
   { href: '/explore', label: 'nav.explore' },
   { href: '/findings', label: 'nav.findings' },
+  { href: '/reports', label: 'nav.reports' },
   { href: '/data', label: 'nav.data' },
 ] as const;
 
