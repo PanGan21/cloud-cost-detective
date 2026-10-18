@@ -1553,6 +1553,8 @@ export interface components {
              * @description Active cost records of this import.
              */
             record_count: number;
+            /** @description The later imports that replaced records of this import, oldest first. */
+            replaced_by?: components["schemas"]["ImportReplacement"][];
             /** Format: int64 */
             rows_conflict: number;
             /** Format: int64 */
@@ -1561,6 +1563,11 @@ export interface components {
             rows_new: number;
             /** Format: int64 */
             rows_rejected: number;
+            /**
+             * Format: int64
+             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.
+             */
+            rows_skipped?: number;
             /** @description The file or folder name. */
             source_name: string;
             /** @description Set when the import has a mapping. */
@@ -1591,6 +1598,15 @@ export interface components {
         ImportList: {
             imports: components["schemas"]["ImportSummary"][];
         };
+        ImportReplacement: {
+            import_id: string;
+            /**
+             * Format: int64
+             * @description The records of this import that the later import replaced.
+             */
+            records: number;
+            source_name: string;
+        };
         /** @enum {string} */
         ImportState: "received" | "mapped" | "validated" | "committing" | "committed" | "failed" | "cancelled" | "deleted";
         ImportSummary: {
@@ -1613,6 +1629,8 @@ export interface components {
              * @description Active cost records of this import.
              */
             record_count: number;
+            /** @description The later imports that replaced records of this import, oldest first. */
+            replaced_by?: components["schemas"]["ImportReplacement"][];
             /** Format: int64 */
             rows_conflict: number;
             /** Format: int64 */
@@ -1621,6 +1639,11 @@ export interface components {
             rows_new: number;
             /** Format: int64 */
             rows_rejected: number;
+            /**
+             * Format: int64
+             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.
+             */
+            rows_skipped?: number;
             /** @description The file or folder name. */
             source_name: string;
             /** @description Set when the import has a mapping. */

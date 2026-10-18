@@ -1724,6 +1724,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "replaced_by": {
+            "description": "The later imports that replaced records of this import, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ImportReplacement"
+            },
+            "type": "array"
+          },
           "rows_conflict": {
             "format": "int64",
             "minimum": 0,
@@ -1740,6 +1747,12 @@
             "type": "integer"
           },
           "rows_rejected": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_skipped": {
+            "description": "Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1849,6 +1862,29 @@
         ],
         "type": "object"
       },
+      "ImportReplacement": {
+        "additionalProperties": false,
+        "properties": {
+          "import_id": {
+            "type": "string"
+          },
+          "records": {
+            "description": "The records of this import that the later import replaced.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "source_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "import_id",
+          "source_name",
+          "records"
+        ],
+        "type": "object"
+      },
       "ImportState": {
         "enum": [
           "received",
@@ -1904,6 +1940,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "replaced_by": {
+            "description": "The later imports that replaced records of this import, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ImportReplacement"
+            },
+            "type": "array"
+          },
           "rows_conflict": {
             "format": "int64",
             "minimum": 0,
@@ -1920,6 +1963,12 @@
             "type": "integer"
           },
           "rows_rejected": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows_skipped": {
+            "description": "Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"

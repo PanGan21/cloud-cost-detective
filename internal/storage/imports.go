@@ -298,6 +298,34 @@ func (s *Store) ImportRecordCounts(ctx context.Context, id string) (active, supe
 	return active, superseded, nil
 }
 
+// Replacement is a later import that replaced records of an import.
+type Replacement struct {
+	ImportID   string
+	SourceName string
+	Records    int64
+}
+
+// ReplacedBy returns the later imports that replaced records of an import,
+// oldest first, with the number of records that each one replaced.
+func (s *Store) ReplacedBy(ctx context.Context, id string) ([]Replacement, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.source_name, count(*)
+		FROM cost_record r JOIN import i ON i.id = r.superseded_by_import
+		WHERE r.import_id = ? GROUP BY i.id, i.source_name ORDER BY min(i.created_at), i.id`, id)
+	if err != nil {
+		return nil, fmt.Errorf("find the replacements of import %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Replacement{}
+	for rows.Next() {
+		var r Replacement
+		if err := rows.Scan(&r.ImportID, &r.SourceName, &r.Records); err != nil {
+			return nil, fmt.Errorf("find the replacements of import %s: %w", id, err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ImportTotals returns the effective cost of the active records of an import
 // for each currency and cost kind.
 func (s *Store) ImportTotals(ctx context.Context, id string) ([]ImportTotal, error) {

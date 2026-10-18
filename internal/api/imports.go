@@ -43,6 +43,15 @@ type ImportSummary struct {
 	ConflictChoice    domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts."`
 	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import."`
 	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
+	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped."`
+	ReplacedBy        []ImportReplacement   `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
+}
+
+// ImportReplacement is a later import that replaced records of an import.
+type ImportReplacement struct {
+	ImportID   string `json:"import_id"`
+	SourceName string `json:"source_name"`
+	Records    int64  `json:"records" minimum:"1" doc:"The records of this import that the later import replaced."`
 }
 
 // ImportDetail is one import with everything that the import flow and the import detail show.
@@ -276,20 +285,52 @@ func uploadBody() *huma.RequestBody {
 }
 
 func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSummary, error) {
-	active, superseded, err := s.Store.ImportRecordCounts(ctx, imp.ID)
-	if err != nil {
-		return ImportSummary{}, err
-	}
 	out := ImportSummary{
 		ID: imp.ID, SourceName: imp.SourceName, InputMethod: imp.InputMethod, State: imp.State, CreatedAt: imp.CreatedAt,
 		Fingerprint: imp.Fingerprint, MappingProfileID: imp.MappingProfileID, ChargePeriod: imp.ChargePeriod,
 		Currencies: imp.Currencies, RowsNew: imp.RowsNew, RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict,
-		RowsRejected: imp.RowsRejected, ConflictChoice: imp.ConflictChoice, RecordCount: active, SupersededRecords: superseded,
+		RowsRejected: imp.RowsRejected, ConflictChoice: imp.ConflictChoice, RowsSkipped: skippedRows(imp),
 	}
 	if imp.State != domain.ImportReceived {
 		out.SourceTimeZone = imp.SourceTimeZone
 	}
+	// Only a committed import has records. The commit and the deletion run in
+	// one transaction, so no other state can have them.
+	if imp.State != domain.ImportCommitted {
+		return out, nil
+	}
+	var err error
+	if out.RecordCount, out.SupersededRecords, err = s.Store.ImportRecordCounts(ctx, imp.ID); err != nil {
+		return ImportSummary{}, err
+	}
+	replacements, err := s.Store.ReplacedBy(ctx, imp.ID)
+	if err != nil {
+		return ImportSummary{}, err
+	}
+	for _, r := range replacements {
+		out.ReplacedBy = append(out.ReplacedBy, ImportReplacement(r))
+	}
 	return out, nil
+}
+
+// skippedRows counts the rows that the commit does not write. In a replaced
+// partition, the commit writes all rows. After a commit, the conflict rows
+// of the other partitions are skipped too.
+func skippedRows(imp storage.Import) int64 {
+	if len(imp.Partitions) == 0 {
+		return imp.RowsDuplicate
+	}
+	var n int64
+	for _, p := range imp.Partitions {
+		if p.Replaced {
+			continue
+		}
+		n += p.RowsDuplicate
+		if imp.State == domain.ImportCommitted {
+			n += p.RowsConflict
+		}
+	}
+	return n
 }
 
 func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail, error) {
@@ -517,7 +558,7 @@ func (s *server) startImportJob(ctx context.Context, id string, state domain.Imp
 		return nil, problemOf(err)
 	}
 	if imp.State != state {
-		return nil, NewProblem(http.StatusConflict, "Import "+id+" is "+string(imp.State)+", not "+string(state)+".",
+		return nil, NewProblem(http.StatusConflict, "The import of "+imp.SourceName+" is "+string(imp.State)+", not "+string(state)+".",
 			"Open the import to see what it needs next.")
 	}
 	if err := s.requireIdle(id); err != nil {
