@@ -32,10 +32,10 @@ Each term below has one meaning in this document and in the code.
 | Resource identity | The link between a billing resource ID and the names that metrics and inventory use for the same resource. |
 | Scope | A set of filters that selects cost records, for example "service = Object Storage, account = prod". |
 | Daily rollup | A table with the daily sums of active records. Analytics reads it for daily, weekly, and monthly results. |
-| Data end date | The last charge date that has data in the workspace. |
-| Settle window | The last days before the data end date. Cloud providers often add charges to these days later. The default is 2 days. |
-| Provisional day | A day inside the settle window. Rules do not use provisional days. |
-| Reference date | The data end date minus the settle window. Each analysis run uses this date as "today". |
+| Data end date | The newest charge date of an active record. A charge that is longer than one day counts with its first day only. |
+| Settle window | The last days up to the data end date. Cloud providers often add charges to these days later. The default is 2 days. |
+| Provisional day | A day inside the settle window when the data end date is not the last day of a month. Its cost can still change. Rules do not use provisional days. |
+| Reference date | The last settled day: the data end date minus the settle window, or the data end date when it is the last day of a month. Each analysis run uses this date as "today". |
 | Month | 30.44 days (365.25 / 12) in all impact and savings figures. Calendar months stay calendar months in period selectors. |
 | Rule | A deterministic function that reads data and makes zero or more findings. |
 | Analysis run | One run of all enabled rules on the workspace. Each analysis run has an ID. |
@@ -410,7 +410,7 @@ A measure is the cost column that a result sums.
 |---|---|
 | Effective cost | Default for the UI, the reports, and detection. Commitment purchases are spread over the period that they cover. |
 | Billed cost | Matches the invoice. The user selects it to compare totals with a bill. |
-| List cost | Public prices. Savings estimates can use it. |
+| List cost | Public prices. Savings estimates can use it. Its sums do not include the records with no list cost. Each result with this measure gives the effective cost and the number of these records (`missing_list_cost`). |
 
 The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `allocated` amounts in separate fields. Totals never add allocated amounts to actual amounts, because allocated amounts are shares of actual amounts.
 
@@ -420,8 +420,8 @@ The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `
 |---|---|
 | `summary(scope, period, measure)` | Gross cost, credits, refunds, net cost, and record count for each currency and each cost kind. |
 | `breakdown(scope, period, measure, dimension, top_n)` | Cost for each value of one dimension. One "Other" row holds the values below the top N. |
-| `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. A week is an ISO week (Monday to Sunday). With "rolling weeks", a week is 7 days from the first day of the period. Rules use rolling weeks to show the weeks that they sum. |
-| `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. The rows are the top N values by the larger of their two period amounts, sorted by the size of the change. The totals also have the daily averages over the days with data. |
+| `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. A week is an ISO week (Monday to Sunday). With "rolling weeks", a week is 7 days from the first day of the period. Rules use rolling weeks to show the weeks that they sum. The option `values` names the series of a split in place of the top N. |
+| `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. The rows are the top N values by the larger of their two period amounts, sorted by the size of the change. The totals and the rows also have the daily averages over the settled days with data (rule 8 of section 5.3.4). |
 | `contributors(scope, period_a, period_b, measure)` | The changes of the largest absolute size across all dimensions, sorted, with the price and volume split (section 5.3.5). |
 | `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. |
 | `records(scope, period, limit)` | The active cost records that make a number, with import ID and source row. Each record also has its cost inside the period, so the sum of the records is equal to the number. |
@@ -445,9 +445,9 @@ Each function accepts the option `tag_values = as_charged | latest`. The default
 
 #### 5.3.4 Time rules
 
-1. **Reference date.** Each analysis run uses the reference date as "today". Relative periods, for example "last 30 days", end at the reference date. Thus the same data gives the same result on any day.
-2. **Settle window.** Rules ignore provisional days. Charts show them with a provisional mark (section 13.3.2). The user can change the settle window in the settings.
-3. **Spread of long charges.** The daily rollup divides a charge that is longer than one day into parts for each day of its period. The parts use the number of hours in each day.
+1. **Reference date.** Each analysis run uses the reference date as "today". Relative periods, for example "last 30 days", end at the reference date. Thus the same data gives the same result on any day. Detection uses one reference date for each account and currency. It applies the same rule to the data end date of that account and currency (section 5.4.2, "Accounts").
+2. **Settle window.** The provisional days are the days inside the settle window. Data that ends on the last day of a month is a closed bill. Then no day is provisional, and the reference date is the data end date. For example, a bill for August that the user imports in October has its reference date on August 31. The rule uses only the data, so the same data gives the same result on any day. Rules ignore provisional days. Charts show them with a provisional mark (section 13.3.2). The user can change the settle window in the settings.
+3. **Spread of long charges.** The daily rollup divides a charge that is longer than one day into parts for each day of its period. The parts use the number of hours in each day. Only the first day of the charge sets the data end date. Analytics reads no part after the data end date. For example, data to October 15 counts 15 of the 31 parts of a monthly charge for October. The other parts count when data for their days arrives. Thus days after the data end date have no cost and no data. This rule has two limits. A monthly charge can last longer than the newest usage record. The data end date then comes from the usage, so a closed month can count as open. An account with only monthly charges has its data end date on the first day of its newest charge. Its newest month then shows a small part of each charge, for example "5.00 of 155.00 USD". An import with more data corrects both. The sum of the records of a number is still equal to that number (section 13.4.2).
 4. **Commitment purchases.** If the file has effective cost, the cloud provider already spread the purchase. If the file has no effective cost, a `purchase` row stays on its charge date. Coverage then reports "Commitment purchases are not spread."
 5. **Recurring charges.** If `ChargeFrequency` is empty, analytics infers `recurring` for a series with all of these properties:
    - The same account, service, and SKU.
@@ -457,8 +457,8 @@ Each function accepts the option `tag_values = as_charged | latest`. The default
 
    The record keeps a flag that shows the inferred value.
 6. **Month length.** Impact and savings figures use a month of 30.44 days. A "monthly spend" limit uses the 30 days that end at the reference date. If less than 30 days of data exist, analytics scales the sum to 30.44 days. The limit then has the label "scaled from N days".
-7. **Unequal periods.** A comparison of periods with different day counts shows the daily average difference next to the total difference. Rules that compare periods use the daily average.
-8. **Partial periods.** If a period has missing or provisional days, the result says so.
+7. **Unequal periods.** A comparison of periods with different day counts shows the daily average difference next to the total difference. Rules that compare periods use the daily average. "About the same" needs a change below 2 % in the total and in the daily average. If only one of them changes by 2 % or more, the text says both.
+8. **Partial periods.** If a period has missing or provisional days, the result says so. The daily averages over the days with data (`data_day_averages`) do not include the provisional days. They divide the cost of the settled days by the number of settled days with data (`days_a` and `days_b`). Provisional days often have only part of their cost, so they would pull an average down. The UI and the reports compare these averages when a period has missing days. They say that the averages do not include the provisional days.
 
 #### 5.3.5 Price and volume split
 
@@ -1452,6 +1452,8 @@ The measure (section 5.3.1) is a separate choice. A switch shows the three optio
 
 If the data has no effective cost column, the switch shows a note: "Your file has no effective cost. Effective cost equals billed cost."
 
+With list cost, the notes of the answer give the cost of the records with no list cost, for each period. An example is "150.00 USD of costs in September have no list cost and are left out." The switch keeps its size. `ccd summary` and `ccd compare` print the same sentence for `--measure list`.
+
 #### 13.3.3 Currency rule
 
 - Every amount shows its currency code, for example `412.00 EUR`. The UI never shows an amount with only a symbol.
@@ -1521,7 +1523,7 @@ Before the screen design, we compared the plan with the default look of many gen
 - **Findings.** The ranked list of things to look at.
 - **Reports.** Export a report.
 - **Data.** Imports, data coverage, and mapping profiles.
-- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". If the workspace has no data, the line says "No data yet", and a click opens the import flow.
+- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". The short text of medium widths keeps this state, for example "Data to Oct 10 · 2 provisional". On narrow screens, the line is in the menu. If the workspace has no data, the line says "No data yet", and a click opens the import flow.
 - **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job.
 - **Ask.** It opens the Ask panel. If the AI assistant is off, the panel explains the feature and links to Settings. The rest of the tool works the same.
 - **Settings.** A text link at the end of the navigation.
@@ -1736,25 +1738,35 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods. If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day".
+**Answer sentence.** The tool writes this sentence from analytics results with a fixed template. It is not AI text. Its variants include "less than", "about the same as" (change below 2 %), and "This month is not complete. It has 10 of 31 days." for partial periods.
 
-If a period has days with no data, the sentence compares the daily averages over the days with data, for example "On the days with data, that is 3.20 USD less each day than September (−2.3 %)." "About the same" then also uses the daily averages. If the earlier period has no data, the sentence says "There is no data for May. Import it to compare.", and the Overview shows no bridge chart. If the current period has no data, the sentence says the same for the current period. The sentence never counts provisional days without the note "The last 2 days can still change."
+If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day". "About the same" then needs a change below 2 % in the total and in the daily average. Otherwise the sentence says both, for example "That is about the same as August in total, but 3.80 USD more each day (+2.8 %)."
+
+If a period has days with no data, the sentence compares the daily averages over the days with data, for example "On the days with data, that is 3.20 USD less each day than September (−2.3 %)." "About the same" then also uses the daily averages. These averages do not include the provisional days. A note says so: "The averages do not include the last 2 days, which can still change."
+
+If the earlier period has no data, the sentence says "There is no data for May. Import it to compare.", and the Overview shows no bridge chart. If the current period has no data, the sentence says the same for the current period. The sentence never counts provisional days without the note "The last 2 days can still change."
 
 **Bridge chart.** A horizontal waterfall chart from the previous total to the current total. Each row is one contributor from `analytics.contributors`.
 
 - Rows read top to bottom, like a calculation.
 - Increases use `up`, decreases use `down`, and totals use `ink`.
+- A change of zero has no row and no bar.
+- The rest row, for example "9 other services", opens the records of all other values.
 - The contributor that a finding explains carries the `marker` highlight and the evidence mark "E". A click on the mark opens that finding.
 - Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
 - A click on the row name opens Explore, filtered to that contributor and the two periods.
 - Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
-- The bars always show totals. If a period has days with no data, a note under the chart says so. An example is "The bars show totals. October has data on 10 of 31 days."
+- The bars always show totals. If a period has days with no data, a note above the bars says so. An example is "The bars show totals. October has data on 10 of 31 days."
+- If the two periods have data on a different share of their days, the totals do not compare. The changes then have no `up` and `down` colors. The note adds "Thus the bars have no up or down colors."
+- A value is "New" only when the earlier period has data on all its days. A value is "Removed" only when the later period has data on all its days. Otherwise a missing day can hold the cost of the value.
 
 **What to look at next.** The top three open findings by priority. Each row opens the finding detail.
 
-**Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
+**Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
 
-**Daily cost.** The daily trend shows provisional days with the provisional mark from section 13.3.2.
+**Daily cost.** The daily trend shows the same last 90 days as Explore. They end at the reference date. The provisional days come after them with the provisional mark from section 13.3.2, and the caption counts them.
+
+**Period.** The Overview opens on the newest month with data on all of its days up to the reference date. If no month is complete, it opens on the month of the reference date. A month in the address after the data end date also opens this month.
 
 **Multiple currencies.** The Overview shows the main currency (the one with the most cost). A line at the bottom links to the overview of each other currency.
 
