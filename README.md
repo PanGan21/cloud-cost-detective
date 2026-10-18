@@ -14,8 +14,10 @@ Cloud Cost Detective is a local tool that reads your cloud bill and explains it.
 - Answers free cost questions in Explore, by service, account, resource, region, tag, and period.
 - Opens the billing records behind every amount, with the source file and row.
 - Keeps each currency separate. It never adds amounts in different currencies.
+- Finds cost anomalies, for example a spike, a new service, or a higher price for each unit. Each finding has its evidence, impact, confidence, risk, and next steps. You can acknowledge, dismiss, or resolve a finding.
+- Exports a report of a period as HTML, Markdown, CSV, or JSON. The HTML report prints to PDF. A report can show stand-in names in place of account IDs, resource IDs, and resource names.
 
-This release covers milestone 1 (billing analysis). Findings, reports, and the optional AI assistant are later milestones. [docs/architecture.md](docs/architecture.md) describes the full design.
+This release covers milestones 1 to 3: billing analysis, findings, and reports. The optional AI assistant is a later milestone. [docs/architecture.md](docs/architecture.md) describes the full design.
 
 ## Requirements
 
@@ -56,7 +58,12 @@ The program also works from the terminal. When the server runs, the commands use
 | `ccd import PATH` | Import a billing file or a folder of billing files. |
 | `ccd imports` | List, show, or delete imports. |
 | `ccd summary` | Print a spend summary. |
-| `ccd compare --from P1 --to P2` | Print a period comparison. |
+| `ccd compare --from P1 --to P2` | Print a period comparison with the price and volume split. |
+| `ccd analyze` | Run all rules that are on and update the findings. |
+| `ccd findings` | List the findings, highest priority first. `--fail-on` gives exit code 10 for a match, for CI pipelines. |
+| `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Acknowledge, dismiss, or resolve a finding, or undo its last review action. |
+| `ccd rules` | Show the rules, or change a rule parameter. |
+| `ccd report` | Export a report. The default is an HTML report of the last full month, in the file `report-<period>.html`. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. |
 | `ccd mappings` | List, export, or import mapping profiles. |
 | `ccd settings` | Show or change the workspace settings. |
 | `ccd jobs` | Show or cancel jobs. |

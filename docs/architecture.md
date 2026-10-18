@@ -701,14 +701,16 @@ The tool starts an analysis run after each import, after each deletion of an imp
 The reports component makes a report from a snapshot of findings and analytics results.
 
 - **Inputs.** A report has a period, a comparison period, and a set of finding statuses. The default period is the last full month. The default comparison period has the same number of whole months just before the period. For a period that is not whole months, it has the same number of days just before the period. The default statuses are open, acknowledged, and resolved. A report covers all accounts of the workspace and uses effective cost. It shows each currency separately.
+- **Findings of the period.** A report covers its period. It includes the findings with the selected statuses whose event days overlap the period. A continuous finding has no event days. The report includes it if its detection span overlaps the period. The detection span starts at the lookback window of the analysis run that first found the finding. It ends at the reference date of the run that last found it. The report does not include the other findings. The method appendix gives their number. "What to look at first" uses the same findings.
+- **Period with no data.** The tool does not store a report for a period with no cost data. The API answers 409 with "No cost data in January 2025.", and the CLI stops with exit code 2. The preview shows the period and the words "No data in January 2025.".
 
 - **Formats.** The reports component makes four formats:
   - HTML: one self-contained file, with a print style for PDF.
   - Markdown.
-  - CSV: one row for each finding.
+  - CSV: one row for each finding. The file starts with a UTF-8 byte order mark, so spreadsheet programs read the characters correctly.
   - JSON: the full snapshot.
 - **Contents.** A report contains these sections, in this sequence:
-  - The title, the comparison period, and the data of the period.
+  - The title, the comparison period, and the days with data of the period. For example, "Data: Oct 1 to Oct 10, 2026, 2 accounts." If the comparison period has no data, the line says so.
   - One answer for each currency, with the same words as the Overview. For example, "You spent 4,247.45 USD in September 2026. That is about the same as August 2026."
   - "What to look at first": the largest change of each currency. A short table then shows the top five findings with their impact, confidence, and status.
   - Spend summary for each currency.
@@ -721,11 +723,12 @@ The reports component makes a report from a snapshot of findings and analytics r
   - The finding keys, if the report is not redacted.
   - A method appendix.
 - **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts. The bridge chart has the same shape as the bridge chart on the Overview. Sometimes the changes are small compared with the totals. The bars then do not start at zero, and a note says so.
-- **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the cost of each day with data. They use the same words as the Overview. The report then has no largest change and no impact share. A note under the bridge chart says that the bars show totals.
+- **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the daily averages of the days with data. The daily averages do not include the provisional days, the same as on the Overview. The answer gives the days with data. An example is "You spent 1,384.91 USD in October 2026 so far (Oct 1 to 10).". The notes name the period that has days with no data. The report then has no largest change and no impact share. "What to look at first" says why it has no largest change. A note above the bridge chart says that the bars show totals. In Markdown, the note says that the amounts are totals. The changes then have neutral colors, because a smaller total of fewer days is not a saving.
+- **Days with no data.** The daily chart has no bar for a day with no data. The table of the day says "No data". A day before the first date or after the data end date has no data. A missing day of the workspace also has no data.
 - **File name.** The file name is `report-<period>.<extension>`, for example `report-2026-09.html`. A redacted report adds `-ids-hidden`, for example `report-2026-09-ids-hidden.html`.
 - **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report. The `report` table keeps the snapshot, the format, and the options. A download makes the file again from the stored snapshot in the same format. Thus the numbers in a download never change. The tool keeps each report until the user deletes it.
 - **AI text.** A report includes AI text only if the user selects that option. The report then labels each AI paragraph.
-- **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
+- **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. The report and the UI use the words "stand-in name" for a pseudonym. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
 - **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, the quarter before a quarter. For other periods, it is the same number of days just before the period. The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
 - **Report contents in detail.** The top changes are the five largest changes by service, the same as the bridge chart on the Overview. The findings use the order of the Findings screen: by currency, then by priority. The section "Rules that did not run" also lists the rules that did not examine some data.
 - **Preview.** `POST /reports/preview` returns the start of the HTML report for the current choices. The start has the title, the answers, and "What to look at first". It also has the spend summary and the facts about the report. The preview has no export time. The preview stores nothing, also no pseudonyms. The UI shows it in a sandboxed frame.
@@ -737,12 +740,13 @@ The reports component makes a report from a snapshot of findings and analytics r
 
   Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes.
 - **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters. Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
+- **Export time.** The report shows the export time and the time of the analysis run. It uses the reporting time zone of the settings. The list of earlier reports uses the same time zone.
 - **Number format.** Reports use the same number rules as the UI (section 10.3). They use the English number format. It has a comma between groups of thousands, a point before the decimals, and the true minus sign. Reports do not use the number format setting of the UI.
 - **Look.** The HTML report uses the light tokens of section 13.3 and a system font stack, so the file stays small. It adapts to screens down to 320 px wide. A wide table scrolls inside its own box.
 - **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
   - HTML: `html/template` escape by context, inline SVG charts, no scripts, and a strict Content-Security-Policy.
   - Markdown: escape of Markdown control characters in data strings. The escape also stops automatic links. It puts a backslash before the ":" of "://", the "." of "www.", and each "@".
-  - CSV: some text cells start with a tab, a carriage return, or a line feed. Each such cell gets a leading `'`. Some text cells have `=`, `+`, `-`, or `@` as the first character after spaces and line breaks. Each such cell also gets a leading `'`. This stops spreadsheet formulas. Number columns stay plain decimals with no group separators, for example `77.274`.
+  - CSV: some text cells start with a tab, a carriage return, or a line feed. Each such cell gets a leading `'`. Some text cells have `=`, `+`, `-`, or `@` as the first character after spaces and line breaks. Each such cell also gets a leading `'`. This stops spreadsheet formulas. The byte order mark comes before the header row, so it is never in front of a data cell. Number columns stay plain decimals with no group separators, for example `77.274`.
   - Download: the API sends each report file as an attachment with the headers `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`.
 
 ### 5.8 AI assistant
@@ -1225,10 +1229,10 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. |
-| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder, with `-ids-hidden` before the extension for `--redact`. If the file exists, the command stops with exit code 1 and stores no report. It never replaces a file. |
+| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. |
 | `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with exit code 4 if AI is off. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
-| `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. |
+| `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
 | `ccd setup aws\|azure\|gcp [--out DIR]` (M8) | Write the files that create a billing export and the read-only access for the tool. It changes nothing in the cloud account. |
 | `ccd sync [--source ID]` (M8) | Import new and changed billing data from the sync sources. |
 
@@ -2061,7 +2065,10 @@ Reports has one form and one preview.
 - The preview shows the start of the report with the current choices. It changes when a choice changes, and it keeps its size while it loads.
 - "Include AI explanations" shows only when AI is on (milestone M4). AI paragraphs in the report have the label "AI explanation".
 - The report uses the same tokens, cost-kind marks, and print styles. It is a calm document that a manager can read.
-- After export, the message says: "Exported report-2026-09.html".
+- If the export takes more than 300 ms, the status line says "Exporting…". After export, the message says: "Exported report-2026-09.html.". All messages of the screen end with a full stop.
+- With no review status, the preview says that the user must choose a status. If the preview does not load, the last preview stays, dimmed. A note says why, and a "Try again" button loads the preview again.
+- In dark mode, the preview shows the light report on a dark frame, a little less bright.
+- If another window deleted a report, a download or a delete of it loads the list again. The message says: "This report was deleted in another window."
 - "Earlier reports" lists the stored reports, the newest first. "Download" makes the file again from the stored snapshot. "Delete" removes the report, and an undo message follows. The empty list says: "Reports that you export appear here."
 - If the workspace has no cost data, the screen says: "No cost data yet. Import a billing file or try the sample data." The form does not show.
 
