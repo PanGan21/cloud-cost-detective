@@ -17,6 +17,7 @@ import type {
 import { BridgeChart, type BridgeRow } from '../../charts/BridgeChart.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
+import { MonthSelect } from '../../components/MonthSelect.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { decimalSign } from '../../format/decimal.ts';
 import { isWholeMonth, monthsBetween, parseIsoDate } from '../../format/dates.ts';
@@ -26,7 +27,7 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { filterForKey, MEASURES } from '../../state/exploreQuery.ts';
-import { lastFullMonth, monthToken, parseMonth, previousPeriod } from '../../state/periods.ts';
+import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
 import { clearReveal, isRevealPending } from '../../state/reveal.ts';
 import { firstValue, href, useGo, usePathname, useRawSearch, withParam, type RawSearch } from '../../state/url.ts';
 import { findingHref } from '../findings/findingText.ts';
@@ -181,13 +182,8 @@ interface ControlsProps {
   onMeasure: (measure: Measure) => void;
 }
 
-function monthOptions(months: Period[], selected: Period): Period[] {
-  return months.some((month) => month.from === selected.from) ? months : [selected, ...months];
-}
-
 function OverviewControls({ state, months, onPeriod, onCompare, onMeasure }: ControlsProps) {
   const t = useT();
-  const format = useFormat();
   const periodId = useId();
   const compareId = useId();
   const earlier = months.filter((month) => month.from < state.period.from);
@@ -197,35 +193,9 @@ function OverviewControls({ state, months, onPeriod, onCompare, onMeasure }: Con
         <label htmlFor={periodId} className="sr-only">
           {t('overview.period')}
         </label>
-        <select
-          id={periodId}
-          className="select"
-          value={monthToken(state.period)}
-          onChange={(event) => {
-            onPeriod(event.target.value);
-          }}
-        >
-          {monthOptions(months, state.period).map((month) => (
-            <option key={month.from} value={monthToken(month)}>
-              {format.monthYear(month.from)}
-            </option>
-          ))}
-        </select>
+        <MonthSelect id={periodId} months={months} value={state.period} onChange={onPeriod} />
         <label htmlFor={compareId}>{t('overview.comparedWith')}</label>
-        <select
-          id={compareId}
-          className="select"
-          value={monthToken(state.comparison)}
-          onChange={(event) => {
-            onCompare(event.target.value);
-          }}
-        >
-          {monthOptions(earlier, state.comparison).map((month) => (
-            <option key={month.from} value={monthToken(month)}>
-              {format.monthYear(month.from)}
-            </option>
-          ))}
-        </select>
+        <MonthSelect id={compareId} months={earlier} value={state.comparison} onChange={onCompare} />
       </div>
       <MeasureSwitch value={state.measure} onChange={onMeasure} effectiveMissing={state.coverage.effective_cost_missing} />
     </div>
