@@ -32,8 +32,11 @@ export function CoverageLine() {
           to: format.date(data.data_end_date),
           accounts: data.accounts.length,
         });
-  const short = gaps > 0 ? main : t('coverage.short', { to: format.date(data.data_end_date) });
   const provisional = data.provisional_days > 0 ? t('coverage.provisional', { count: data.provisional_days }) : '';
+  // The short text keeps the provisional days, because they change how far the numbers can be trusted.
+  const short =
+    (gaps > 0 ? main : t('coverage.short', { to: format.date(data.data_end_date) })) +
+    (data.provisional_days > 0 ? t('coverage.shortProvisional', { count: data.provisional_days }) : '');
   return (
     // On medium widths the line shows a short text. The title keeps the full text.
     <AppLink href="/data" className={cx(styles.coverage, gaps > 0 && !stale && 'up', stale && styles.coverageStale)} title={main + provisional}>

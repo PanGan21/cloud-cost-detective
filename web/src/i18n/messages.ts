@@ -50,6 +50,7 @@ export const messages = {
   'coverage.empty': 'No data yet',
   'coverage.short': 'Data to {to}',
   'coverage.provisional': ', {count, plural, one {last day provisional} other {last # days provisional}}',
+  'coverage.shortProvisional': ' · {count} provisional',
 
   'job.line': '{message}, {progress} %',
   'job.more': 'and {count, plural, one {# more job} other {# more jobs}}',

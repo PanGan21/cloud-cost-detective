@@ -109,3 +109,24 @@ test('an empty workspace keeps no room for a count, so the gaps between the link
     expect(findings.textContent).toBe('Findings');
   });
 });
+
+test('the short coverage line keeps the provisional days', async () => {
+  vi.spyOn(api, 'coverage').mockResolvedValue({
+    empty: false,
+    first_date: '2026-06-13',
+    data_end_date: '2026-10-10',
+    reference_date: '2026-10-08',
+    settle_window_days: 2,
+    provisional_days: 2,
+    missing_days: [],
+    accounts: [],
+    currencies: [],
+    time_zones: [],
+    tag_keys: [],
+    rollup_tag_keys: [],
+    purchases_not_spread: false,
+    effective_cost_missing: false,
+  });
+  renderWithApp(<TopBar minimal={false} />);
+  expect(await screen.findByText('Data to Oct 10 · 2 provisional')).toBeDefined();
+});
