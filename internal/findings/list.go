@@ -135,6 +135,37 @@ func byPriority(a, b storage.Finding) int {
 	return strings.Compare(a.Key, b.Key)
 }
 
+// ByStatus returns the findings with one of the review statuses, with their
+// evidence, rule names, and latest review action that is not undone, in the
+// order of the Findings screen. It waits for a
+// running save, so that it reads the findings of one analysis run.
+func (s *Service) ByStatus(ctx context.Context, statuses []domain.ReviewStatus) ([]Detail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.store.Findings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(f storage.Finding) bool { return !slices.Contains(statuses, f.Status) })
+	slices.SortFunc(all, byPriority)
+	reviews, err := s.store.LatestReviews(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Detail, len(all))
+	for i, f := range all {
+		full, err := s.store.GetFinding(ctx, f.Key)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = Detail{Finding: full, RuleName: s.ruleName(f.RuleID)}
+		if r, ok := reviews[f.Key]; ok {
+			out[i].Reviews = []storage.ReviewEvent{r}
+		}
+	}
+	return out, nil
+}
+
 // Get returns one finding with its evidence and its history.
 func (s *Service) Get(ctx context.Context, key string) (Detail, error) {
 	f, err := s.finding(ctx, key)
