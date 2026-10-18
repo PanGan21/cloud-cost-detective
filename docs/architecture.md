@@ -1556,6 +1556,8 @@ The drawer shows the query reference from analytics. A user can thus repeat the 
 
 A charge that is longer than one day counts only its days inside the period (section 5.3.4, rule 3). Its row shows that part next to the full amount, for example "0.50 of 15.00 USD". Thus the sum of the records is equal to the amount in the heading. The drawer shows active records only. The import detail shows superseded records.
 
+A change has two periods. The drawer shows a button for each period with the total of that period, for example "Sep 2026: 4,247.45 USD". The list and the download hold the records of the selected period, and the download button names that period. Each row of the file has the part of its cost inside the period (`period_effective_cost` and the other `period_` columns), so the sum of the rows is equal to the total of the period.
+
 #### 13.4.3 Keyboard
 
 | Key | Action |
@@ -1571,8 +1573,8 @@ All functions also work with a mouse or touch input. All elements have a visible
 
 #### 13.4.4 Connection problems
 
-- **Expired link.** The server makes a new access token at each start. If the server refuses the token, the UI shows one page with the title "This link has expired". The page tells the user to open the address that `ccd start` printed. A browser that opens a link with a wrong token gets the same words from the server.
-- **No answer.** If the server does not answer, one message shows under the top bar. It tells the user to start the server again. The sections of the screen do not repeat this message. The UI removes the message when a request is successful again.
+- **Expired link.** The server makes a new access token at each start. If the server refuses the token, the UI shows one page with the title "This link has expired". The page says: "Open the address that ccd start printed, then open this link again." The browser tab keeps the path of the link. If the user opens the address of `ccd start` in the same tab, the UI then opens that path. A browser that opens a link with a wrong token gets a similar message from the server.
+- **No answer.** If the server does not answer, one message shows under the top bar. It tells the user to start the server again. The message is one short paragraph in the page flow, so the page moves only a small distance. While the page scrolls, the message stays under the top bar. The scroll padding includes its height, so a focused control is never under it. The sections of the screen do not repeat this message. The UI removes the message when a request is successful again. A screen that did not load has a "Try again" button. If the server did not answer, the button loads the route again. Else the button loads the page again.
 
 ### 13.5 Screens
 
@@ -1776,14 +1778,14 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ [ Effective cost | Billed cost | List cost ]                   Saved views   │
+│ [ Effective cost | Billed cost | List cost ]       Save view   Saved views   │
 │                                                                              │
 │ Show cost by [ service ▾ ] for [ last 30 days ▾ ] per [ day ▾ ],             │
 │ compared with [ previous 30 days ▾ ], where [ + add filter ]                 │
 │                                                                              │
 │ All costs  ›  Object Storage  ›  by resource                                 │
 │                                                                              │
-│ [Chart: stacked daily bars, top 6 values plus "Other"]                       │
+│ [Chart: stacked daily bars, the top 6 rows of the table plus "Other"]       │
 │                                                                              │
 │ Resource            This period   Previous    Change       Share   Trend     │
 │ logs-archive-eu      1,140.20       702.10   +438.10 ▲      38 %   ▁▂▄▆█     │
@@ -1791,7 +1793,7 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 │ backups-daily          410.90       401.00     +9.90        14 %   ▄▄▄▅▅     │
 │ (no resource ID)       212.00       220.40     −8.40        7 %    ▅▅▄▅▄     │
 │ ...                                                                          │
-│                                            Save view   Download records      │
+│                                                        Download records      │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -1800,16 +1802,18 @@ Explore answers any cost question. The query is a sentence with editable parts. 
   - Cost kind (in the filter menu): actual, estimated, or allocated.
   - Dimension: cloud provider, account, sub-account, service category, service, resource, region, or SKU.
   - Dimension (more): charge type, charge frequency, pricing category, or any tag key.
-  - Period: presets and a calendar. Grain: day, week, or month.
+  - Period: presets and a calendar. Grain: day, week, or month. The presets end at the reference date. A note shows the dates of a preset, for example "Dates: Sep 9 to Oct 8, 2026."
   - Comparison: none, previous period, same period last year, or custom.
   - Tag values (in the filter menu): "as charged" (default) or "latest for each resource".
 - **Drill-down.** A click on a row adds it as a filter. The dimension then changes to the next useful one: service, then resource, then SKU. The breadcrumb shows each step. A click on a breadcrumb returns to that step.
 - **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The rows are the values with the largest cost in either period. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect". A usage or price column also adds a "New or removed" column. It shows the part of items that are in only one period. Thus the sum of the three parts is equal to the change.
-- **Unequal coverage.** The two periods can have data on a different share of their days. Then the change column shows no arrows and no colors. A note says so, for example "The previous period has data on 28 of 90 days. Changes are not comparable." The note comes after the notes of the periods. The data coverage of the workspace sets the day counts, not the filters.
+- **Unequal coverage.** The two periods can have data on a different share of their days. Then the change column shows no arrows and no colors. A note says so, for example "The previous period has data on 28 of 90 days. Changes are not comparable." The note comes after the notes of the periods. The data coverage of the workspace sets the day counts, not the filters. The table then adds the column "Change each day with data" and sorts the rows by it. The usage and price columns stay off, because they split a change of the totals. The column "Daily average" always divides by the settled days with data.
+- **Chart.** The chart shows the six values at the top of the table. "Other" in the chart holds all other values, so a large change never hides in its grey. With a comparison, the chart shows the current period only, and a note under its caption says so. A wide chart has a date under the axis at the two ends and at evenly spaced buckets between them.
 - **Other row.** Its amounts open the records of all values that have no row of their own. A filter on the same dimension limits these values. Its trend shows the same values.
 - **Rows with missing values.** The row "(no resource ID)" or "(no tag)" is always visible. The user can see how much cost the tool cannot assign.
-- **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data.
-- **Saved views.** Saved views appear in a menu next to the sentence.
+- **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data. A filter can leave values out, for example `filter=service!=Compute`. A period in the URL can be not valid or start after the data end date. Explore then shows the last 30 days with a note: "The address had a period that is not valid. It shows the last 30 days." Explore also ignores a dimension, a measure, a time step, a comparison, or a filter that is not valid. A note names these parts and says that Explore uses its defaults for them.
+- **Saved views.** "Save view" and the menu of saved views are next to the sentence. A name has at most 100 characters, and a count under the field shows the length. Escape closes the form. Each view in the menu has "Rename" and "Delete". After a delete, "Undo" shows for 10 seconds. A second delete in that time replaces the "Undo" of the first delete. The first delete then stays.
+- **Empty workspace.** A box offers "Import a billing file" and "Try the sample data", as on the other screens.
 - **Partial periods.** If a period has missing or provisional days, the chart shows them, and a note under the sentence says so.
 - **Slow views.** A tag key outside the daily rollup reads the cost records. Before the query runs, a note says "This view can be slow on large data."
 
