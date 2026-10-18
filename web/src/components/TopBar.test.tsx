@@ -99,3 +99,13 @@ test('no open findings shows no count', async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   expect(screen.getByRole('link', { name: 'Findings' }).textContent).not.toContain('(');
 });
+
+test('an empty workspace keeps no room for a count, so the gaps between the links stay even', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.3.0', empty: true, local_path_imports: false });
+  renderWithApp(<TopBar minimal={false} />);
+  const findings = await screen.findByRole('link', { name: 'Findings' });
+  await waitFor(() => {
+    expect(findings.textContent).toBe('Findings');
+  });
+});

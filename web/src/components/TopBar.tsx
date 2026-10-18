@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useFindings } from '../api/queries.ts';
+import { useFindings, useWorkspace } from '../api/queries.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { usePathname } from '../state/url.ts';
@@ -24,6 +24,8 @@ function isCurrent(pathname: string, sectionHref: string): boolean {
 export function TopBar({ minimal }: { minimal: boolean }) {
   const t = useT();
   const pathname = usePathname();
+  // An empty workspace has no findings, so Findings keeps no room for a count. An import adds the count once.
+  const noData = useWorkspace().data?.empty === true;
   // The menu remembers the page where it opened, so it closes after a navigation.
   const [menuOpenOn, setMenuOpenOn] = useState<string | null>(null);
   const menuOpen = menuOpenOn === pathname;
@@ -92,7 +94,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                   <span className={styles.label} data-label={t(section.label)}>
                     {t(section.label)}
                   </span>
-                  {section.href === '/findings' ? (
+                  {section.href === '/findings' && !noData ? (
                     <>
                       {' '}
                       <OpenCount />
