@@ -103,10 +103,6 @@
   pointer-events: none;
 }
 
-.belowBottomLabel {
-  padding-top: calc(var(--space-2) + 18px);
-}
-
 .buckets {
   position: absolute;
   inset: 0;
@@ -152,13 +148,43 @@ a.bucket:focus-visible {
   stroke-dasharray: 3 2;
 }
 
+/* The dates sit in their own row under the plot. The label of a negative scale end takes the row above them. */
 .axisLabels {
-  display: flex;
-  justify-content: space-between;
-  padding-top: var(--space-2);
+  position: relative;
+  height: 18px;
+  margin-top: var(--space-2);
   font-size: 13px;
   line-height: 18px;
   color: var(--graphite);
+}
+
+.axisLabels.belowBottomLabel {
+  margin-top: calc(var(--space-2) + 20px);
+}
+
+.tick {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.tickStart {
+  left: 0;
+}
+
+.tickEnd {
+  right: 0;
+}
+
+.tickMiddle {
+  transform: translateX(-50%);
+}
+
+/* A narrow chart has room for the two ends only. */
+@media (max-width: 899px) {
+  .tickMiddle {
+    display: none;
+  }
 }
 
 .tableFrame {

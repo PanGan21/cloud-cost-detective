@@ -5,6 +5,7 @@ import type { TrendPoint } from '../api/types.ts';
 import { decodeRecordsTarget, recordsScope, type RecordsTarget } from '../state/records.ts';
 import { firstValue, parseSearch } from '../state/url.ts';
 import { renderWithApp } from '../test/render.tsx';
+import { axisTicks } from './chartNumber.ts';
 import { TrendChart } from './TrendChart.tsx';
 
 afterEach(cleanup);
@@ -205,4 +206,12 @@ test('labels the bottom of the scale when the chart has only negative values', a
     />,
   );
   expect(await screen.findByText('−25 USD')).toBeDefined();
+});
+
+test('labels the first and the last bucket, and evenly spaced buckets between them', () => {
+  expect(axisTicks(90, 'day')).toEqual([0, 15, 30, 45, 59, 74, 89]);
+  expect(axisTicks(5, 'week')).toEqual([0, 1, 3, 4]);
+  expect(axisTicks(2, 'month')).toEqual([0, 1]);
+  expect(axisTicks(1, 'day')).toEqual([0]);
+  expect(axisTicks(0, 'day')).toEqual([]);
 });

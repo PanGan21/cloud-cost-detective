@@ -7,7 +7,7 @@ import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { encodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
 import { useOverlayParam } from '../state/url.ts';
-import { chartNumber, decimalText, domainOf, MISSING_FILL, niceCeil, type Domain, seriesFills } from './chartNumber.ts';
+import { axisTicks, chartNumber, decimalText, domainOf, MISSING_FILL, niceCeil, type Domain, seriesFills } from './chartNumber.ts';
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
 import { cx } from '../components/cx.ts';
@@ -31,6 +31,8 @@ interface TrendChartProps {
   mark?: ChartMark | undefined;
   // The usual value of one bucket. A dashed line labeled with its value shows it.
   baseline?: Money | undefined;
+  // A line under the caption that tells what the chart leaves out, for example the period of a comparison.
+  note?: string | undefined;
 }
 
 interface ChartMark {
@@ -108,7 +110,7 @@ function bucketLines(bucket: number, series: readonly ChartSeries[], money: (poi
   });
 }
 
-export function TrendChart({ caption, summary, costKind, series, bucketLabel, records, grain: knownGrain, mark, baseline }: TrendChartProps) {
+export function TrendChart({ caption, summary, costKind, series, bucketLabel, records, grain: knownGrain, mark, baseline, note }: TrendChartProps) {
   const t = useT();
   const headingId = useId();
   const format = useFormat();
@@ -180,6 +182,7 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
         {caption}
       </h2>
       <p className="sr-only">{summary}</p>
+      {note === undefined ? null : <p className="small-note">{note}</p>}
       {asTable ? (
         <TrendTable caption={caption} costKind={costKind} series={series} bucketLabel={bucketLabel} records={records} mark={mark} height={chartHeight} />
       ) : (
@@ -311,8 +314,17 @@ export function TrendChart({ caption, summary, costKind, series, bucketLabel, re
           </div>
           {first === undefined || last === undefined ? null : (
             <div className={cx(styles.axisLabels, bottom !== undefined && styles.belowBottomLabel)} aria-hidden="true">
-              <span>{bucketLabel(first)}</span>
-              <span>{bucketLabel(last)}</span>
+              {axisTicks(buckets.length, grain).map((index) => {
+                const point = buckets[index];
+                if (point === undefined) return null;
+                const edge = index === 0 ? styles.tickStart : index === buckets.length - 1 ? styles.tickEnd : styles.tickMiddle;
+                const style = edge === styles.tickMiddle ? { left: `${String(((index + 0.5) / buckets.length) * 100)}%` } : undefined;
+                return (
+                  <span key={point.start} className={cx(styles.tick, edge)} style={style}>
+                    {bucketLabel(point)}
+                  </span>
+                );
+              })}
             </div>
           )}
         </div>

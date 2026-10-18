@@ -103,9 +103,44 @@ test('keeps "Show as table" in one place, with or without the zoom note', async 
 });
 
 test('marks only the rows that a finding explains, not simply the largest change', async () => {
-  const rows = ROWS.map((row) => (row.id === 'credits' ? { ...row, finding: { href: '/findings/a.b.0000000000000000', title: 'Credits ended' } } : row));
+  const rows = ROWS.map((row) =>
+    row.id === 'credits'
+      ? {
+          ...row,
+          finding: {
+            href: '/findings/a.b.0000000000000000',
+            title: 'Credits ended',
+          },
+        }
+      : row,
+  );
   const { container } = renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={rows} reveal={false} />);
   await screen.findByText('Compute credits');
   const marked = [...container.querySelectorAll('[class*="marker"]')].map((element) => element.textContent);
   expect(marked).toEqual(['Compute credits']);
+});
+
+test('draws no bar for a change of zero', async () => {
+  const { container } = renderChart();
+  await screen.findByText('11 other services');
+  // Two totals and two changes have bars. The change of zero has none.
+  expect(container.querySelectorAll('[class*="bar"][style*="width"]')).toHaveLength(4);
+});
+
+test('mutes the up and down colors and shows the note before the bars when the totals do not compare', async () => {
+  const { container } = renderWithApp(
+    <BridgeChart
+      caption="How June became July"
+      summary="Summary"
+      rows={ROWS}
+      reveal={false}
+      muted
+      note={<p>June has data on 18 of 30 days.</p>}
+    />,
+  );
+  const note = await screen.findByText('June has data on 18 of 30 days.');
+  const firstRow = screen.getByText('August');
+  expect(note.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(container.querySelector('[class*="increase"], [class*="decrease"]')).toBeNull();
+  expect(container.querySelectorAll('[class*="neutral"]')).toHaveLength(2);
 });

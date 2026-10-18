@@ -79,8 +79,10 @@ function geometry(rows: readonly BridgeRow[]): { bars: Geometry[]; zoomed: boole
   return { bars, zoomed };
 }
 
-function barClass(row: BridgeRow): string | undefined {
+// Muted bars keep their place in the calculation but have no up or down color, because the totals do not compare.
+function barClass(row: BridgeRow, muted: boolean): string | undefined {
   if (row.type === 'total') return styles.total;
+  if (muted) return styles.neutral;
   return decimalSign(row.amount.amount) < 0 ? styles.decrease : styles.increase;
 }
 
@@ -103,10 +105,14 @@ interface BridgeChartProps {
   summary: ReactNode;
   rows: BridgeRow[];
   reveal: boolean;
+  // True when the two periods have data on a different share of their days. The changes then have no colors.
+  muted?: boolean;
+  // A note between the heading and the bars, so it is read before the bars.
+  note?: ReactNode;
 }
 
 // The horizontal waterfall from the earlier total to the later total (section 13.5.3).
-export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps) {
+export function BridgeChart({ caption, summary, rows, reveal, muted = false, note }: BridgeChartProps) {
   const t = useT();
   const headingId = useId();
   const [asTable, setAsTable] = useState(false);
@@ -122,19 +128,22 @@ export function BridgeChart({ caption, summary, rows, reveal }: BridgeChartProps
         {caption}
       </h2>
       <p className="sr-only">{summary}</p>
+      {note}
       {asTable ? (
         <BridgeTable caption={caption} rows={rows} height={chartHeight} />
       ) : (
         <div ref={rowsRef} className={cx(styles.rows, reveal && styles.reveal)}>
           {rows.map((row, index) => (
+            // A row keeps its place for a new answer, so the rows below do not count as moved. The bar of a new value is new.
             <BridgeChartRow
-              key={row.id}
+              key={index}
               row={row}
               bar={bars[index] ?? { left: 0, width: 0, end: 'right' }}
               broken={zoomed && row.type === 'total'}
               last={index === rows.length - 1}
               delay={index * ROW_DELAY_MS}
               markerDelay={markerDelay}
+              muted={muted}
             />
           ))}
         </div>
@@ -169,12 +178,15 @@ interface RowProps {
   last: boolean;
   delay: number;
   markerDelay: number;
+  muted: boolean;
 }
 
-function BridgeChartRow({ row, bar, broken, last, delay, markerDelay }: RowProps) {
+function BridgeChartRow({ row, bar, broken, last, delay, markerDelay, muted }: RowProps) {
   const t = useT();
   const splitId = useId();
-  const [expanded, setExpanded] = useState(false);
+  // The split stays open for its own row only, also when a new answer puts another value in this place.
+  const [expandedId, setExpandedId] = useState<string | undefined>(undefined);
+  const expanded = expandedId === row.id;
   const decrease = row.type === 'change' && decimalSign(row.amount.amount) < 0;
   // The highlighter marks evidence only: a contributor that a finding explains (section 13.5.3).
   const marked = row.finding !== undefined;
@@ -188,7 +200,7 @@ function BridgeChartRow({ row, bar, broken, last, delay, markerDelay }: RowProps
             aria-expanded={expanded}
             aria-controls={splitId}
             onClick={() => {
-              setExpanded(!expanded);
+              setExpandedId(expanded ? undefined : row.id);
             }}
           >
             <span aria-hidden="true">{expanded ? '▾' : '▸'}</span>
@@ -214,10 +226,24 @@ function BridgeChartRow({ row, bar, broken, last, delay, markerDelay }: RowProps
         <Amount money={row.amount} kind={row.costKind} signed={row.type === 'change'} mono records={row.records} />
       </span>
       <span className={styles.track} aria-hidden="true">
-        <span
-          className={cx(styles.bar, barClass(row), decrease && styles.fromRight, broken && styles.broken, !last && (bar.end === 'left' ? styles.joinLeft : styles.joinRight))}
-          style={{ left: `${String(bar.left)}%`, width: `${String(bar.width)}%`, animationDelay: `${String(delay)}ms` }}
-        />
+        {/* A change of zero has no bar, so no color says that it went up or down. */}
+        {row.type === 'change' && decimalSign(row.amount.amount) === 0 ? null : (
+          <span
+            key={`${row.id}:${row.amount.amount}`}
+            className={cx(
+              styles.bar,
+              barClass(row, muted),
+              decrease && styles.fromRight,
+              broken && styles.broken,
+              !last && (bar.end === 'left' ? styles.joinLeft : styles.joinRight),
+            )}
+            style={{
+              left: `${String(bar.left)}%`,
+              width: `${String(bar.width)}%`,
+              animationDelay: `${String(delay)}ms`,
+            }}
+          />
+        )}
       </span>
       {expanded && row.split !== undefined ? (
         <p id={splitId} className={styles.split}>

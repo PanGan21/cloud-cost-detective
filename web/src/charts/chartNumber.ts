@@ -1,3 +1,4 @@
+import type { Grain } from '../api/types.ts';
 import { decimalLiteral } from '../format/decimal.ts';
 
 // The only conversion of an amount to a floating-point number. Charts use it to place marks.
@@ -71,4 +72,16 @@ export function seriesFills(ids: readonly string[]): string[] {
     }
     return 'var(--series-other)';
   });
+}
+
+// The longest label of each grain fits this many times across a wide chart. Narrow screens show only the two ends.
+const TICKS: Record<Grain, number> = { day: 7, week: 4, month: 6 };
+
+// The buckets that get a date under the axis: the first, the last, and evenly spaced ones between them.
+export function axisTicks(count: number, grain: Grain): number[] {
+  if (count === 0) return [];
+  const ticks = Math.min(count, TICKS[grain]);
+  if (ticks === 1) return [0];
+  const indexes = Array.from({ length: ticks }, (_, step) => Math.round((step * (count - 1)) / (ticks - 1)));
+  return [...new Set(indexes)];
 }

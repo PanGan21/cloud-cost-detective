@@ -131,6 +131,10 @@
   background: var(--down);
 }
 
+.neutral {
+  background: var(--bar-quiet);
+}
+
 /* Connectors carry the running total down to the next row. */
 .joinLeft::after,
 .joinRight::after {
