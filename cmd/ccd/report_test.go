@@ -71,6 +71,21 @@ func TestReportCommandInDirectMode(t *testing.T) {
 	if n := storedReports(t, ws); n != 3 {
 		t.Fatalf("got %d stored reports, want 3", n)
 	}
+
+	// A period with no data and a file that cannot be written store no report and leave no file.
+	if _, err := cli("report", "--period", "2025-01"); exitCode(err) != exitData || !strings.HasPrefix(err.Error(), "No cost data in January 2025.") {
+		t.Fatalf("a period with no data: got %v", err)
+	}
+	if _, err := os.Stat("report-2025-01.html"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused report left a file: %v", err)
+	}
+	missing := filepath.Join(t.TempDir(), "no-such-folder", "r.html")
+	if _, err := cli("report", "--out", missing); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "cannot be written") {
+		t.Fatalf("a folder that does not exist: got %v", err)
+	}
+	if n := storedReports(t, ws); n != 3 {
+		t.Fatalf("got %d stored reports, want still 3", n)
+	}
 	for _, args := range [][]string{{"report", "--format", "pdf"}, {"report", "--status", "closed"}, {"report", "--period", "soon"}} {
 		if _, err := cli(args...); exitCode(err) != exitUsage {
 			t.Errorf("%v: got %v, want a usage error", args, err)
@@ -167,5 +182,42 @@ func TestServerStartRemovesDeletedReports(t *testing.T) {
 	}
 	if n := storedReports(t, ws); n != 1 {
 		t.Fatalf("got %d reports, want the one that the server made", n)
+	}
+}
+
+func TestReportHelpNamesTheRedactedFile(t *testing.T) {
+	out, err := run(t, context.Background(), "report", "--help")
+	if err != nil || !strings.Contains(out, "report-2026-09-ids-hidden.html") || !strings.Contains(out, "-ids-hidden.<format> with --redact") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+}
+
+func TestErrorTextEndsWithAFullStop(t *testing.T) {
+	for in, want := range map[string]string{
+		"the job was cancelled":                  "the job was cancelled.",
+		"No cost data in January 2025.":          "No cost data in January 2025.",
+		"%q is not a period: use \"last-month\"": "%q is not a period: use \"last-month\".",
+	} {
+		if got := errorText(commandError{errors.New(in)}); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	ctx := context.Background()
+	ws := t.TempDir()
+	// The errors of the commands get a full stop. The usage errors of cobra stay as cobra writes them.
+	_, err := run(t, ctx, "report", "--workspace", ws, "--format", "pdf")
+	if got := errorText(err); got != `--format must be html, md, csv, or json, not "pdf".` || exitCode(err) != exitUsage {
+		t.Errorf("got %q", got)
+	}
+	_, err = run(t, ctx, "findings", "--limit", "3")
+	if got := errorText(err); got != "unknown flag: --limit" {
+		t.Errorf("got %q", got)
+	}
+	_, err = run(t, ctx, "analyse")
+	if got := errorText(err); strings.HasSuffix(got, ".") || !strings.Contains(got, "Did you mean this?") {
+		t.Errorf("got %q", got)
+	}
+	if _, err := run(t, ctx, "report", "--workspace", ws); exitCode(err) != exitData {
+		t.Errorf("a data error lost its exit code: %v", err)
 	}
 }

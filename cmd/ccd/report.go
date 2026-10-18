@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -28,7 +29,10 @@ func newReportCommand() *cobra.Command {
 		Use:   "report",
 		Short: "Export a report of the spend and the findings",
 		Long: "Export a report and store its snapshot in the workspace. The defaults are the same as in the Reports screen.\n" +
-			"The command never replaces a file: if the file exists, it stops with an error and exports nothing.",
+			"The default file is report-<period>.<format> in the current folder, for example report-2026-09.html.\n" +
+			"With --redact, -ids-hidden comes before the extension, for example report-2026-09-ids-hidden.html.\n" +
+			"The command never replaces a file: if the file exists, it stops with an error and exports nothing.\n" +
+			"A period with no cost data stops with exit code 2 and exports nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f := domain.ReportFormat(format)
@@ -56,8 +60,8 @@ func newReportCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&status, "status", strings.Join(defaults, ","), "the review statuses of the findings in the report, separated by commas")
 	cmd.Flags().StringVar(&format, "format", string(domain.ReportHTML), "the file format: html, md, csv, or json")
-	cmd.Flags().StringVar(&out, "out", "", "the file to write. The default is report-<period>.<format> in the current folder")
-	cmd.Flags().BoolVar(&redact, "redact", false, "replace account IDs, resource IDs, and resource names with pseudonyms")
+	cmd.Flags().StringVar(&out, "out", "", "the file to write. The default is report-<period>.<format> in the current folder, or report-<period>-ids-hidden.<format> with --redact")
+	cmd.Flags().BoolVar(&redact, "redact", false, "replace account IDs, resource IDs, and resource names with stand-in names, such as account-1. The file name gets -ids-hidden before the extension")
 	return cmd
 }
 
@@ -98,49 +102,53 @@ func reportPeriods(cmd *cobra.Command, c *client, period, compare string, req *a
 }
 
 // exportReport makes the report, downloads its file, and writes the file. It
-// checks the file first, so that a file that exists stores no report.
+// makes the new, empty file first, so that a file that exists or cannot be
+// written stores no report. If the export fails, it removes the empty file.
 func exportReport(cmd *cobra.Command, c *client, req api.ReportRequest, out string) error {
 	name := out
 	if name == "" {
 		name = reports.FileName(*req.Period, req.Format, req.Redact)
 	}
-	if _, err := os.Lstat(name); err == nil {
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("%s already exists. Delete it, or give another file with --out", name)
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	}
+	if err != nil {
+		return fmt.Errorf("the file %s cannot be written: %w. Give a file in a folder that exists and that you can write to", name, err)
+	}
+	created, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
 		return fmt.Errorf("check the file %s: %w", name, err)
 	}
+	// discard removes the file of this run only, also when another process put a file at the same path since.
+	discard := func(err error) error {
+		_ = f.Close()
+		if now, statErr := os.Stat(name); statErr == nil && os.SameFile(created, now) {
+			_ = os.Remove(name)
+		}
+		return err
+	}
+	// Ctrl+C cancels the requests, so that discard runs and leaves no empty file.
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer stop()
 	var r api.Report
-	if err := c.do(cmd.Context(), http.MethodPost, "/reports", req, &r); err != nil {
-		return err
+	if err := c.do(ctx, http.MethodPost, "/reports", req, &r); err != nil {
+		return discard(err)
 	}
-	body, err := c.download(cmd.Context(), "/reports/"+r.ID+"/download")
+	body, err := c.download(ctx, "/reports/"+r.ID+"/download")
 	if err != nil {
-		return err
+		return discard(err)
 	}
-	if err := writeNew(name, body); err != nil {
-		return fmt.Errorf("the report is stored, but %w. Download it again from the Reports screen", err)
+	if _, err := f.Write(body); err != nil {
+		return discard(fmt.Errorf("the report is stored, but the file %s cannot be written: %w. Download it again from the Reports screen", name, err))
+	}
+	if err := f.Close(); err != nil {
+		return discard(fmt.Errorf("the report is stored, but the file %s cannot be written: %w. Download it again from the Reports screen", name, err))
 	}
 	if flagJSON(cmd) {
 		return printJSON(cmd, reportResult{Report: r, Path: name})
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "Exported %s\n", name)
-	return nil
-}
-
-// writeNew writes a new file. It fails if the file exists.
-func writeNew(name string, body []byte) error {
-	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return fmt.Errorf("the file %s cannot be written: %w", name, err)
-	}
-	if _, err := f.Write(body); err != nil {
-		_ = f.Close()
-		_ = os.Remove(name)
-		return fmt.Errorf("the file %s cannot be written: %w", name, err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(name)
-		return fmt.Errorf("the file %s cannot be written: %w", name, err)
-	}
 	return nil
 }

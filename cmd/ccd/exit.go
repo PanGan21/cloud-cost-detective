@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 
+	"github.com/spf13/cobra"
+
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -41,4 +43,24 @@ func lockError(err error) error {
 		return &exitError{code: exitLocked, err: errors.New("Another ccd process uses this workspace")}
 	}
 	return err
+}
+
+// commandError is an error that a command returns, as opposed to a usage error of cobra.
+type commandError struct{ error }
+
+func (e commandError) Unwrap() error { return e.error }
+
+// markCommandErrors wraps the errors of the commands, so that errorText can tell them from the usage errors of cobra.
+func markCommandErrors(c *cobra.Command) {
+	if run := c.RunE; run != nil {
+		c.RunE = func(cmd *cobra.Command, args []string) error {
+			if err := run(cmd, args); err != nil {
+				return commandError{err}
+			}
+			return nil
+		}
+	}
+	for _, sub := range c.Commands() {
+		markCommandErrors(sub)
+	}
 }

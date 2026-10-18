@@ -32,6 +32,16 @@ func TestReportCreationAndDownload(t *testing.T) {
 		t.Fatalf("download: status %d, headers %v", d.status, d.header)
 	}
 
+	// A period with no data stores no report, through the API and through the CLI.
+	january := map[string]any{"period": map[string]string{"from": "2025-01-01", "to": "2025-01-31"}}
+	if p := s.call(http.MethodPost, "/reports", january, http.StatusConflict); p.str("detail") != "No cost data in January 2025." {
+		t.Fatalf("got %s", mustJSON(p))
+	}
+	if _, stderr, code := cli(t, "report", "--workspace", s.dir, "--period", "2025-01", "--out", filepath.Join(t.TempDir(), "jan.html")); code != 2 ||
+		!strings.Contains(stderr, "No cost data in January 2025.") {
+		t.Fatalf("ccd report of a period with no data: exit code %d, %s", code, stderr)
+	}
+
 	// The CLI goes through the running server.
 	out := filepath.Join(t.TempDir(), "redacted.md")
 	if stdout := cliOK(t, "report", "--workspace", s.dir, "--format", "md", "--redact", "--out", out); !strings.Contains(stdout, "Exported "+out) {
