@@ -158,7 +158,7 @@ flowchart TB
 Ingestion reads source files and writes cost records, metric samples, or inventory records. Ingestion does these eight steps in sequence. Each import runs as a job (section 5.10).
 
 1. **Receive.** Ingestion receives a file upload or a local path (section 5.1.1).
-2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row. Ingestion rejects a file with a header row and no data rows. It also rejects a binary file. A NUL byte or a control character in the header row shows a binary file. In a folder import, the error names the file.
+2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row. Ingestion rejects a file with a header row and no data rows. It also rejects a binary file. A NUL byte or a control character in the header row shows a binary file. The error names the file. A path that starts with `~` starts in the home folder of the user.
 3. **Fingerprint.** Ingestion calculates a SHA-256 hash of the file bytes. If an earlier import has the same hash, ingestion stops and tells the user.
 4. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it.
 5. **Validate.** Ingestion examines each row against the schema. It sorts problems into errors, warnings, and information (section 5.1.6).
@@ -238,11 +238,39 @@ The tool documents one generic billing format. The column names follow the FinOp
 | `x_CostKind` | No | `actual`, `estimated`, or `allocated`. The default is `actual`. |
 | `x_SourceTimeZone` | No | The name of an IANA time zone. It overrides the time zone of the mapping profile. |
 
-A mapping profile can map any source column to any field. It can also set a constant value, join two columns, apply a date format, or set aliases for tag keys. The tool includes mapping profiles for the sample data, for FOCUS exports, and for common formats of cloud providers. Users can export and import their own profiles as YAML files.
+A mapping profile can map any source column to any field. It can also set a constant value, join two columns, apply a date format, set aliases for tag keys, or set the decimal separator. Users can export and import their own profiles as YAML files.
+
+The tool includes these mapping profiles:
+
+| Profile | Source | Time zone |
+|---|---|---|
+| Generic FOCUS | The generic billing format and FOCUS exports. | UTC |
+| Sample data | The sample data set (section 7.1). | UTC |
+| Google Cloud billing export | The BigQuery billing export with flat column names, for example `usage_start_time`, `service_description`, and `label_env`. The SKU comes from `sku_id`, or from `sku_description` when the file has no `sku_id`. The profile does not read `credits_amount`, so these credits are not in the totals. | `America/Los_Angeles` |
+| AWS Cost and Usage Report | The CUR with column names such as `lineItem/UnblendedCost`. Tags come from the columns with the prefix `resourceTags/`. | UTC |
+
+A built-in profile does not map a charge type column, because the provider values, for example `regular` or `DiscountedUsage`, are not the values of `ChargeCategory`.
+
+**Header names.** Without a fitting profile, ingestion matches each field to a column by its name. For example, `location_region` gives the region and `sku_description` gives the SKU. If the file has columns with the prefix `tag:` or `label_`, the proposal reads them as tags.
+
+**Decimal separator.** The default decimal separator is a point, for example `5.41`. A mapping can set the decimal separator to a comma. Then ingestion reads `5,41` as 5.41 and `1.234,56` as 1234.56.
+
+With a comma, an amount has an optional sign, digits, and one optional comma. A thousands separator is a point, a space, or a no-break space, and only in groups of three digits. Ingestion rejects all other amounts, for example `5.41`. Thus no value changes its meaning without a record.
+
+Ingestion sets the comma in the proposal when these two conditions are true:
+
+1. A CSV file of the import has a delimiter that is not a comma, for example `;` or a tab. Only such a file can have a decimal comma without quotes.
+2. In the first 20 rows, the cost column has only numbers with a decimal comma. At least one value has a part after the comma that is not three digits. Thus `1,234` alone does not set the comma, because it can be 1234 with a thousands comma. If no column is the cost column, any column can meet this condition.
+
+The comma is part of the mapping, so a saved profile keeps it. The user can change it in the import flow. If an amount is not a number but is a number with the other decimal separator, the problem message tells the user to change the decimal separator.
 
 #### 5.1.4 Dates and time zones
 
-Each import has a source time zone. The mapping profile gives the default. For example, the AWS profile uses UTC and the Google Cloud profile uses `America/Los_Angeles`. The generic profile uses UTC. The user can change the value in the import flow.
+Each import has a source time zone. The mapping profile gives the default. For example, the AWS profile uses UTC and the Google Cloud profile uses `America/Los_Angeles`, because Google Cloud bills its days in Pacific time. The generic profile uses UTC. The user can change the value in the import flow.
+
+A date-time with an offset, for example `2026-09-01 00:00:00 UTC`, is one instant. The source time zone does not change the instant. It only gives the charge date.
+
+Thus a day from 00:00 to 24:00 UTC covers two dates in `America/Los_Angeles`, and the daily rollup splits it. For this reason, the proposal uses UTC when each preview row starts at 00:00 with the offset 0 and ends 24 hours later. The validation summary names rows of 24 hours or less that cover two dates, for example "Charges of one day or less cover two dates in America/Los_Angeles. Daily totals split them."
 
 1. **Date values.** A date with no time stays a calendar date. Ingestion never converts it to UTC. It becomes the charge date.
 2. **Date-time values.** Ingestion stores the instant in UTC. It calculates the charge date in the source time zone.
@@ -281,10 +309,11 @@ Validation never changes a value without a record of the change.
 | Amount is not a number | Error | Ingestion rejects the row. |
 | Date is not valid | Error | Ingestion rejects the row. |
 | Currency code is not ISO 4217 | Error | Ingestion rejects the row. |
-| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. |
+| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. An empty SKU, SKU price ID, usage quantity, or usage unit on a `credit`, `refund`, or `tax` row is not a warning, because these rows have no usage. |
 | Charge category is missing on a negative amount | Warning | Ingestion sets `adjustment`. |
 | A `purchase` row has no effective cost | Warning | Ingestion keeps the row. Effective cost then equals billed cost, and the purchase is not spread. |
 | Charge period is longer than one day | Information | Ingestion keeps the row. The daily rollup spreads it (section 5.3.4). |
+| Charge period of 24 hours or less covers two dates in the source time zone | Information | Ingestion keeps the row. The daily rollup splits it over the two dates (section 5.1.4). |
 | File contains more than one currency | Information | Ingestion keeps all rows. The UI shows the currencies separately. |
 | Two tag keys become one key after normalization | Information | Ingestion keeps the last value and records both originals in `tags_raw`. |
 
@@ -1622,6 +1651,9 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - Optional fields explain what they enable, for example "Resource ID: needed for findings about single resources".
 - The time zone comes from the profile, for example `America/Los_Angeles` for Google Cloud. The user changes it only when the profile is wrong.
 - Tags can come from one column or from all columns with a prefix, for example `label_`. If the samples of the Tags column are not tags, the field shows a warning.
+- The decimal separator is a point or a comma. A file with the delimiter `;` and amounts such as `5,41` starts with a comma (section 5.1.3). A profile with no decimal separator keeps the current choice.
+- The proposal can find no date column and no cost column. Then the step asks: "This file has no cost or date columns. Is it a billing export?"
+- If "Continue" finds errors, the focus moves to the first field with an error. Thus a small screen shows the error.
 - "Save as profile" saves the mapping as a new profile. If the user returns to this step and continues again, the flow updates the profile that it saved. The field then shows "Updates the profile My AWS export".
 
 **Step 3: Review problems.** A short summary. Each line expands to show the rows.
@@ -1648,9 +1680,15 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 
 - The button label states the exact action and the count.
 - The help text of "Replace" says: "The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them."
-- "Cancel import" is in the page header, always available.
+- The question about restated charges comes first, before the other problems. The help text of each choice is on a line under the choice.
+- An optional field can be empty in every row. Then it is one note about the file, for example "Sub-account is empty in this file." The note has no rows to show.
+- The user can keep the old data when no row is new. Then the button says "Nothing new to import" and is off. The button keeps the same width for both choices.
+- "Cancel import" is in the page header from step 2. Before step 2, nothing has started, so the header has no action.
+- Another tab or window can commit the same import. The flow then shows the real state when the window gets the focus again. It also shows it when its own commit fails: "This file is already imported (…)" with "Open that import".
 
-**Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress. At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings".
+**Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress.
+
+At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings". After a reload of this step, the count of new findings comes from the first analysis run that started after the commit.
 
 - If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before it could be cancelled."
 
@@ -2022,7 +2060,7 @@ Data answers "What data does the tool have, and where did it come from?".
 │ 214 metric resources have a link. 6 have no link.    Match resources         │
 │                                                                              │
 │ Mapping profiles                                                             │
-│ Generic (built-in), Sample data (built-in), My AWS export                    │
+│ Generic FOCUS (built-in), Sample data (built-in), My AWS export              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -2044,7 +2082,10 @@ Data answers "What data does the tool have, and where did it come from?".
 
 - **Import that does not exist.** An address with an unknown import ID shows "This import does not exist" and a link to Data.
 
-- Coverage gaps link to Explore so the user can see their effect.
+- Coverage gaps link to Explore so the user can see their effect. Each account shows its date range and its missing days, for example "3 days missing: Sep 4 to Sep 6". The resource ID share links to the cost with no resource ID. The tag share links to the cost with no value for that tag. A line under the bars gives the first and the last date.
+- **Replaced imports.** A later import can replace the records of an import. Then the import list says so, for example "152 records replaced by billing-sep-restated.csv". The import detail links to the later import. "Skipped" counts only the rows that the commit did not write. A replace writes all rows of the replaced partitions, so they are not skipped.
+- **Earlier attempts.** Cancelled, failed, and deleted imports are under "Earlier attempts", which is closed at first.
+- **No data.** A workspace with no cost data shows "Import a billing file" and "Try the sample data". Findings and Reports show the same choices.
 
 #### 13.5.10 Settings
 
