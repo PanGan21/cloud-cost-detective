@@ -2,7 +2,7 @@ import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tansta
 import { useCallback, useSyncExternalStore } from 'react';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
-import { isJobDone, type FindingsQuery } from './types.ts';
+import { isJobDone, type FindingsQuery, type ReportRequest } from './types.ts';
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -34,6 +34,8 @@ export const keys = {
   rules: ['rules'] as const,
   suppressions: ['suppressions'] as const,
   analysisRuns: ['analysis-runs'] as const,
+  reports: ['reports', 'list'] as const,
+  reportPreview: (request: ReportRequest | undefined) => ['reports', 'preview', request] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
 };
 
@@ -144,6 +146,24 @@ export function useSuppressions() {
 
 export function useLatestAnalysisRun() {
   return useQuery({ queryKey: keys.analysisRuns, queryFn: () => api.analysisRuns(1), select: (list) => list.runs[0] });
+}
+
+export function useReports() {
+  return useQuery({ queryKey: keys.reports, queryFn: api.reports });
+}
+
+// The previous preview stays on screen while a changed request loads, so the panel keeps its content.
+// A request of undefined waits, and the previous preview stays.
+export function useReportPreview(request: ReportRequest | undefined) {
+  return useQuery({
+    queryKey: keys.reportPreview(request),
+    queryFn: () => {
+      if (request === undefined) throw new Error('The report preview ran before its request was ready.');
+      return api.previewReport(request);
+    },
+    enabled: request !== undefined,
+    placeholderData: keepPreviousData,
+  });
 }
 
 // Runs one analytics function. A request of undefined waits, for example until coverage gives the dates.
