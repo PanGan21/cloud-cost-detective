@@ -51,6 +51,14 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Compute") || !strings.Contains(out, "USD") {
 		t.Fatalf("got %v: %s", err, out)
 	}
+	out, err = run(t, ctx, "summary", "--workspace", ws, "--period", "2026-09", "--measure", "list")
+	if err != nil || !strings.Contains(out, "of costs have no list cost and are left out.") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-09", "--to", "2026-10")
+	if err != nil || !strings.Contains(out, "The averages do not include the 2 provisional days, which can still change.") {
+		t.Fatalf("got %v: %s", err, out)
+	}
 	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-08", "--to", "2026-09", "--by", "service")
 	if err != nil || !strings.Contains(out, "Vector DB") || !strings.Contains(out, "Usage") {
 		t.Fatalf("got %v: %s", err, out)
@@ -345,6 +353,10 @@ func TestParsePeriod(t *testing.T) {
 		if got := p.From.String() + ".." + p.To.String(); got != want {
 			t.Errorf("%s: got %s, want %s", in, got, want)
 		}
+	}
+	// Data that ends on the last day of a month makes that month the last full month.
+	if p, err := parsePeriod("last-month", domain.MustDate("2026-08-31")); err != nil || p.From.String() != "2026-08-01" {
+		t.Errorf("last-month at the end of August: got %v, %v", p, err)
 	}
 	for _, in := range []string{"last-0-days", "2026-13", "yesterday", "2026-09-30..2026-09-01"} {
 		if _, err := parsePeriod(in, ref); err == nil {

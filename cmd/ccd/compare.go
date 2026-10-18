@@ -83,12 +83,21 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimens
 		case partial && g.DataDayAverages != nil:
 			d := g.DataDayAverages
 			fmt.Fprintf(out, "Each day with data: %s, then %s. Change %s%s.\n", money(d.A), money(d.B), money(shownChange(d.A, d.B)), changeRatio(d.A, d.RelativeChange))
+			// The averages leave out the provisional days (section 5.3.4, rule 8).
+			switch days := pa.ProvisionalDays + pb.ProvisionalDays; {
+			case days == 1:
+				fmt.Fprintln(out, "The averages do not include the provisional day, which can still change.")
+			case days > 1:
+				fmt.Fprintf(out, "The averages do not include the %d provisional days, which can still change.\n", days)
+			}
 		case !partial && a.Days() != b.Days():
 			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(shownChange(v.DailyAverageA, v.DailyAverageB)))
 		}
+		missingListNote(out, g.MissingListCostA, "The earlier period: ")
+		missingListNote(out, g.MissingListCostB, "The later period: ")
 		for _, cg := range res.Contributors.Groups {
 			if cg.CostGroup == g.CostGroup {
-				if err := printContributors(cmd, cg); err != nil {
+				if err := printContributors(cmd, cg, pa.DaysWithData < pa.DayCount); err != nil {
 					return err
 				}
 			}
@@ -112,11 +121,13 @@ func changeRatio(a domain.Money, ratio *domain.Decimal) string {
 	return ""
 }
 
-func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup) error {
+// printContributors prints the largest changes. A value is "new" only when the
+// earlier period has data on all its days, because a missing day can hide its cost.
+func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup, earlierPartial bool) error {
 	t := newTable(cmd.OutOrStdout())
 	for _, c := range g.Contributors {
 		label := c.Key.Text()
-		if c.Status == analytics.ContributorNew {
+		if c.Status == analytics.ContributorNew && !earlierPartial {
 			label = "New: " + label
 		}
 		fmt.Fprintf(t, "  %s %s\t%s\t%s\n", c.Dimension, label, money(c.Change), splitText(c.Split))

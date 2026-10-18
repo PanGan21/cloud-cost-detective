@@ -39,7 +39,11 @@ func parsePeriod(s string, ref domain.Date) (domain.Period, error) {
 	case "this-month":
 		return domain.NewPeriod(monthStart, ref)
 	case "last-month":
+		// The last full month: the month of the reference date when the data reaches its last day.
 		last := monthStart.AddDays(-1)
+		if ref.AddDays(1).Time().Day() == 1 {
+			last = ref
+		}
 		lt := last.Time()
 		return domain.NewPeriod(domain.NewDate(lt.Year(), lt.Month(), 1), last)
 	}

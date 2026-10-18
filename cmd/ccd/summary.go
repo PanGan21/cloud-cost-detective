@@ -96,8 +96,18 @@ func summary(cmd *cobra.Command, c *client, req analytics.SummaryRequest) error 
 	if err := t.Flush(); err != nil {
 		return err
 	}
+	for _, g := range res.Groups {
+		missingListNote(out, g.MissingListCost, "")
+	}
 	periodNote(out, res.Period)
 	return nil
+}
+
+// missingListNote tells that the list cost sums leave out the records with no list cost.
+func missingListNote(out io.Writer, m *analytics.MissingListCost, prefix string) {
+	if m != nil {
+		fmt.Fprintf(out, "%s%s of costs have no list cost and are left out.\n", prefix, money(m.EffectiveCost))
+	}
 }
 
 func breakdown(cmd *cobra.Command, c *client, req analytics.BreakdownRequest) error {
@@ -123,6 +133,7 @@ func breakdown(cmd *cobra.Command, c *client, req analytics.BreakdownRequest) er
 		if err := t.Flush(); err != nil {
 			return err
 		}
+		missingListNote(out, g.MissingListCost, "")
 	}
 	periodNote(out, res.Period)
 	return nil
