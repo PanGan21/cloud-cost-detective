@@ -34,6 +34,13 @@ func (e *Engine) Summary(ctx context.Context, req SummaryRequest) (SummaryRespon
 	if err != nil {
 		return SummaryResponse{}, err
 	}
+	missing, err := e.missingListCost(ctx, req.QueryOptions, req.Period)
+	if err != nil {
+		return SummaryResponse{}, err
+	}
+	for i := range groups {
+		groups[i].MissingListCost = missing[groups[i].key()]
+	}
 	return SummaryResponse{
 		QueryRef:     ref,
 		Measure:      req.Measure,
@@ -111,4 +118,45 @@ func betterMain(g, best *SummaryGroup) bool {
 		return gActual
 	}
 	return g.Net.Amount.Cmp(&best.Net.Amount.Decimal) > 0
+}
+
+func (g CostGroup) key() groupKey { return groupKey{g.Currency, g.CostKind} }
+
+// missingListCost returns, for the measure list only, the effective cost and
+// the number of the records in p that have no list cost, for each group. The
+// list cost sums leave these records out, so the UI says so.
+func (e *Engine) missingListCost(ctx context.Context, o QueryOptions, p domain.Period) (map[groupKey]*MissingListCost, error) {
+	if o.Measure != domain.MeasureList {
+		return nil, nil
+	}
+	// The rollup sums list costs with SQL SUM, which skips a missing value, so only the records can tell.
+	src, err := e.untilEnd(ctx, partsSource(o.TagValues))
+	if err != nil {
+		return nil, err
+	}
+	var w where
+	w.scope(src, o.Scope)
+	w.period(p)
+	w.add("list_cost IS NULL")
+	rows, err := e.db.QueryContext(ctx, "SELECT currency, cost_kind, "+sumSQL(domain.MeasureEffective, "")+", count(DISTINCT id) FROM "+
+		src.from+w.sql()+" GROUP BY ALL", w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("find the records with no list cost: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[groupKey]*MissingListCost{}
+	for rows.Next() {
+		var currency, kind, sum string
+		var count int64
+		if err := rows.Scan(&currency, &kind, &sum, &count); err != nil {
+			return nil, fmt.Errorf("find the records with no list cost: %w", err)
+		}
+		amount, err := parseDecimal(sum)
+		if err != nil {
+			return nil, err
+		}
+		g := groupKey{domain.Currency(currency), domain.CostKind(kind)}
+		out[g] = &MissingListCost{EffectiveCost: g.money(amount), RecordCount: count}
+	}
+	return out, rows.Err()
 }

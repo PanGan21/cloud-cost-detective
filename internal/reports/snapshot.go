@@ -22,23 +22,29 @@ type Snapshot struct {
 	Statuses      []domain.ReviewStatus `json:"statuses"`
 	Redacted      bool                  `json:"redacted"`
 	// Scope is always all accounts of the workspace, the measure is always effective cost.
-	Measure       domain.Measure                `json:"measure"`
-	ReferenceDate domain.Date                   `json:"reference_date"`
-	Coverage      Coverage                      `json:"coverage"`
-	Spend         []SpendGroup                  `json:"spend"`
-	Daily         []analytics.TrendGroup        `json:"daily"`
-	Changes       []analytics.ContributorsGroup `json:"changes"`
-	ChangesBy     domain.Dimension              `json:"changes_by"`
-	AnalysisRun   *AnalysisRun                  `json:"analysis_run,omitempty"`
-	Findings      []Finding                     `json:"findings"`
-	RulesNotRun   []RuleNote                    `json:"rules_not_run"`
-	Method        []string                      `json:"method"`
+	Measure       domain.Measure `json:"measure"`
+	ReferenceDate domain.Date    `json:"reference_date"`
+	// TimeZone is the reporting time zone that shows the export time. Empty means UTC.
+	TimeZone    string                        `json:"time_zone,omitempty"`
+	Coverage    Coverage                      `json:"coverage"`
+	Spend       []SpendGroup                  `json:"spend"`
+	Daily       []analytics.TrendGroup        `json:"daily"`
+	Changes     []analytics.ContributorsGroup `json:"changes"`
+	ChangesBy   domain.Dimension              `json:"changes_by"`
+	AnalysisRun *AnalysisRun                  `json:"analysis_run,omitempty"`
+	Findings    []Finding                     `json:"findings"`
+	// FindingsOutside counts the findings with the selected statuses that the report does not include, because they are outside the period.
+	FindingsOutside int        `json:"findings_outside_period"`
+	RulesNotRun     []RuleNote `json:"rules_not_run"`
+	Method          []string   `json:"method"`
 }
 
 // Coverage is the data that the report reads.
 type Coverage struct {
-	FirstDate            domain.Date                  `json:"first_date"`
-	DataEndDate          domain.Date                  `json:"data_end_date"`
+	FirstDate   domain.Date `json:"first_date"`
+	DataEndDate domain.Date `json:"data_end_date"`
+	// MissingDays are the days from FirstDate to DataEndDate with no data in any account.
+	MissingDays          []domain.Date                `json:"missing_days,omitempty"`
 	SettleWindowDays     int                          `json:"settle_window_days"`
 	Period               analytics.PeriodStatus       `json:"period"`
 	ComparePeriod        analytics.PeriodStatus       `json:"compare_period"`
@@ -136,9 +142,10 @@ var method = []string{
 	"The report covers all accounts of the workspace. It shows each currency separately and never converts or adds amounts in different currencies.",
 	"Actual, estimated, and allocated costs stay separate. Estimated amounts have the mark \"est.\" and allocated amounts have the mark \"alloc.\".",
 	"The tool calculates all money with exact decimals and rounds a value only to show it, with the round-half-even method, to the minor units of its currency. A shown total can thus differ from the sum of its shown parts by one minor unit.",
-	"The reference date is the data end date minus the settle window. Days after the reference date are provisional, because cloud providers often add charges to them later. Rules do not use provisional days.",
+	"The reference date is the data end date minus the settle window. If the data end date is the last day of a month, the reference date is the data end date. Days after the reference date are provisional, because cloud providers often add charges to them later. Rules do not use provisional days.",
 	"The top changes compare the period with the comparison period by service. The price and volume split separates a change into more or less usage and a different price for each unit, for each SKU that has a consumed quantity in the same unit in both periods. SKUs that exist in only one period are new or removed items.",
-	"Findings are sorted by currency and then by priority: monthly impact × confidence factor (high 1.0, medium 0.6, low 0.3) × risk factor (low 1.0, medium 0.7, high 0.4). A month is 30.44 days.",
+	"The report covers its period. It shows the findings whose event days overlap the period. A continuous finding has no event days. The report shows it when its detection span overlaps the period. The detection span starts at the lookback window of the analysis run that first found the finding. It ends at the reference date of the run that last found it.",
+	"Findings are sorted by currency and then by priority: monthly impact × confidence factor (high 1.0, medium 0.6, low 0.3) × risk factor (low 1.0, medium 0.9, high 0.8). A month is 30.44 days. A one-time event counts at half its impact from 30 days after it ended, so costs that continue rank higher.",
 	"The numbers in this report are a snapshot from the time of export. A later import does not change them.",
 	"Next steps marked generic are general steps, because the tool has no steps for the cloud provider of the finding.",
 	"This tool does not change your infrastructure. You decide on each next step.",

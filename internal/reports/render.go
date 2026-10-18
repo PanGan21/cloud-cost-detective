@@ -93,8 +93,8 @@ func renderMarkdown(s Snapshot) []byte {
 	for _, a := range v.Answers {
 		line("\n%s", md(a.Text))
 	}
-	if len(v.AnswerNotes) > 0 {
-		line("\n%s", md(strings.Join(v.AnswerNotes, " ")))
+	for _, n := range v.AnswerNotes {
+		line("\n%s", md(n))
 	}
 	for _, n := range v.Notes {
 		line("\n%s", md(n))
@@ -105,7 +105,7 @@ func renderMarkdown(s Snapshot) []byte {
 		line("\n### %s\n", md(g.Name))
 		line("| | Period | Compared with | Change |\n|---|---:|---:|---:|")
 		for _, r := range g.Rows {
-			line("| %s | %s | %s | %s |", md(r.Label), md(r.Period), md(r.Compare), md(strings.TrimSpace(r.Change+" "+r.Percent)))
+			line("| %s | %s | %s | %s |", md(r.Label), md(r.Period), md(r.Compare), md(withNote(r.Change, r.Percent)))
 		}
 		line("\n%s", md(strings.TrimSpace(g.Note+" "+g.Parts)))
 	}
@@ -122,12 +122,13 @@ func renderMarkdown(s Snapshot) []byte {
 	}
 	line("\n## Top changes by %s", md(v.ChangeBy))
 	for _, c := range v.Changes {
-		line("\n### %s\n\n| %s | Before | After | Change | Usage and price |\n|---|---:|---:|---:|---|", md(c.Name), md(v.ChangeByLabel))
+		line("\n### %s", md(c.Name))
+		if c.Note != "" {
+			line("\n%s", md("The amounts are totals. "+c.Note))
+		}
+		line("\n| %s | Before | After | Change | Usage and price |\n|---|---:|---:|---:|---|", md(v.ChangeByLabel))
 		for _, r := range c.Rows {
 			line("| %s | %s | %s | %s | %s |", md(r.Label), md(r.Before), md(r.After), md(r.Change), md(r.Split))
-		}
-		if c.Note != "" {
-			line("\n%s", md(c.Note))
 		}
 	}
 	line("\n## Findings")
@@ -158,17 +159,20 @@ func renderMarkdown(s Snapshot) []byte {
 }
 
 func writeFocusMarkdown(line func(format string, args ...any), f focusView) {
-	if len(f.Drivers) == 0 && len(f.Findings) == 0 {
+	if len(f.Drivers) == 0 && f.NoDriver == "" && len(f.Findings) == 0 {
 		return
 	}
 	line("\n## What to look at first")
 	for _, d := range f.Drivers {
 		line("\n%s", md(d))
 	}
+	if f.NoDriver != "" {
+		line("\n%s", md(f.NoDriver))
+	}
 	if len(f.Findings) > 0 {
 		line("\n| # | Finding | Impact | Confidence | Status |\n|---:|---|---|---|---|")
 		for _, r := range f.Findings {
-			line("| %d | %s | %s | %s | %s |", r.Rank, md(r.Title), md(strings.TrimSpace(r.Impact+" "+r.Share)), md(r.Confidence), md(r.Status))
+			line("| %d | %s | %s | %s | %s |", r.Rank, md(r.Title), md(withNote(r.Impact, r.Share)), md(r.Confidence), md(r.Status))
 		}
 	}
 	if f.More != "" {
@@ -204,12 +208,20 @@ func writeFindingMarkdown(line func(format string, args ...any), f findingView) 
 	list("**Confidence**", f.Confidence, false)
 	list("**Risk**", f.Risk, false)
 	list("**Missing data**", f.MissingData, false)
-	steps := "**Next steps**"
+	generic := ""
 	if f.Generic {
-		steps = "**Next steps (generic)**"
+		generic = " (generic steps)"
 	}
-	list(steps+": investigate", f.Investigate, true)
-	list(steps+": change", f.Change, true)
+	list("**Investigate"+generic+"**", f.Investigate, true)
+	list("**Change"+generic+"**", f.Change, true)
+}
+
+// withNote adds a note in brackets to a value, for example "−10.58 EUR (−2.8 %)", so that the two do not run together.
+func withNote(value, note string) string {
+	if note == "" {
+		return value
+	}
+	return value + " (" + note + ")"
 }
 
 // csvColumns are the columns of the CSV report. rank, impact, and priority are numbers.
@@ -219,10 +231,15 @@ var csvColumns = []string{
 	"why_it_matters", "evidence", "missing_data", "investigate_steps", "change_steps", "key",
 }
 
+// utf8BOM starts the CSV file, so that a spreadsheet such as Excel reads it as UTF-8.
+const utf8BOM = "\ufeff"
+
 // renderCSV makes one row for each finding. A text cell that a spreadsheet
 // could run as a formula gets a leading apostrophe. Number columns stay as they are.
+// The byte order mark comes before the header row, so it never sits before a data cell.
 func renderCSV(s Snapshot) ([]byte, error) {
 	var b bytes.Buffer
+	b.WriteString(utf8BOM)
 	w := csv.NewWriter(&b)
 	if err := w.Write(csvColumns); err != nil {
 		return nil, err

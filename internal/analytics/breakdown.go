@@ -79,9 +79,15 @@ func (e *Engine) Breakdown(ctx context.Context, req BreakdownRequest) (Breakdown
 	if err != nil {
 		return BreakdownResponse{}, err
 	}
+	missing, err := e.missingListCost(ctx, req.QueryOptions, req.Period)
+	if err != nil {
+		return BreakdownResponse{}, err
+	}
 	groups := make([]BreakdownGroup, 0, len(amounts))
 	for _, g := range sortedGroups(amounts) {
-		groups = append(groups, breakdownGroup(g, amounts[g], req.TopN))
+		bg := breakdownGroup(g, amounts[g], req.TopN)
+		bg.MissingListCost = missing[g]
+		groups = append(groups, bg)
 	}
 	if err := e.labelResources(ctx, req.Dimension, groups); err != nil {
 		return BreakdownResponse{}, err

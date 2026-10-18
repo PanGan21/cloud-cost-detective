@@ -639,7 +639,7 @@ export interface paths {
         put?: never;
         /**
          * Export a report
-         * @description Makes a snapshot of the findings and the analytics results and stores it with the choices. Download the file with GET /reports/{id}/download. A workspace with no cost data gives 409.
+         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored.
          */
         post: operations["create-report"];
         delete?: never;
@@ -659,7 +659,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a report
-         * @description The start of the report with the choices, as HTML. Nothing is stored, also no pseudonyms. A workspace with no cost data gives 409.
+         * @description The start of the report with the choices, as HTML. Nothing is stored, also no stand-in names. A workspace with no cost data gives 409.
          */
         post: operations["preview-report"];
         delete?: never;
@@ -971,6 +971,8 @@ export interface components {
         BreakdownGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
+            /** @description With the measure list: the records that have no list cost. Absent when every record has a list cost. */
+            missing_list_cost?: components["schemas"]["MissingListCost"];
             /** @description Sorted by amount, largest first. The missing and other rows are always last. */
             rows: components["schemas"]["BreakdownRow"][];
             total: components["schemas"]["Money"];
@@ -1023,8 +1025,12 @@ export interface components {
         CompareGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
-            /** @description The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data. */
+            /** @description The daily averages over the settled days with data only (section 5.3.4, rule 8). Use them when a period has missing or provisional days. Absent when a period has no settled day with data. */
             data_day_averages?: components["schemas"]["DataDayAverages"];
+            /** @description With the measure list: the records of period A that have no list cost. Absent when every record has a list cost. */
+            missing_list_cost_a?: components["schemas"]["MissingListCost"];
+            /** @description With the measure list: the records of period B that have no list cost. Absent when every record has a list cost. */
+            missing_list_cost_b?: components["schemas"]["MissingListCost"];
             /** @description Empty when the request has no dimension. Sorted by the size of the change, largest first. */
             rows: components["schemas"]["CompareRow"][];
             total: components["schemas"]["CompareValues"];
@@ -1065,6 +1071,8 @@ export interface components {
             reads_records: boolean;
         };
         CompareRow: {
+            /** @description The daily averages of the row over the settled days with data of each period, as for the group. The day counts are the same for all rows. */
+            data_day_averages?: components["schemas"]["DataDayAverages"];
             key: components["schemas"]["DimensionKey"];
             values: components["schemas"]["CompareValues"];
         };
@@ -1081,6 +1089,8 @@ export interface components {
             daily_average_b: components["schemas"]["Money"];
             /** @description Daily average B minus daily average A. Use it when the periods have different day counts. */
             daily_average_change: components["schemas"]["Money"];
+            /** @description Daily average change divided by daily average A. Absent when A is zero. */
+            daily_average_relative_change?: components["schemas"]["Decimal"];
             /** @description Change divided by A, for example 0.27 for +27 %. Absent when A is zero. */
             relative_change?: components["schemas"]["Decimal"];
             /** @description Change divided by the change of the group total. Absent when the total change is zero. */
@@ -1257,12 +1267,22 @@ export interface components {
             tag_shares: components["schemas"]["TagShare"][];
         };
         DataDayAverages: {
-            /** @description Total A divided by the days with data of period A. */
+            /** @description The cost of the settled days of period A divided by days_a. */
             a: components["schemas"]["Money"];
-            /** @description Total B divided by the days with data of period B. */
+            /** @description The cost of the settled days of period B divided by days_b. */
             b: components["schemas"]["Money"];
             /** @description B minus A. */
             change: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The settled days with data of period A. The averages of A divide by this number.
+             */
+            days_a: number;
+            /**
+             * Format: int64
+             * @description The settled days with data of period B. The averages of B divide by this number.
+             */
+            days_b: number;
             /** @description Change divided by A. Absent when A is zero. */
             relative_change?: components["schemas"]["Decimal"];
         };
@@ -1739,6 +1759,12 @@ export interface components {
         };
         /** @enum {string} */
         Measure: "effective" | "billed" | "list";
+        MissingListCost: {
+            /** @description The effective cost of these records. */
+            effective_cost: components["schemas"]["Money"];
+            /** Format: int64 */
+            record_count: number;
+        };
         Money: {
             amount: components["schemas"]["Decimal"];
             currency: components["schemas"]["Currency"];
@@ -1950,7 +1976,7 @@ export interface components {
             format: components["schemas"]["ReportFormat"];
             id: string;
             period: components["schemas"]["Period"];
-            /** @description True when the report has pseudonyms in place of account IDs, resource IDs, and resource names. */
+            /** @description True when the report has stand-in names in place of account IDs, resource IDs, and resource names. */
             redacted: boolean;
             statuses: components["schemas"]["ReviewStatus"][];
             /** @description For example "Cost report, September 2026". */
@@ -1977,7 +2003,7 @@ export interface components {
             format: components["schemas"]["ReportFormat"];
             /** @description The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before. */
             period?: components["schemas"]["Period"];
-            /** @description Replace account IDs, resource IDs, and resource names with pseudonyms, for example account-1 and resource-17, before the report is stored. */
+            /** @description Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored. */
             redact?: boolean;
             /** @description The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid. */
             statuses?: components["schemas"]["ReviewStatus"][];
@@ -2247,6 +2273,8 @@ export interface components {
             currency: components["schemas"]["Currency"];
             /** @description All charges except credits and refunds. */
             gross: components["schemas"]["Money"];
+            /** @description With the measure list: the records that have no list cost. The list cost sums leave them out. Absent when every record has a list cost. */
+            missing_list_cost?: components["schemas"]["MissingListCost"];
             /** @description Gross plus credits plus refunds. */
             net: components["schemas"]["Money"];
             /** Format: int64 */

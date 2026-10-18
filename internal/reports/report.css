@@ -69,7 +69,11 @@ rect.down { fill: var(--down); }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(16em, 1fr)); column-gap: 24px; font-size: 14px; line-height: 20px; }
 .evidence td { padding: 4px 8px; }
 .mark { background: var(--marker); color: #1c2433; padding: 0 4px; font-weight: 600; }
-.keys dd { font-family: var(--font-mono); font-size: 13px; }
+/* Each key sits on its own line under its title, so a long title never squeezes the key into a narrow column. */
+.keys { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.keys dt { margin-top: 6px; }
+.keys dd { font-family: var(--font-mono); font-size: 13px; overflow-wrap: normal; white-space: nowrap; overflow-x: auto; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 600px) {
   main { padding: 16px; }
   h1 { font-size: 22px; line-height: 30px; }

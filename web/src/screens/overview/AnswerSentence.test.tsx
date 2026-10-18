@@ -146,7 +146,14 @@ describe('AnswerSentence', () => {
       names: { current: 'October', previous: 'September' },
       group: {
         ...group(values('4245.6', '1383.07', '-2862.53', '-0.6742', '-96.91')),
-        data_day_averages: { a: usd('141.52'), b: usd('138.307'), change: usd('-3.213'), relative_change: '-0.0227' },
+        data_day_averages: {
+          days_a: 30,
+          days_b: 10,
+          a: usd('141.52'),
+          b: usd('138.307'),
+          change: usd('-3.213'),
+          relative_change: '-0.0227',
+        },
       },
       contributors: contributors([contributor('-2000', '0.7')]),
     });
@@ -158,7 +165,17 @@ describe('AnswerSentence', () => {
   test('says "about the same" from the daily averages when the earlier period is not complete', async () => {
     const text = await sentence({
       periodA: status('2026-08-01', '2026-08-31', 31, 20),
-      group: { ...group(values('3776.3', '4812.4', '1036.1', '0.2743', '38.6')), data_day_averages: { a: usd('160'), b: usd('161'), change: usd('1'), relative_change: '0.00625' } },
+      group: {
+        ...group(values('3776.3', '4812.4', '1036.1', '0.2743', '38.6')),
+        data_day_averages: {
+          days_a: 20,
+          days_b: 30,
+          a: usd('160'),
+          b: usd('161'),
+          change: usd('1'),
+          relative_change: '0.00625',
+        },
+      },
     });
     expect(text).toBe('You spent 4,812.40 USD in September. On the days with data, that is about the same each day as August. August has data on 20 of 31 days.');
   });

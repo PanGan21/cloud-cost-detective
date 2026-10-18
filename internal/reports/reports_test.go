@@ -8,10 +8,12 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	stdhtml "html"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
@@ -173,13 +175,23 @@ func TestSnapshotOfTheSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Findings) != len(list.Findings) || len(s.Findings) == 0 {
-		t.Fatalf("got %d findings, want the %d of the Findings screen", len(s.Findings), len(list.Findings))
+	// The spike of Aug 26 is outside September, so the report leaves it out and keeps the order of the Findings screen.
+	var want []storage.Finding
+	for _, f := range list.Findings {
+		if !strings.Contains(f.Title, "spiked on Aug 26") {
+			want = append(want, f)
+		}
+	}
+	if len(s.Findings) != len(want) || len(s.Findings) == 0 || s.FindingsOutside != 1 {
+		t.Fatalf("got %d findings and %d outside, want %d of the Findings screen and 1 outside", len(s.Findings), s.FindingsOutside, len(want))
 	}
 	for i, f := range s.Findings {
-		if f.Rank != i+1 || f.Key != list.Findings[i].Key || len(f.Evidence) == 0 || f.RuleName == "" || f.NextSteps.Investigate == nil {
-			t.Errorf("finding %d: got %+v, want key %s", i, f, list.Findings[i].Key)
+		if f.Rank != i+1 || f.Key != want[i].Key || len(f.Evidence) == 0 || f.RuleName == "" || f.NextSteps.Investigate == nil {
+			t.Errorf("finding %d: got %+v, want key %s", i, f, want[i].Key)
 		}
+	}
+	if m := viewOf(s, false).Method; m[len(m)-1] != "The report does not include 1 finding with the selected statuses, because their days are outside the period." {
+		t.Errorf("got method %q", m[len(m)-1])
 	}
 	if !slices.ContainsFunc(s.RulesNotRun, func(n RuleNote) bool {
 		return n.RuleID == "anomaly.off_schedule" && n.Status == domain.RuleMissingData && n.Reason != ""
@@ -205,7 +217,7 @@ func TestReportsOfEachFormat(t *testing.T) {
 	for format, text := range want {
 		r := w.create(t, Options{Format: format, Statuses: []domain.ReviewStatus{domain.ReviewOpen}})
 		f := w.download(t, r.ID)
-		if f.Name != "report-2026-09."+string(format) || !strings.Contains(string(f.Body), text) || !strings.Contains(string(f.Body), "Data Transfer") {
+		if f.Name != "report-2026-09."+string(format) || !strings.Contains(string(f.Body), text) || !strings.Contains(string(f.Body), "Vector DB") {
 			t.Errorf("%s: got %s with %d bytes", format, f.Name, len(f.Body))
 		}
 	}
@@ -492,6 +504,10 @@ func TestRenderersEscapeEachFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data, ok := bytes.CutPrefix(data, []byte(utf8BOM))
+	if !ok {
+		t.Fatal("the CSV report does not start with a byte order mark")
+	}
 	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
 	if err != nil {
 		t.Fatal(err)
@@ -613,8 +629,8 @@ func TestCSPAllowsExactlyTheStyleOfTheReport(t *testing.T) {
 	}
 	sum := sha256.Sum256(m[1])
 	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	if !strings.Contains(string(html), "style-src "+strings.ReplaceAll(hash, "'", "&#39;")) &&
-		!strings.Contains(string(html), "style-src "+hash) {
+	// The template escapes the attribute, for example "+" as "&#43;", and the browser reads it back.
+	if !strings.Contains(stdhtml.UnescapeString(string(html)), "style-src "+hash) {
 		t.Fatalf("the Content-Security-Policy does not allow the style element, want %s", hash)
 	}
 }
@@ -625,10 +641,11 @@ func TestNegativeNetCost(t *testing.T) {
 		d := domain.MustDate(day)
 		return analytics.TrendPoint{Start: d, End: d, DayCount: 1, Amount: gbp(amount)}
 	}
+	cov := Coverage{FirstDate: domain.MustDate("2026-09-01"), DataEndDate: domain.MustDate("2026-09-30")}
 	v := dailyViewOf(analytics.TrendGroup{
 		CostGroup: analytics.CostGroup{Currency: "GBP", CostKind: domain.CostKindActual},
 		Series:    []analytics.TrendSeries{{Points: []analytics.TrendPoint{point("2026-09-01", "10"), point("2026-09-02", "-30")}}},
-	})
+	}, cov)
 	if v.ZeroY != "33.00" || v.Bars[1].Y != "33.00" || v.Bars[1].H != "99.00" {
 		t.Errorf("got zero line %s and bar %+v, want the negative bar below the zero line", v.ZeroY, v.Bars[1])
 	}
@@ -638,7 +655,7 @@ func TestNegativeNetCost(t *testing.T) {
 	est := dailyViewOf(analytics.TrendGroup{
 		CostGroup: analytics.CostGroup{Currency: "GBP", CostKind: domain.CostKindEstimated},
 		Series:    []analytics.TrendSeries{{Points: []analytics.TrendPoint{point("2026-09-01", "10")}}},
-	})
+	}, cov)
 	if plain(est.Extremes) != "Highest day: ≈ 10.00 GBP est." || est.ZeroY != "131.50" {
 		t.Errorf("got caption %q and zero line %s", est.Extremes, est.ZeroY)
 	}
@@ -647,7 +664,7 @@ func TestNegativeNetCost(t *testing.T) {
 	s := Snapshot{
 		Period:        domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")},
 		ComparePeriod: domain.Period{From: domain.MustDate("2026-06-01"), To: domain.MustDate("2026-06-30")},
-		Coverage:      Coverage{Period: month, ComparePeriod: month},
+		Coverage:      Coverage{FirstDate: domain.MustDate("2026-06-01"), DataEndDate: domain.MustDate("2026-09-30"), Period: month, ComparePeriod: month},
 	}
 	g := SpendGroup{
 		CostGroup: analytics.CostGroup{Currency: "GBP", CostKind: domain.CostKindActual}, Net: gbp("-50"),
@@ -724,12 +741,10 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 				t.Errorf("got review %q", meta["Review"])
 			}
 		case strings.Contains(f.Title, "spiked on Aug 26"):
-			if meta["Where"] != "Account prod-main · Data Transfer" || meta["Days"] != "Aug 26, 2026 (before this period)" {
-				t.Errorf("got meta %v", meta)
-			}
+			t.Error("the September report shows the spike of Aug 26")
 		case strings.Contains(f.Title, "grew"):
-			if meta["First found"] == "" {
-				t.Errorf("a continuous finding has no first found date: %v", meta)
+			if meta["First found"] == "" || strings.HasPrefix(meta["First found"], "First found") {
+				t.Errorf("a continuous finding has no first found date, or repeats its label: %v", meta)
 			}
 		}
 		if meta["Key"] != "" {
@@ -740,17 +755,27 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 		t.Errorf("got %d keys in the appendix", len(v.Keys))
 	}
 
-	data, err := render(s, domain.ReportCSV)
+	august := domain.Period{From: domain.MustDate("2026-08-01"), To: domain.MustDate("2026-08-31")}
+	aug := snapshotOf(t, w.create(t, Options{Period: &august, Statuses: all}))
+	for _, f := range viewOf(aug, false).Findings {
+		if !strings.Contains(f.Title, "spiked on Aug 26") {
+			continue
+		}
+		if f.Meta[0] != (fact{"Where", "Account prod-main · Data Transfer"}) || f.Meta[1] != (fact{"Days", "Aug 26, 2026"}) {
+			t.Errorf("got meta %v", f.Meta)
+		}
+	}
+	data, err := render(aug, domain.ReportCSV)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := csv.NewReader(bytes.NewReader(data)).ReadAll()
+	rows, err := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte(utf8BOM)))).ReadAll()
 	if err != nil {
 		t.Fatal(err)
 	}
 	col := func(name string) int { return slices.Index(rows[0], name) }
 	spike := slices.IndexFunc(rows, func(r []string) bool { return strings.Contains(r[1], "spiked") })
-	if !strings.Contains(rows[spike][col("evidence")], "10.85 USD → 88.13 USD") || rows[spike][col("period_from")] != "2026-09-01" ||
+	if !strings.Contains(rows[spike][col("evidence")], "10.85 USD → 88.13 USD") || rows[spike][col("period_from")] != "2026-08-01" ||
 		rows[spike][col("investigate_steps")] == "" || rows[spike][col("change_steps")] == "" {
 		t.Errorf("got CSV row %v", rows[spike])
 	}
@@ -762,7 +787,7 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 	s := snapshotOf(t, w.create(t, Options{Period: &october}))
 	v := viewOf(s, false)
 	for _, a := range v.Answers {
-		if !strings.Contains(a.Text, "On the days with data, that is ") || !strings.Contains(a.Text, " each day than September 2026") {
+		if !strings.Contains(a.Text, " in October 2026 so far (Oct 1 to 10). On the days with data, that is ") || !strings.Contains(a.Text, " each day ") {
 			t.Errorf("the answer compares totals of 10 and 30 days: %q", plain(a.Text))
 		}
 	}
@@ -783,8 +808,150 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 		}
 	}
 	for _, c := range v.Changes {
-		if !strings.HasPrefix(c.Note, "The bars show totals. October 2026 has data on 10 of 31 days.") {
+		if c.Note != "October 2026 has data on 10 of 31 days." {
 			t.Errorf("got note %q", c.Note)
 		}
+		// A lower total of 10 days is not a saving, so no change has the color of one.
+		for _, st := range c.Steps {
+			if st.Class == "up" || st.Class == "down" {
+				t.Errorf("a step of a partial period has the color %q", st.Class)
+			}
+		}
+		for _, r := range c.Rows {
+			if r.Class != "" {
+				t.Errorf("a row of a partial period has the color %q", r.Class)
+			}
+		}
+	}
+	if plain(v.Focus.NoDriver) != "No largest change: October 2026 has days with no data, so the totals do not compare." {
+		t.Errorf("got %q", v.Focus.NoDriver)
+	}
+	if v.Spend[0].Note != "October 2026 has days with no data, so the totals do not compare. The table compares the cost of each day with data." {
+		t.Errorf("got %q", v.Spend[0].Note)
+	}
+	if plain(v.Subtitle) != "Compared with September 2026. Data: Oct 1 to Oct 10, 2026, 2 accounts." {
+		t.Errorf("got subtitle %q", plain(v.Subtitle))
+	}
+	for _, d := range v.Daily {
+		if len(d.Bars) != 10 || len(d.Rows) != 31 || d.Rows[10] != (fact{"Oct 11, 2026", "No data"}) {
+			t.Errorf("got %d bars and rows %v, want a bar for each of the 10 days with data", len(d.Bars), d.Rows[9:12])
+		}
+	}
+	md := plain(string(renderMarkdown(s)))
+	for _, want := range []string{"The amounts are totals. October 2026 has data on 10 of 31 days.", "| Oct 11, 2026 | No data |", "\n\nThe last 2 days can still change. The daily averages do not include them.\n"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the Markdown report has no %q", want)
+		}
+	}
+}
+
+func TestPeriodWithNoDataIsNotStored(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	january := domain.Period{From: domain.MustDate("2025-01-01"), To: domain.MustDate("2025-01-31")}
+	_, err := w.reports.Create(ctx, Options{Period: &january})
+	if e, ok := domain.AsError(err); !ok || e.Kind != domain.KindConflict || e.Detail != "No cost data in January 2025." ||
+		e.Fix != "The data covers Jun 13 to Oct 10, 2026. Choose a period in that range." {
+		t.Fatalf("got %v: %q", err, e.Fix)
+	}
+	if _, err := w.reports.Create(ctx, Options{Period: &january, Redact: true}); !isKind(err, domain.KindConflict) {
+		t.Fatalf("a redacted report of a period with no data: got %v", err)
+	}
+	if list, err := w.reports.List(ctx); err != nil || len(list) != 0 {
+		t.Fatalf("got %d stored reports, %v", len(list), err)
+	}
+	if n := pseudonymCount(t, w); n != 0 {
+		t.Fatalf("a refused export stored %d stand-in names", n)
+	}
+	// June starts on Jun 13, and May has no data.
+	june := domain.Period{From: domain.MustDate("2026-06-01"), To: domain.MustDate("2026-06-30")}
+	v := viewOf(snapshotOf(t, w.create(t, Options{Period: &june})), false)
+	if got := plain(v.Subtitle); got != "Compared with May 2026, which has no data. Data: Jun 13 to Jun 30, 2026, 2 accounts." {
+		t.Errorf("got subtitle %q", got)
+	}
+	if got := plain(v.Answers[0].Text); !strings.Contains(got, " in June 2026 (Jun 13 to 30). There is no data for May 2026.") {
+		t.Errorf("got answer %q", got)
+	}
+	// The preview still shows the choices, and says that the period has no data.
+	_, html, err := w.reports.Preview(ctx, Options{Period: &january})
+	if err != nil || !strings.Contains(string(html), "No data in January 2025.") {
+		t.Fatalf("got %v:\n%s", err, html)
+	}
+}
+
+func TestExportTimeUsesTheReportingTimeZone(t *testing.T) {
+	w := sampleWorkspace(t)
+	s := snapshotOf(t, w.create(t, Options{TimeZone: "Europe/Berlin"}))
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := map[string]string{}
+	for _, f := range viewOf(s, false).Facts {
+		facts[f.Label] = f.Value
+	}
+	if want := s.CreatedAt.In(berlin).Format("Jan 2, 2006, 15:04") + " Europe/Berlin"; facts["Exported"] != want {
+		t.Errorf("got export time %q, want %q", facts["Exported"], want)
+	}
+	if !strings.HasSuffix(facts["Findings from"], " Europe/Berlin") {
+		t.Errorf("got %q", facts["Findings from"])
+	}
+	if _, err := w.reports.Create(context.Background(), Options{TimeZone: "Mars/Base"}); !isKind(err, domain.KindInvalid) {
+		t.Errorf("an unknown time zone: got %v", err)
+	}
+}
+
+func TestReportTextsReadWell(t *testing.T) {
+	if got := scopeText(domain.Scope{Filters: []domain.Filter{
+		{Dimension: domain.DimensionBillingAccount, Values: []string{"account-2"}},
+		{Dimension: domain.DimensionResource, Values: []string{"resource-7"}},
+		{Dimension: domain.DimensionService, Values: []string{"Compute"}},
+	}}); got != "account-2 · resource-7 · Compute" {
+		t.Errorf("a stand-in name repeats its label: %q", got)
+	}
+	if got := scopeText(domain.Scope{Filters: []domain.Filter{{Dimension: domain.DimensionBillingAccount, Values: []string{"prod-main"}}}}); got != "Account prod-main" {
+		t.Errorf("got %q", got)
+	}
+
+	w := sampleWorkspace(t)
+	s := snapshotOf(t, w.create(t, Options{Redact: true}))
+	html, err := render(s, domain.ReportHTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`<th scope="col"><span class="visually-hidden">Amount</span></th>`, "replaced with stand-in names, such as account-1."} {
+		if !strings.Contains(string(html), want) {
+			t.Errorf("the HTML report has no %q", want)
+		}
+	}
+	md := plain(string(renderMarkdown(s)))
+	for _, want := range []*regexp.Regexp{
+		regexp.MustCompile(`\| Net cost \| [\d,.]+ USD \| [\d,.]+ USD \| [+−]?[\d,.]+ USD \([+−][\d.]+ %\) \|`),
+		regexp.MustCompile(`, if it continues \([\d.]+ % of the September 2026 total\) \|`),
+		regexp.MustCompile(`\*\*Investigate( \(generic steps\))?\*\*`),
+	} {
+		if !want.MatchString(md) {
+			t.Errorf("the Markdown report does not match %s:\n%s", want, md)
+		}
+	}
+	if strings.Contains(md, "pseudonym") || strings.Contains(md, "Account account-") {
+		t.Error("the Markdown report uses the word pseudonym or repeats a label")
+	}
+}
+
+func TestContinuousFindingOnlyInPeriodsOfItsDetectionSpan(t *testing.T) {
+	w := sampleWorkspace(t)
+	growth := func(s Snapshot) bool {
+		return slices.ContainsFunc(s.Findings, func(f Finding) bool { return f.RuleID == "anomaly.sustained_growth" })
+	}
+	// The run that found the growth has the reference date Oct 8 and a lookback of 90 days, so its span starts on Jul 11.
+	june := domain.Period{From: domain.MustDate("2026-06-01"), To: domain.MustDate("2026-06-30")}
+	s := snapshotOf(t, w.create(t, Options{Period: &june}))
+	if growth(s) || s.FindingsOutside == 0 {
+		t.Errorf("the June report shows the growth found on later data: %d findings, %d outside", len(s.Findings), s.FindingsOutside)
+	}
+	july := domain.Period{From: domain.MustDate("2026-07-01"), To: domain.MustDate("2026-07-31")}
+	if s := snapshotOf(t, w.create(t, Options{Period: &july})); !growth(s) {
+		t.Error("the July report does not show the growth of its detection span")
 	}
 }

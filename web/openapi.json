@@ -155,6 +155,10 @@
           "currency": {
             "$ref": "#/components/schemas/Currency"
           },
+          "missing_list_cost": {
+            "$ref": "#/components/schemas/MissingListCost",
+            "description": "With the measure list: the records that have no list cost. Absent when every record has a list cost."
+          },
           "rows": {
             "description": "Sorted by amount, largest first. The missing and other rows are always last.",
             "items": {
@@ -308,7 +312,15 @@
           },
           "data_day_averages": {
             "$ref": "#/components/schemas/DataDayAverages",
-            "description": "The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data."
+            "description": "The daily averages over the settled days with data only (section 5.3.4, rule 8). Use them when a period has missing or provisional days. Absent when a period has no settled day with data."
+          },
+          "missing_list_cost_a": {
+            "$ref": "#/components/schemas/MissingListCost",
+            "description": "With the measure list: the records of period A that have no list cost. Absent when every record has a list cost."
+          },
+          "missing_list_cost_b": {
+            "$ref": "#/components/schemas/MissingListCost",
+            "description": "With the measure list: the records of period B that have no list cost. Absent when every record has a list cost."
           },
           "rows": {
             "description": "Empty when the request has no dimension. Sorted by the size of the change, largest first.",
@@ -414,6 +426,10 @@
       "CompareRow": {
         "additionalProperties": false,
         "properties": {
+          "data_day_averages": {
+            "$ref": "#/components/schemas/DataDayAverages",
+            "description": "The daily averages of the row over the settled days with data of each period, as for the group. The day counts are the same for all rows."
+          },
           "key": {
             "$ref": "#/components/schemas/DimensionKey"
           },
@@ -453,6 +469,10 @@
           "daily_average_change": {
             "$ref": "#/components/schemas/Money",
             "description": "Daily average B minus daily average A. Use it when the periods have different day counts."
+          },
+          "daily_average_relative_change": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "Daily average change divided by daily average A. Absent when A is zero."
           },
           "relative_change": {
             "$ref": "#/components/schemas/Decimal",
@@ -973,15 +993,27 @@
         "properties": {
           "a": {
             "$ref": "#/components/schemas/Money",
-            "description": "Total A divided by the days with data of period A."
+            "description": "The cost of the settled days of period A divided by days_a."
           },
           "b": {
             "$ref": "#/components/schemas/Money",
-            "description": "Total B divided by the days with data of period B."
+            "description": "The cost of the settled days of period B divided by days_b."
           },
           "change": {
             "$ref": "#/components/schemas/Money",
             "description": "B minus A."
+          },
+          "days_a": {
+            "description": "The settled days with data of period A. The averages of A divide by this number.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "days_b": {
+            "description": "The settled days with data of period B. The averages of B divide by this number.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
           },
           "relative_change": {
             "$ref": "#/components/schemas/Decimal",
@@ -989,6 +1021,8 @@
           }
         },
         "required": [
+          "days_a",
+          "days_b",
           "a",
           "b",
           "change"
@@ -2274,6 +2308,25 @@
         ],
         "type": "string"
       },
+      "MissingListCost": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_cost": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The effective cost of these records."
+          },
+          "record_count": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "effective_cost",
+          "record_count"
+        ],
+        "type": "object"
+      },
       "Money": {
         "additionalProperties": false,
         "properties": {
@@ -2828,7 +2881,7 @@
             "$ref": "#/components/schemas/Period"
           },
           "redacted": {
-            "description": "True when the report has pseudonyms in place of account IDs, resource IDs, and resource names.",
+            "description": "True when the report has stand-in names in place of account IDs, resource IDs, and resource names.",
             "type": "boolean"
           },
           "statuses": {
@@ -2915,7 +2968,7 @@
             "description": "The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before."
           },
           "redact": {
-            "description": "Replace account IDs, resource IDs, and resource names with pseudonyms, for example account-1 and resource-17, before the report is stored.",
+            "description": "Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored.",
             "type": "boolean"
           },
           "statuses": {
@@ -3639,6 +3692,10 @@
           "gross": {
             "$ref": "#/components/schemas/Money",
             "description": "All charges except credits and refunds."
+          },
+          "missing_list_cost": {
+            "$ref": "#/components/schemas/MissingListCost",
+            "description": "With the measure list: the records that have no list cost. The list cost sums leave them out. Absent when every record has a list cost."
           },
           "net": {
             "$ref": "#/components/schemas/Money",
@@ -6754,7 +6811,7 @@
         ]
       },
       "post": {
-        "description": "Makes a snapshot of the findings and the analytics results and stores it with the choices. Download the file with GET /reports/{id}/download. A workspace with no cost data gives 409.",
+        "description": "Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored.",
         "operationId": "create-report",
         "requestBody": {
           "content": {
@@ -6826,7 +6883,7 @@
     },
     "/api/v1/reports/preview": {
       "post": {
-        "description": "The start of the report with the choices, as HTML. Nothing is stored, also no pseudonyms. A workspace with no cost data gives 409.",
+        "description": "The start of the report with the choices, as HTML. Nothing is stored, also no stand-in names. A workspace with no cost data gives 409.",
         "operationId": "preview-report",
         "requestBody": {
           "content": {

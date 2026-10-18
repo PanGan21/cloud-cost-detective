@@ -18,7 +18,7 @@ type ReportRequest struct {
 	ComparePeriod *domain.Period        `json:"compare_period,omitempty" doc:"The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."`
 	Statuses      []domain.ReviewStatus `json:"statuses,omitempty" minItems:"1" uniqueItems:"true" doc:"The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid."`
 	Format        domain.ReportFormat   `json:"format,omitempty" default:"html" doc:"html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."`
-	Redact        bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with pseudonyms, for example account-1 and resource-17, before the report is stored."`
+	Redact        bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored."`
 }
 
 // Report is one stored report. Its snapshot keeps the numbers of the time of export.
@@ -29,7 +29,7 @@ type Report struct {
 	Period        domain.Period         `json:"period"`
 	ComparePeriod domain.Period         `json:"compare_period"`
 	Statuses      []domain.ReviewStatus `json:"statuses"`
-	Redacted      bool                  `json:"redacted" doc:"True when the report has pseudonyms in place of account IDs, resource IDs, and resource names."`
+	Redacted      bool                  `json:"redacted" doc:"True when the report has stand-in names in place of account IDs, resource IDs, and resource names."`
 	Title         string                `json:"title" doc:"For example \"Cost report, September 2026\"."`
 	FileName      string                `json:"file_name" doc:"The name of the downloaded file, for example \"report-2026-09.html\", or \"report-2026-09-ids-hidden.html\" for a redacted report."`
 	FindingCount  int                   `json:"finding_count" minimum:"0" doc:"The findings in the report."`
@@ -59,11 +59,11 @@ func registerReports(api huma.API, s *server) {
 	errs := []int{http.StatusConflict, http.StatusUnprocessableEntity}
 	huma.Register(api, created(operation(http.MethodPost, "/reports", "create-report", "Reports",
 		"Export a report",
-		"Makes a snapshot of the findings and the analytics results and stores it with the choices. Download the file with GET /reports/{id}/download. A workspace with no cost data gives 409.", errs)),
+		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored.", errs)),
 		s.createReport)
 	huma.Register(api, operation(http.MethodPost, "/reports/preview", "preview-report", "Reports",
 		"Preview a report",
-		"The start of the report with the choices, as HTML. Nothing is stored, also no pseudonyms. A workspace with no cost data gives 409.", errs),
+		"The start of the report with the choices, as HTML. Nothing is stored, also no stand-in names. A workspace with no cost data gives 409.", errs),
 		s.previewReport)
 	huma.Register(api, operation(http.MethodGet, "/reports", "list-reports", "Reports",
 		"List reports",
@@ -112,7 +112,13 @@ func optionsOf(r ReportRequest) reports.Options {
 }
 
 func (s *server) createReport(ctx context.Context, in *createReportInput) (*reportOutput, error) {
-	r, err := s.Reports.Create(ctx, optionsOf(in.Body))
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	o := optionsOf(in.Body)
+	o.TimeZone = settings.ReportingTimeZone
+	r, err := s.Reports.Create(ctx, o)
 	if err != nil {
 		return nil, problemOf(err)
 	}
@@ -120,7 +126,13 @@ func (s *server) createReport(ctx context.Context, in *createReportInput) (*repo
 }
 
 func (s *server) previewReport(ctx context.Context, in *createReportInput) (*reportPreviewOutput, error) {
-	title, html, err := s.Reports.Preview(ctx, optionsOf(in.Body))
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	o := optionsOf(in.Body)
+	o.TimeZone = settings.ReportingTimeZone
+	title, html, err := s.Reports.Preview(ctx, o)
 	if err != nil {
 		return nil, problemOf(err)
 	}

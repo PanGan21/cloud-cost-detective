@@ -22,11 +22,14 @@
 <p class="note">{{.}}</p>
 {{- end}}
 {{- with .Focus}}
-{{- if or .Drivers .Findings}}
+{{- if or .Drivers .NoDriver .Findings}}
 
 <h2>What to look at first</h2>
 {{- range .Drivers}}
 <p>{{.}}</p>
+{{- end}}
+{{- if .NoDriver}}
+<p class="note">{{.NoDriver}}</p>
 {{- end}}
 {{- if .Findings}}
 <div class="table-wrap"><table class="stack">
@@ -48,7 +51,7 @@
 {{- range .Spend}}
 <h3>{{.Name}}</h3>
 <div class="table-wrap"><table class="stack">
-<thead><tr><th scope="col"></th><th scope="col" class="num">Period</th><th scope="col" class="num">Compared with</th><th scope="col" class="num">Change</th></tr></thead>
+<thead><tr><th scope="col"><span class="visually-hidden">Amount</span></th><th scope="col" class="num">Period</th><th scope="col" class="num">Compared with</th><th scope="col" class="num">Change</th></tr></thead>
 <tbody>
 {{- range .Rows}}
 <tr><th scope="row">{{.Label}}</th><td class="amount" data-label="Period">{{.Period}}</td><td class="amount" data-label="Compared with">{{.Compare}}</td><td class="amount {{.Class}}" data-label="Change">{{.Change}}{{if .Percent}}<span class="sub">{{.Percent}}</span>{{end}}</td></tr>
@@ -99,6 +102,9 @@
 <h2>Top changes by {{.ChangeBy}}</h2>
 {{- range .Changes}}
 <h3>{{.Name}}</h3>
+{{- if .Note}}
+<p>The bars show totals. {{.Note}}</p>
+{{- end}}
 <figure class="waterfall" aria-label="How the total changed, {{.Name}}">
 {{- range .Steps}}
 <div class="wf-row{{if eq .Class "total"}} wf-total{{end}}"><span class="wf-label">{{.Label}}</span><span class="wf-amount {{.Class}}">{{.Amount}}</span><svg class="wf-track" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><rect class="{{.Class}}" x="{{.X}}" y="5" width="{{.W}}" height="14"></rect>{{if .In}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.In}}" x2="{{.In}}" y1="0" y2="5"></line>{{end}}{{if .Out}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.Out}}" x2="{{.Out}}" y1="19" y2="24"></line>{{end}}</svg></div>
@@ -115,9 +121,6 @@
 {{- end}}
 </tbody>
 </table></div>
-{{- if .Note}}
-<p class="note">{{.Note}}</p>
-{{- end}}
 {{- else}}
 <p>No cost to compare.</p>
 {{- end}}

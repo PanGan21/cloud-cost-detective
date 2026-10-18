@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -40,6 +41,8 @@ type Options struct {
 	Statuses []domain.ReviewStatus
 	Format   domain.ReportFormat
 	Redact   bool
+	// TimeZone is the IANA reporting time zone of the export time. Empty gives UTC.
+	TimeZone string
 }
 
 // DefaultStatuses are the review statuses of a report when the user selects none.
@@ -181,13 +184,23 @@ func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, er
 	if o.ComparePeriod != nil {
 		compare = *o.ComparePeriod
 	}
+	if o.TimeZone != "" {
+		if err := domain.ValidateTimeZone(o.TimeZone); err != nil {
+			return Snapshot{}, domain.Errorf(domain.KindInvalid, "Choose a time zone in Settings.", "%s", err.Error())
+		}
+	}
 	snap := Snapshot{
-		Version: snapshotVersion, Title: Title(period), CreatedAt: time.Now().UTC(), Period: period, ComparePeriod: compare,
+		Version: snapshotVersion, Title: Title(period), CreatedAt: time.Now().UTC(), TimeZone: o.TimeZone, Period: period, ComparePeriod: compare,
 		Statuses: statuses, Redacted: o.Redact, Measure: domain.MeasureEffective, ReferenceDate: *cov.ReferenceDate,
 		ChangesBy: changesBy, Method: method,
 	}
 	if err := s.addAnalytics(ctx, &snap, cov); err != nil {
 		return Snapshot{}, err
+	}
+	// An export of a period with no data stops here, before redaction can store stand-in names.
+	if save && snap.Coverage.Period.DaysWithData == 0 {
+		return Snapshot{}, domain.Errorf(domain.KindConflict, "The data covers "+periodText(dataSpan(snap.Coverage))+". Choose a period in that range.",
+			"No cost data in %s.", periodText(snap.Period))
 	}
 	if err := s.addFindings(ctx, &snap); err != nil {
 		return Snapshot{}, err
@@ -281,7 +294,7 @@ func (s *Service) addAnalytics(ctx context.Context, snap *Snapshot, cov analytic
 
 func coverageOf(cov analytics.Coverage, cmp analytics.CompareResponse) Coverage {
 	out := Coverage{
-		FirstDate: *cov.FirstDate, DataEndDate: *cov.DataEndDate, SettleWindowDays: cov.SettleWindowDays,
+		FirstDate: *cov.FirstDate, DataEndDate: *cov.DataEndDate, MissingDays: cov.MissingDays, SettleWindowDays: cov.SettleWindowDays,
 		Period: cmp.PeriodB, ComparePeriod: cmp.PeriodA, Accounts: make([]Account, len(cov.Accounts)),
 		Currencies: cov.Currencies, TimeZones: cov.TimeZones,
 		PurchasesNotSpread: cov.PurchasesNotSpread, EffectiveCostMissing: cov.EffectiveCostMissing,
@@ -319,16 +332,24 @@ func (s *Service) addFindings(ctx context.Context, snap *Snapshot) error {
 	if err != nil {
 		return err
 	}
-	snap.Findings = make([]Finding, len(list))
-	for i, d := range list {
-		snap.Findings[i] = findingOf(i+1, d)
-	}
-	runs, err := s.findings.Runs(ctx, 1)
+	runs, err := s.findings.Runs(ctx, math.MaxInt32)
 	if err != nil {
 		return err
 	}
-	if len(runs) == 1 {
+	if len(runs) > 0 {
 		snap.AnalysisRun = &AnalysisRun{ID: runs[0].ID, FinishedAt: runs[0].FinishedAt, ReferenceDate: runs[0].ReferenceDate}
+	}
+	byID := make(map[int64]storage.AnalysisRun, len(runs))
+	for _, r := range runs {
+		byID[r.ID] = r
+	}
+	snap.Findings = []Finding{}
+	for _, d := range list {
+		if !inPeriod(snap.Period, d.Finding, byID) {
+			snap.FindingsOutside++
+			continue
+		}
+		snap.Findings = append(snap.Findings, findingOf(len(snap.Findings)+1, d))
 	}
 	rules, err := s.findings.Rules(ctx)
 	if err != nil {
@@ -341,6 +362,24 @@ func (s *Service) addFindings(ctx context.Context, snap *Snapshot) error {
 		}
 	}
 	return nil
+}
+
+// inPeriod reports whether a finding belongs in the report of a period: its
+// event days overlap the period, or, for a continuous finding with no event
+// days, its detection span overlaps the period. The detection span starts at
+// the lookback window of the run that first found the finding, and ends at
+// the reference date of the run that last found it.
+func inPeriod(p domain.Period, f storage.Finding, runs map[int64]storage.AnalysisRun) bool {
+	if f.EventStart != nil {
+		return f.EventStart.Compare(p.To) <= 0 && (f.EventEnd == nil || f.EventEnd.Compare(p.From) >= 0)
+	}
+	first, okFirst := runs[f.FirstSeenRun]
+	last, okLast := runs[f.LastSeenRun]
+	if !okFirst || !okLast || first.ReferenceDate == nil || last.ReferenceDate == nil {
+		return false
+	}
+	from := first.ReferenceDate.AddDays(1 - max(first.LookbackDays, 1))
+	return from.Compare(p.To) <= 0 && last.ReferenceDate.Compare(p.From) >= 0
 }
 
 func findingOf(rank int, d findings.Detail) Finding {

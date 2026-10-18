@@ -3,8 +3,10 @@ package reports
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -51,6 +53,35 @@ func periodText(p domain.Period) string {
 }
 
 func dayText(d domain.Date) string { return d.Time().Format("Jan 2, 2006") }
+
+// spanText names days inside a named period, with no year, for example "Oct 1 to 10" or "Sep 28 to Oct 3".
+func spanText(p domain.Period) string {
+	from, to := p.From.Time(), p.To.Time()
+	switch {
+	case p.Days() == 1:
+		return from.Format("Jan 2")
+	case from.Year() == to.Year() && from.Month() == to.Month():
+		return from.Format("Jan 2") + " to " + to.Format("2")
+	}
+	return from.Format("Jan 2") + " to " + to.Format("Jan 2")
+}
+
+func samePeriod(a, b domain.Period) bool {
+	return a.From.Compare(b.From) == 0 && a.To.Compare(b.To) == 0
+}
+
+// instantText shows a time in the reporting time zone of the report, for example "Oct 18, 2026, 13:22 Europe/Berlin".
+func instantText(s Snapshot, t time.Time) string {
+	name := s.TimeZone
+	if name == "" {
+		name = "UTC"
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		loc, name = time.UTC, "UTC"
+	}
+	return t.In(loc).Format("Jan 2, 2006, 15:04") + " " + name
+}
 
 // moneyText shows an amount, for example "4,812.40 USD" or "−25.00 USD".
 func moneyText(m domain.Money) string {
@@ -146,7 +177,7 @@ func plainDecimal(d domain.Decimal) string {
 var impactWords = map[domain.ImpactLabel]string{
 	domain.ImpactIfItContinues:  "if it continues",
 	domain.ImpactOneTime:        "one-time",
-	domain.ImpactAddedEachMonth: "added each month",
+	domain.ImpactAddedEachMonth: "more each month at this rate",
 	domain.ImpactEachMonth:      "each month",
 }
 
@@ -192,7 +223,7 @@ func reviewText(f Finding) string {
 	return text
 }
 
-// eventText is the days of an event, or the first time that the tool found a continuous condition.
+// eventText is the days of an event, or the date when the tool first found a continuous condition.
 func eventText(f Finding) string {
 	switch {
 	case f.EventStart != nil && f.EventEnd != nil:
@@ -200,7 +231,7 @@ func eventText(f Finding) string {
 	case f.EventStart != nil:
 		return "From " + dayText(*f.EventStart)
 	}
-	return "First found " + f.FirstSeenAt.Format("Jan 2, 2006")
+	return f.FirstSeenAt.Format("Jan 2, 2006")
 }
 
 var scopeWords = map[domain.Dimension]string{
@@ -224,12 +255,22 @@ func scopeText(s domain.Scope) string {
 			values = "not " + values
 		}
 		prefix := scopeWords[f.Dimension]
+		if named(values, prefix) {
+			prefix = ""
+		}
 		if key, ok := f.Dimension.TagKey(); ok {
 			prefix = "Tag " + key + ": "
 		}
 		parts = append(parts, prefix+values)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// named reports whether values already start with the word of their label,
+// for example the stand-in name "account-2" after "Account ", so that the label is not repeated.
+func named(values, prefix string) bool {
+	word := strings.ToLower(strings.TrimSpace(prefix))
+	return word != "" && strings.HasPrefix(values, word+"-")
 }
 
 // contributorLabel names a top change as on the Overview, for example "New: Vector DB".
@@ -283,10 +324,81 @@ func groupText(g analytics.CostGroup) string {
 	return string(g.Currency) + ", " + string(g.CostKind)
 }
 
+// dataSpan is the days from the first day with data to the data end date of the workspace.
+func dataSpan(c Coverage) domain.Period { return domain.Period{From: c.FirstDate, To: c.DataEndDate} }
+
+// hasData reports whether a day has data in any account.
+func hasData(c Coverage, d domain.Date) bool {
+	return d.Compare(c.FirstDate) >= 0 && d.Compare(c.DataEndDate) <= 0 &&
+		!slices.ContainsFunc(c.MissingDays, func(m domain.Date) bool { return m.Compare(d) == 0 })
+}
+
+// coveredDays is p from its first to its last day with data. It is false when p has no day with data.
+func coveredDays(c Coverage, p domain.Period) (domain.Period, bool) {
+	from, to := p.From, p.To
+	if from.Compare(c.FirstDate) < 0 {
+		from = c.FirstDate
+	}
+	if to.Compare(c.DataEndDate) > 0 {
+		to = c.DataEndDate
+	}
+	for from.Compare(to) <= 0 && !hasData(c, from) {
+		from = from.AddDays(1)
+	}
+	for to.Compare(from) >= 0 && !hasData(c, to) {
+		to = to.AddDays(-1)
+	}
+	return domain.Period{From: from, To: to}, from.Compare(to) <= 0
+}
+
 // coverageText is one line about the data of the period, for example "Data: September 2026, 2 accounts."
-// The answer notes tell about days with no data and days that can still change.
+// or "Data: Oct 1 to Oct 10, 2026, 2 accounts.". The answer notes tell about days with no data and days that can still change.
 func coverageText(s Snapshot) string {
-	return "Data: " + periodText(s.Period) + ", " + plural(len(s.Coverage.Accounts), "account") + "."
+	days, ok := coveredDays(s.Coverage, s.Period)
+	if !ok {
+		return "No data in " + periodText(s.Period) + "."
+	}
+	return "Data: " + periodText(days) + ", " + plural(len(s.Coverage.Accounts), "account") + "."
+}
+
+// compareText names the comparison period, and says so when it has no data.
+func compareText(s Snapshot) string {
+	text := "Compared with " + periodText(s.ComparePeriod)
+	if s.Coverage.ComparePeriod.DaysWithData == 0 {
+		text += ", which has no data"
+	}
+	return text + "."
+}
+
+// spentText names the period of an answer, with the days with data when they are not the whole period,
+// for example "October 2026 so far (Oct 1 to 10)".
+func spentText(s Snapshot) string {
+	text := periodText(s.Period)
+	days, ok := coveredDays(s.Coverage, s.Period)
+	if !ok || samePeriod(days, s.Period) {
+		return text
+	}
+	if days.To.Compare(s.Coverage.DataEndDate) == 0 && days.To.Compare(s.Period.To) < 0 {
+		text += " so far"
+	}
+	return text + " (" + spanText(days) + ")"
+}
+
+// partialSubject names the periods that have days with no data, with the verb, for example "October 2026 has".
+func partialSubject(s Snapshot) string {
+	var names []string
+	for _, p := range []struct {
+		period domain.Period
+		status analytics.PeriodStatus
+	}{{s.ComparePeriod, s.Coverage.ComparePeriod}, {s.Period, s.Coverage.Period}} {
+		if p.status.DaysWithData < p.status.DayCount {
+			names = append(names, periodText(p.period))
+		}
+	}
+	if len(names) == 1 {
+		return names[0] + " has"
+	}
+	return strings.Join(names, " and ") + " have"
 }
 
 // sameLimit is the relative change below which the answer says "about the same", as on the Overview.
@@ -297,7 +409,7 @@ var sameLimit = domain.MustDecimal("0.02")
 func answerOf(s Snapshot, g SpendGroup) answerView {
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
 	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
-	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + cur + "."
+	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + spentText(s) + "."
 	c := g.Compare
 	switch {
 	case a.DaysWithData == 0:
@@ -354,10 +466,15 @@ func answerNotes(s Snapshot) []string {
 		}
 		out = append(out, "This "+word+" is not complete. It has "+strconv.Itoa(b.DaysWithData)+" of "+strconv.Itoa(b.DayCount)+" days.")
 	}
+	// A partial period compares daily averages, and they do not include the provisional days, as on the Overview.
+	averages := "."
+	if partial(s) {
+		averages = ". The daily averages do not include them."
+	}
 	if b.ProvisionalDays == 1 {
-		out = append(out, "The last day can still change.")
+		out = append(out, "The last day can still change"+strings.Replace(averages, "them", "it", 1))
 	} else if b.ProvisionalDays > 1 {
-		out = append(out, "The last "+strconv.Itoa(b.ProvisionalDays)+" days can still change.")
+		out = append(out, "The last "+strconv.Itoa(b.ProvisionalDays)+" days can still change"+averages)
 	}
 	if a := s.Coverage.ComparePeriod; a.DaysWithData > 0 && a.DaysWithData < a.DayCount {
 		out = append(out, periodText(s.ComparePeriod)+" has data on "+strconv.Itoa(a.DaysWithData)+" of "+strconv.Itoa(a.DayCount)+" days.")

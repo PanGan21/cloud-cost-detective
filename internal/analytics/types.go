@@ -86,6 +86,14 @@ type SummaryGroup struct {
 	Refunds     domain.Money `json:"refunds" doc:"Charges with the category refund. Usually negative."`
 	Net         domain.Money `json:"net" doc:"Gross plus credits plus refunds."`
 	RecordCount int64        `json:"record_count" minimum:"0"`
+	// MissingListCost is only for the list measure.
+	MissingListCost *MissingListCost `json:"missing_list_cost,omitempty" doc:"With the measure list: the records that have no list cost. The list cost sums leave them out. Absent when every record has a list cost."`
+}
+
+// MissingListCost is the cost of the records with no list cost.
+type MissingListCost struct {
+	EffectiveCost domain.Money `json:"effective_cost" doc:"The effective cost of these records."`
+	RecordCount   int64        `json:"record_count" minimum:"1"`
 }
 
 // BreakdownRequest is the input of breakdown(scope, period, measure, dimension, top_n).
@@ -109,8 +117,9 @@ type BreakdownResponse struct {
 // BreakdownGroup has the rows of one currency and one cost kind.
 type BreakdownGroup struct {
 	CostGroup
-	Total domain.Money   `json:"total"`
-	Rows  []BreakdownRow `json:"rows" doc:"Sorted by amount, largest first. The missing and other rows are always last."`
+	Total           domain.Money     `json:"total"`
+	Rows            []BreakdownRow   `json:"rows" doc:"Sorted by amount, largest first. The missing and other rows are always last."`
+	MissingListCost *MissingListCost `json:"missing_list_cost,omitempty" doc:"With the measure list: the records that have no list cost. Absent when every record has a list cost."`
 }
 
 // BreakdownRow is the cost of one dimension value.
@@ -187,35 +196,43 @@ type CompareResponse struct {
 // CompareGroup compares the totals and the rows of one currency and one cost kind.
 type CompareGroup struct {
 	CostGroup
-	Total           CompareValues    `json:"total"`
-	DataDayAverages *DataDayAverages `json:"data_day_averages,omitempty" doc:"The daily averages over the days with data only. Use them when a period has missing days. Absent when a period has no days with data."`
-	Rows            []CompareRow     `json:"rows" doc:"Empty when the request has no dimension. Sorted by the size of the change, largest first."`
+	Total            CompareValues    `json:"total"`
+	DataDayAverages  *DataDayAverages `json:"data_day_averages,omitempty" doc:"The daily averages over the settled days with data only (section 5.3.4, rule 8). Use them when a period has missing or provisional days. Absent when a period has no settled day with data."`
+	MissingListCostA *MissingListCost `json:"missing_list_cost_a,omitempty" doc:"With the measure list: the records of period A that have no list cost. Absent when every record has a list cost."`
+	MissingListCostB *MissingListCost `json:"missing_list_cost_b,omitempty" doc:"With the measure list: the records of period B that have no list cost. Absent when every record has a list cost."`
+	Rows             []CompareRow     `json:"rows" doc:"Empty when the request has no dimension. Sorted by the size of the change, largest first."`
 }
 
-// DataDayAverages compares the daily averages over the days with data of each period.
+// DataDayAverages compares the daily averages over the settled days with data
+// of each period. Days with no data and provisional days are left out of the
+// sums and of the day counts.
 type DataDayAverages struct {
-	A              domain.Money    `json:"a" doc:"Total A divided by the days with data of period A."`
-	B              domain.Money    `json:"b" doc:"Total B divided by the days with data of period B."`
+	DaysA          int             `json:"days_a" minimum:"1" doc:"The settled days with data of period A. The averages of A divide by this number."`
+	DaysB          int             `json:"days_b" minimum:"1" doc:"The settled days with data of period B. The averages of B divide by this number."`
+	A              domain.Money    `json:"a" doc:"The cost of the settled days of period A divided by days_a."`
+	B              domain.Money    `json:"b" doc:"The cost of the settled days of period B divided by days_b."`
 	Change         domain.Money    `json:"change" doc:"B minus A."`
 	RelativeChange *domain.Decimal `json:"relative_change,omitempty" doc:"Change divided by A. Absent when A is zero."`
 }
 
 // CompareRow compares one dimension value.
 type CompareRow struct {
-	Key    DimensionKey  `json:"key"`
-	Values CompareValues `json:"values"`
+	Key             DimensionKey     `json:"key"`
+	Values          CompareValues    `json:"values"`
+	DataDayAverages *DataDayAverages `json:"data_day_averages,omitempty" doc:"The daily averages of the row over the settled days with data of each period, as for the group. The day counts are the same for all rows."`
 }
 
 // CompareValues are the figures of one comparison.
 type CompareValues struct {
-	A                  domain.Money    `json:"a" doc:"Total in period A."`
-	B                  domain.Money    `json:"b" doc:"Total in period B."`
-	DailyAverageA      domain.Money    `json:"daily_average_a" doc:"Total in period A divided by its day count."`
-	DailyAverageB      domain.Money    `json:"daily_average_b" doc:"Total in period B divided by its day count."`
-	Change             domain.Money    `json:"change" doc:"B minus A."`
-	DailyAverageChange domain.Money    `json:"daily_average_change" doc:"Daily average B minus daily average A. Use it when the periods have different day counts."`
-	RelativeChange     *domain.Decimal `json:"relative_change,omitempty" doc:"Change divided by A, for example 0.27 for +27 %. Absent when A is zero."`
-	ShareOfChange      *domain.Decimal `json:"share_of_change,omitempty" doc:"Change divided by the change of the group total. Absent when the total change is zero."`
+	A                          domain.Money    `json:"a" doc:"Total in period A."`
+	B                          domain.Money    `json:"b" doc:"Total in period B."`
+	DailyAverageA              domain.Money    `json:"daily_average_a" doc:"Total in period A divided by its day count."`
+	DailyAverageB              domain.Money    `json:"daily_average_b" doc:"Total in period B divided by its day count."`
+	Change                     domain.Money    `json:"change" doc:"B minus A."`
+	DailyAverageChange         domain.Money    `json:"daily_average_change" doc:"Daily average B minus daily average A. Use it when the periods have different day counts."`
+	RelativeChange             *domain.Decimal `json:"relative_change,omitempty" doc:"Change divided by A, for example 0.27 for +27 %. Absent when A is zero."`
+	DailyAverageRelativeChange *domain.Decimal `json:"daily_average_relative_change,omitempty" doc:"Daily average change divided by daily average A. Absent when A is zero."`
+	ShareOfChange              *domain.Decimal `json:"share_of_change,omitempty" doc:"Change divided by the change of the group total. Absent when the total change is zero."`
 }
 
 // ContributorsRequest is the input of contributors(scope, period_a, period_b, measure).

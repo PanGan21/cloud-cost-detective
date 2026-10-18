@@ -57,15 +57,29 @@ func (e *Engine) Compare(ctx context.Context, req CompareRequest) (CompareRespon
 	if err != nil {
 		return CompareResponse{}, err
 	}
+	settled, err := e.settledPairs(ctx, src, req, tl, pairs)
+	if err != nil {
+		return CompareResponse{}, err
+	}
+	missingA, err := e.missingListCost(ctx, req.QueryOptions, req.PeriodA)
+	if err != nil {
+		return CompareResponse{}, err
+	}
+	missingB, err := e.missingListCost(ctx, req.QueryOptions, req.PeriodB)
+	if err != nil {
+		return CompareResponse{}, err
+	}
 	daysA, daysB := req.PeriodA.Days(), req.PeriodB.Days()
 	groups := make([]CompareGroup, 0, len(pairs))
 	for _, g := range sortedGroups(pairs) {
 		total := sumPairs(pairs[g])
-		cg := CompareGroup{CostGroup: g.costGroup(), Rows: []CompareRow{}}
+		cg := CompareGroup{CostGroup: g.costGroup(), Rows: []CompareRow{}, MissingListCostA: missingA[g], MissingListCostB: missingB[g]}
 		cg.Total = compareValues(g, total.a, total.b, daysA, daysB, total.change())
-		cg.DataDayAverages = dataDayAverages(g, total.a, total.b, statusA.DaysWithData, statusB.DaysWithData)
+		s := settled.byGroup[g]
+		settledTotal := sumPairs(s)
+		cg.DataDayAverages = dataDayAverages(g, settledTotal.a, settledTotal.b, settled.daysA, settled.daysB)
 		if req.Dimension != "" {
-			cg.Rows = compareRows(g, pairs[g], req.TopN, daysA, daysB, total.change())
+			cg.Rows = compareRows(g, pairs[g], s, req.TopN, daysA, daysB, settled.daysA, settled.daysB, total.change())
 		}
 		groups = append(groups, cg)
 	}
@@ -97,6 +111,11 @@ func compareValues(g groupKey, a, b domain.Decimal, daysA, daysB int, groupChang
 		r := quotient(change, a)
 		v.RelativeChange = &r
 	}
+	// A tiny amount can have a daily average that rounds to zero, so the average itself is checked.
+	if !avgA.IsZero() {
+		d := quotient(sub(avgB, avgA), avgA)
+		v.DailyAverageRelativeChange = &d
+	}
 	if !groupChange.IsZero() {
 		s := quotient(change, groupChange)
 		v.ShareOfChange = &s
@@ -104,16 +123,44 @@ func compareValues(g groupKey, a, b domain.Decimal, daysA, daysB int, groupChang
 	return v
 }
 
+// settledAmounts are the amounts of the settled days of both periods, and the
+// number of settled days with data of each period.
+type settledAmounts struct {
+	byGroup      map[groupKey][]pair
+	daysA, daysB int
+}
+
+// settledPairs sums both periods without their provisional days. Provisional
+// days often have only part of their cost, so they would pull a daily
+// average down (section 5.3.4, rule 8). With no provisional day it reuses all.
+func (e *Engine) settledPairs(ctx context.Context, src source, req CompareRequest, tl timeline, all map[groupKey][]pair) (settledAmounts, error) {
+	pa, pb := tl.settled(req.PeriodA), tl.settled(req.PeriodB)
+	statusA, err := e.periodStatus(ctx, src, req.Scope, pa, tl)
+	if err != nil {
+		return settledAmounts{}, err
+	}
+	statusB, err := e.periodStatus(ctx, src, req.Scope, pb, tl)
+	if err != nil {
+		return settledAmounts{}, err
+	}
+	out := settledAmounts{byGroup: all, daysA: statusA.DaysWithData, daysB: statusB.DaysWithData}
+	if pa == req.PeriodA && pb == req.PeriodB {
+		return out, nil
+	}
+	out.byGroup, err = e.pairs(ctx, src, req.Scope, pa, pb, req.Measure, req.Dimension)
+	return out, err
+}
+
 // dataDayAverages divides each total by the days with data of its period, so
 // that periods with missing days compare fairly (section 5.3.4, rule 8).
 func dataDayAverages(g groupKey, a, b domain.Decimal, daysA, daysB int) *DataDayAverages {
-	if daysA == 0 || daysB == 0 {
+	if daysA <= 0 || daysB <= 0 {
 		return nil
 	}
 	avgA := quotient(a, decimalOf(daysA))
 	avgB := quotient(b, decimalOf(daysB))
 	change := sub(avgB, avgA)
-	v := &DataDayAverages{A: g.money(avgA), B: g.money(avgB), Change: g.money(change)}
+	v := &DataDayAverages{DaysA: daysA, DaysB: daysB, A: g.money(avgA), B: g.money(avgB), Change: g.money(change)}
 	if !avgA.IsZero() {
 		r := quotient(change, avgA)
 		v.RelativeChange = &r
@@ -161,18 +208,33 @@ func rankByChange(items []pair, n int) (top, rest []pair, missing *pair) {
 	return values, rest, missing
 }
 
-func compareRows(g groupKey, items []pair, n, daysA, daysB int, groupChange domain.Decimal) []CompareRow {
+func compareRows(g groupKey, items, settled []pair, n, daysA, daysB, settledDaysA, settledDaysB int, groupChange domain.Decimal) []CompareRow {
 	top, rest, missing := rankByChange(items, n)
+	settledOf := map[dimKey]pair{}
+	for _, p := range settled {
+		settledOf[p.key] = p
+	}
+	row := func(key DimensionKey, ps ...pair) CompareRow {
+		total, s := sumPairs(ps), pair{a: zero(), b: zero()}
+		for _, p := range ps {
+			if sp, ok := settledOf[p.key]; ok {
+				s.a, s.b = add(s.a, sp.a), add(s.b, sp.b)
+			}
+		}
+		return CompareRow{
+			Key: key, Values: compareValues(g, total.a, total.b, daysA, daysB, groupChange),
+			DataDayAverages: dataDayAverages(g, s.a, s.b, settledDaysA, settledDaysB),
+		}
+	}
 	rows := make([]CompareRow, 0, len(top)+2)
 	for _, p := range top {
-		rows = append(rows, CompareRow{Key: p.key.dimensionKey(), Values: compareValues(g, p.a, p.b, daysA, daysB, groupChange)})
+		rows = append(rows, row(p.key.dimensionKey(), p))
 	}
 	if len(rest) > 0 {
-		r := sumPairs(rest)
-		rows = append(rows, CompareRow{Key: otherKey(len(rest)), Values: compareValues(g, r.a, r.b, daysA, daysB, groupChange)})
+		rows = append(rows, row(otherKey(len(rest)), rest...))
 	}
 	if missing != nil {
-		rows = append(rows, CompareRow{Key: missing.key.dimensionKey(), Values: compareValues(g, missing.a, missing.b, daysA, daysB, groupChange)})
+		rows = append(rows, row(missing.key.dimensionKey(), *missing))
 	}
 	return rows
 }

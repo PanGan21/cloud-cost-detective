@@ -42,7 +42,9 @@ type answerView struct {
 
 // focusView is "What to look at first": the largest change and the top findings.
 type focusView struct {
-	Drivers  []string
+	Drivers []string
+	// NoDriver says why there is no largest change.
+	NoDriver string
 	Findings []focusRow
 	More     string
 }
@@ -130,6 +132,9 @@ type evidenceView struct{ ID, Label, Value string }
 
 type ruleView struct{ Name, Text string }
 
+// noData is the value of a day with no data in any account.
+const noData = "No data"
+
 // focusCount is the number of findings in "What to look at first".
 const focusCount = 5
 
@@ -144,16 +149,19 @@ const (
 // viewOf makes the view of a snapshot. A preview has no export time, because nothing is exported yet.
 func viewOf(s Snapshot, preview bool) view {
 	v := view{
-		Title: s.Title, Subtitle: "Compared with " + periodText(s.ComparePeriod) + ". " + coverageText(s),
+		Title: s.Title, Subtitle: compareText(s) + " " + coverageText(s),
 		AnswerNotes: answerNotes(s), Notes: notesOf(s), Focus: focusOf(s), Facts: factsOf(s, preview), ChangeBy: string(s.ChangesBy),
 		ChangeByLabel: sentence(string(s.ChangesBy)), Method: s.Method,
+	}
+	if n := s.FindingsOutside; n > 0 {
+		v.Method = append(slices.Clip(v.Method), "The report does not include "+plural(n, "finding")+" with the selected statuses, because their days are outside the period.")
 	}
 	for _, g := range s.Spend {
 		v.Answers = append(v.Answers, answerOf(s, g))
 		v.Spend = append(v.Spend, spendViewOf(s, g))
 	}
 	for _, g := range s.Daily {
-		v.Daily = append(v.Daily, dailyViewOf(g))
+		v.Daily = append(v.Daily, dailyViewOf(g, s.Coverage))
 	}
 	for _, g := range s.Changes {
 		v.Changes = append(v.Changes, changeViewOf(s, g))
@@ -190,10 +198,10 @@ func factsOf(s Snapshot, preview bool) []fact {
 		{"Findings", sentence(strings.Join(statuses, ", ")) + ": " + plural(len(s.Findings), "finding")},
 	}
 	if s.AnalysisRun != nil {
-		out = append(out, fact{"Findings from", "Analysis run " + strconv.FormatInt(s.AnalysisRun.ID, 10) + " on " + s.AnalysisRun.FinishedAt.Format("Jan 2, 2006, 15:04 UTC")})
+		out = append(out, fact{"Findings from", "Analysis run " + strconv.FormatInt(s.AnalysisRun.ID, 10) + " on " + instantText(s, s.AnalysisRun.FinishedAt)})
 	}
 	if !preview {
-		out = append(out, fact{"Exported", s.CreatedAt.Format("Jan 2, 2006, 15:04 UTC")})
+		out = append(out, fact{"Exported", instantText(s, s.CreatedAt)})
 	}
 	return out
 }
@@ -201,7 +209,7 @@ func factsOf(s Snapshot, preview bool) []fact {
 func notesOf(s Snapshot) []string {
 	var out []string
 	if s.Redacted {
-		out = append(out, "Account IDs, resource IDs, and resource names are replaced with pseudonyms. One ID has the same pseudonym in each report.")
+		out = append(out, "Account IDs, resource IDs, and resource names are replaced with stand-in names, such as account-1. One ID has the same stand-in name in each report.")
 	}
 	if len(s.Spend) > 1 {
 		out = append(out, "The report shows each currency and cost kind separately. It does not convert currencies.")
@@ -229,6 +237,9 @@ func partial(s Snapshot) bool {
 
 func focusOf(s Snapshot) focusView {
 	var v focusView
+	if partial(s) && len(s.Changes) > 0 {
+		v.NoDriver = "No largest change: " + partialSubject(s) + " days with no data, so the totals do not compare."
+	}
 	if !partial(s) {
 		for _, g := range s.Changes {
 			label := "The largest change"
@@ -303,7 +314,7 @@ func spendViewOf(s Snapshot, g SpendGroup) spendView {
 			relativeText(d.A, d.RelativeChange), changeClass(d.Change),
 		})
 	}
-	v.Note = "A period has days with no data, so the totals do not compare. The table compares the cost of each day with data."
+	v.Note = partialSubject(s) + " days with no data, so the totals do not compare. The table compares the cost of each day with data."
 	return v
 }
 
@@ -338,15 +349,30 @@ func niceCeil(v float64) float64 {
 	return 10 * power
 }
 
-func dailyViewOf(g analytics.TrendGroup) dailyView {
+// dailyViewOf makes the daily chart and its table. A day with no data has no bar, so it does not look like a day with no cost.
+func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	v := dailyView{Name: groupText(g.CostGroup), Width: dailyWidth, Height: dailyHeight}
 	if len(g.Series) == 0 || len(g.Series[0].Points) == 0 {
 		return v
 	}
 	points := g.Series[0].Points
-	lo, hi := 0.0, 0.0
-	high, low := points[0].Amount, points[0].Amount
+	v.First, v.Last = dayText(points[0].Start), dayText(points[len(points)-1].Start)
+	var withData []analytics.TrendPoint
 	for _, p := range points {
+		if hasData(cov, p.Start) {
+			withData = append(withData, p)
+		}
+	}
+	if len(withData) == 0 {
+		v.Extremes = "No data in this period."
+		for _, p := range points {
+			v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+		}
+		return v
+	}
+	lo, hi := 0.0, 0.0
+	high, low := withData[0].Amount, withData[0].Amount
+	for _, p := range withData {
 		f := toFloat(p.Amount.Amount)
 		lo, hi = min(lo, f), max(hi, f)
 		if p.Amount.Amount.CmpTo(high.Amount) > 0 {
@@ -367,6 +393,10 @@ func dailyViewOf(g analytics.TrendGroup) dailyView {
 	y := func(f float64) float64 { return (hi - f) / (hi - lo) * dailyHeight }
 	band := float64(dailyWidth) / float64(len(points))
 	for i, p := range points {
+		if !hasData(cov, p.Start) {
+			v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+			continue
+		}
 		f := toFloat(p.Amount.Amount)
 		top, bottom := y(max(f, 0)), y(min(f, 0))
 		amount := kindText(moneyText(p.Amount), g.CostKind)
@@ -387,7 +417,9 @@ func dailyViewOf(g analytics.TrendGroup) dailyView {
 	if sign(low.Amount) < 0 {
 		v.Extremes += " Lowest day: " + kindText(moneyText(low), g.CostKind) + ", below the zero line."
 	}
-	v.First, v.Last = dayText(points[0].Start), dayText(points[len(points)-1].Start)
+	if len(withData) < len(points) {
+		v.Extremes += " Days with no data have no bar."
+	}
 	return v
 }
 
@@ -456,16 +488,22 @@ func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 		}
 	}
 	if partial(s) {
-		v.Note = "The bars show totals. " + partialNotes(s)
+		// The totals do not compare, so a lower total is not a saving: the changes have no up or down color.
+		v.Note = partialNotes(s)
+		for i := range v.Steps {
+			if v.Steps[i].Class != "total" {
+				v.Steps[i].Class = "flat"
+			}
+		}
+		for i := range v.Rows {
+			v.Rows[i].Class = ""
+		}
 	}
 	return v
 }
 
 func findingViewOf(s Snapshot, f Finding) findingView {
 	days := eventText(f)
-	if f.EventEnd != nil && f.EventEnd.Compare(s.Period.From) < 0 {
-		days += " (before this period)"
-	}
 	dayLabel := "Days"
 	if f.EventStart == nil {
 		dayLabel = "First found"
