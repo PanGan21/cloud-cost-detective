@@ -37,7 +37,7 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 	for _, r := range sorted {
 		params := Values(r, settings[r.ID()])
 		if !settings[r.ID()].Enabled {
-			out = append(out, Outcome{Rule: r, Params: params, Result: Result{Status: domain.RuleTurnedOff, Reason: turnedOffText}})
+			out = append(out, Outcome{Rule: r, Params: params, Result: Result{Status: domain.RuleTurnedOff, Reason: TurnedOffText}})
 			continue
 		}
 		progress(done, total, r.Name())
@@ -168,7 +168,8 @@ func needsText(needs []domain.DataNeed) string {
 	return "Needs " + strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1] + "."
 }
 
-const turnedOffText = "Turned off in Settings."
+// TurnedOffText is the reason of a rule that the user turned off.
+const TurnedOffText = "Turned off in Settings."
 
 func notEnoughHistoryText(have, need int) string {
 	return fmt.Sprintf("Needs %d days of history. You have %d.", need, have)
