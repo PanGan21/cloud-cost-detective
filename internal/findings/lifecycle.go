@@ -266,10 +266,11 @@ func reproduce(run storage.AnalysisRun, old, f storage.Finding) (storage.Finding
 func changeNote(old, f storage.Finding) string {
 	var parts []string
 	if a, b := old.Impact.Rounded(), f.Impact.Rounded(); a.CmpTo(b) != 0 || old.Impact.Currency != f.Impact.Currency {
-		parts = append(parts, fmt.Sprintf("The impact went from %s %s to %s %s.", a, old.Impact.Currency, b, f.Impact.Currency))
+		parts = append(parts, fmt.Sprintf("The impact went from %s %s to %s %s.",
+			domain.Grouped(a.String(), "-"), old.Impact.Currency, domain.Grouped(b.String(), "-"), f.Impact.Currency))
 	}
 	if old.EventEnd != nil && f.EventEnd != nil && old.EventEnd.Compare(*f.EventEnd) != 0 {
-		parts = append(parts, fmt.Sprintf("The event now ends on %s.", f.EventEnd))
+		parts = append(parts, fmt.Sprintf("The event now ends on %s.", f.EventEnd.Time().Format("Jan 2, 2006")))
 	}
 	return strings.Join(parts, " ")
 }

@@ -8,9 +8,10 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
-// moneyText shows an amount rounded to the minor units of its currency, for example "75.60 USD".
+// moneyText shows an amount rounded to the minor units of its currency, with
+// thousands separators, for example "1,958.10 USD".
 func moneyText(m domain.Money) string {
-	return m.Rounded().String() + " " + string(m.Currency)
+	return domain.Grouped(m.Rounded().String(), "-") + " " + string(m.Currency)
 }
 
 // percentText shows a ratio as a percent with 1 decimal place, for example "15.0 %".

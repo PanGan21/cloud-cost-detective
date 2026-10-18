@@ -82,7 +82,7 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 	target := targets[req.Action]
 	if f.Status == target {
 		return storage.ReviewEvent{}, domain.Errorf(domain.KindConflict, "Choose a different action, or undo the earlier one.",
-			"The finding is already %s.", target)
+			"This finding is already %s.", f.Status)
 	}
 	now := s.now()
 	e := storage.ReviewEvent{
@@ -107,11 +107,19 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 	return e, nil
 }
 
+// changedElsewhere is the error of an undo of a review action that another
+// window or command undid first.
+func changedElsewhere(status domain.ReviewStatus) error {
+	return domain.Errorf(domain.KindConflict, "Look at the finding again before you change it.",
+		"This finding changed in another window. It is now %s.", status)
+}
+
 // Undo reverses the latest review action of a finding that is not undone yet.
 func (s *Service) Undo(ctx context.Context, key, eventID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.finding(ctx, key); err != nil {
+	f, err := s.finding(ctx, key)
+	if err != nil {
 		return err
 	}
 	events, err := s.store.ReviewEvents(ctx, key)
@@ -132,11 +140,11 @@ func (s *Service) Undo(ctx context.Context, key, eventID string) error {
 			"The finding has no review action %s.", eventID)
 	}
 	if target.UndoneAt != nil {
-		return domain.Errorf(domain.KindConflict, "Nothing to do.", "The review action %s is already undone.", eventID)
+		return changedElsewhere(f.Status)
 	}
 	if latest.ID != target.ID {
 		return domain.Errorf(domain.KindConflict, "Undo the later action first.",
-			"Only the latest review action can be undone. The latest is %s.", latest.Action)
+			"A later review action exists. The finding is now %s.", f.Status)
 	}
 	return s.store.UndoReview(ctx, *target, s.now())
 }

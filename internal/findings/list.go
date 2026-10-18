@@ -286,7 +286,7 @@ func (s *Service) ruleName(id string) string {
 
 // errNoFinding is the error of a key that names no finding. It does not show
 // the key, because a user follows a link and does not type the key.
-var errNoFinding = domain.Errorf(domain.KindNotFound, "Open the Findings list to see the findings that exist.",
+var errNoFinding = domain.Errorf(domain.KindNotFound, "Check the key in the list of findings.",
 	"This finding does not exist.")
 
 // finding returns one finding with its evidence, or errNoFinding.
