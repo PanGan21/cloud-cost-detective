@@ -2356,6 +2356,8 @@ export interface components {
              * @default 6
              */
             top_n: number;
+            /** @description With a dimension: show these values as the series, in this order, in place of the top_n values with the largest cost. One "other" series holds the rest. Explore sends the values at the top of its table, so the chart and the table agree. */
+            values?: string[];
         };
         TrendResponse: {
             dimension?: components["schemas"]["Dimension"];

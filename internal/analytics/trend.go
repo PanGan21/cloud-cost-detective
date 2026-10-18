@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -113,7 +114,7 @@ func (e *Engine) Trend(ctx context.Context, req TrendRequest) (TrendResponse, er
 		if req.Dimension == "" {
 			list = daily[g][:1]
 		} else {
-			list = topSeries(daily[g], req.TopN)
+			list = topSeries(daily[g], req.TopN, req.Values)
 		}
 		tg := TrendGroup{CostGroup: g.costGroup(), Series: make([]TrendSeries, 0, len(list))}
 		for _, s := range list {
@@ -178,9 +179,10 @@ func (e *Engine) dailyAmounts(ctx context.Context, src source, req TrendRequest)
 	return out, rows.Err()
 }
 
-// topSeries keeps the n series with the largest totals, then one "other"
-// series for the rest, then the series with no value.
-func topSeries(list []*series, n int) []*series {
+// topSeries keeps the n series with the largest totals, or the series of
+// the chosen values in their order, then one "other" series for the rest,
+// then the series with no value.
+func topSeries(list []*series, n int, chosen []string) []*series {
 	items := make([]keyAmount, len(list))
 	byKey := map[dimKey]*series{}
 	for i, s := range list {
@@ -189,6 +191,9 @@ func topSeries(list []*series, n int) []*series {
 		byKey[k] = s
 	}
 	top, rest, missing := rankKeys(items, n)
+	if len(chosen) > 0 {
+		top, rest = pickKeys(items, chosen)
+	}
 	out := make([]*series, 0, len(top)+2)
 	for _, it := range top {
 		out = append(out, byKey[it.key])
@@ -207,6 +212,22 @@ func topSeries(list []*series, n int) []*series {
 		out = append(out, byKey[missing.key])
 	}
 	return out
+}
+
+// pickKeys returns the items of the chosen values in their order, and the
+// other items that have a value.
+func pickKeys(items []keyAmount, chosen []string) (picked, rest []keyAmount) {
+	for _, v := range chosen {
+		if i := slices.IndexFunc(items, func(it keyAmount) bool { return !it.key.missing && it.key.value == v }); i >= 0 {
+			picked = append(picked, items[i])
+		}
+	}
+	for _, it := range items {
+		if !it.key.missing && !slices.Contains(chosen, it.key.value) {
+			rest = append(rest, it)
+		}
+	}
+	return picked, rest
 }
 
 func points(g groupKey, s *series, bs []bucket, tl timeline) []TrendPoint {
