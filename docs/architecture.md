@@ -657,28 +657,50 @@ The tool starts an analysis run after each import, after each deletion of an imp
 
 The reports component makes a report from a snapshot of findings and analytics results.
 
-- **Inputs.** A report has a period, a comparison period, and a set of finding statuses. The default period is the last full month. The default comparison period is the month before it. The default statuses are open, acknowledged, and resolved. A report covers all accounts of the workspace and uses effective cost. It shows each currency separately.
+- **Inputs.** A report has a period, a comparison period, and a set of finding statuses. The default period is the last full month. The default comparison period has the same number of whole months just before the period. For a period that is not whole months, it has the same number of days just before the period. The default statuses are open, acknowledged, and resolved. A report covers all accounts of the workspace and uses effective cost. It shows each currency separately.
 
 - **Formats.** The reports component makes four formats:
   - HTML: one self-contained file, with a print style for PDF.
   - Markdown.
   - CSV: one row for each finding.
   - JSON: the full snapshot.
-- **Contents.** A report contains these sections:
-  - Period, scope, measure, reference date, and data coverage.
-  - Spend summary for each currency, and the top changes with the price and volume split.
+- **Contents.** A report contains these sections, in this sequence:
+  - The title, the comparison period, and the data of the period.
+  - One answer for each currency, with the same words as the Overview. For example, "You spent 4,247.45 USD in September 2026. That is about the same as August 2026."
+  - "What to look at first": the largest change of each currency. A short table then shows the top five findings with their impact, confidence, and status.
+  - Spend summary for each currency.
+  - The facts about the report: scope, measure, reference date, statuses, and the analysis run.
+  - Daily cost for each currency.
+  - The top changes with the price and volume split.
   - The sorted findings with evidence.
   - The savings estimates with formulas and assumptions, and the measured savings. This section starts in milestone M5. Before M5, a report has no savings section.
   - The rules that did not run, and the reasons.
+  - The finding keys, if the report is not redacted.
   - A method appendix.
-- **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts.
+- **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts. The bridge chart has the same shape as the bridge chart on the Overview. Sometimes the changes are small compared with the totals. The bars then do not start at zero, and a note says so.
+- **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the cost of each day with data. They use the same words as the Overview. The report then has no largest change and no impact share. A note under the bridge chart says that the bars show totals.
+- **File name.** The file name is `report-<period>.<extension>`, for example `report-2026-09.html`. A redacted report adds `-ids-hidden`, for example `report-2026-09-ids-hidden.html`.
 - **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report. The `report` table keeps the snapshot, the format, and the options. A download makes the file again from the stored snapshot in the same format. Thus the numbers in a download never change. The tool keeps each report until the user deletes it.
 - **AI text.** A report includes AI text only if the user selects that option. The report then labels each AI paragraph.
 - **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
+- **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, the quarter before a quarter. For other periods, it is the same number of days just before the period. The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
+- **Report contents in detail.** The top changes are the five largest changes by service, the same as the bridge chart on the Overview. The findings use the order of the Findings screen: by currency, then by priority. The section "Rules that did not run" also lists the rules that did not examine some data.
+- **Preview.** `POST /reports/preview` returns the start of the HTML report for the current choices. The start has the title, the answers, and "What to look at first". It also has the spend summary and the facts about the report. The preview has no export time. The preview stores nothing, also no pseudonyms. The UI shows it in a sandboxed frame.
+- **Delete and undo.** A delete marks the report as deleted. `POST /reports/{id}/restore` undoes the delete. Only the latest delete can be undone. The next delete of a report and the next server start (`ccd start`) delete the deleted reports permanently. A CLI command without a server keeps them.
+- **Redaction in detail.** Redaction collects the identifiers from three sources:
+  - The account IDs, sub-account IDs, resource IDs, and resource names of all cost records, also the superseded records.
+  - The account, sub-account, and resource values in the scopes of all findings. A reviewed finding stays after the deletion of its import, and its texts keep the IDs of the deleted data.
+  - All real values in the `pseudonym` table.
+
+  Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes.
+- **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters. Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
+- **Number format.** Reports use the same number rules as the UI (section 10.3). They use the English number format. It has a comma between groups of thousands, a point before the decimals, and the true minus sign. Reports do not use the number format setting of the UI.
+- **Look.** The HTML report uses the light tokens of section 13.3 and a system font stack, so the file stays small. It adapts to screens down to 320 px wide. A wide table scrolls inside its own box.
 - **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
   - HTML: `html/template` escape by context, inline SVG charts, no scripts, and a strict Content-Security-Policy.
-  - Markdown: escape of Markdown control characters in data strings.
-  - CSV: some text cells start with `=`, `+`, `-`, `@`, a tab, or a carriage return. Each such cell gets a leading `'`. This stops spreadsheet formulas. Number columns stay unchanged.
+  - Markdown: escape of Markdown control characters in data strings. The escape also stops automatic links. It puts a backslash before the ":" of "://", the "." of "www.", and each "@".
+  - CSV: some text cells start with a tab, a carriage return, or a line feed. Each such cell gets a leading `'`. Some text cells have `=`, `+`, `-`, or `@` as the first character after spaces and line breaks. Each such cell also gets a leading `'`. This stops spreadsheet formulas. Number columns stay plain decimals with no group separators, for example `77.274`.
+  - Download: the API sends each report file as an attachment with the headers `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`.
 
 ### 5.8 AI assistant
 
@@ -1023,7 +1045,7 @@ erDiagram
 | `review_event` | `finding_key`, `at`, `action`, `reason`, `note`, `undone_at` |
 | `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key`, `deleted_at`, `reopened_keys` (JSON) |
 | `saved_view` | `id`, `name`, `query` (JSON), `created_at` |
-| `report` | `id`, `created_at`, `format`, `period`, `compare_period`, `statuses`, `redacted`, `snapshot` (JSON) |
+| `report` | `id`, `created_at`, `format`, `period`, `compare_period`, `statuses`, `redacted`, `snapshot` (JSON), `deleted_at` |
 | `schedule` | `id`, `name`, `timezone`, `weekly_hours` (JSON) |
 | `setting` | `key`, `value` (JSON), `updated_at` |
 | `job` | `id`, `kind`, `status`, `progress`, `message`, `created_at`, `started_at`, `finished_at`, `result` (JSON) |
@@ -1133,7 +1155,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
 | Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}`, `POST /suppressions/{id}/restore` |
 | Prices | `GET /prices`, `POST /prices`, `PUT /prices/{id}`, `DELETE /prices/{id}` |
-| Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download`, `DELETE /reports/{id}` |
+| Reports | `POST /reports`, `POST /reports/preview`, `GET /reports`, `GET /reports/{id}/download`, `DELETE /reports/{id}`, `POST /reports/{id}/restore` |
 | AI | `GET /ai/status`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/log`, `DELETE /ai/log` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
 | Plugins | `GET /plugins`, `PUT /plugins/{name}` |
@@ -1160,7 +1182,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. |
-| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. |
+| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder, with `-ids-hidden` before the extension for `--redact`. If the file exists, the command stops with exit code 1 and stores no report. It never replaces a file. |
 | `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with exit code 4 if AI is off. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. |
