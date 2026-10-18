@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{.CSP}}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+<style>{{.CSS}}</style>
+</head>
+<body>
+<main>
+<h1>{{.Title}}</h1>
+<p class="subtitle">{{.Subtitle}}</p>
+{{- range .Answers}}
+<p class="lead">{{.Text}}</p>
+{{- end}}
+{{- if .AnswerNotes}}
+<p class="note">{{range $i, $n := .AnswerNotes}}{{if $i}} {{end}}{{$n}}{{end}}</p>
+{{- end}}
+{{- range .Notes}}
+<p class="note">{{.}}</p>
+{{- end}}
+{{- with .Focus}}
+{{- if or .Drivers .Findings}}
+
+<h2>What to look at first</h2>
+{{- range .Drivers}}
+<p>{{.}}</p>
+{{- end}}
+{{- if .Findings}}
+<div class="table-wrap"><table class="stack">
+<thead><tr><th scope="col">Finding</th><th scope="col">Impact</th><th scope="col">Confidence</th><th scope="col">Status</th></tr></thead>
+<tbody>
+{{- range .Findings}}
+<tr><th scope="row"><span class="rank">{{.Rank}}</span>{{.Title}}</th><td data-label="Impact">{{.Impact}}{{if .Share}}<span class="sub">{{.Share}}</span>{{end}}</td><td data-label="Confidence">{{.Confidence}}</td><td data-label="Status">{{.Status}}</td></tr>
+{{- end}}
+</tbody>
+</table></div>
+{{- end}}
+{{- if .More}}
+<p class="note">{{.More}}</p>
+{{- end}}
+{{- end}}
+{{- end}}
+
+<h2>Spend summary</h2>
+{{- range .Spend}}
+<h3>{{.Name}}</h3>
+<div class="table-wrap"><table class="stack">
+<thead><tr><th scope="col"></th><th scope="col" class="num">Period</th><th scope="col" class="num">Compared with</th><th scope="col" class="num">Change</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><th scope="row">{{.Label}}</th><td class="amount" data-label="Period">{{.Period}}</td><td class="amount" data-label="Compared with">{{.Compare}}</td><td class="amount {{.Class}}" data-label="Change">{{.Change}}{{if .Percent}}<span class="sub">{{.Percent}}</span>{{end}}</td></tr>
+{{- end}}
+</tbody>
+</table></div>
+{{- if .Note}}
+<p class="note">{{.Note}}</p>
+{{- end}}
+<p class="note">{{.Parts}}</p>
+{{- else}}
+<p>No cost in the period or the comparison period.</p>
+{{- end}}
+
+<h2>About this report</h2>
+<dl class="facts">
+{{- range .Facts}}
+<dt>{{.Label}}</dt><dd>{{.Value}}</dd>
+{{- end}}
+</dl>
+{{- if .Preview}}
+<p class="note">{{.PreviewNote}}</p>
+{{- else}}
+
+<h2>Daily cost</h2>
+<svg width="0" height="0" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ffffff"></rect><line x1="0" y1="0" x2="0" y2="6" stroke="#1c2433" stroke-width="2"></line></pattern></defs></svg>
+{{- range .Daily}}
+<h3>{{.Name}}</h3>
+<figure>
+{{- if .Grid}}
+<p class="grid-label">{{.Grid}}</p>
+{{- end}}
+<svg viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Daily cost, {{.Name}}, from {{.First}} to {{.Last}}. {{.Extremes}}">
+{{- if .Grid}}
+<line class="chart-grid" x1="0" x2="{{.Width}}" y1="0.5" y2="0.5"></line>
+{{- end}}
+{{- range .Bars}}
+<rect class="{{.Class}}{{if .Provisional}} provisional{{end}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Title}}</title></rect>
+{{- if .Provisional}}<line class="provisional-edge" x1="{{.X}}" y1="{{.Y}}" x2="{{.X2}}" y2="{{.Y}}"></line>{{end}}
+{{- end}}
+<line class="chart-axis" x1="0" x2="{{.Width}}" y1="{{.ZeroY}}" y2="{{.ZeroY}}"></line>
+</svg>
+<div class="chart-dates"><span>{{.First}}</span><span>{{.Last}}</span></div>
+<figcaption>{{.Extremes}}{{if .HasProvisional}} Pale bars with a dashed top edge are provisional days. Their cost can still change.{{end}}</figcaption>
+</figure>
+{{- end}}
+
+<h2>Top changes by {{.ChangeBy}}</h2>
+{{- range .Changes}}
+<h3>{{.Name}}</h3>
+<figure class="waterfall" aria-label="How the total changed, {{.Name}}">
+{{- range .Steps}}
+<div class="wf-row{{if eq .Class "total"}} wf-total{{end}}"><span class="wf-label">{{.Label}}</span><span class="wf-amount {{.Class}}">{{.Amount}}</span><svg class="wf-track" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><rect class="{{.Class}}" x="{{.X}}" y="5" width="{{.W}}" height="14"></rect>{{if .In}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.In}}" x2="{{.In}}" y1="0" y2="5"></line>{{end}}{{if .Out}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.Out}}" x2="{{.Out}}" y1="19" y2="24"></line>{{end}}</svg></div>
+{{- end}}
+{{- if .Zoomed}}
+<figcaption>The bars do not start at zero, so the changes are easier to see.</figcaption>
+{{- end}}
+</figure>
+<div class="table-wrap"><table class="stack">
+<thead><tr><th scope="col">{{$.ChangeByLabel}}</th><th scope="col" class="num">Before</th><th scope="col" class="num">After</th><th scope="col" class="num">Change</th><th scope="col">Usage and price</th></tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr><th scope="row">{{.Label}}</th><td class="amount" data-label="Before">{{.Before}}</td><td class="amount" data-label="After">{{.After}}</td><td class="amount {{.Class}}" data-label="Change">{{.Change}}</td><td class="split" data-label="Usage and price">{{.Split}}</td></tr>
+{{- end}}
+</tbody>
+</table></div>
+{{- if .Note}}
+<p class="note">{{.Note}}</p>
+{{- end}}
+{{- else}}
+<p>No cost to compare.</p>
+{{- end}}
+
+<h2>Findings</h2>
+{{- range .Findings}}
+<section class="finding">
+<h3><span class="rank">{{.Rank}}</span>{{.Title}}</h3>
+<p class="summary">{{.Summary}}</p>
+<dl class="facts">
+{{- range .Meta}}
+<dt>{{.Label}}</dt><dd>{{.Value}}</dd>
+{{- end}}
+</dl>
+<h4>What we saw</h4>
+<p>{{.Saw}} <span class="note">Method: {{.Method}}</span></p>
+<h4>Why it matters</h4>
+<p>{{.Why}}</p>
+{{- if .Evidence}}
+<h4>Evidence</h4>
+<div class="table-wrap"><table class="evidence">
+<tbody>
+{{- range .Evidence}}
+<tr><td><span class="mark">{{.ID}}</span></td><td>{{.Label}}</td><td class="amount">{{.Value}}</td></tr>
+{{- end}}
+</tbody>
+</table></div>
+{{- end}}
+<div class="columns">
+{{- if .Confidence}}
+<div><h4>Confidence</h4>
+<ul>{{range .Confidence}}<li>{{.}}</li>{{end}}</ul></div>
+{{- end}}
+{{- if .Risk}}
+<div><h4>Risk</h4>
+<ul>{{range .Risk}}<li>{{.}}</li>{{end}}</ul></div>
+{{- end}}
+{{- if .MissingData}}
+<div><h4>Missing data</h4>
+<ul>{{range .MissingData}}<li>{{.}}</li>{{end}}</ul></div>
+{{- end}}
+</div>
+<div class="columns">
+<div><h4>Investigate{{if .Generic}} (generic steps){{end}}</h4>
+<ol>{{range .Investigate}}<li>{{.}}</li>{{end}}</ol></div>
+<div><h4>Change{{if .Generic}} (generic steps){{end}}</h4>
+<ol>{{range .Change}}<li>{{.}}</li>{{end}}</ol></div>
+</div>
+</section>
+{{- else}}
+<p>No findings with the selected statuses.</p>
+{{- end}}
+
+<h2>Rules that did not run</h2>
+{{- if .Rules}}
+<ul>
+{{- range .Rules}}
+<li><strong>{{.Name}}</strong>: {{.Text}}</li>
+{{- end}}
+</ul>
+{{- else}}
+<p>All rules ran on all data.</p>
+{{- end}}
+{{- if .Keys}}
+
+<h2>Finding keys</h2>
+<dl class="facts keys">
+{{- range .Keys}}
+<dt>{{.Label}}</dt><dd>{{.Value}}</dd>
+{{- end}}
+</dl>
+{{- end}}
+
+<h2>Method</h2>
+{{- range .Method}}
+<p>{{.}}</p>
+{{- end}}
+{{- end}}
+</main>
+</body>
+</html>

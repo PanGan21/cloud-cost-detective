@@ -1,0 +1,403 @@
+package reports
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// The texts of this file follow the number rules of the app (section 10.3):
+// amounts in the minor units of their currency with the round-half-even
+// method, a comma between groups of thousands, the currency code after the
+// number, the true minus sign, and percentages with 1 decimal place.
+
+const minus = "−"
+
+// nbsp keeps a number and its unit on one line.
+const nbsp = "\u00a0"
+
+// FileName is the default file name of a report, for example "report-2026-09.html",
+// or "report-2026-09-ids-hidden.html" for a redacted report.
+func FileName(p domain.Period, f domain.ReportFormat, redacted bool) string {
+	stem := p.From.String() + "-to-" + p.To.String()
+	if wholeMonth(p) {
+		stem = p.From.String()[:7]
+	}
+	if redacted {
+		stem += "-ids-hidden"
+	}
+	return "report-" + stem + "." + string(f)
+}
+
+// Title is the title of a report, for example "Cost report, September 2026".
+func Title(p domain.Period) string { return "Cost report, " + periodText(p) }
+
+// periodText is "September 2026" for a whole month, else for example "Sep 1 to Sep 15, 2026".
+func periodText(p domain.Period) string {
+	from, to := p.From.Time(), p.To.Time()
+	switch {
+	case wholeMonth(p):
+		return from.Format("January 2006")
+	case p.Days() == 1:
+		return from.Format("Jan 2, 2006")
+	case from.Year() == to.Year():
+		return from.Format("Jan 2") + " to " + to.Format("Jan 2, 2006")
+	}
+	return from.Format("Jan 2, 2006") + " to " + to.Format("Jan 2, 2006")
+}
+
+func dayText(d domain.Date) string { return d.Time().Format("Jan 2, 2006") }
+
+// moneyText shows an amount, for example "4,812.40 USD" or "−25.00 USD".
+func moneyText(m domain.Money) string {
+	return domain.Grouped(m.Rounded().String(), minus) + nbsp + string(m.Currency)
+}
+
+func abs(m domain.Money) domain.Money {
+	return domain.Money{Amount: m.Amount.AbsValue(), Currency: m.Currency}
+}
+
+// changeText shows a change with its sign, for example "+412.20 USD".
+func changeText(m domain.Money) string {
+	if sign(m.Rounded()) > 0 {
+		return "+" + moneyText(m)
+	}
+	return moneyText(m)
+}
+
+// kindText marks an amount with its cost kind (section 13.3.2): "≈ 310.00 USD est." or "1,200.00 USD alloc.".
+func kindText(text string, k domain.CostKind) string {
+	switch k {
+	case domain.CostKindEstimated:
+		return "≈ " + text + " est."
+	case domain.CostKindAllocated:
+		return text + " alloc."
+	}
+	return text
+}
+
+// percentText shows a ratio as a percent with 1 decimal place and its sign, for example "+27.0 %".
+func percentText(r *domain.Decimal) string {
+	if r == nil {
+		return "–"
+	}
+	p := r.Mul(domain.DecimalOf(100)).Round(1)
+	text := domain.Grouped(p.String(), minus) + nbsp + "%"
+	if sign(p) > 0 {
+		return "+" + text
+	}
+	return text
+}
+
+// changeWords is "more" for an increase and "less" for a decrease, so that color never carries meaning alone.
+func changeWords(m domain.Money) string {
+	switch sign(m.Rounded()) {
+	case 1:
+		return "more"
+	case -1:
+		return "less"
+	}
+	return "no change"
+}
+
+// valueText shows an observed value of a finding.
+func valueText(v domain.ObservedValue) string {
+	switch {
+	case v.Money != nil:
+		return withUnit(moneyText(*v.Money), v.Unit)
+	case v.Number != nil:
+		return withUnit(numberText(*v.Number, v.Unit), v.Unit)
+	}
+	return v.Text
+}
+
+func withUnit(text, unit string) string {
+	if unit == "" {
+		return text
+	}
+	return text + nbsp + unit
+}
+
+var rateUnit = regexp.MustCompile(`^([A-Z]{3}) per `)
+
+// numberText shows a number that is not money as the app does: a cost for
+// each unit with 4 decimal places, or the minor units of its currency if more,
+// and other numbers with up to 4 decimal places.
+func numberText(d domain.Decimal, unit string) string {
+	if m := rateUnit.FindStringSubmatch(unit); m != nil {
+		return domain.Grouped(d.Round(max(4, domain.Currency(m[1]).MinorUnits())).String(), minus)
+	}
+	return domain.Grouped(plainDecimal(d.Round(4)), minus)
+}
+
+// plainDecimal is a decimal with no zeros at the end of its fraction, for example "77.274".
+func plainDecimal(d domain.Decimal) string {
+	text := d.String()
+	if strings.Contains(text, ".") {
+		text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
+	}
+	return text
+}
+
+var impactWords = map[domain.ImpactLabel]string{
+	domain.ImpactIfItContinues:  "if it continues",
+	domain.ImpactOneTime:        "one-time",
+	domain.ImpactAddedEachMonth: "added each month",
+	domain.ImpactEachMonth:      "each month",
+}
+
+// impactText is the impact of an anomaly finding, for example "+190.00 USD, if it continues".
+func impactText(f Finding) string {
+	return changeText(f.Impact) + ", " + impactWords[f.ImpactLabel]
+}
+
+// statusWord is the review status, or for an open finding that the latest
+// run no longer detects, why it ended, as on the Findings screen.
+func statusWord(f Finding) string {
+	if f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionNoLongerDetected {
+		return sentence(string(f.Status))
+	}
+	if f.EndedByLimits {
+		return "Ended: no longer passes the limits you set"
+	}
+	if f.NoLongerDetectedAt != nil {
+		return "Not detected since " + f.NoLongerDetectedAt.Format("Jan 2, 2006")
+	}
+	return "Ended"
+}
+
+var reasonWords = map[domain.DismissReason]string{
+	domain.DismissExpected: "expected cost", domain.DismissNotRelevant: "not relevant", domain.DismissFalsePositive: "wrong finding",
+}
+
+// reviewText is the latest review action, for example "Dismissed, expected cost". Empty for an open finding.
+func reviewText(f Finding) string {
+	r := f.Review
+	if r == nil || f.Status == domain.ReviewOpen {
+		return ""
+	}
+	text := map[domain.ReviewAction]string{
+		domain.ActionAcknowledge: "Acknowledged", domain.ActionDismiss: "Dismissed", domain.ActionResolve: "Resolved",
+	}[r.Action] + " on " + r.At.Format("Jan 2, 2006")
+	switch {
+	case r.Reason == domain.DismissOther && r.Note != "":
+		text += ", " + r.Note
+	case reasonWords[r.Reason] != "":
+		text += ", " + reasonWords[r.Reason]
+	}
+	return text
+}
+
+// eventText is the days of an event, or the first time that the tool found a continuous condition.
+func eventText(f Finding) string {
+	switch {
+	case f.EventStart != nil && f.EventEnd != nil:
+		return periodText(domain.Period{From: *f.EventStart, To: *f.EventEnd})
+	case f.EventStart != nil:
+		return "From " + dayText(*f.EventStart)
+	}
+	return "First found " + f.FirstSeenAt.Format("Jan 2, 2006")
+}
+
+var scopeWords = map[domain.Dimension]string{
+	domain.DimensionBillingAccount: "Account ", domain.DimensionSubAccount: "Sub-account ", domain.DimensionResource: "Resource ",
+	domain.DimensionRegion: "Region ", domain.DimensionSKU: "SKU ",
+}
+
+// scopeText shows a finding scope in plain words, for example "Account prod-main · Data Transfer".
+// The cloud provider is left out, because the account names it.
+func scopeText(s domain.Scope) string {
+	parts := make([]string, 0, len(s.Filters))
+	for _, f := range s.Filters {
+		if f.Dimension == domain.DimensionProvider {
+			continue
+		}
+		values := strings.Join(f.Values, ", ")
+		if f.Missing {
+			values = strings.TrimPrefix(values+", (no value)", ", ")
+		}
+		if f.Exclude {
+			values = "not " + values
+		}
+		prefix := scopeWords[f.Dimension]
+		if key, ok := f.Dimension.TagKey(); ok {
+			prefix = "Tag " + key + ": "
+		}
+		parts = append(parts, prefix+values)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// contributorLabel names a top change as on the Overview, for example "New: Vector DB".
+func contributorLabel(c analytics.Contributor) string {
+	switch c.Status {
+	case analytics.ContributorNew:
+		return "New: " + c.Key.Text()
+	case analytics.ContributorRemoved:
+		return "Removed: " + c.Key.Text()
+	}
+	return c.Key.Text()
+}
+
+var restWords = map[domain.Dimension][2]string{
+	domain.DimensionService: {"service", "services"}, domain.DimensionResource: {"resource", "resources"},
+	domain.DimensionBillingAccount: {"account", "accounts"},
+}
+
+// restLabel names the other changes, for example "9 other services".
+func restLabel(d domain.Dimension, n int) string {
+	words, ok := restWords[d]
+	if !ok {
+		words = [2]string{"value", "values"}
+	}
+	if n == 1 {
+		return "1 other " + words[0]
+	}
+	return strconv.Itoa(n) + " other " + words[1]
+}
+
+// splitText is the price and volume split of a change, or why it is not available.
+func splitText(s analytics.PriceVolumeSplit) string {
+	if !s.Available {
+		if s.Reason == analytics.SplitUnitMismatch {
+			return "Not available: a SKU has different units in the two periods."
+		}
+		return "Not available: a SKU has no consumed quantity in a period."
+	}
+	parts := []string{"Usage " + changeText(*s.Volume), "price " + changeText(*s.Price)}
+	if s.NewOrRemoved != nil && !s.NewOrRemoved.Amount.IsZero() {
+		parts = append(parts, "new or removed items "+changeText(*s.NewOrRemoved))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// groupText names a currency and cost kind group, for example "USD" or "USD, estimated".
+func groupText(g analytics.CostGroup) string {
+	if g.CostKind == domain.CostKindActual {
+		return string(g.Currency)
+	}
+	return string(g.Currency) + ", " + string(g.CostKind)
+}
+
+// coverageText is one line about the data of the period, for example "Data: September 2026, 2 accounts."
+// The answer notes tell about days with no data and days that can still change.
+func coverageText(s Snapshot) string {
+	return "Data: " + periodText(s.Period) + ", " + plural(len(s.Coverage.Accounts), "account") + "."
+}
+
+// sameLimit is the relative change below which the answer says "about the same", as on the Overview.
+var sameLimit = domain.MustDecimal("0.02")
+
+// answerOf is the answer for one currency and cost kind, worded like the
+// Overview. A period with missing days compares only the cost of each day with data.
+func answerOf(s Snapshot, g SpendGroup) answerView {
+	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
+	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
+	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + cur + "."
+	c := g.Compare
+	switch {
+	case a.DaysWithData == 0:
+		text += " There is no data for " + prev + "."
+	case b.DaysWithData == 0:
+		text += " There is no data for " + cur + "."
+	case partial(s):
+		if d := g.DataDayAverages; d != nil {
+			text += " " + comparison(d.A, d.Change, d.RelativeChange, "On the days with data, that is ", " each day than "+prev,
+				"On the days with data, that is about the same each day as "+prev+".", prev)
+		}
+	default:
+		same := "That is about the same as " + prev + "."
+		sentence := comparison(c.A, c.Change, c.RelativeChange, "That is ", " than "+prev, same, prev)
+		// Periods with different day counts can change in opposite directions in total and each day.
+		if daily := sign(c.DailyAverageChange.Rounded()); a.DayCount != b.DayCount && sentence != same && daily != 0 && c.RelativeChange != nil {
+			join := ", or "
+			if daily != sign(c.Change.Rounded()) {
+				join = ", but "
+			}
+			sentence = strings.TrimSuffix(sentence, ".") + join + moneyText(abs(c.DailyAverageChange)) + " " + changeWords(c.DailyAverageChange) + " each day."
+		}
+		text += " " + sentence
+	}
+	return answerView{Text: text}
+}
+
+// comparison is one sentence about a change, for example "That is 120.00 USD more than August 2026 (+2.6 %)."
+func comparison(earlier, change domain.Money, ratio *domain.Decimal, start, end, same, prev string) string {
+	if ratio == nil {
+		if sign(change.Rounded()) == 0 {
+			return same
+		}
+		return "There was no cost in " + prev + "."
+	}
+	if ratio.AbsValue().CmpTo(sameLimit) < 0 {
+		return same
+	}
+	text := start + moneyText(abs(change)) + " " + changeWords(change) + end
+	if r := relativeText(earlier, ratio); r != "" {
+		text += " (" + r + ")"
+	}
+	return text + "."
+}
+
+// answerNotes says which period has days with no data or days that can still change. The notes are the same for each currency.
+func answerNotes(s Snapshot) []string {
+	var out []string
+	b := s.Coverage.Period
+	if b.DaysWithData > 0 && b.DaysWithData < b.DayCount {
+		word := "period"
+		if wholeMonth(s.Period) {
+			word = "month"
+		}
+		out = append(out, "This "+word+" is not complete. It has "+strconv.Itoa(b.DaysWithData)+" of "+strconv.Itoa(b.DayCount)+" days.")
+	}
+	if b.ProvisionalDays == 1 {
+		out = append(out, "The last day can still change.")
+	} else if b.ProvisionalDays > 1 {
+		out = append(out, "The last "+strconv.Itoa(b.ProvisionalDays)+" days can still change.")
+	}
+	if a := s.Coverage.ComparePeriod; a.DaysWithData > 0 && a.DaysWithData < a.DayCount {
+		out = append(out, periodText(s.ComparePeriod)+" has data on "+strconv.Itoa(a.DaysWithData)+" of "+strconv.Itoa(a.DayCount)+" days.")
+	}
+	return out
+}
+
+// partialNotes says which periods have days with no data, for the notes under the totals.
+func partialNotes(s Snapshot) string {
+	var out []string
+	for _, p := range []struct {
+		period domain.Period
+		status analytics.PeriodStatus
+	}{{s.ComparePeriod, s.Coverage.ComparePeriod}, {s.Period, s.Coverage.Period}} {
+		if p.status.DaysWithData < p.status.DayCount {
+			out = append(out, periodText(p.period)+" has data on "+strconv.Itoa(p.status.DaysWithData)+" of "+strconv.Itoa(p.status.DayCount)+" days.")
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// relativeText is a relative change, or "" when the earlier amount is zero or
+// negative, because a percent of a negative amount has the wrong sign.
+func relativeText(earlier domain.Money, ratio *domain.Decimal) string {
+	if ratio == nil || sign(earlier.Amount) <= 0 {
+		return ""
+	}
+	return percentText(ratio)
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
