@@ -493,7 +493,9 @@ type Rule interface {
 }
 ```
 
-`RuleContext` gives the reference date, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Turned off in Settings." The UI shows rules that did not run and the reason. An evaluated rule can also give notes about data that it did not examine. The API, the CLI, and the UI show these notes. Thus the user knows what the tool did not examine.
+`RuleContext` gives the first date and the reference date of each account and currency, the lookback window, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Turned off in Settings." The UI shows rules that did not run and the reason.
+
+An evaluated rule can also give notes about data that it did not examine. The API, the CLI, and the UI show these notes. Thus the user knows what the tool did not examine.
 
 Each rule uses analytics functions to get its numbers. A rule never reads the database directly.
 
@@ -501,16 +503,18 @@ An `event` rule reports conditions with a start and an end, for example a spike.
 
 #### 5.4.2 Anomaly rules (first release)
 
-All anomaly rules use effective cost and explainable statistics. They ignore `purchase` and `tax` rows by default. Each rule has a minimum history and a minimum amount. These limits prevent findings for small, normal changes.
+All anomaly rules use effective cost and explainable statistics. They use only `usage` rows. They ignore `purchase`, `tax`, `credit`, `refund`, and `adjustment` rows. A credit or a refund falls on one day. In a baseline or in a period, it makes a flat cost look like a change. Ingestion stores a negative amount with no category as an adjustment, so an adjustment is often a credit.
+
+Each rule has a minimum history and a minimum amount. These limits prevent findings for small, normal changes.
 
 | Rule ID | Kind | It detects | Method | Default limits |
 |---|---|---|---|---|
 | `anomaly.spike` | event | A sudden increase in total or service cost | Modified z-score of daily cost against the trailing 28-day median and median absolute deviation (MAD). If 8 or more weeks of history exist, the baseline uses the same weekday only. Recurring charges are not part of the series. Consecutive spike days make one event. | z ≥ 3.5, increase ≥ 20 %, increase ≥ 1 % of monthly spend and ≥ 5 currency units. Minimum history 14 days. |
 | `anomaly.new_cost` | event | A new service or resource with significant cost | First date with cost for the service or resource, inside the lookback window | Cost since first date ≥ 2 % of monthly spend or ≥ 20 currency units |
 | `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The weeks are 7-day weeks that end at the reference date. The rule also counts the weeks with growth. | ≥ 6 full weeks before the current week (49 days), growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
-| `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
+| `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week. A week has only one week as its baseline, so its confidence is at most `medium`. | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
 | `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU. If `anomaly.spike` finds the same event in the same run, this rule makes no finding (see below). | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
-| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window. The event starts on the first day with the new price. Its baseline is the 28 days just before that day. The event ends on the last day whose own price stays at least the minimum change above the baseline. A lower price on fewer than 7 days with usage does not end the event. One cheaper day is noise in a price that holds. A day with no usage does not count. A later rise starts a new event on the day of the rise. | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
+| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window. The event starts on the first day with the new price. Its baseline is the 28 days just before that day. The event ends on the last day whose own price stays at least the minimum change above the baseline. A lower price on fewer than 7 days with usage does not end the event. One cheaper day is noise in a price that holds. A day with no usage does not count. The new price is the price of the event days that stay above the limit. Each series of passing windows starts one event. A later series of passing windows starts a new event on the day of the rise. The start uses only the days up to the first passing window, so more data never moves it. Known limit: two price rises with less than 7 days between them can make one event. | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
 | `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
@@ -527,7 +531,11 @@ Later, a spike finding can show the event of a usage finding that the tool store
 
 **SKUs with more than one unit.** `anomaly.usage_change` and `anomaly.unit_rate_change` compare quantities of one unit. A SKU with more than one consumed unit in the data has no single series, so these two rules do not examine it. The rule result gives a note that names these SKUs.
 
-**History.** Event rules examine each settled day of the lookback window, not only the newest days. Thus an event that started weeks ago also becomes a finding. The default lookback window is the 90 days that end at the reference date. The user can change it in the settings.
+**Accounts.** Each rule examines the data of each account and currency from its first date to its own reference date. A day with no data of the account and currency is a missing day. The monthly spend of a limit is the usage cost of the account in that currency. Thus new data of one account does not find, change, or end a finding of another account.
+
+The data end date of an account is the newest charge date of its records. A long charge counts with its first day only. The reference date and the lookback window of an analysis run in the API and the CLI are the dates of the workspace. An account can have an earlier reference date.
+
+**History.** Event rules examine each settled day of the lookback window, not only the newest days. Thus an event that started weeks ago also becomes a finding. The default lookback window is the 90 days that end at the reference date of the account. The user can change it in the settings.
 
 1. For each day, the rule uses the baseline of the days before that day. A day never uses later days as its baseline.
 2. Consecutive days that pass the limits make one event. The event starts on its first day and ends on its last day.
@@ -565,7 +573,7 @@ Each finding has one impact value in its currency. The impact uses the same unit
 |---|---|---|
 | `anomaly.spike`, `anomaly.usage_change` | If the last 3 settled days stay above the limit: average daily excess × 30.44. Else: the total excess cost of the event. | "if it continues" or "one-time" |
 | `anomaly.new_cost` | Average daily cost of the last 7 settled days × 30.44 | "if it continues" |
-| `anomaly.sustained_growth` | (Current daily cost − daily cost 6 weeks ago) × 30.44 | "added each month" |
+| `anomaly.sustained_growth` | (Current daily cost − daily cost 6 weeks ago) × 30.44 | "more each month at this rate" |
 | `anomaly.period_change` | Daily average difference × 30.44 | "if it continues" |
 | `anomaly.unit_rate_change` | Rate difference × quantity of the last 30 days | "if it continues" |
 | `anomaly.off_schedule` | Daily cost outside the schedule × 30.44 | "each month" |
@@ -655,7 +663,7 @@ A rule must keep its key format across versions. A change to the key format need
 **Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
 
 1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
-2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. An event can end before the lookback window of the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days. The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
+2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. An event can end before the lookback window of its account in the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days. The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
    - The finding records the limits that the rule used. If the run that ends a finding used other limits, the finding gets the flag `ended_by_limits`. Only the limits that both runs have count. A limit that a new rule version adds is not a change. The UI then says "Ended: no longer passes the limits you set" and not "Not detected since". The tool cannot tell if new data also changed the result, so the text names only the limits.
 3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
 4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
@@ -669,8 +677,14 @@ A rule must keep its key format across versions. A change to the key format need
 ```text
 priority = impact × confidence_factor × risk_factor
 confidence_factor: high 1.0, medium 0.6, low 0.3
-risk_factor:       low 1.0,  medium 0.7, high 0.4
+risk_factor:       low 1.0,  medium 0.9, high 0.8
 ```
+
+The impact is the impact of the finding (section 5.4.4). The list has two groups. First come the findings whose cost continues. Then come the events that ended more than 30 days before the reference date of the account of the finding.
+
+The tool counts the 30 days up to the reference date of the account of the finding. An event that ended 30 days before that date stays in the first group. An event that ended 31 days before it goes to the second group. This rule applies to each event, also to an event with the label "if it continues". Inside each group, the priority sorts the findings. Thus a cost that continues always ranks above an event that ended.
+
+The risk is the risk of the change, not of the cost. Thus it lowers the priority less than a low confidence.
 
 A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by baseline cost. Findings in different currencies sort inside each currency group.
 
@@ -1067,7 +1081,7 @@ erDiagram
 | `resource_identity` | `alias`, `alias_source` (metrics, inventory, or a connector ID), `billing_resource_id`, `match_method`, `created_at` |
 | `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
 | `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `ended_by_limits`, `suppression_id`, `first_seen_run`, `last_seen_run` |
-| `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON), `value_is_total` |
+| `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON), `value_is_total`, `no_records_expected` |
 | `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `measured_value`, `measured_value_per_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
 | `assumption_override` | `finding_key`, `assumption_id`, `value`, `created_at` |
 | `user_price` | `id`, `provider`, `sku_or_type`, `unit`, `amount`, `currency`, `note` |
@@ -1829,7 +1843,7 @@ The Findings list answers "What should we investigate or change next?".
 │ [ Open 9 ] [ Acknowledged 2 ] [ Dismissed 4 ] [ Resolved 1 ] [ Ended 2 ]     │
 │ Type: [ All ▾ ]  Confidence: [ Any ▾ ]  Currency: [ USD ▾ ]                  │
 │                                                                              │
-│    Finding                               Impact a month   Confidence  Risk   │
+│    Finding                          Impact a month   Confidence  Change risk │
 │ 1  Object Storage grew 42 % in 3 weeks   120–310 USD      Medium      Low    │
 │ 2  Instance api-7 may be oversized       ≈ 90–150 USD     Medium      Medium │
 │ 3  New service: Vector DB, 190 USD       +190 USD cost    High        –      │
@@ -1841,9 +1855,10 @@ The Findings list answers "What should we investigate or change next?".
 ```
 
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
-- "How we rank these" expands to show the priority formula in plain words. The text is "Monthly impact, reduced for lower confidence and higher risk."
+- "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue come first. Events that ended more than 30 days ago come after them. In each group: monthly impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
+- The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
 - The potential savings total counts each resource one time.
-- Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4, for example "+190 USD, if it continues" or "+64 USD, one-time".
+- Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26".
 - **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. Its row says "Not detected since Oct 12". If the run used other limits, the row says "Ended: no longer passes the limits you set" (section 5.6). If a later run detects the condition again, the finding returns to Open.
 - **Date line.** Each row has a date line under its title. An event shows its days. A finding of a continuous rule shows "First found Oct 2, 2026".
 - **Rule turned off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule in Settings.
