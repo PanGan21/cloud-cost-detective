@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
@@ -175,7 +175,8 @@ test('focus goes to the first review action when the undo message goes away', as
   const message = (await screen.findByText('Acknowledged.')).parentElement ?? document.body;
   expect(document.activeElement).toBe(within(message).getByRole('button', { name: 'Undo' }));
 
-  await vi.advanceTimersByTimeAsync(10_000);
+  // act runs the effects of the timer, so the focus has moved before the test checks it.
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
   await waitFor(() => {
     expect(screen.queryByText('Acknowledged.')).toBeNull();
   });
@@ -191,7 +192,7 @@ test('focus goes to "Reopen" when the undo message of a resolved finding goes aw
   await userEvent.click(resolve);
   expect(await screen.findByText('Marked resolved.')).toBeDefined();
 
-  await vi.advanceTimersByTimeAsync(10_000);
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
   await waitFor(() => {
     expect(screen.queryByText('Marked resolved.')).toBeNull();
   });
@@ -410,9 +411,9 @@ test('the undo message goes away after 10 seconds', async () => {
   expect(await screen.findByText('Marked resolved.')).toBeDefined();
   // The history also offers the undo, as long as the action is the latest one.
   expect(screen.getByText('Marked resolved', { selector: 'span' })).toBeDefined();
-  await vi.advanceTimersByTimeAsync(9_000);
+  await act(() => vi.advanceTimersByTimeAsync(9_000));
   expect(screen.getByText('Marked resolved.')).toBeDefined();
-  await vi.advanceTimersByTimeAsync(1_500);
+  await act(() => vi.advanceTimersByTimeAsync(1_500));
   await waitFor(() => {
     expect(screen.queryByText('Marked resolved.')).toBeNull();
   });
