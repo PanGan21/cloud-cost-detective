@@ -79,17 +79,17 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 	if err := c.do(cmd.Context(), http.MethodGet, "/rules", nil, &rules); err != nil {
 		return err
 	}
-	found := 0
-	for _, r := range run.Rules {
-		found += r.FindingCount
+	var list api.FindingList
+	if err := c.do(cmd.Context(), http.MethodGet, "/findings?limit=1", nil, &list); err != nil {
+		return err
 	}
 	out := cmd.OutOrStdout()
 	if run.ReferenceDate == nil {
 		fmt.Fprintf(out, "Analysis run %d found no cost data, so it ended all findings.\n", run.ID)
 		return nil
 	}
-	fmt.Fprintf(out, "Analysis run %d examined %d days of data up to %s and has %s.\n",
-		run.ID, run.Coverage.DataDays, *run.ReferenceDate, count(found, "finding"))
+	fmt.Fprintf(out, "Analysis run %d examined %d days of data up to %s. Findings: %s.\n",
+		run.ID, run.Coverage.DataDays, *run.ReferenceDate, countsText(list.Counts))
 	for _, r := range run.Rules {
 		name := r.RuleID
 		if i := slices.IndexFunc(rules.Rules, func(x api.Rule) bool { return x.ID == r.RuleID }); i >= 0 {
@@ -104,6 +104,23 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 	}
 	fmt.Fprintln(out, "Run \"ccd findings\" to see the findings.")
 	return nil
+}
+
+// countsText gives the number of findings in each list, for example "1 open, 3 ended".
+func countsText(c api.FindingCounts) string {
+	var parts []string
+	for _, n := range []struct {
+		count int
+		name  string
+	}{{c.Open, "open"}, {c.Acknowledged, "acknowledged"}, {c.Dismissed, "dismissed"}, {c.Resolved, "resolved"}, {c.Ended, "ended"}} {
+		if n.count > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", n.count, n.name))
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
 }
 
 func newFindingsCommand() *cobra.Command {
@@ -179,20 +196,33 @@ func remainingFindings(cmd *cobra.Command, c *client, q url.Values, first api.Fi
 var impactWords = map[domain.ImpactLabel]string{
 	domain.ImpactIfItContinues:  "if it continues",
 	domain.ImpactOneTime:        "one-time",
-	domain.ImpactAddedEachMonth: "added each month",
+	domain.ImpactAddedEachMonth: "more each month at this rate",
 	domain.ImpactEachMonth:      "each month",
 }
 
 func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingTab) error {
 	out := cmd.OutOrStdout()
 	if len(list.Findings) == 0 {
-		fmt.Fprintf(out, "No %s findings. Run \"ccd analyze\" to run the rules again.\n", tab)
+		if tab == domain.TabOpen {
+			fmt.Fprintln(out, "No open findings. Run \"ccd analyze\" to run the rules again.")
+		} else {
+			fmt.Fprintf(out, "No %s findings.\n", tab)
+		}
 		return nil
 	}
+	withReason := tab == domain.TabDismissed || tab == domain.TabEnded
 	t := newTable(out)
-	fmt.Fprintln(t, "#\tFINDING\tIMPACT A MONTH\tCONFIDENCE\tRISK\tKEY")
+	header := "#\tFINDING\tIMPACT\tCONFIDENCE\tCHANGE RISK\tKEY"
+	if withReason {
+		header += "\tREASON"
+	}
+	fmt.Fprintln(t, header)
 	for i, f := range list.Findings {
-		fmt.Fprintf(t, "%d\t%s\t+%s, %s\t%s\t%s\t%s\n", i+1, f.Title, money(f.Impact), impactWords[f.ImpactLabel], f.Confidence, f.Risk, f.Key)
+		line := fmt.Sprintf("%d\t%s\t+%s, %s\t%s\t%s\t%s", i+1, f.Title, money(f.Impact), impactWords[f.ImpactLabel], f.Confidence, f.Risk, f.Key)
+		if withReason {
+			line += "\t" + reasonText(f)
+		}
+		fmt.Fprintln(t, line)
 	}
 	if err := t.Flush(); err != nil {
 		return err
@@ -201,6 +231,29 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 		fmt.Fprintf(out, "Showing %d of %d findings.\n", len(list.Findings), list.Total)
 	}
 	return nil
+}
+
+// dismissWords are the dismissal reasons in plain words.
+var dismissWords = map[domain.DismissReason]string{
+	domain.DismissExpected: "Expected", domain.DismissNotRelevant: "Not relevant", domain.DismissFalsePositive: "False positive",
+}
+
+// reasonText says why a finding is in the dismissed or the ended list.
+func reasonText(f api.FindingSummary) string {
+	switch {
+	case f.Suppression != nil:
+		return "Hidden by a suppression"
+	case f.Review != nil && f.Review.Action == domain.ActionDismiss:
+		if f.Review.Note != "" {
+			return f.Review.Note
+		}
+		return dismissWords[f.Review.Reason]
+	case f.EndedByLimits:
+		return "No longer passes the limits you set"
+	case f.NoLongerDetectedAt != nil:
+		return "Not detected since " + f.NoLongerDetectedAt.Format("2006-01-02")
+	}
+	return ""
 }
 
 // condition is one part of a --fail-on condition, for example "impact>=100".
@@ -313,7 +366,7 @@ func newReviewCommand() *cobra.Command {
 			return withClient(cmd, func(c *client) error {
 				var res api.ReviewResult
 				if err := c.do(cmd.Context(), http.MethodPost, "/findings/"+key+"/review", req, &res); err != nil {
-					return err
+					return invalidAsUsage(err)
 				}
 				if flagJSON(cmd) {
 					return printJSON(cmd, res)
@@ -327,6 +380,16 @@ func newReviewCommand() *cobra.Command {
 	cmd.Flags().StringVar(&suppress, "suppress", string(domain.Suppress90Days),
 		"with the reason expected, hide future findings of this rule for these costs: 30_days, 90_days, no_expiry, or none")
 	return cmd
+}
+
+// invalidAsUsage gives a review that the API rejects as invalid the exit code
+// of a usage error, the same as an invalid reason that the CLI finds itself.
+func invalidAsUsage(err error) error {
+	var e *apiError
+	if errors.As(err, &e) && e.problem.Status == http.StatusUnprocessableEntity {
+		return &exitError{code: exitUsage, err: e}
+	}
+	return err
 }
 
 var reviewActions = map[string]domain.ReviewAction{
