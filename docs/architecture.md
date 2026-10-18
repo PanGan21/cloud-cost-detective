@@ -657,6 +657,8 @@ The tool starts an analysis run after each import, after each deletion of an imp
 
 The reports component makes a report from a snapshot of findings and analytics results.
 
+- **Inputs.** A report has a period, a comparison period, and a set of finding statuses. The default period is the last full month. The default comparison period is the month before it. The default statuses are open, acknowledged, and resolved. A report covers all accounts of the workspace and uses effective cost. It shows each currency separately.
+
 - **Formats.** The reports component makes four formats:
   - HTML: one self-contained file, with a print style for PDF.
   - Markdown.
@@ -666,12 +668,13 @@ The reports component makes a report from a snapshot of findings and analytics r
   - Period, scope, measure, reference date, and data coverage.
   - Spend summary for each currency, and the top changes with the price and volume split.
   - The sorted findings with evidence.
-  - The savings estimates with formulas and assumptions, and the measured savings.
+  - The savings estimates with formulas and assumptions, and the measured savings. This section starts in milestone M5. Before M5, a report has no savings section.
   - The rules that did not run, and the reasons.
   - A method appendix.
-- **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report.
+- **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts.
+- **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report. The `report` table keeps the snapshot, the format, and the options. A download makes the file again from the stored snapshot in the same format. Thus the numbers in a download never change. The tool keeps each report until the user deletes it.
 - **AI text.** A report includes AI text only if the user selects that option. The report then labels each AI paragraph.
-- **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs.
+- **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
 - **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
   - HTML: `html/template` escape by context, inline SVG charts, no scripts, and a strict Content-Security-Policy.
   - Markdown: escape of Markdown control characters in data strings.
@@ -744,7 +747,7 @@ Redaction works in both directions.
 1. Tool-call arguments from the model can contain pseudonyms. The step changes them to the real values before the tool runs. An unknown pseudonym makes a tool error.
 2. The step changes pseudonyms in the answer to the real names before the UI shows it.
 
-The `pseudonym` table stores the map in the workspace database. Thus pseudonyms stay stable across conversations and in the AI log. The map never goes to the AI provider. Deletion of the AI log also deletes the map.
+The `pseudonym` table stores the map in the workspace database. Thus pseudonyms stay stable across conversations, reports, and the AI log. The map never goes to the AI provider. Deletion of the AI log also deletes the map. After that, new reports and new conversations get new pseudonyms. Stored reports keep their pseudonyms, because their snapshots contain no real IDs.
 
 The first time the user asks a question to an AI provider, the UI shows the exact evidence bundle. The user must accept it. The tool writes each request and response to a local AI log. The user can read and delete this log.
 
@@ -1020,7 +1023,7 @@ erDiagram
 | `review_event` | `finding_key`, `at`, `action`, `reason`, `note`, `undone_at` |
 | `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key`, `deleted_at`, `reopened_keys` (JSON) |
 | `saved_view` | `id`, `name`, `query` (JSON), `created_at` |
-| `report` | `id`, `created_at`, `format`, `scope`, `snapshot` (JSON) |
+| `report` | `id`, `created_at`, `format`, `period`, `compare_period`, `statuses`, `redacted`, `snapshot` (JSON) |
 | `schedule` | `id`, `name`, `timezone`, `weekly_hours` (JSON) |
 | `setting` | `key`, `value` (JSON), `updated_at` |
 | `job` | `id`, `kind`, `status`, `progress`, `message`, `created_at`, `started_at`, `finished_at`, `result` (JSON) |
@@ -1130,7 +1133,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
 | Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}`, `POST /suppressions/{id}/restore` |
 | Prices | `GET /prices`, `POST /prices`, `PUT /prices/{id}`, `DELETE /prices/{id}` |
-| Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download` |
+| Reports | `POST /reports`, `GET /reports`, `GET /reports/{id}/download`, `DELETE /reports/{id}` |
 | AI | `GET /ai/status`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/log`, `DELETE /ai/log` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
 | Plugins | `GET /plugins`, `PUT /plugins/{name}` |
@@ -1157,7 +1160,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. |
-| `ccd report --format html\|md\|csv\|json [--out FILE] [--redact]` | Export a report. |
+| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. |
 | `ccd ask "QUESTION"` | Ask the AI assistant. This command fails with exit code 4 if AI is off. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. |
@@ -1302,7 +1305,7 @@ Each milestone gives a complete tool that people can use.
 |---|---|
 | M1: Billing analysis | Import of CSV, gzip, and Parquet files by upload or local path. Mapping, time zones, tags, validation, duplicates, and replacement. Jobs, the daily rollup, and the time rules. Analytics with the price and volume split. Sample data. Access token and host validation. Overview, Explore, and Data screens. CLI. |
 | M2: Findings | Anomaly rules with the history scan. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Findings screens, and "What to look at next" on the Overview. |
-| M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. |
+| M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. Stored report snapshots, the Reports screen, and `ccd report`. No savings section until M5, and no AI text until M4. |
 | M4: AI assistant | AI provider adapter, capability test, tool and guided modes, redaction in both directions, conversations, evidence preview, answer validation, Ask panel. |
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, the savings component with user prices and assumption overrides, and measured savings. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
 | M6: Connectors | Operation guard, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
@@ -1959,13 +1962,17 @@ Reports has one form and one preview.
 │ [ Export report ]                        │                                   │
 │──────────────────────────────────────────┴───────────────────────────────────│
 │ Earlier reports                                                              │
-│ Oct 1, September 2026, HTML        Download                                  │
+│ Oct 1, September 2026, HTML        Download   Delete                         │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- "Include AI explanations" shows only when AI is on. AI paragraphs in the report have the label "AI explanation".
+- The form starts with the defaults of section 5.7. The user changes nothing to get a useful report.
+- The preview shows the start of the report with the current choices. It changes when a choice changes, and it keeps its size while it loads.
+- "Include AI explanations" shows only when AI is on (milestone M4). AI paragraphs in the report have the label "AI explanation".
 - The report uses the same tokens, cost-kind marks, and print styles. It is a calm document that a manager can read.
 - After export, the message says: "Exported report-2026-09.html".
+- "Earlier reports" lists the stored reports, the newest first. "Download" makes the file again from the stored snapshot. "Delete" removes the report, and an undo message follows. The empty list says: "Reports that you export appear here."
+- If the workspace has no cost data, the screen says: "No cost data yet. Import a billing file or try the sample data." The form does not show.
 
 #### 13.5.9 Data
 
