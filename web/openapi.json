@@ -2736,6 +2736,138 @@
         ],
         "type": "object"
       },
+      "Report": {
+        "additionalProperties": false,
+        "properties": {
+          "compare_period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "file_name": {
+            "description": "The name of the downloaded file, for example \"report-2026-09.html\", or \"report-2026-09-ids-hidden.html\" for a redacted report.",
+            "type": "string"
+          },
+          "finding_count": {
+            "description": "The findings in the report.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "format": {
+            "$ref": "#/components/schemas/ReportFormat"
+          },
+          "id": {
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "redacted": {
+            "description": "True when the report has pseudonyms in place of account IDs, resource IDs, and resource names.",
+            "type": "boolean"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewStatus"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "For example \"Cost report, September 2026\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "format",
+          "period",
+          "compare_period",
+          "statuses",
+          "redacted",
+          "title",
+          "file_name",
+          "finding_count"
+        ],
+        "type": "object"
+      },
+      "ReportFormat": {
+        "enum": [
+          "html",
+          "md",
+          "csv",
+          "json"
+        ],
+        "type": "string"
+      },
+      "ReportList": {
+        "additionalProperties": false,
+        "properties": {
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/Report"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "reports"
+        ],
+        "type": "object"
+      },
+      "ReportPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "html": {
+            "description": "A complete HTML document with the start of the report: the period, the data coverage, and the spend summary for each currency. It has no scripts and a strict Content-Security-Policy. Show it in a sandboxed iframe with srcdoc. It is the same for each format.",
+            "type": "string"
+          },
+          "title": {
+            "description": "For example \"Cost report, September 2026\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "html"
+        ],
+        "type": "object"
+      },
+      "ReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "compare_period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."
+          },
+          "format": {
+            "$ref": "#/components/schemas/ReportFormat",
+            "default": "html",
+            "description": "html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before."
+          },
+          "redact": {
+            "description": "Replace account IDs, resource IDs, and resource names with pseudonyms, for example account-1 and resource-17, before the report is stored.",
+            "type": "boolean"
+          },
+          "statuses": {
+            "description": "The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewStatus"
+            },
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          }
+        },
+        "type": "object"
+      },
       "ReviewAction": {
         "enum": [
           "acknowledge",
@@ -6517,6 +6649,427 @@
         "summary": "Cost over time",
         "tags": [
           "Analytics"
+        ]
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "description": "The stored reports, newest first. Deleted reports are not in the list.",
+        "operationId": "list-reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List reports",
+        "tags": [
+          "Reports"
+        ]
+      },
+      "post": {
+        "description": "Makes a snapshot of the findings and the analytics results and stores it with the choices. Download the file with GET /reports/{id}/download. A workspace with no cost data gives 409.",
+        "operationId": "create-report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export a report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/preview": {
+      "post": {
+        "description": "The start of the report with the choices, as HTML. Nothing is stored, also no pseudonyms. A workspace with no cost data gives 409.",
+        "operationId": "preview-report",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview a report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/{id}": {
+      "delete": {
+        "description": "Deletes a report. POST /reports/{id}/restore undoes the delete until the next delete of a report or the next server start (ccd start).",
+        "operationId": "delete-report",
+        "parameters": [
+          {
+            "description": "The report ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The report ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/{id}/download": {
+      "get": {
+        "description": "Makes the file again from the stored snapshot, in the format of the report. The numbers never change.",
+        "operationId": "download-report",
+        "parameters": [
+          {
+            "description": "The report ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The report ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file in the format of the report. The Content-Disposition header gives its name.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a report",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/v1/reports/{id}/restore": {
+      "post": {
+        "description": "Undoes the delete of a report. The answer is the report.",
+        "operationId": "restore-report",
+        "parameters": [
+          {
+            "description": "The report ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The report ID.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Restore a deleted report",
+        "tags": [
+          "Reports"
         ]
       }
     },

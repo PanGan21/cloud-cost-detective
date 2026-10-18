@@ -118,6 +118,7 @@ func registerSchemas(r huma.Registry) {
 		reflect.TypeFor[domain.SuppressionDuration](): reflect.TypeFor[enum[domain.SuppressionDuration]](),
 		reflect.TypeFor[domain.ImpactLabel]():         reflect.TypeFor[enum[domain.ImpactLabel]](),
 		reflect.TypeFor[domain.FindingEventKind]():    reflect.TypeFor[enum[domain.FindingEventKind]](),
+		reflect.TypeFor[domain.ReportFormat]():        reflect.TypeFor[enum[domain.ReportFormat]](),
 		reflect.TypeFor[KeyKind]():                    reflect.TypeFor[enum[KeyKind]](),
 		reflect.TypeFor[ContributorStatus]():          reflect.TypeFor[enum[ContributorStatus]](),
 		reflect.TypeFor[SplitUnavailableReason]():     reflect.TypeFor[enum[SplitUnavailableReason]](),

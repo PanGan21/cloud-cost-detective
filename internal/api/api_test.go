@@ -24,6 +24,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -49,10 +50,10 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 		_ = store.Close()
 	})
 	engine := analytics.New(store.DB())
+	f := findings.New(store, engine, rules.All(), "test")
 	deps := Deps{
-		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue,
-		Findings:  findings.New(store, engine, rules.All(), "test"),
-		Workspace: "test", Version: "test", LocalPathImports: localPaths,
+		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
+		Reports: reports.New(store, engine, f), Workspace: "test", Version: "test", LocalPathImports: localPaths,
 	}
 	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store}
 }
@@ -278,6 +279,7 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"start-analysis-run", "list-analysis-runs", "list-rules", "update-rule",
 		"list-findings", "get-finding", "review-finding", "undo-review",
 		"list-suppressions", "delete-suppression", "restore-suppression",
+		"create-report", "preview-report", "list-reports", "download-report", "delete-report", "restore-report",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {
