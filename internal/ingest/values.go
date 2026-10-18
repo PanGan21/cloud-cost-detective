@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 	"time"
 
@@ -143,6 +144,34 @@ func parseAmount(s string) (domain.Decimal, bool) {
 		return domain.Decimal{}, false
 	}
 	return q, true
+}
+
+// commaAmount is a number with a decimal comma, for example "5,41",
+// "-1200", or "1.234,56". A thousands separator is a point, a space, or a
+// no-break space, and only in strict groups of three digits. Thus "5.41"
+// is not a number here and never changes its meaning.
+var commaAmount = regexp.MustCompile(`^[+-]?([0-9]+|[0-9]{1,3}([. \x{00A0}][0-9]{3})+)(,[0-9]+)?$`)
+
+// pointAmount is a plain number with a decimal point, for example "5.41".
+var pointAmount = regexp.MustCompile(`^[+-]?[0-9]*\.[0-9]+$`)
+
+// commaToPoint changes a number with a decimal comma into a number with a
+// decimal point. It fails for other text.
+func commaToPoint(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if !commaAmount.MatchString(s) {
+		return "", false
+	}
+	s = strings.NewReplacer(".", "", " ", "", "\u00a0", "").Replace(s)
+	return strings.Replace(s, ",", ".", 1), true
+}
+
+// decimalCommaPart reports whether a number with a decimal comma has a part
+// after the comma that is not exactly three digits. Only such a part shows a
+// decimal comma for sure: "1,234" can also be 1234 with a thousands comma.
+func decimalCommaPart(s string) bool {
+	_, frac, ok := strings.Cut(s, ",")
+	return ok && len(frac) != 3
 }
 
 // shares divides amount into parts in proportion to weights. Each part is

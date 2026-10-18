@@ -580,7 +580,8 @@ func TestMappingProfiles(t *testing.T) {
 	s := newTestServer(t, fstest.MapFS{}, true)
 	var list MappingProfileList
 	s.json(t, http.MethodGet, "/api/v1/mappings", nil, http.StatusOK, &list)
-	if len(list.Profiles) != 2 || !list.Profiles[0].BuiltIn {
+	// The built-in profiles: generic, sample data, Google Cloud, and the AWS Cost and Usage Report.
+	if len(list.Profiles) != 4 || !list.Profiles[0].BuiltIn || !list.Profiles[3].BuiltIn {
 		t.Fatalf("got %+v", list)
 	}
 	builtIn := list.Profiles[0]
@@ -597,6 +598,23 @@ func TestMappingProfiles(t *testing.T) {
 	s.json(t, http.MethodPost, "/api/v1/mappings/import", MappingProfileImportRequest{Definition: definition}, http.StatusCreated, &imported)
 	if imported.Name != "Mine again" || len(imported.Mapping.Fields) != len(builtIn.Mapping.Fields) {
 		t.Fatalf("got %+v", imported)
+	}
+	// A profile without decimal_separator, as all profiles were before the field existed, reads amounts with a point.
+	if imported.Mapping.DecimalSeparator != "" {
+		t.Fatalf("got decimal separator %q, want none", imported.Mapping.DecimalSeparator)
+	}
+	comma := builtIn.Mapping
+	comma.DecimalSeparator = domain.DecimalComma
+	var withComma MappingProfile
+	s.json(t, http.MethodPost, "/api/v1/mappings", MappingProfileRequest{Name: "Comma", Mapping: comma}, http.StatusCreated, &withComma)
+	rec = s.do(t, http.MethodGet, "/api/v1/mappings/"+withComma.ID+"/export", "", nil)
+	if !strings.Contains(rec.Body.String(), "decimal_separator: comma") {
+		t.Fatalf("export: %s", rec.Body)
+	}
+	definition = strings.Replace(rec.Body.String(), "name: Comma", "name: Comma again", 1)
+	s.json(t, http.MethodPost, "/api/v1/mappings/import", MappingProfileImportRequest{Definition: definition}, http.StatusCreated, &imported)
+	if imported.Mapping.DecimalSeparator != domain.DecimalComma {
+		t.Fatalf("got decimal separator %q after the import, want comma", imported.Mapping.DecimalSeparator)
 	}
 	s.json(t, http.MethodPut, "/api/v1/mappings/"+p.ID, MappingProfileRequest{Name: "Renamed", Mapping: builtIn.Mapping}, http.StatusOK, &p)
 	if p.Version != 2 {

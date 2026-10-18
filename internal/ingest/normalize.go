@@ -18,6 +18,9 @@ type issue struct {
 	code  domain.ProblemCode
 	field domain.BillingField
 	value string
+	// detail completes the message, for example the decimal separator that
+	// an amount seems to use. The first row of a problem gives it.
+	detail string
 }
 
 // normalizer turns source rows into records with one mapping.
@@ -31,6 +34,8 @@ type normalizer struct {
 	aliases     map[string]string
 	tagColumns  []tagColumn
 	occurrences map[[sha256.Size]byte]int
+	// decimalComma reads "5,41" as 5.41.
+	decimalComma bool
 }
 
 type tagColumn struct {
@@ -57,7 +62,7 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 		columns: map[domain.BillingField][]int{}, constants: map[domain.BillingField]string{},
 		separators: map[domain.BillingField]string{}, dates: map[domain.BillingField]dateParser{},
 		loc: loc, zoneName: m.SourceTimeZone, aliases: normalizeAliases(m.TagAliases),
-		occurrences: map[[sha256.Size]byte]int{},
+		occurrences: map[[sha256.Size]byte]int{}, decimalComma: m.DecimalSeparator == domain.DecimalComma,
 	}
 	for _, f := range m.Fields {
 		for _, c := range f.Columns {
@@ -251,17 +256,17 @@ func (r *rowState) period() {
 func (r *rowState) amounts() {
 	c := r.rec
 	if v := r.text(domain.FieldBilledCost); v != "" {
-		d, ok := parseAmount(v)
+		d, ok := r.n.amount(v)
 		if !ok {
-			r.add(domain.ProblemAmountInvalid, domain.FieldBilledCost, v)
+			r.addAmountError(domain.FieldBilledCost, v)
 		}
 		c.BilledCost = d
 	}
 	c.EffectiveCost = c.BilledCost
 	if v := r.text(domain.FieldEffectiveCost); v != "" {
-		d, ok := parseAmount(v)
+		d, ok := r.n.amount(v)
 		if !ok {
-			r.add(domain.ProblemAmountInvalid, domain.FieldEffectiveCost, v)
+			r.addAmountError(domain.FieldEffectiveCost, v)
 		}
 		c.EffectiveCost = d
 	}
@@ -274,12 +279,42 @@ func (r *rowState) optionalAmount(f domain.BillingField) *domain.Decimal {
 	if v == "" {
 		return nil
 	}
-	d, ok := parseAmount(v)
+	d, ok := r.n.amount(v)
 	if !ok {
-		r.add(domain.ProblemAmountInvalid, f, v)
+		r.addAmountError(f, v)
 		return nil
 	}
 	return &d
+}
+
+// Separator hints of an amount that is not a number with the decimal
+// separator of the mapping, but is a number with the other one.
+const (
+	hintComma = "comma"
+	hintPoint = "point"
+)
+
+func (r *rowState) addAmountError(f domain.BillingField, v string) {
+	is := issue{code: domain.ProblemAmountInvalid, field: f, value: v}
+	v = strings.TrimSpace(v)
+	switch {
+	case !r.n.decimalComma && commaAmount.MatchString(v) && strings.Contains(v, ","):
+		is.detail = hintComma
+	case r.n.decimalComma && pointAmount.MatchString(v):
+		is.detail = hintPoint
+	}
+	r.issues = append(r.issues, is)
+}
+
+// amount reads a decimal number with the decimal separator of the mapping.
+func (n *normalizer) amount(s string) (domain.Decimal, bool) {
+	if n.decimalComma {
+		var ok bool
+		if s, ok = commaToPoint(s); !ok {
+			return domain.Decimal{}, false
+		}
+	}
+	return parseAmount(s)
 }
 
 func (r *rowState) currency() {
@@ -428,6 +463,10 @@ func (r *rowState) spread() {
 			p.ConsumedQuantity = &quantity[i]
 		}
 		c.Spread[i] = p
+	}
+	if c.ChargePeriodEnd.Sub(c.ChargePeriodStart) <= 24*time.Hour {
+		r.issues = append(r.issues, issue{code: domain.ProblemChargePeriodSplit, field: domain.FieldChargePeriodEnd, detail: r.rec.SourceTimeZone})
+		return
 	}
 	r.add(domain.ProblemChargePeriodSpread, domain.FieldChargePeriodEnd, "")
 }

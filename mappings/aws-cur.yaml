@@ -1,0 +1,42 @@
+# The AWS Cost and Usage Report (CUR) in CSV form, with its column names
+# such as lineItem/UnblendedCost. AWS bills in UTC (section 5.1.4 of
+# docs/architecture.md).
+name: AWS Cost and Usage Report
+source_time_zone: UTC
+fields:
+  - field: ChargePeriodStart
+    columns: [lineItem/UsageStartDate]
+  - field: ChargePeriodEnd
+    columns: [lineItem/UsageEndDate]
+  - field: BilledCost
+    columns: [lineItem/UnblendedCost]
+  - field: ListCost
+    columns: [pricing/publicOnDemandCost]
+  - field: BillingCurrency
+    columns: [lineItem/CurrencyCode]
+  - field: ServiceName
+    columns: [product/ProductName]
+  - field: ProviderName
+    constant: AWS
+  - field: BillingAccountId
+    columns: [bill/PayerAccountId]
+  - field: SubAccountId
+    columns: [lineItem/UsageAccountId]
+  - field: ResourceId
+    columns: [lineItem/ResourceId]
+  - field: RegionId
+    columns: [product/region]
+  - field: SkuId
+    columns: [product/sku]
+  - field: SkuPriceId
+    columns: [lineItem/UsageType]
+  - field: ConsumedQuantity
+    columns: [lineItem/UsageAmount]
+  - field: ConsumedUnit
+    columns: [pricing/unit]
+  - field: BillingPeriodStart
+    columns: [bill/BillingPeriodStartDate]
+  - field: Tags
+    column_prefix: resourceTags/
+  - field: x_LineItemId
+    columns: [identity/LineItemId]

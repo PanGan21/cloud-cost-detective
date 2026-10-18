@@ -92,15 +92,19 @@ const (
 	ProblemChargeCategoryInferred ProblemCode = "charge_category_inferred"
 	ProblemPurchaseNotSpread      ProblemCode = "purchase_not_spread"
 	ProblemChargePeriodSpread     ProblemCode = "charge_period_spread"
-	ProblemMultipleCurrencies     ProblemCode = "multiple_currencies"
-	ProblemTagKeysMerged          ProblemCode = "tag_keys_merged"
+	// ProblemChargePeriodSplit is a charge of 24 hours or less that covers
+	// two dates in its time zone, for example a day in UTC read in
+	// America/Los_Angeles.
+	ProblemChargePeriodSplit  ProblemCode = "charge_period_split"
+	ProblemMultipleCurrencies ProblemCode = "multiple_currencies"
+	ProblemTagKeysMerged      ProblemCode = "tag_keys_merged"
 )
 
 func (ProblemCode) Values() []ProblemCode {
 	return []ProblemCode{
 		ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
 		ProblemValueInvalid, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
-		ProblemPurchaseNotSpread, ProblemChargePeriodSpread, ProblemMultipleCurrencies, ProblemTagKeysMerged,
+		ProblemPurchaseNotSpread, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
 	}
 }
 func (c ProblemCode) Valid() bool { return slices.Contains(c.Values(), c) }

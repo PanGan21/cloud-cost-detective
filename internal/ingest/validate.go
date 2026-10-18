@@ -157,7 +157,7 @@ func rowProblems(issues []issue) []storage.RowProblem {
 	var out []storage.RowProblem
 	for _, is := range issues {
 		if is.code.Level() == domain.LevelError {
-			out = append(out, storage.RowProblem{Code: is.code, Field: is.field, Message: problemMessage(is.code, is.field, is.value)})
+			out = append(out, storage.RowProblem{Code: is.code, Field: is.field, Message: problemMessage(is.code, is.field, is.detail)})
 		}
 	}
 	return out
@@ -172,7 +172,7 @@ func newProblemSet() *problemSet { return &problemSet{byKey: map[issue]*storage.
 
 func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	for _, is := range issues {
-		p := s.problem(issue{code: is.code, field: is.field}, "")
+		p := s.problem(issue{code: is.code, field: is.field}, is.detail)
 		p.RowCount++
 		if len(p.Examples) < maxExamples {
 			example.Value = is.value
@@ -253,6 +253,12 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 	case domain.ProblemRequiredFieldEmpty:
 		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemAmountInvalid:
+		switch value {
+		case hintComma:
+			return fmt.Sprintf("%s is not a number. The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator of the mapping to comma.", field)
+		case hintPoint:
+			return fmt.Sprintf("%s is not a number. The file seems to write amounts with a decimal point, for example 5.41. Set the decimal separator of the mapping to point.", field)
+		}
 		return fmt.Sprintf("%s is not a number.", field)
 	case domain.ProblemDateInvalid:
 		if f == domain.FieldChargePeriodEnd {
@@ -275,6 +281,8 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		return "Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
 	case domain.ProblemPurchaseNotSpread:
 		return "Purchases have no effective cost. The tool uses the billed cost and does not spread the purchases over the months they cover."
+	case domain.ProblemChargePeriodSplit:
+		return fmt.Sprintf("Charges of one day or less cover two dates in %s. Daily totals split them.", value)
 	case domain.ProblemChargePeriodSpread:
 		return "Charges are longer than one day. Daily totals spread them over their days."
 	case domain.ProblemMultipleCurrencies:

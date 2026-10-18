@@ -1676,6 +1676,11 @@ export interface components {
         /** @enum {string} */
         KeyKind: "value" | "missing" | "other";
         Mapping: {
+            /**
+             * @description The decimal separator of the amounts. comma reads "5,41" as 5.41. Empty is point.
+             * @enum {string}
+             */
+            decimal_separator?: "point" | "comma";
             fields: components["schemas"]["FieldMapping"][];
             /** @description The IANA time zone of the source, for example "UTC" or "America/Los_Angeles". */
             source_time_zone: string;
@@ -1816,7 +1821,7 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_period_spread" | "multiple_currencies" | "tag_keys_merged";
+        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged";
         ProblemExample: {
             /** @description The charge date of the row, as it is in the source. */
             charge_date?: string;

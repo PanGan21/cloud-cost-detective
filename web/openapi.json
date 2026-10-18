@@ -2102,6 +2102,14 @@
       "Mapping": {
         "additionalProperties": false,
         "properties": {
+          "decimal_separator": {
+            "description": "The decimal separator of the amounts. comma reads \"5,41\" as 5.41. Empty is point.",
+            "enum": [
+              "point",
+              "comma"
+            ],
+            "type": "string"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/FieldMapping"
@@ -2491,6 +2499,7 @@
           "charge_category_inferred",
           "purchase_not_spread",
           "charge_period_spread",
+          "charge_period_split",
           "multiple_currencies",
           "tag_keys_merged"
         ],

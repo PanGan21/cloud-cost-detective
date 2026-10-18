@@ -192,6 +192,12 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 		return storage.Import{}, err
 	}
 	mapping, profileID := propose(profiles, t.columns)
+	if t.commaFree && mapping.DecimalSeparator == "" && commaAmounts(mapping, t.columns, preview) {
+		mapping.DecimalSeparator = domain.DecimalComma
+	}
+	if mapping.SourceTimeZone != "UTC" && utcDays(mapping, t.columns, preview) {
+		mapping.SourceTimeZone = "UTC"
+	}
 	imp := storage.Import{
 		ID: id, SourceName: name, Fingerprint: fingerprint, InputMethod: method, MappingProfileID: profileID,
 		Mapping: &mapping, CreatedAt: in.now(), Files: files, Columns: columns, PreviewRows: preview,

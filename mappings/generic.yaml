@@ -1,7 +1,7 @@
 # The generic billing format (section 5.1.3 of docs/architecture.md). Each
 # field reads the column with the same name. Columns that a file does not
 # have stay unmapped.
-name: Generic (FOCUS)
+name: Generic FOCUS
 source_time_zone: UTC
 fields:
   - field: ChargePeriodStart

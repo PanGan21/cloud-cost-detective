@@ -10,15 +10,16 @@ func TestBuiltInsParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string]bool{}
+	// Section 5.1.4: the Google Cloud profile uses America/Los_Angeles, the others UTC.
+	want := map[string]string{"generic": "UTC", IDSample: "UTC", "aws-cur": "UTC", "google-cloud": "America/Los_Angeles"}
 	for _, b := range all {
-		ids[b.ID] = true
-		if b.Profile.Mapping.SourceTimeZone != "UTC" {
-			t.Errorf("%s: got time zone %q, want UTC", b.ID, b.Profile.Mapping.SourceTimeZone)
+		if got := b.Profile.Mapping.SourceTimeZone; got != want[b.ID] {
+			t.Errorf("%s: got time zone %q, want %q", b.ID, got, want[b.ID])
 		}
+		delete(want, b.ID)
 	}
-	if !ids["generic"] || !ids[IDSample] {
-		t.Fatalf("got %v", ids)
+	if len(want) > 0 {
+		t.Fatalf("missing built-in profiles %v", want)
 	}
 }
 
@@ -79,5 +80,29 @@ func TestTagColumnPrefixSurvivesYAML(t *testing.T) {
 	}
 	if got := back.Mapping.Fields[4].ColumnPrefix; got != "label_" {
 		t.Fatalf("got prefix %q\n%s", got, out)
+	}
+}
+
+func TestDecimalSeparatorSurvivesYAML(t *testing.T) {
+	text := "name: x\nsource_time_zone: UTC\ndecimal_separator: comma\nfields:\n" +
+		"  - field: ChargePeriodStart\n    columns: [d]\n  - field: BilledCost\n    columns: [c]\n" +
+		"  - field: BillingCurrency\n    constant: EUR\n  - field: ServiceName\n    columns: [s]\n"
+	p, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Format(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Mapping.DecimalSeparator != "comma" {
+		t.Fatalf("got %q\n%s", back.Mapping.DecimalSeparator, out)
+	}
+	if _, err := Parse([]byte(strings.Replace(text, "comma", "dot", 1))); err == nil || !strings.Contains(err.Error(), "decimal separator") {
+		t.Fatalf("got %v, want an error about the decimal separator", err)
 	}
 }

@@ -35,10 +35,11 @@ type fileField struct {
 }
 
 type file struct {
-	Name           string            `yaml:"name"`
-	SourceTimeZone string            `yaml:"source_time_zone"`
-	Fields         []fileField       `yaml:"fields"`
-	TagAliases     map[string]string `yaml:"tag_aliases,omitempty"`
+	Name             string            `yaml:"name"`
+	SourceTimeZone   string            `yaml:"source_time_zone"`
+	Fields           []fileField       `yaml:"fields"`
+	TagAliases       map[string]string `yaml:"tag_aliases,omitempty"`
+	DecimalSeparator string            `yaml:"decimal_separator,omitempty"`
 }
 
 // Parse reads a profile in YAML form and checks it.
@@ -53,9 +54,10 @@ func Parse(data []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("read mapping profile: %w", err)
 	}
 	p := Profile{Name: strings.TrimSpace(f.Name), Mapping: domain.Mapping{
-		SourceTimeZone: f.SourceTimeZone,
-		TagAliases:     f.TagAliases,
-		Fields:         make([]domain.FieldMapping, len(f.Fields)),
+		SourceTimeZone:   f.SourceTimeZone,
+		TagAliases:       f.TagAliases,
+		DecimalSeparator: f.DecimalSeparator,
+		Fields:           make([]domain.FieldMapping, len(f.Fields)),
 	}}
 	for i, ff := range f.Fields {
 		p.Mapping.Fields[i] = domain.FieldMapping(ff)
@@ -72,10 +74,11 @@ func Parse(data []byte) (Profile, error) {
 // Format writes a profile in YAML form.
 func Format(p Profile) ([]byte, error) {
 	f := file{
-		Name:           p.Name,
-		SourceTimeZone: p.Mapping.SourceTimeZone,
-		TagAliases:     p.Mapping.TagAliases,
-		Fields:         make([]fileField, len(p.Mapping.Fields)),
+		Name:             p.Name,
+		SourceTimeZone:   p.Mapping.SourceTimeZone,
+		TagAliases:       p.Mapping.TagAliases,
+		DecimalSeparator: p.Mapping.DecimalSeparator,
+		Fields:           make([]fileField, len(p.Mapping.Fields)),
 	}
 	for i, ff := range p.Mapping.Fields {
 		f.Fields[i] = fileField(ff)

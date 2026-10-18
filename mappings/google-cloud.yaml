@@ -1,0 +1,39 @@
+# The Google Cloud billing export with flat column names, as the BigQuery
+# export gives them in a CSV file (section 5.1.4 of docs/architecture.md).
+# Google Cloud bills in the time zone America/Los_Angeles. A file without
+# sku_id gets the SKU from sku_description. The profile does not read
+# credits_amount, so credits in that column are not imported.
+name: Google Cloud billing export
+source_time_zone: America/Los_Angeles
+fields:
+  - field: ChargePeriodStart
+    columns: [usage_start_time]
+  - field: ChargePeriodEnd
+    columns: [usage_end_time]
+  - field: BilledCost
+    columns: [cost]
+  - field: BillingCurrency
+    columns: [currency]
+  - field: ServiceName
+    columns: [service_description]
+  - field: ProviderName
+    constant: Google Cloud
+  - field: BillingAccountId
+    columns: [billing_account_id]
+  - field: SubAccountId
+    columns: [project_id]
+  - field: ResourceId
+    columns: [resource_name]
+  - field: RegionId
+    columns: [location_region]
+  - field: SkuId
+    columns: [sku_id]
+  - field: ConsumedQuantity
+    columns: [usage_amount]
+  - field: ConsumedUnit
+    columns: [usage_unit]
+  - field: BillingPeriodStart
+    columns: [invoice_month]
+    date_format: "%Y%m"
+  - field: Tags
+    column_prefix: label_

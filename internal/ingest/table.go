@@ -18,6 +18,9 @@ type table struct {
 	dir     string
 	files   []storage.SourceFile
 	columns []string
+	// commaFree is true when a CSV file of the table has a delimiter other
+	// than a comma, so its amounts can have a decimal comma without quotes.
+	commaFree bool
 }
 
 // sourceRow is one data row of a file.
@@ -37,6 +40,9 @@ func openTable(ctx context.Context, db *sql.DB, dir string, files []storage.Sour
 		r, err := t.open(ctx, f)
 		if err != nil {
 			return nil, err
+		}
+		if c, ok := r.(*csvReader); ok && c.commaFree {
+			t.commaFree = true
 		}
 		for _, c := range r.Header() {
 			if !seen[c] {

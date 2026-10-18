@@ -19,15 +19,25 @@ type FieldMapping struct {
 
 // Mapping maps the columns of a source file to the generic billing format (section 5.1.3).
 type Mapping struct {
-	Fields         []FieldMapping    `json:"fields"`
-	SourceTimeZone string            `json:"source_time_zone" doc:"The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\"."`
-	TagAliases     map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
+	Fields           []FieldMapping    `json:"fields"`
+	SourceTimeZone   string            `json:"source_time_zone" doc:"The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\"."`
+	TagAliases       map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
+	DecimalSeparator string            `json:"decimal_separator,omitempty" enum:"point,comma" doc:"The decimal separator of the amounts. comma reads \"5,41\" as 5.41. Empty is point."`
 }
+
+// Decimal separators of a mapping. An empty separator is a point.
+const (
+	DecimalPoint = "point"
+	DecimalComma = "comma"
+)
 
 // Validate reports the first reason why the mapping cannot read a file.
 func (m Mapping) Validate() error {
 	if err := ValidateTimeZone(m.SourceTimeZone); err != nil {
 		return err
+	}
+	if m.DecimalSeparator != "" && m.DecimalSeparator != DecimalPoint && m.DecimalSeparator != DecimalComma {
+		return fmt.Errorf("%q is not a decimal separator: use \"point\" or \"comma\"", m.DecimalSeparator)
 	}
 	mapped := make(map[BillingField]bool, len(m.Fields))
 	for _, f := range m.Fields {

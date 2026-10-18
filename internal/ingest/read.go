@@ -84,6 +84,8 @@ type csvReader struct {
 	gz     *gzip.Reader
 	r      *csv.Reader
 	header []string
+	// commaFree is true when the delimiter is not a comma.
+	commaFree bool
 	// pending holds the rows that header detection read after the header.
 	pending []csvRecord
 }
@@ -125,6 +127,7 @@ func openCSV(path, name string, gz bool) (*csvReader, error) {
 	}
 	c.r = csv.NewReader(text)
 	c.r.Comma = delimiter
+	c.commaFree = delimiter != ','
 	c.r.FieldsPerRecord = -1
 	c.r.LazyQuotes = true
 	if err := c.findHeader(); err != nil {
