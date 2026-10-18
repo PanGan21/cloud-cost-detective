@@ -23,6 +23,45 @@
   line-height: 20px;
 }
 
+/* The dates of the first and the last day of the coverage bars. */
+.axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
+}
+
+.emptyState {
+  display: grid;
+  gap: var(--space-3);
+  max-width: var(--text-width);
+  padding: var(--space-5);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.replacedNote {
+  display: block;
+}
+
+.earlier {
+  margin-top: var(--space-4);
+}
+
+.earlier summary {
+  cursor: pointer;
+  color: var(--focus);
+  min-height: 24px;
+  margin-bottom: var(--space-2);
+}
+
 .fileCell {
   font-weight: 400;
   overflow-wrap: anywhere;
@@ -61,6 +100,12 @@
   .account {
     grid-template-columns: 1fr;
     gap: var(--space-1);
+  }
+
+  /* In one column, the empty name and note cells of the axis row would add space. */
+  .axis ~ span:empty,
+  .account > span:empty {
+    display: none;
   }
 
   .facts {

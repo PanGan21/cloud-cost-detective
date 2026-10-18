@@ -153,3 +153,24 @@ describe('ImportDetailScreen', () => {
     expect(screen.queryByText(/mapping accepted/)).toBeNull();
   });
 });
+
+describe('ImportDetailScreen, replaced import', () => {
+  test('shows the records that a later import replaced, with a link to that import', async () => {
+    renderDetail(
+      anImport({
+        replaced_by: [{ import_id: 'imp-2', source_name: 'sep-restated.csv', records: 152 }],
+      }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Replaced by a later import',
+      }),
+    ).toBeDefined();
+    const link = screen.getByRole('link', { name: 'sep-restated.csv' });
+    expect(link.getAttribute('href')).toBe('/data/imports/imp-2');
+    expect(link.closest('p')?.textContent).toBe(
+      '152 records of this import were replaced by sep-restated.csv. They no longer count in totals. If you delete that import, the tool restores them.',
+    );
+  });
+});

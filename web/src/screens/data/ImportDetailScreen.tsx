@@ -204,6 +204,27 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         </section>
       ) : null}
 
+      {detail.state === 'committed' && (detail.replaced_by ?? []).length > 0 ? (
+        <section className="section">
+          <h2 className="section-heading">{t('importDetail.replacedBy')}</h2>
+          {(detail.replaced_by ?? []).map((replacement) => (
+            <p key={replacement.import_id} className="text-block">
+              <Msg
+                id="importDetail.replacedByText"
+                values={{
+                  count: replacement.records,
+                  name: (
+                    <AppLink href={`/data/imports/${encodeURIComponent(replacement.import_id)}`} className="mono">
+                      {replacement.source_name}
+                    </AppLink>
+                  ),
+                }}
+              />
+            </p>
+          ))}
+        </section>
+      ) : null}
+
       {detail.rows_rejected > 0 || errors.length > 0 ? (
         <section className="section">
           <h2 className="section-heading">{t('importDetail.rejected')}</h2>

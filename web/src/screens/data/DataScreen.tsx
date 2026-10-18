@@ -7,9 +7,11 @@ import { CoverageBar } from '../../charts/CoverageBar.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
-import { useT } from '../../i18n/t.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
-import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.ts';
+import { addDays, dayCount } from '../../format/dates.ts';
+import { DEFAULT_EXPLORE_QUERY, exploreSearch, type QueryFilter } from '../../state/exploreQuery.ts';
+import { tagDimension } from '../../state/dimensions.ts';
 import { rangeToken } from '../../state/periods.ts';
 import { href } from '../../state/url.ts';
 import styles from './Data.module.css';
@@ -34,18 +36,61 @@ export function DataScreen() {
   );
 }
 
-function gapHref(account: AccountCoverage): string {
+// Explore by day over a date range with one filter, so that the user sees the effect of a coverage gap.
+function exploreHref(range: Period, filter: QueryFilter): string {
   return href(
     '/explore',
     exploreSearch({
       ...DEFAULT_EXPLORE_QUERY,
       by: 'service',
       grain: 'day',
-      period: rangeToken({ from: account.first_date, to: account.last_date }),
+      period: rangeToken(range),
       compare: 'none',
-      filters: [{ dimension: 'billing_account', values: [account.billing_account_id], missing: false }],
+      filters: [filter],
     }),
   );
+}
+
+function gapHref(account: AccountCoverage): string {
+  return exploreHref(
+    { from: account.first_date, to: account.last_date },
+    {
+      dimension: 'billing_account',
+      values: [account.billing_account_id],
+      missing: false,
+    },
+  );
+}
+
+// The ranges of consecutive missing days, for example Sep 4 to 6 and Sep 12.
+function dayRanges(days: readonly string[]): Period[] {
+  const ranges: Period[] = [];
+  for (const day of [...days].sort()) {
+    const last = ranges.at(-1);
+    if (last !== undefined && addDays(last.to, 1) === day) last.to = day;
+    else ranges.push({ from: day, to: day });
+  }
+  return ranges;
+}
+
+const SHOWN_GAPS = 3;
+
+function missingText(days: readonly string[], format: Formatters, t: Translate): string {
+  const ranges = dayRanges(days);
+  const shown = ranges.slice(0, SHOWN_GAPS).map((range) =>
+    range.from === range.to
+      ? format.date(range.from)
+      : t('data.accountRange', {
+          from: format.date(range.from),
+          to: format.date(range.to),
+        }),
+  );
+  const hidden = ranges.slice(SHOWN_GAPS).reduce((sum, range) => sum + dayCount(range), 0);
+  if (hidden > 0) shown.push(t('data.moreDays', { count: hidden }));
+  return t('data.missingDays', {
+    count: days.length,
+    days: format.list(shown),
+  });
 }
 
 function CoverageSection() {
@@ -66,7 +111,7 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
   const t = useT();
   const format = useFormat();
   if (coverage.empty || coverage.first_date === undefined || coverage.data_end_date === undefined) {
-    return <p>{t('data.noCoverage')}</p>;
+    return <NoData />;
   }
   const range: Period = { from: coverage.first_date, to: coverage.data_end_date };
   const mainCurrency = coverage.currencies[0]?.currency;
@@ -83,18 +128,31 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
               </span>
               <CoverageBar range={range} account={account} />
               <span className={styles.accountNote}>
-                {account.missing_days.length > 0 ? (
-                  <AppLink href={gapHref(account)} className="up">
-                    {t('data.daysMissing', { count: account.missing_days.length })}
-                  </AppLink>
-                ) : (
-                  t('data.accountRange', { from: format.date(account.first_date), to: format.date(account.last_date) })
-                )}
+                {t('data.accountRange', {
+                  from: format.date(account.first_date),
+                  to: format.date(account.last_date),
+                })}
                 {otherCurrencies.length > 0 ? ` · ${otherCurrencies.join(', ')}` : ''}
+                {account.missing_days.length > 0 ? (
+                  <>
+                    <br />
+                    <AppLink href={gapHref(account)} className="up">
+                      {missingText(account.missing_days, format, t)}
+                    </AppLink>
+                  </>
+                ) : null}
               </span>
             </li>
           );
         })}
+        <li className={styles.account} aria-hidden="true">
+          <span />
+          <span className={styles.axis}>
+            <span>{format.date(range.from)}</span>
+            <span>{format.date(range.to)}</span>
+          </span>
+          <span />
+        </li>
       </ul>
       {coverage.currencies.map((currency) => {
         const tag = currency.tag_shares[0];
@@ -102,8 +160,36 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
         return (
           <p key={currency.currency}>
             {prefix}
-            {t('data.resourceShare', { percent: format.percent(currency.resource_id_share) })}
-            {tag === undefined ? '' : ` ${t('data.tagShare', { percent: format.percent(tag.share), key: tag.key })}`}
+            <AppLink
+              href={exploreHref(range, {
+                dimension: 'resource',
+                values: [],
+                missing: true,
+              })}
+              className="quiet-link"
+            >
+              {t('data.resourceShare', {
+                percent: format.percent(currency.resource_id_share),
+              })}
+            </AppLink>
+            {tag === undefined ? null : (
+              <>
+                {' '}
+                <AppLink
+                  href={exploreHref(range, {
+                    dimension: tagDimension(tag.key),
+                    values: [],
+                    missing: true,
+                  })}
+                  className="quiet-link"
+                >
+                  {t('data.tagShare', {
+                    percent: format.percent(tag.share),
+                    key: tag.key,
+                  })}
+                </AppLink>
+              </>
+            )}
           </p>
         );
       })}
@@ -112,6 +198,20 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
       ) : null}
       {coverage.purchases_not_spread ? <p className="small-note">{t('data.purchasesNotSpread')}</p> : null}
     </>
+  );
+}
+
+// A workspace with no cost data offers the ways to add data, like Findings and Reports do.
+function NoData() {
+  const t = useT();
+  return (
+    <div className={styles.emptyState}>
+      <p>{t('data.noData')}</p>
+      <p className={styles.emptyActions}>
+        <AppLink href="/import">{t('data.noData.import')}</AppLink>
+        <AppLink href="/">{t('data.noData.sample')}</AppLink>
+      </p>
+    </div>
   );
 }
 
@@ -144,10 +244,12 @@ function useDeleteUnfinished(): { remove: (item: ImportSummary) => Promise<void>
 
 function ImportsSection() {
   const t = useT();
-  const format = useFormat();
   const imports = useImports();
   const deletion = useDeleteUnfinished();
   const list = imports.data?.imports ?? [];
+  // Cancelled, failed, and deleted imports wrote nothing that counts, so they wait under "Earlier attempts".
+  const current = list.filter((item) => !WITHOUT_RECORDS.includes(item.state));
+  const earlier = list.filter((item) => WITHOUT_RECORDS.includes(item.state));
   return (
     <section className="section" aria-labelledby="imports-heading">
       <h2 id="imports-heading" className="section-heading">
@@ -155,71 +257,107 @@ function ImportsSection() {
       </h2>
       <QueryStatus query={imports} />
       {deletion.error === null ? null : <ProblemNote error={deletion.error} />}
-      {imports.data !== undefined && list.length === 0 ? (
-        <p>
-          {t('data.noImports')} <AppLink href="/import">{t('data.importFile')}</AppLink>
-        </p>
-      ) : null}
-      {list.length === 0 ? null : (
-        <div className="table-frame">
-          <table className="ledger stack-table">
-            <thead>
-              <tr>
-                <th scope="col">{t('data.table.file')}</th>
-                <th scope="col">{t('data.table.imported')}</th>
-                <th scope="col">{t('data.table.period')}</th>
-                <th scope="col" className="number">
-                  {t('data.table.rows')}
-                </th>
-                <th scope="col" className="number">
-                  {t('data.table.skipped')}
-                </th>
-                <th scope="col">{t('data.table.problems')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((item) => (
-                <tr key={item.id}>
-                  <th scope="row" className={styles.fileCell}>
-                    <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono quiet-link" data-nav-row="">
-                      {item.source_name}
-                    </AppLink>
-                    {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}
-                    {UNFINISHED.includes(item.state) ? (
-                      <span className={styles.rowActions}>
-                        <AppLink href={href('/import', { id: item.id })} className="button">
-                          {t('importDetail.continue')}
-                        </AppLink>
-                        <button type="button" className="button" onClick={() => void deletion.remove(item)}>
-                          {t('importDetail.delete')}
-                        </button>
-                      </span>
-                    ) : null}
-                  </th>
-                  <td data-label={t('data.table.imported')}>
-                    {item.state === 'committed' || item.state === 'deleted'
-                      ? format.instantDate(item.created_at)
-                      : t('data.started', { date: format.instantDate(item.created_at) })}
-                  </td>
-                  <td data-label={t('data.table.period')}>
-                    {item.charge_period === undefined || WITHOUT_RECORDS.includes(item.state) ? '–' : format.period(item.charge_period)}
-                  </td>
-                  <td className="number" data-label={t('data.table.rows')}>
-                    {countText(item, rowsOf(item), format)}
-                  </td>
-                  <td className="number" data-label={t('data.table.skipped')}>
-                    {countText(item, item.rows_duplicate, format)}
-                  </td>
-                  <td data-label={t('data.table.problems')}>
-                    {item.rows_rejected > 0 ? t('data.rejected', { count: item.rows_rejected }) : '–'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {/* With earlier attempts, the closed list below is the content, so "No imports yet." would be wrong. */}
+      {imports.data !== undefined && list.length === 0 ? <p>{t('data.noImports')}</p> : null}
+      {current.length === 0 ? null : <ImportTable items={current} onDelete={(item) => void deletion.remove(item)} />}
+      {earlier.length === 0 ? null : (
+        <details className={styles.earlier}>
+          <summary>{t('data.earlierAttempts', { count: earlier.length })}</summary>
+          <p className="small-note">{t('data.earlierAttemptsHelp')}</p>
+          <ImportTable items={earlier} onDelete={(item) => void deletion.remove(item)} />
+        </details>
       )}
     </section>
+  );
+}
+
+function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (item: ImportSummary) => void }) {
+  const t = useT();
+  const format = useFormat();
+  return (
+    <div className="table-frame">
+      <table className="ledger stack-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('data.table.file')}</th>
+            <th scope="col">{t('data.table.imported')}</th>
+            <th scope="col">{t('data.table.period')}</th>
+            <th scope="col" className="number">
+              {t('data.table.rows')}
+            </th>
+            <th scope="col" className="number">
+              {t('data.table.skipped')}
+            </th>
+            <th scope="col">{t('data.table.problems')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id}>
+              <th scope="row" className={styles.fileCell}>
+                <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono quiet-link" data-nav-row="">
+                  {item.source_name}
+                </AppLink>
+                {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}
+                <ReplacedNote item={item} />
+                {UNFINISHED.includes(item.state) ? (
+                  <span className={styles.rowActions}>
+                    <AppLink href={href('/import', { id: item.id })} className="button">
+                      {t('importDetail.continue')}
+                    </AppLink>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => {
+                        onDelete(item);
+                      }}
+                    >
+                      {t('importDetail.delete')}
+                    </button>
+                  </span>
+                ) : null}
+              </th>
+              <td data-label={t('data.table.imported')}>
+                {item.state === 'committed' || item.state === 'deleted'
+                  ? format.instantDate(item.created_at)
+                  : t('data.started', {
+                      date: format.instantDate(item.created_at),
+                    })}
+              </td>
+              <td data-label={t('data.table.period')}>
+                {item.charge_period === undefined || WITHOUT_RECORDS.includes(item.state) ? '–' : format.period(item.charge_period)}
+              </td>
+              <td className="number" data-label={t('data.table.rows')}>
+                {countText(item, rowsOf(item), format)}
+              </td>
+              <td className="number" data-label={t('data.table.skipped')}>
+                {countText(item, item.rows_skipped ?? 0, format)}
+              </td>
+              <td data-label={t('data.table.problems')}>
+                {item.rows_rejected > 0 ? t('data.rejected', { count: item.rows_rejected }) : '–'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// "152 rows replaced by billing-sep-restated.csv." A later import took the place of these rows, so they no longer count.
+function ReplacedNote({ item }: { item: ImportSummary }) {
+  const t = useT();
+  const format = useFormat();
+  const replacements = item.replaced_by ?? [];
+  if (item.state !== 'committed' || replacements.length === 0) return null;
+  const count = replacements.reduce((sum, replacement) => sum + replacement.records, 0);
+  return (
+    <span className={cx('small-note', styles.replacedNote)}>
+      {t('data.replacedBy', {
+        count,
+        names: format.list(replacements.map((replacement) => replacement.source_name)),
+      })}
+    </span>
   );
 }
 

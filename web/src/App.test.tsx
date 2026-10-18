@@ -323,7 +323,7 @@ describe('the app', () => {
   test('shows coverage and imports on Data', async () => {
     serve(FULL);
     renderApp('/data');
-    expect(await screen.findByText('1 day missing')).toBeDefined();
+    expect(await screen.findByText(/^1 day missing: /)).toBeDefined();
     expect(screen.getByText('Daily totals use dates in 2 time zones: UTC and America/Los_Angeles.')).toBeDefined();
     expect(await screen.findByText('billing-sep.csv')).toBeDefined();
     expect(screen.getByText('3 rejected')).toBeDefined();

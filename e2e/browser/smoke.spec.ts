@@ -106,12 +106,12 @@ test('first start, overview, explore, records drawer, data, and reload', async (
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Data' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Data' })).toBeVisible();
   const imports = page.getByRole('region', { name: 'Imports' });
-  await expect(imports.getByRole('rowheader', { name: 'sample-billing.csv', exact: true })).toBeVisible();
-  await expect(imports.getByRole('rowheader', { name: 'sample-billing-2026-09-restated.csv' })).toBeVisible();
+  await expect(imports.getByRole('rowheader').getByRole('link', { name: 'sample-billing.csv', exact: true })).toBeVisible();
+  await expect(imports.getByRole('rowheader', { name: 'sample-billing-2026-09-restated.csv', exact: true })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: 'Data' })).toBeVisible();
-  await expect(imports.getByRole('rowheader', { name: 'sample-billing.csv', exact: true })).toBeVisible();
+  await expect(imports.getByRole('rowheader').getByRole('link', { name: 'sample-billing.csv', exact: true })).toBeVisible();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview' }).click();
   await expect(answer).toBeVisible();
 

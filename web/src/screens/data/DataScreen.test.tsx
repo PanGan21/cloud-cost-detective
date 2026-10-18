@@ -10,6 +10,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const emptyCoverage = {
+  accounts: [],
+  currencies: [],
+  effective_cost_missing: false,
+  empty: true,
+  missing_days: [],
+  provisional_days: 0,
+  purchases_not_spread: false,
+  rollup_tag_keys: [],
+  settle_window_days: 2,
+  tag_keys: [],
+  time_zones: [],
+};
+
 function anImport(id: string, state: ImportSummary['state']): ImportSummary {
   return {
     id,
@@ -54,10 +68,113 @@ describe('DataScreen imports', () => {
     expect(unfinished.getByRole('link', { name: 'Continue import' }).getAttribute('href')).toBe('/import?id=big');
     expect(unfinished.getByRole('button', { name: 'Delete import' })).toBeDefined();
     expect(unfinished.getByText('Started Oct 11, 2026')).toBeDefined();
+    // Cancelled and deleted imports wait under "Earlier attempts", and stay findable.
+    expect(screen.getByText('Earlier attempts (2)')).toBeDefined();
     const cancelled = screen.getByRole('link', { name: 'stop.csv' }).closest('tr');
     expect(cancelled?.querySelector('[data-label="Period"]')?.textContent).toBe('–');
     const deleted = screen.getByRole('link', { name: 'old.csv' }).closest('tr');
     const counts = Array.from(deleted?.querySelectorAll('td.number') ?? [], (cell) => cell.textContent);
     expect(counts).toEqual(['–', '–']);
+  });
+});
+
+describe('DataScreen, usability', () => {
+  test('says which import replaced the rows of an import, and counts no replaced rows as skipped', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({
+      imports: [
+        {
+          ...anImport('sep-restated', 'committed'),
+          record_count: 152,
+          rows_duplicate: 143,
+        },
+        {
+          ...anImport('sep', 'committed'),
+          rows_skipped: 4,
+          replaced_by: [
+            {
+              import_id: 'sep-restated',
+              source_name: 'sep-restated.csv',
+              records: 152,
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue(emptyCoverage);
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByText('152 records replaced by sep-restated.csv.')).toBeDefined();
+    const restated = screen.getByRole('link', { name: 'sep-restated.csv' }).closest('tr');
+    expect(restated?.querySelector('[data-label="Skipped"]')?.textContent).toBe('0');
+    const original = screen.getByRole('link', { name: 'sep.csv' }).closest('tr');
+    expect(original?.querySelector('[data-label="Skipped"]')?.textContent).toBe('4');
+  });
+
+  test('offers the same ways to add data as Findings and Reports when the workspace is empty', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue(emptyCoverage);
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByText('No cost data yet. Import a billing file or try the sample data.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Import a billing file' }).getAttribute('href')).toBe('/import');
+    expect(screen.getByRole('link', { name: 'Try the sample data' }).getAttribute('href')).toBe('/');
+  });
+
+  test('names the missing days of an account and links the coverage gaps to Explore', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue({
+      ...emptyCoverage,
+      empty: false,
+      first_date: '2026-09-01',
+      data_end_date: '2026-09-30',
+      accounts: [
+        {
+          provider: 'aws',
+          billing_account_id: 'staging',
+          currencies: ['USD'],
+          first_date: '2026-09-01',
+          last_date: '2026-09-30',
+          missing_days: ['2026-09-05', '2026-09-04', '2026-09-06', '2026-09-12'],
+        },
+      ],
+      currencies: [
+        {
+          currency: 'USD',
+          resource_id_share: '0.88',
+          tag_shares: [{ key: 'env', share: '0.66' }],
+        },
+      ],
+    });
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    const gap = await screen.findByRole('link', {
+      name: '4 days missing: Sep 4 to Sep 6 and Sep 12',
+    });
+    expect(gap.getAttribute('href')).toContain('/explore?');
+    expect(screen.getByText('Sep 1')).toBeDefined();
+    expect(screen.getByText('Sep 30')).toBeDefined();
+    const resource = screen.getByRole('link', {
+      name: /^88\.0.% of cost has a resource ID\.$/u,
+    });
+    expect(decodeURIComponent(resource.getAttribute('href') ?? '')).toContain('filter=resource');
+    const tag = screen.getByRole('link', {
+      name: /^66\.0.% has the tag "env"\.$/u,
+    });
+    expect(decodeURIComponent(tag.getAttribute('href') ?? '')).toContain('filter=tag:env');
+  });
+
+  test('does not say there are no imports when all imports are earlier attempts', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({
+      imports: [anImport('old', 'cancelled')],
+    });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue(emptyCoverage);
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByText('Earlier attempts (1)')).toBeDefined();
+    expect(screen.queryByText('No imports yet.')).toBeNull();
   });
 });
