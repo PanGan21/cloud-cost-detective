@@ -93,7 +93,7 @@ test('first start, overview, explore, records drawer, data, and reload', async (
   await expect(usd.getByRole('columnheader', { name: 'Resource' })).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview' }).click();
-  await answer.getByRole('link', { name: /USD$/ }).click();
+  await answer.getByRole('link', { name: /USD$/ }).first().click();
   const drawer = page.getByRole('dialog', { name: /USD$/ });
   await checkUSDDrawer(page, drawer);
 

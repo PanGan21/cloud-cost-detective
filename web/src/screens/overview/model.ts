@@ -42,8 +42,16 @@ export function recordsTarget(
 }
 
 // Explore with the filters, the period of the Overview, and the period before it as the comparison.
+// A filter that leaves values out keeps its dimension, so Explore lists the values that are left.
 export function exploreHref(state: OverviewState, filters: QueryFilter[]): string {
-  const by = nextDimension(filters[filters.length - 1]?.dimension ?? '', filters.map((filter) => filter.dimension)) ?? 'sku';
+  const last = filters[filters.length - 1];
+  const by =
+    last?.exclude === true
+      ? last.dimension
+      : (nextDimension(
+          last?.dimension ?? '',
+          filters.map((filter) => filter.dimension),
+        ) ?? 'sku');
   return href(
     '/explore',
     exploreSearch({

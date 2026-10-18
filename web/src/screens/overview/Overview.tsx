@@ -5,12 +5,14 @@ import type {
   CompareRequest,
   CompareResponse,
   ContributorsRequest,
+  Contributor,
   ContributorsResponse,
   Coverage,
   FindingSummary,
   Measure,
   Money,
   Period,
+  PeriodStatus,
   SummaryRequest,
   SummaryResponse,
 } from '../../api/types.ts';
@@ -18,6 +20,7 @@ import { BridgeChart, type BridgeRow } from '../../charts/BridgeChart.tsx';
 import { Amount } from '../../components/Amount.tsx';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
 import { MonthSelect } from '../../components/MonthSelect.tsx';
+import { listCostNote } from '../../components/listCostNote.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { decimalSign } from '../../format/decimal.ts';
 import { isWholeMonth, monthsBetween, parseIsoDate } from '../../format/dates.ts';
@@ -26,14 +29,15 @@ import { keyLabel, restLabel } from '../../i18n/labels.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
-import { filterForKey, MEASURES } from '../../state/exploreQuery.ts';
-import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
+import { filterForKey, MEASURES, otherFilter } from '../../state/exploreQuery.ts';
+import { defaultMonth, isFuturePeriod, parseMonth, previousPeriod } from '../../state/periods.ts';
 import { clearReveal, isRevealPending } from '../../state/reveal.ts';
 import { firstValue, href, useGo, usePathname, useRawSearch, withParam, type RawSearch } from '../../state/url.ts';
 import { findingHref } from '../findings/findingText.ts';
 import { AnswerSentence } from './AnswerSentence.tsx';
 import { DailyCost } from './DailyCost.tsx';
 import { LoadingSlot } from './LoadingSlot.tsx';
+import { useKeptHeight } from './useKeptHeight.ts';
 import { explainingFinding, exploreHref, pickGroup, recordsTarget, type OverviewState } from './model.ts';
 import styles from './Overview.module.css';
 import { cx } from '../../components/cx.ts';
@@ -55,11 +59,14 @@ function periodName(period: Period, other: Period, format: Formatters): string {
 function overviewState(coverage: Coverage, search: RawSearch, format: Formatters): OverviewState | undefined {
   const referenceDate = coverage.reference_date ?? coverage.data_end_date;
   if (referenceDate === undefined) return undefined;
-  const period = parseMonth(firstValue(search, 'period') ?? '') ?? lastFullMonth(referenceDate);
+  const end = coverage.data_end_date ?? referenceDate;
+  const requested = parseMonth(firstValue(search, 'period') ?? '');
+  // A month after the data end date has no data yet, so such a link opens the default month.
+  const period = requested !== undefined && !isFuturePeriod(requested, end) ? requested : defaultMonth(coverage.first_date ?? referenceDate, referenceDate);
   const comparison = parseMonth(firstValue(search, 'compare') ?? '') ?? previousPeriod(period);
   const currencies = coverage.currencies.map((item) => item.currency);
-  const requested = firstValue(search, 'currency');
-  const currency = requested !== undefined && currencies.includes(requested) ? requested : (currencies[0] ?? '');
+  const requestedCurrency = firstValue(search, 'currency');
+  const currency = requestedCurrency !== undefined && currencies.includes(requestedCurrency) ? requestedCurrency : (currencies[0] ?? '');
   return {
     coverage,
     period,
@@ -68,6 +75,12 @@ function overviewState(coverage: Coverage, search: RawSearch, format: Formatters
     currency,
     names: { current: periodName(period, comparison, format), previous: periodName(comparison, period, format) },
   };
+}
+
+// The state of an answer on screen. While a new answer loads, the old one keeps the names of its own periods,
+// so its words do not change and move before the new answer takes its place.
+function shownState(state: OverviewState, comparison: Period, period: Period, format: Formatters): OverviewState {
+  return { ...state, period, comparison, names: { current: periodName(period, comparison, format), previous: periodName(comparison, period, format) } };
 }
 
 export function Overview() {
@@ -96,6 +109,10 @@ export function Overview() {
 
 function OverviewPage({ state, search }: { state: OverviewState; search: RawSearch }) {
   const t = useT();
+  const format = useFormat();
+  // The answer and the bridge keep their room when a new answer is shorter, so nothing below them moves.
+  const keepAnswer = useKeptHeight();
+  const keepBridge = useKeptHeight();
   const go = useGo();
   const pathname = usePathname();
   const set = (key: string, value: string) => {
@@ -146,21 +163,36 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
 
       {compare.data === undefined ? <h1 className="sr-only">{t('nav.overview')}</h1> : null}
       {/* While a changed question loads, the previous answer stays, dimmed, so the page keeps its height. */}
-      <div className={cx(answerStale && styles.stale)} aria-busy={answerStale}>
-        <LoadingSlot query={compare} className={styles.answerLoading} />
+      <div ref={keepAnswer} className={cx(answerStale && styles.stale)} aria-busy={answerStale}>
+        {compare.isPending ? (
+          // The first load holds the same room as an answer, in the same lines, so the answer does not move the page.
+          <div className={styles.answer}>
+            <p className={styles.answerSentence}>{t('common.loading')}</p>
+            <p className={styles.answerNotes} />
+          </div>
+        ) : null}
+        {compare.isError ? <ProblemNote error={compare.error} /> : null}
+        {/* A new answer is new text, so it takes the place of the old one and does not move it word by word. */}
         {compare.data === undefined ? null : (
-          <OverviewAnswer state={state} compare={compare.data} contributors={contributors.data} />
+          <OverviewAnswer
+            key={JSON.stringify(compare.data.query_ref)}
+            state={shownState(state, compare.data.period_a.period, compare.data.period_b.period, format)}
+            compare={compare.data}
+            contributors={contributors.data}
+          />
         )}
       </div>
 
-      <section className={cx(styles.bridge, bridgeStale && styles.stale)} aria-busy={bridgeStale}>
+      {/* The bridge keeps its room from its first answer on, not from the taller "Loading…" box. */}
+      <section ref={contributors.data === undefined ? undefined : keepBridge} className={cx(styles.bridge, bridgeStale && styles.stale)} aria-busy={bridgeStale}>
         <LoadingSlot query={contributors} className={styles.bridgeLoading} />
         {/* With no data in the earlier period, a bridge from zero explains nothing. The answer asks for an import. */}
         {contributors.data === undefined || contributors.data.period_a.days_with_data === 0 ? null : (
-          <>
-            <OverviewBridge state={state} response={contributors.data} findings={findings.isPlaceholderData ? [] : (findings.data?.findings ?? [])} />
-            <BridgeTotalsNote state={state} response={contributors.data} />
-          </>
+          <OverviewBridge
+            state={shownState(state, contributors.data.period_a.period, contributors.data.period_b.period, format)}
+            response={contributors.data}
+            findings={findings.isPlaceholderData ? [] : (findings.data?.findings ?? [])}
+          />
         )}
         {summary.isError ? <ProblemNote error={summary.error} /> : null}
         {summary.data === undefined ? null : <CreditsLine state={state} response={summary.data} />}
@@ -218,10 +250,36 @@ function OverviewAnswer({ state, compare, contributors }: { state: OverviewState
       contributors={contributors === undefined ? undefined : pickGroup(contributors.groups, state.currency)}
       records={{
         total: recordsTarget(state, group.total.b, group.cost_kind, [t('records.context.total'), format.period(state.period)], [state.period], [], compare.query_ref),
-        change: recordsTarget(state, group.total.change, group.cost_kind, changeContext, [state.period, state.comparison], [], compare.query_ref),
+        change: {
+          ...recordsTarget(state, group.total.change, group.cost_kind, changeContext, [state.period, state.comparison], [], compare.query_ref),
+          periodAmounts: [group.total.b, group.total.a],
+        },
       }}
+      // The notes of the list cost come with the other notes of the answer, so the measure switch keeps its size.
+      listNote={listCostNote(
+        [
+          { missing: group.missing_list_cost_b, period: state.names.current },
+          { missing: group.missing_list_cost_a, period: state.names.previous },
+        ],
+        t,
+        format,
+      )}
     />
   );
+}
+
+// Both periods have data on the same share of their days, so their totals compare.
+function sameCoverage(a: PeriodStatus, b: PeriodStatus): boolean {
+  return a.days_with_data * b.day_count === b.days_with_data * a.day_count;
+}
+
+function contributorLabel(contributor: Contributor, name: string, response: ContributorsResponse, t: Translate): string {
+  // A value with no cost in a period that has days with no data can have its cost on those days, so it is not "new".
+  const earlierComplete = response.period_a.days_with_data === response.period_a.day_count;
+  const laterComplete = response.period_b.days_with_data === response.period_b.day_count;
+  if (contributor.status === 'new' && earlierComplete) return t('bridge.new', { name });
+  if (contributor.status === 'removed' && laterComplete) return t('bridge.removed', { name });
+  return name;
 }
 
 function bridgeRows(state: OverviewState, response: ContributorsResponse, findings: readonly FindingSummary[], t: Translate, format: Formatters): BridgeRow[] | undefined {
@@ -229,6 +287,7 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, findin
   if (group === undefined) return undefined;
   const both = [state.period, state.comparison];
   const minus = t('records.context.minus', { b: format.period(state.period), a: format.period(state.comparison) });
+  const dimension = response.dimension ?? BRIDGE_DIMENSION;
   const rows: BridgeRow[] = [
     {
       id: 'start',
@@ -239,36 +298,36 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, findin
       records: recordsTarget(state, group.total_a, group.cost_kind, [t('records.context.total'), format.period(state.comparison)], [state.comparison], [], response.query_ref),
     },
   ];
-  for (const contributor of group.contributors) {
+  // A change of zero explains nothing, so it has no row.
+  for (const contributor of group.contributors.filter((item) => decimalSign(item.change.amount) !== 0)) {
     const name = keyLabel(contributor.dimension, contributor.key, t);
-    const label =
-      contributor.status === 'new'
-        ? t('bridge.new', { name })
-        : contributor.status === 'removed'
-          ? t('bridge.removed', { name })
-          : name;
     const filter = filterForKey(contributor.dimension, contributor.key);
     const filters = filter === undefined ? [] : [filter];
     const finding = filter === undefined ? undefined : explainingFinding(findings, filter, both);
+    const records = filter === undefined ? undefined : recordsTarget(state, contributor.change, group.cost_kind, [name, minus], both, filters, response.query_ref);
     rows.push({
       id: `${contributor.dimension}:${contributor.key.kind}:${contributor.key.value ?? ''}`,
       type: 'change',
-      label,
+      label: contributorLabel(contributor, name, response, t),
       amount: contributor.change,
       costKind: group.cost_kind,
       href: filter === undefined ? undefined : exploreHref(state, filters),
-      records: filter === undefined ? undefined : recordsTarget(state, contributor.change, group.cost_kind, [name, minus], both, filters, response.query_ref),
+      records: records === undefined ? undefined : { ...records, periodAmounts: [contributor.b, contributor.a] },
       split: contributor.split,
       finding: finding === undefined ? undefined : { href: findingHref(finding.key), title: finding.title },
     });
   }
-  if (group.rest !== undefined && group.rest.count > 0) {
+  if (group.rest !== undefined && group.rest.count > 0 && decimalSign(group.rest.change.amount) !== 0) {
+    const label = restLabel(dimension, group.rest.count, t);
+    // The rest is every value of the dimension that is not a contributor row.
+    const rest = otherFilter(dimension, group.contributors.map((item) => item.key), group.contributors.some((item) => item.key.kind === 'missing'));
     rows.push({
       id: 'rest',
       type: 'change',
-      label: restLabel(response.dimension ?? BRIDGE_DIMENSION, group.rest.count, t),
+      label,
       amount: group.rest.change,
       costKind: group.cost_kind,
+      records: recordsTarget(state, group.rest.change, group.cost_kind, [label, minus], both, [rest], response.query_ref),
     });
   }
   rows.push({
@@ -310,22 +369,27 @@ function OverviewBridge({ state, response, findings }: { state: OverviewState; r
       }
       rows={rows}
       reveal={reveal}
+      muted={!sameCoverage(response.period_a, response.period_b)}
+      note={<BridgeTotalsNote state={state} response={response} />}
     />
   );
 }
 
 // The answer compares daily averages when a period has missing days, but the bridge always shows totals.
+// The note comes before the bars, so nobody reads a missing day as a fall in cost.
 function BridgeTotalsNote({ state, response }: { state: OverviewState; response: ContributorsResponse }) {
   const t = useT();
   const partial = [
     { name: state.names.previous, status: response.period_a },
     { name: state.names.current, status: response.period_b },
   ].filter(({ status }) => status.days_with_data < status.day_count);
+  // The line keeps its place when it is empty, so a new answer does not move the bars.
+  if (partial.length === 0) return <p className={cx('small-note', styles.bridgeNote)} />;
   const sentences = partial.map(({ name, status }) =>
     t('answer.partialPrevious', { previous: name, days: status.days_with_data, total: status.day_count }),
   );
-  // The line keeps its place when it is empty, so a new answer does not move the page.
-  return <p className={cx('small-note', styles.bridgeNote)}>{partial.length === 0 ? '' : [t('overview.bridgeTotals'), ...sentences].join(' ')}</p>;
+  const muted = sameCoverage(response.period_a, response.period_b) ? [] : [t('overview.bridgeMuted')];
+  return <p className={cx('small-note', styles.bridgeNote)}>{[t('overview.bridgeTotals'), ...sentences, ...muted].join(' ')}</p>;
 }
 
 function CreditsLine({ state, response }: { state: OverviewState; response: SummaryResponse }) {

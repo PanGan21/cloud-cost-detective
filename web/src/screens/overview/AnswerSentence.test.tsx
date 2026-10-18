@@ -232,6 +232,50 @@ describe('AnswerSentence', () => {
     expect(text).toContain('This month is not complete. It has 10 of 31 days.');
   });
 
+  test('with different day counts, says when the total is about the same but the cost each day is not', async () => {
+    const total = {
+      ...values('4271.25', '4247.45', '-23.8', '-0.0056', '3.80'),
+      daily_average_relative_change: '0.0276',
+    };
+    const text = await sentence({ periodA: AUGUST, group: group(total) });
+    expect(text).toBe(
+      'You spent 4,247.45 USD in September. That is about the same as August in total, but 3.80 USD more each day (+2.8 %).',
+    );
+  });
+
+  test('with different day counts, says when the total grows but the cost each day is about the same', async () => {
+    const total = {
+      ...values('3000', '3100', '100', '0.0333', '0.32'),
+      daily_average_relative_change: '0.0033',
+    };
+    const text = await sentence({
+      periodA: SEPTEMBER,
+      periodB: status('2026-10-01', '2026-10-31', 31),
+      names: { current: 'October', previous: 'September' },
+      group: group(total),
+    });
+    expect(text).toBe('You spent 3,100.00 USD in October. That is 100.00 USD more than September (+3.3 %), but about the same each day.');
+  });
+
+  test('says that the daily averages do not include the provisional days', async () => {
+    const text = await sentence({
+      periodB: status('2026-10-01', '2026-10-31', 31, 10, 2),
+      group: {
+        ...group(values('4245.6', '1383.07', '-2862.53', '-0.6742')),
+        data_day_averages: {
+          days_a: 30,
+          days_b: 8,
+          a: usd('141'),
+          b: usd('140'),
+          change: usd('-1'),
+          relative_change: '-0.007',
+        },
+      },
+    });
+    expect(text).toContain('The averages do not include the last 2 days, which can still change.');
+    expect(text).not.toContain('The last 2 days can still change.');
+  });
+
   test('never counts provisional days without the note', async () => {
     const text = await sentence({ periodB: status('2026-09-01', '2026-09-30', 30, 30, 2) });
     expect(text).toContain('The last 2 days can still change.');

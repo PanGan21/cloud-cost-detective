@@ -170,6 +170,10 @@ export const messages = {
   'answer.moreButLessDaily': 'That is {change} more than {previous} ({percent}), but {daily} less each day.',
   'answer.lessButMoreDaily': 'That is {change} less than {previous} ({percent}), but {daily} more each day.',
   'answer.same': 'That is about the same as {previous}.',
+  'answer.sameButMoreDaily': 'That is about the same as {previous} in total, but {daily} more each day ({dailyPercent}).',
+  'answer.sameButLessDaily': 'That is about the same as {previous} in total, but {daily} less each day ({dailyPercent}).',
+  'answer.moreSameDaily': 'That is {change} more than {previous} ({percent}), but about the same each day.',
+  'answer.lessSameDaily': 'That is {change} less than {previous} ({percent}), but about the same each day.',
   'answer.noEarlierCost': 'There was no cost in {previous}.',
   'answer.noPreviousData': 'There is no data for {previous}. Import it to compare.',
   'answer.noCurrentData': 'There is no data for {current}. Import it to compare.',
@@ -184,6 +188,8 @@ export const messages = {
   'answer.partialPeriod': 'This period is not complete. It has {days} of {total} days.',
   'answer.partialPrevious': '{previous} has data on {days} of {total} days.',
   'answer.provisional': '{count, plural, one {The last day can still change.} other {The last # days can still change.}}',
+  'answer.provisionalLeftOut':
+    '{count, plural, one {The averages do not include the last day, which can still change.} other {The averages do not include the last # days, which can still change.}}',
 
   'overview.period': 'Period',
   'overview.comparedWith': 'compared with',
@@ -191,8 +197,8 @@ export const messages = {
   'overview.noCost': 'No costs in {period}. Choose another month.',
   'overview.bridge': 'How {previous} became {current}',
   'overview.bridgeTotals': 'The bars show totals.',
-  'overview.bridgeSummary':
-    'The total went from {from} to {to}. {count, plural, one {# row explains} other {# rows explain}} the change.',
+  'overview.bridgeMuted': 'Thus the bars have no up or down colors.',
+  'overview.bridgeSummary': 'The total went from {from} to {to}. {count, plural, one {# row explains} other {# rows explain}} the change.',
   'overview.creditsRefunds': 'This includes {credits} in credits and {refunds} in refunds.',
   'overview.credits': 'This includes {credits} in credits.',
   'overview.refunds': 'This includes {refunds} in refunds.',
@@ -201,6 +207,7 @@ export const messages = {
   'overview.byDimension': 'By {dimension}',
   'overview.tagNote': 'Only {percent} of costs have tags. Tag views may be incomplete.',
   'overview.daily': 'Daily cost, last {days} days',
+  'overview.dailyProvisional': 'Daily cost, last {days} days and {count, plural, one {# provisional day} other {# provisional days}}',
   'overview.dailySeries': 'Daily cost',
   'overview.dailySummary':
     'Daily cost for {days} days. {provisional, plural, =0 {No day is provisional.} one {# day is provisional.} other {# days are provisional.}}',

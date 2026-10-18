@@ -3,7 +3,7 @@ import { useAnalytics } from '../../api/queries.ts';
 import type { TrendRequest, TrendResponse } from '../../api/types.ts';
 import { TrendChart } from '../../charts/TrendChart.tsx';
 import { cx } from '../../components/cx.ts';
-import { addDays } from '../../format/dates.ts';
+import { resolvePeriod } from '../../state/periods.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { LoadingSlot } from './LoadingSlot.tsx';
@@ -12,13 +12,23 @@ import styles from './Overview.module.css';
 
 const DAYS = 90;
 
-// The last 90 days up to the data end date, so that provisional days show with their mark.
+// The same last 90 days as in Explore, which end at the reference date, then the provisional days with their mark.
 export function DailyCost({ state }: { state: OverviewState }) {
   const end = state.coverage.data_end_date;
+  const reference = state.coverage.reference_date ?? end;
   const request: TrendRequest | undefined =
-    end === undefined
+    end === undefined || reference === undefined
       ? undefined
-      : { period: { from: addDays(end, 1 - DAYS), to: end }, grain: 'day', measure: state.measure, tag_values: 'as_charged', top_n: 6 };
+      : {
+          period: {
+            from: resolvePeriod('last-90-days', reference)?.from ?? reference,
+            to: end,
+          },
+          grain: 'day',
+          measure: state.measure,
+          tag_values: 'as_charged',
+          top_n: 6,
+        };
   const trend = useAnalytics('trend', api.trend, request, true);
   if (request === undefined) return null;
   return (
@@ -38,8 +48,11 @@ function DailyChart({ state, response }: { state: OverviewState; response: Trend
   const provisional = series.points.filter((point) => point.provisional).length;
   return (
     <TrendChart
-      caption={t('overview.daily', { days: DAYS })}
-      summary={t('overview.dailySummary', { days: series.points.length, provisional })}
+      caption={provisional === 0 ? t('overview.daily', { days: DAYS }) : t('overview.dailyProvisional', { days: DAYS, count: provisional })}
+      summary={t('overview.dailySummary', {
+        days: series.points.length,
+        provisional,
+      })}
       costKind={group.cost_kind}
       grain="day"
       series={[{ id: 'total', label: t('overview.dailySeries'), points: series.points }]}

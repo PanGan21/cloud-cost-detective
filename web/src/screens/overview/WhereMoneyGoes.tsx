@@ -9,7 +9,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { dimensionName, keyLabel } from '../../i18n/labels.ts';
 import { useT } from '../../i18n/t.ts';
 import { tagDimension } from '../../state/dimensions.ts';
-import { filterForKey } from '../../state/exploreQuery.ts';
+import { filterForKey, otherFilter } from '../../state/exploreQuery.ts';
 import { LoadingSlot } from './LoadingSlot.tsx';
 import { exploreHref, pickGroup, taggedShare, type OverviewState } from './model.ts';
 import styles from './Overview.module.css';
@@ -53,13 +53,21 @@ function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension
     <ShareBar
       title={t('overview.byDimension', { dimension: dimensionName(dimension, t) })}
       segments={group.rows.map((row) => {
-        const filter = filterForKey(dimension, row.key);
+        // "Other" is every value without a segment of its own, so its filter leaves out the shown values.
+        const keys = group.rows.map((item) => item.key);
+        const filter =
+          row.key.kind === 'other'
+            ? otherFilter(
+                dimension,
+                keys,
+                keys.some((key) => key.kind === 'missing'),
+              )
+            : filterForKey(dimension, row.key);
         return {
           id: `${row.key.kind}:${row.key.value ?? ''}`,
           label: keyLabel(dimension, row.key, t),
           share: row.share,
-          // "Other" has no filter of its own, so it opens Explore with all values.
-          href: filter !== undefined ? exploreHref(state, [filter]) : row.key.kind === 'other' ? exploreHref(state, []) : undefined,
+          href: filter === undefined ? undefined : exploreHref(state, [filter]),
         };
       })}
     />

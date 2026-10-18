@@ -72,13 +72,16 @@ describe('WhereMoneyGoes', () => {
     expect(screen.queryByText(/have tags/)).toBeNull();
   });
 
-  test('each bar segment opens the same Explore view as its legend item, and "Other" opens Explore with no filter', async () => {
+  test('each bar segment opens the same Explore view as its legend item, and "Other" opens Explore without the shown values', async () => {
     mockBreakdown([row('value', 'prod', '0.7'), row('missing', undefined, '0.3')]);
     const { container } = renderWithApp(<WhereMoneyGoes state={STATE} />);
     const compute = (await screen.findAllByRole('link', { name: /^Compute/ }))[0];
     const segments = Array.from(container.querySelectorAll<HTMLAnchorElement>('a[tabindex="-1"]'));
     expect(segments.map((segment) => segment.getAttribute('href'))).toContain(compute?.getAttribute('href'));
     const other = (await screen.findAllByRole('link', { name: /^Other/ }))[0];
-    expect(other?.getAttribute('href')).toBe(screen.getByRole('link', { name: 'Explore all costs' }).getAttribute('href'));
+    const href = decodeURIComponent(other?.getAttribute('href') ?? '');
+    expect(href).toContain('by=service');
+    expect(href).toContain('filter=service!=Compute');
+    expect(href).not.toContain('filter=service!&');
   });
 });

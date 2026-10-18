@@ -16,13 +16,17 @@
 
 .answer {
   display: grid;
+  align-content: start;
   gap: var(--space-3);
   padding: var(--space-2) 0 var(--space-3);
 }
 
+/* The sentence and the notes keep the room of their longest text at the width of the page, counted in lines,
+   so a new answer never moves the bridge below them. The sentence uses the full width, so a wide page needs
+   only two lines. The media rules at the end of the file give the counts of narrower pages. */
 .answerSentence {
-  min-height: 3lh;
-  max-width: 24em;
+  min-height: 2lh;
+  max-width: 30em;
   font-size: 40px;
   line-height: 50px;
   font-weight: 500;
@@ -32,14 +36,16 @@
 
 .answerNotes {
   min-height: 1lh;
-  max-width: var(--text-width);
+  max-width: none;
   font-size: 18px;
   line-height: 26px;
   color: var(--graphite);
 }
 
+/* The section can keep more room than a shorter bridge needs, so its rows stay at the top. */
 .bridge {
   display: grid;
+  align-content: start;
   gap: var(--space-4);
 }
 
@@ -52,21 +58,16 @@
   gap: var(--space-3);
 }
 
-/* Room for the note under the bridge, also when it is empty. */
+/* Room for the note above the bridge, also when it is empty. It runs the full width, so it keeps to one line. */
 .bridgeNote {
   min-height: 1lh;
+  max-width: none;
 }
 
 @media (max-width: 639px) {
   .answerSentence {
-    min-height: 6lh;
     font-size: 28px;
     line-height: 36px;
-  }
-
-  .answerNotes,
-  .bridgeNote {
-    min-height: 2lh;
   }
 }
 
@@ -139,17 +140,6 @@
 }
 
 /* On the first load each part holds about its final height, so the page does not jump when the answers come. */
-/* The height of the answer: three lines of the sentence and one line of notes. */
-.answerLoading {
-  min-height: 208px;
-}
-
-@media (max-width: 639px) {
-  .answerLoading {
-    min-height: 300px;
-  }
-}
-
 .bridgeLoading {
   min-height: 420px;
 }
@@ -160,4 +150,61 @@
 
 .dailyLoading {
   min-height: 330px;
+}
+
+/* A tablet width takes the type of a phone, because a line holds as few words. */
+@media (min-width: 640px) and (max-width: 899px) {
+  .answerSentence {
+    font-size: 28px;
+    line-height: 36px;
+  }
+}
+
+/* The longest answers of each width, in lines of the sentence and of the notes. */
+@media (max-width: 1199px) {
+  .answerSentence {
+    min-height: 3lh;
+  }
+}
+
+@media (max-width: 1023px) {
+  .answerNotes {
+    min-height: 2lh;
+  }
+}
+
+@media (max-width: 779px) {
+  .bridgeNote {
+    min-height: 2lh;
+  }
+}
+
+@media (max-width: 639px) {
+  .answerSentence {
+    min-height: 4lh;
+  }
+
+  .answerNotes {
+    min-height: 3lh;
+  }
+}
+
+@media (max-width: 479px) {
+  .answerSentence {
+    min-height: 5lh;
+  }
+
+  .bridgeNote {
+    min-height: 3lh;
+  }
+}
+
+@media (max-width: 389px) {
+  .answerSentence {
+    min-height: 7lh;
+  }
+
+  .answerNotes {
+    min-height: 4lh;
+  }
 }

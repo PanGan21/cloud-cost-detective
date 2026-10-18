@@ -20,6 +20,8 @@ export interface AnswerSentenceProps {
   currentIsMonth: boolean;
   contributors: ContributorsGroup | undefined;
   records: { total: RecordsTarget; change: RecordsTarget };
+  // What the list cost leaves out, for example "150.00 USD of costs in September have no list cost and are left out."
+  listNote?: string | undefined;
 }
 
 // The shares of the largest changes in the direction of the total change.
@@ -29,6 +31,10 @@ function explainingShares(contributors: ContributorsGroup | undefined, direction
     .filter((item) => decimalSign(item.change.amount) === direction && item.share_of_change !== undefined)
     .slice(0, EXPLAINING_CHANGES)
     .map((item) => item.share_of_change ?? '0');
+}
+
+function isAboutSame(relative: string | undefined): boolean {
+  return relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
 }
 
 // The comparison clause. The daily clause has its own direction, because periods with
@@ -43,7 +49,7 @@ function comparisonId(direction: Sign, dailyDirection: Sign | undefined): Messag
 }
 
 // The headline of the Overview. A fixed template fills it from analytics results. It is not AI text.
-export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth, contributors, records }: AnswerSentenceProps) {
+export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth, contributors, records, listNote }: AnswerSentenceProps) {
   const t = useT();
   const format = useFormat();
   const { total } = group;
@@ -63,7 +69,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     const byDataDays = group.data_day_averages;
     direction = byDataDays === undefined ? 0 : decimalSign(byDataDays.change.amount);
     const relative = byDataDays?.relative_change;
-    aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
+    aboutSame = isAboutSame(relative);
     if (byDataDays === undefined) {
       comparison = null;
     } else if (relative === undefined) {
@@ -77,18 +83,26 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     }
   } else {
     const relative = total.relative_change;
-    aboutSame = relative !== undefined && compareDecimals(absDecimal(relative), SAME_LIMIT) < 0;
+    aboutSame = isAboutSame(relative);
+    // With different day counts, the total and the daily average can tell different stories, so the sentence tells both.
     const showDaily = periodA.day_count !== periodB.day_count;
+    const dailyRelative = total.daily_average_relative_change;
+    const dailySame = !showDaily || isAboutSame(dailyRelative);
+    const dailyDirection = decimalSign(total.daily_average_change.amount);
     const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
     const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude records={records.change} />;
+    const values = { change, daily, previous: names.previous, percent: '', dailyPercent: dailyRelative === undefined ? '' : format.percent(dailyRelative, true) };
     if (relative === undefined) {
       if (direction !== 0) comparison = <Msg id="answer.noEarlierCost" values={{ previous: names.previous }} />;
-    } else if (aboutSame) {
+    } else if (aboutSame && dailySame) {
       comparison = <Msg id="answer.same" values={{ previous: names.previous }} />;
+    } else if (aboutSame) {
+      comparison = <Msg id={dailyDirection > 0 ? 'answer.sameButMoreDaily' : 'answer.sameButLessDaily'} values={values} />;
     } else {
-      const percent = format.percent(relative, true);
-      const id = comparisonId(direction, showDaily ? decimalSign(total.daily_average_change.amount) : undefined);
-      comparison = <Msg id={id} values={{ change, previous: names.previous, percent, daily }} />;
+      values.percent = format.percent(relative, true);
+      const sameDaily = direction > 0 ? 'answer.moreSameDaily' : 'answer.lessSameDaily';
+      const id = showDaily && dailySame ? sameDaily : comparisonId(direction, showDaily ? dailyDirection : undefined);
+      comparison = <Msg id={id} values={values} />;
     }
   }
 
@@ -109,10 +123,15 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     const values = { days: periodB.days_with_data, total: periodB.day_count };
     notes.push(currentIsMonth ? t('answer.partialMonth', values) : t('answer.partialPeriod', values));
   }
-  if (periodB.provisional_days > 0) notes.push(t('answer.provisional', { count: periodB.provisional_days }));
+  // The averages over the days with data leave out the provisional days, which often have only part of their cost.
+  const leftOut = partial && group.data_day_averages !== undefined;
+  if (periodB.provisional_days > 0) {
+    notes.push(t(leftOut ? 'answer.provisionalLeftOut' : 'answer.provisional', { count: periodB.provisional_days }));
+  }
   if (periodA.days_with_data > 0 && periodA.days_with_data < periodA.day_count) {
     notes.push(t('answer.partialPrevious', { previous: names.previous, days: periodA.days_with_data, total: periodA.day_count }));
   }
+  if (listNote !== undefined) notes.push(listNote);
 
   return (
     <div className={styles.answer}>

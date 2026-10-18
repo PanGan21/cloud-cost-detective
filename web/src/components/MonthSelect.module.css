@@ -1,0 +1,26 @@
+/* The select and a hidden list of all month names share one grid cell, so the select is as wide as the
+   longest month name. A new choice, or a shorter list of months, then never changes its width. */
+.frame {
+  display: inline-grid;
+  max-width: 100%;
+}
+
+.frame > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.frame > select {
+  width: 100%;
+}
+
+.frame > .sizer {
+  display: grid;
+  height: 0;
+  min-height: 0;
+  padding-block: 0;
+  border-block-width: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+}
