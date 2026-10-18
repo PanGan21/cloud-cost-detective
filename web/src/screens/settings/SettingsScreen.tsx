@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useLocation } from '@tanstack/react-router';
-import { useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
+import { useBlocker, useLocation } from '@tanstack/react-router';
+import { useCallback, useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { Settings, Theme } from '../../api/types.ts';
+import { Dialog } from '../../components/Dialog.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { formatDecimal } from '../../format/number.ts';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
@@ -11,6 +12,7 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
+import { applyTheme } from '../../state/theme.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
 import { RulesSection } from './RulesSection.tsx';
 import styles from './Settings.module.css';
@@ -46,6 +48,7 @@ export function SettingsScreen() {
   useScrollToAnchor(!loading);
   // One settings save at a time, so that a save never sends the old values of the other section.
   const saving = useState(false);
+  const [unsaved, markUnsaved] = useUnsaved();
   return (
     <div className="page">
       <h1 className="screen-title">{t('settings.title')}</h1>
@@ -65,12 +68,12 @@ export function SettingsScreen() {
             <p>{t('common.loading')}</p>
           ) : (
             <>
-              <RulesSection />
+              <RulesSection onUnsaved={markUnsaved} />
               <QueryStatus query={settings} />
               {settings.data === undefined ? null : (
                 <>
-                  <DataForm settings={settings.data} saving={saving} />
-                  <AppearanceForm settings={settings.data} saving={saving} />
+                  <DataForm settings={settings.data} saving={saving} onUnsaved={markUnsaved} />
+                  <AppearanceForm settings={settings.data} saving={saving} onUnsaved={markUnsaved} />
                 </>
               )}
               <SuppressionsSection />
@@ -79,7 +82,66 @@ export function SettingsScreen() {
           )}
         </div>
       </div>
+      <LeaveDialog unsaved={unsaved.size > 0} />
     </div>
+  );
+}
+
+type MarkUnsaved = (part: string, changed: boolean) => void;
+
+// Tells the screen whether a part has changes that are not saved. A part that goes away has none.
+function useUnsavedMark(onUnsaved: MarkUnsaved, part: string, changed: boolean) {
+  useEffect(() => {
+    onUnsaved(part, changed);
+    return () => {
+      onUnsaved(part, false);
+    };
+  }, [onUnsaved, part, changed]);
+}
+
+// The parts of the page with changes that are not saved: a rule ID, "data", or "appearance".
+function useUnsaved(): [ReadonlySet<string>, MarkUnsaved] {
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
+  const mark = useCallback<MarkUnsaved>((part, changed) => {
+    setUnsaved((current) => {
+      if (current.has(part) === changed) return current;
+      const next = new Set(current);
+      if (changed) next.add(part);
+      else next.delete(part);
+      return next;
+    });
+  }, []);
+  return [unsaved, mark];
+}
+
+// Asks before the user leaves the page with changes that are not saved, in every section the same way.
+// A section anchor such as "#data" stays on the page, so only a change of page asks.
+function LeaveDialog({ unsaved }: { unsaved: boolean }) {
+  const t = useT();
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname,
+    enableBeforeUnload: unsaved,
+    disabled: !unsaved,
+    withResolver: true,
+  });
+  if (blocker.status !== 'blocked') return null;
+  return (
+    <Dialog
+      title={t('settings.unsavedTitle')}
+      onClose={blocker.reset}
+      actions={
+        <>
+          <button type="button" className="button button-primary" onClick={blocker.reset}>
+            {t('settings.stay')}
+          </button>
+          <button type="button" className="button" onClick={blocker.proceed}>
+            {t('settings.leave')}
+          </button>
+        </>
+      }
+    >
+      <p>{t('settings.unsavedText')}</p>
+    </Dialog>
   );
 }
 
@@ -103,6 +165,13 @@ interface Draft {
   numberFormat: string;
   theme: Theme;
 }
+
+function sameDraft(a: Draft, b: Draft, fields: readonly (keyof Draft)[]): boolean {
+  return fields.every((field) => Object.is(a[field], b[field]));
+}
+
+const DATA_FIELDS = ['settleWindowDays', 'lookbackWindowDays', 'reportingTimeZone', 'uploadLimitMib'] as const;
+const APPEARANCE_FIELDS = ['numberFormat', 'theme'] as const;
 
 function draftOf(settings: Settings): Draft {
   return {
@@ -169,8 +238,9 @@ function useSaveSettings(fallback: Settings, savedText: MessageId, [saving, setS
   const [jobId, setJobId] = useState<string>();
   // A new settle window or lookback window starts an analysis run. Its end changes the findings and the rule notes.
   useFollowJob(jobId);
-  const save = async (patch: Partial<Settings>) => {
-    if (saving) return;
+  // Gives the saved settings, or undefined when nothing was saved.
+  const save = async (patch: Partial<Settings>): Promise<Settings | undefined> => {
+    if (saving) return undefined;
     setSaving(true);
     setError(null);
     try {
@@ -184,8 +254,10 @@ function useSaveSettings(fallback: Settings, savedText: MessageId, [saving, setS
         await client.invalidateQueries({ queryKey: keys.activeJobs });
       }
       announce(t(savedText));
+      return saved;
     } catch (failure) {
       setError(failure);
+      return undefined;
     } finally {
       setSaving(false);
     }
@@ -196,13 +268,27 @@ function useSaveSettings(fallback: Settings, savedText: MessageId, [saving, setS
 const FIELD_ORDER = ['settle', 'lookback', 'timeZone', 'upload'] as const;
 
 // The Data section has its own Save, like each rule. An invalid save moves focus to the first invalid field and says why.
-function DataForm({ settings, saving: savingState }: { settings: Settings; saving: SavingState }) {
+interface FormProps {
+  settings: Settings;
+  saving: SavingState;
+  onUnsaved: MarkUnsaved;
+}
+
+function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
   const t = useT();
   const announce = useAnnounce();
   const ids = { settle: useId(), lookback: useId(), timeZone: useId(), upload: useId() };
   const [draft, setDraft] = useState(() => draftOf(settings));
   const { save, saving, error } = useSaveSettings(settings, 'settings.dataSaved', savingState);
   const problems = problemsOf(draft);
+  // The values at load or at the last save. A refetch, for example after a save in another window, does not change them.
+  const [base, setBase] = useState(draft);
+  const changed = !sameDraft(draft, base, DATA_FIELDS);
+  useUnsavedMark(onUnsaved, 'data', changed);
+  const saveAndKeep = async (patch: Partial<Settings>) => {
+    const saved = await save(patch);
+    if (saved !== undefined) setBase(draftOf(saved));
+  };
   const set = (patch: Partial<Draft>) => {
     setDraft({ ...draft, ...patch });
   };
@@ -216,7 +302,7 @@ function DataForm({ settings, saving: savingState }: { settings: Settings; savin
       if (problem !== undefined) announce(t('settings.notSaved', { problem: t(problem) }));
       return;
     }
-    void save({
+    void saveAndKeep({
       settle_window_days: draft.settleWindowDays,
       lookback_window_days: draft.lookbackWindowDays,
       reporting_time_zone: draft.reportingTimeZone,
@@ -315,11 +401,26 @@ function DataForm({ settings, saving: savingState }: { settings: Settings; savin
   );
 }
 
-function AppearanceForm({ settings, saving: savingState }: { settings: Settings; saving: SavingState }) {
+function AppearanceForm({ settings, saving: savingState, onUnsaved }: FormProps) {
   const t = useT();
   const ids = { numberFormat: useId(), language: useId(), theme: useId() };
   const [draft, setDraft] = useState(() => draftOf(settings));
   const { save, saving, error } = useSaveSettings(settings, 'settings.appearanceSaved', savingState);
+  const [base, setBase] = useState(draft);
+  const changed = !sameDraft(draft, base, APPEARANCE_FIELDS);
+  useUnsavedMark(onUnsaved, 'appearance', changed);
+  const client = useQueryClient();
+  // The page shows a chosen theme at once. Until Save, leaving the page brings back the theme that is saved now.
+  useEffect(() => {
+    applyTheme(draft.theme);
+    return () => {
+      applyTheme(client.getQueryData<Settings>(keys.settings)?.theme ?? 'system');
+    };
+  }, [draft.theme, client]);
+  const saveAndKeep = async (patch: Partial<Settings>) => {
+    const saved = await save(patch);
+    if (saved !== undefined) setBase(draftOf(saved));
+  };
   const set = (patch: Partial<Draft>) => {
     setDraft({ ...draft, ...patch });
   };
@@ -329,7 +430,10 @@ function AppearanceForm({ settings, saving: savingState }: { settings: Settings;
       className={styles.form}
       onSubmit={(event) => {
         event.preventDefault();
-        void save({ number_format: draft.numberFormat, theme: draft.theme });
+        void saveAndKeep({
+          number_format: draft.numberFormat,
+          theme: draft.theme,
+        });
       }}
       noValidate
     >

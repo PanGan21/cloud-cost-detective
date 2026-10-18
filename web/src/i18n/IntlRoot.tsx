@@ -3,6 +3,7 @@ import { IntlProvider } from 'react-intl';
 import { useSettings } from '../api/queries.ts';
 import { supportedLocale } from '../format/number.ts';
 import { isTimeZone } from '../format/timeZones.ts';
+import { applyTheme } from '../state/theme.ts';
 import { messages } from './messages.ts';
 
 const SOURCE_LOCALE = 'en';
@@ -19,11 +20,7 @@ export function IntlRoot({ children }: { children: ReactNode }) {
   const theme = settings.data?.theme ?? 'system';
 
   useEffect(() => {
-    if (theme === 'system') {
-      delete document.documentElement.dataset.theme;
-    } else {
-      document.documentElement.dataset.theme = theme;
-    }
+    applyTheme(theme);
   }, [theme]);
 
   return (

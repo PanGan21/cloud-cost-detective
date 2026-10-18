@@ -1,6 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
-import { useCallback, useEffect, useId, useState, type SyntheticEvent } from 'react';
+import { useEffect, useId, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useRules } from '../../api/queries.ts';
 import type { Rule, RuleList, RuleParam, RuleSettingsRequest } from '../../api/types.ts';
@@ -48,29 +47,13 @@ function paramProblem(param: RuleParam, text: string, t: Translate, decimal: (va
 }
 
 // One row for each rule: on or off, its limits with the default next to each value, and "Reset to default" (section 13.5.10).
-export function RulesSection() {
+// `onUnsaved` tells the screen which rules have limits that are not saved, so it can ask before the user leaves.
+export function RulesSection({ onUnsaved }: { onUnsaved: (ruleId: string, changed: boolean) => void }) {
   const t = useT();
   const rules = useRules();
   // The section follows the run that a saved rule starts.
   const [jobId, setJobId] = useState<string>();
   useFollowJob(jobId);
-  // The rules with limits that the user changed and did not save.
-  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
-  const markUnsaved = useCallback((ruleId: string, changed: boolean) => {
-    setUnsaved((current) => {
-      if (current.has(ruleId) === changed) return current;
-      const next = new Set(current);
-      if (changed) next.add(ruleId);
-      else next.delete(ruleId);
-      return next;
-    });
-  }, []);
-  // A section anchor such as "#data" stays on the page, so only a change of page asks.
-  useBlocker({
-    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname && !window.confirm(t('settings.unsavedLimits')),
-    enableBeforeUnload: () => unsaved.size > 0,
-    disabled: unsaved.size === 0,
-  });
   return (
     <section id="rules" className="section" aria-labelledby="settings-rules">
       <h2 id="settings-rules" className="section-heading">
@@ -81,7 +64,7 @@ export function RulesSection() {
       {rules.data === undefined ? null : (
         <ul className={styles.rules}>
           {rules.data.rules.map((rule) => (
-            <RuleRow key={rule.id} rule={rule} onJobStarted={setJobId} onUnsaved={markUnsaved} />
+            <RuleRow key={rule.id} rule={rule} onJobStarted={setJobId} onUnsaved={onUnsaved} />
           ))}
         </ul>
       )}
@@ -130,8 +113,12 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
+  // A row that goes away has no changes that are not saved.
   useEffect(() => {
     onUnsaved(rule.id, changed);
+    return () => {
+      onUnsaved(rule.id, false);
+    };
   }, [onUnsaved, rule.id, changed]);
 
   const save = async (request: RuleSettingsRequest) => {
@@ -172,9 +159,13 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
   return (
     <li id={ruleAnchor(rule.id)} className={styles.rule}>
       <div className={styles.ruleHead}>
-        <h3 id={nameId} className={styles.ruleName}>
-          {rule.name}
-        </h3>
+        {/* The note sits on the line of the name, so turning a rule off or on does not move the rows below. */}
+        <div className={styles.ruleTitle}>
+          <h3 id={nameId} className={styles.ruleName}>
+            {rule.name}
+          </h3>
+          {rule.enabled ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
+        </div>
         <label className={styles.toggle}>
           <input
             type="checkbox"
@@ -187,13 +178,14 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
               void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
             }}
           />
-          <span id={stateId}>{t('settings.ruleOn', { enabled: String(rule.enabled) })}</span>
+          <span id={stateId} className={styles.toggleState}>
+            {t('settings.ruleOn', { enabled: String(rule.enabled) })}
+          </span>
         </label>
       </div>
       <p id={descriptionId} className="small-note">
         {rule.description}
       </p>
-      {rule.enabled ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
       {/* The switch above already says that a rule is off. */}
       {didNotRun(rule) && rule.last_run.status !== 'turned_off' && rule.last_run.reason !== undefined ? (
         <p className="small-note">{t('settings.ruleDidNotRun', { reason: rule.last_run.reason })}</p>

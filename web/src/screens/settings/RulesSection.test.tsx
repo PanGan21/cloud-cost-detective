@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 test('shows each limit with its default, unit, and explanation', async () => {
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText<HTMLInputElement>('Minimum rise');
   expect(increase.value).toBe('20');
   expect(screen.getByText(/^Default: 20.%$/)).toBeDefined();
@@ -34,15 +34,28 @@ test('shows each limit with its default, unit, and explanation', async () => {
 });
 
 test('a limit in money says that it is in the bill currency', async () => {
-  const minAmount = { name: 'min_amount', label: 'Minimum amount', explanation: 'Smaller costs are noise.', unit: 'currency_units' as const, default: '5', value: '5', min: '0', max: '1000' };
-  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, params: [minAmount] }] });
-  renderWithApp(<RulesSection />);
+  const minAmount = {
+    name: 'min_amount',
+    label: 'Minimum amount',
+    explanation: 'Smaller costs are noise.',
+    unit: 'currency_units' as const,
+    default: '5',
+    value: '5',
+    min: '0',
+    max: '1000',
+  };
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [{ ...spikeRule, params: [minAmount] }],
+  });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   expect(await screen.findByText(/^Default: 5.in the bill currency$/)).toBeDefined();
 });
 
 test('saves only the limits that differ from their default', async () => {
-  const update = vi.spyOn(api, 'updateRule').mockResolvedValue({ rule: withValues(spikeRule, { min_increase_percent: '35' }) });
-  renderWithApp(<RulesSection />);
+  const update = vi.spyOn(api, 'updateRule').mockResolvedValue({
+    rule: withValues(spikeRule, { min_increase_percent: '35' }),
+  });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText('Minimum rise');
   await userEvent.clear(increase);
   await userEvent.type(increase, '35');
@@ -54,9 +67,13 @@ test('saves only the limits that differ from their default', async () => {
 
 test('focus stays on Save after a save, and in the field after Enter', async () => {
   vi.spyOn(api, 'updateRule')
-    .mockResolvedValueOnce({ rule: withValues(spikeRule, { min_increase_percent: '35' }) })
-    .mockResolvedValueOnce({ rule: withValues(spikeRule, { min_increase_percent: '40' }) });
-  renderWithApp(<RulesSection />);
+    .mockResolvedValueOnce({
+      rule: withValues(spikeRule, { min_increase_percent: '35' }),
+    })
+    .mockResolvedValueOnce({
+      rule: withValues(spikeRule, { min_increase_percent: '40' }),
+    });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText('Minimum rise');
   await userEvent.clear(increase);
   await userEvent.type(increase, '35');
@@ -78,7 +95,7 @@ test('focus stays on Save after a save, and in the field after Enter', async () 
 test('focus stays on Reset to default after a reset, and the field shows the default', async () => {
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [withValues(spikeRule, { min_increase_percent: '35' })] });
   vi.spyOn(api, 'updateRule').mockResolvedValue({ rule: spikeRule });
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText<HTMLInputElement>('Minimum rise');
   expect(increase.value).toBe('35');
   const reset = screen.getByRole('button', { name: 'Reset to default' });
@@ -98,7 +115,7 @@ test('keeps what the user types while a save is in progress', async () => {
         respond = resolve;
       }),
   );
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText<HTMLInputElement>('Minimum rise');
   const history = screen.getByLabelText<HTMLInputElement>('Minimum history');
   await userEvent.clear(increase);
@@ -127,7 +144,7 @@ test('keeps an unsaved draft in one rule when another rule is saved and the rule
     .mockResolvedValue({ rules: [spikeRule, withValues(dropRule, { min_history_days: '30' })] });
   vi.spyOn(api, 'job').mockResolvedValue(job);
   vi.spyOn(api, 'updateRule').mockResolvedValue({ rule: spikeRule, job });
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const dropIncrease = await screen.findByLabelText<HTMLInputElement>('Drops: Minimum rise');
   const dropHistory = screen.getByLabelText<HTMLInputElement>('Drops: Minimum history');
   await userEvent.clear(dropIncrease);
@@ -151,7 +168,7 @@ test('keeps what the user types when Enter or Reset is pressed again during a sa
         respond = resolve;
       }),
   );
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText<HTMLInputElement>('Minimum rise');
   const history = screen.getByLabelText<HTMLInputElement>('Minimum history');
   await userEvent.clear(increase);
@@ -180,14 +197,14 @@ test('shows what the last run of a rule left out, and nothing when it examined a
     last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'evaluated', needs: [], notes: [], params: {}, finding_count: 1 },
   };
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [allData, usageRule] });
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   expect(await screen.findByText(note)).toBeDefined();
   const spikeRow = screen.getByRole('heading', { name: 'Spikes' }).closest('li');
   expect(spikeRow?.textContent).not.toMatch(/Left out/);
 });
 
 test('says what is wrong with a limit outside its range', async () => {
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const increase = await screen.findByLabelText('Minimum rise');
   await userEvent.clear(increase);
   await userEvent.type(increase, '0.5');
@@ -207,29 +224,18 @@ test('says what is wrong with a limit outside its range', async () => {
 });
 
 test('the switch shows the state of the rule, and a turned-off rule says that its findings stay', async () => {
-  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
-  renderWithApp(<RulesSection />);
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [{ ...spikeRule, enabled: false }],
+  });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const toggle = await screen.findByRole('checkbox', { name: 'Spikes Off' });
   expect(toggle.parentElement?.textContent).toBe('Off');
   expect(screen.getByText('Turned off. Its findings stay in the list.')).toBeDefined();
 });
 
-test('asks before the user leaves the page with limits that are not saved', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  const { router } = renderWithApp(<RulesSection />, { path: '/settings' });
-  const increase = await screen.findByLabelText('Minimum rise');
-  await userEvent.clear(increase);
-  await userEvent.type(increase, '35');
-  void router.navigate({ to: '/findings' });
-  await waitFor(() => {
-    expect(confirm).toHaveBeenCalledWith('Some limits are not saved. Leave this page and lose them?');
-  });
-  expect(router.state.location.pathname).toBe('/settings');
-});
-
 test('reset sends no limits, and the switch turns the rule off', async () => {
   const update = vi.spyOn(api, 'updateRule').mockResolvedValue({ rule: spikeRule });
-  renderWithApp(<RulesSection />);
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Reset to default' }));
   expect(update).toHaveBeenLastCalledWith('anomaly.spike', { enabled: true, params: {} });
 
@@ -255,10 +261,18 @@ test('lists active suppressions and deletes one', async () => {
   renderWithApp(<SuppressionsSection />);
   expect(await screen.findByText('service is Object Storage')).toBeDefined();
   expect(screen.getByText('No expiry')).toBeDefined();
-  expect(screen.getByRole('link', { name: 'Object Storage cost increased 42 % on Aug 26' }).getAttribute('href')).toBe(
-    '/findings/anomaly.spike.0123456789abcdef',
+  expect(
+    screen
+      .getByRole('link', {
+        name: 'Object Storage cost increased 42 % on Aug 26',
+      })
+      .getAttribute('href'),
+  ).toBe('/findings/anomaly.spike.0123456789abcdef');
+  await userEvent.click(
+    screen.getByRole('button', {
+      name: 'Delete the suppression for Spikes, service is Object Storage',
+    }),
   );
-  await userEvent.click(screen.getByRole('button', { name: 'Delete the suppression for Spikes, service is Object Storage' }));
   expect(remove).toHaveBeenCalledWith('sup-1');
   // The row goes away, so focus goes to "Undo". After the undo, focus goes to the heading of the section.
   expect(await screen.findByText(/^No active suppressions\./)).toBeDefined();
@@ -272,13 +286,19 @@ test('lists active suppressions and deletes one', async () => {
   });
 });
 
-test('a section anchor on the same page does not ask about limits that are not saved', async () => {
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
-  const { router } = renderWithApp(<RulesSection />, { path: '/settings' });
+test('tells the screen when a rule has limits that are not saved', async () => {
+  const onUnsaved = vi.fn();
+  renderWithApp(<RulesSection onUnsaved={onUnsaved} />);
   const increase = await screen.findByLabelText('Minimum rise');
-  await userEvent.clear(increase);
-  await userEvent.type(increase, '35');
-  await router.navigate({ to: '/settings', hash: 'data' });
-  expect(confirm).not.toHaveBeenCalled();
-  expect(router.state.location.hash).toBe('data');
+  await userEvent.type(increase, '5');
+  expect(onUnsaved).toHaveBeenLastCalledWith('anomaly.spike', true);
+  await userEvent.type(increase, '{Backspace}');
+  expect(onUnsaved).toHaveBeenLastCalledWith('anomaly.spike', false);
+});
+
+test('the turned-off note shows on the line of the rule name, so the rows below do not move', async () => {
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
+  const name = await screen.findByRole('heading', { name: 'Spikes' });
+  expect(name.parentElement?.textContent).toBe('SpikesTurned off. Its findings stay in the list.');
 });

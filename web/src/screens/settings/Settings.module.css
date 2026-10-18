@@ -110,6 +110,13 @@
   gap: var(--space-2) var(--space-4);
 }
 
+.ruleTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+}
+
 .ruleName {
   font-size: 16px;
   line-height: 24px;
@@ -121,6 +128,11 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 24px;
+}
+
+/* "On" and "Off" have the same width, so the switch does not move when its state changes. */
+.toggleState {
+  min-width: 1.75rem;
 }
 
 .ruleForm {

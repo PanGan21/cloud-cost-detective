@@ -1,7 +1,10 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { useQueryClient } from '@tanstack/react-query';
+import { createBrowserHistory } from '@tanstack/react-router';
 import { api } from '../../api/endpoints.ts';
+import { keys } from '../../api/queries.ts';
 import type { Job } from '../../api/types.ts';
 import { spikeRule } from '../../test/findings.ts';
 import { JobLine } from '../../components/JobProgress.tsx';
@@ -147,4 +150,109 @@ test('one settings section saves at a time, so a save never sends old values of 
   expect(appearance.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(appearance);
   expect(update).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['limits', 'Minimum rise', '35'],
+  ['data settings', 'Settle window (days)', '5'],
+])('asks in the page before the user leaves with %s that are not saved', async (_, label, value) => {
+  const { router } = renderWithApp(<SettingsScreen />, { path: '/settings' });
+  const field = await screen.findByLabelText(label);
+  await userEvent.clear(field);
+  await userEvent.type(field, value);
+  void router.navigate({ to: '/findings' });
+  const dialog = await screen.findByRole('dialog', {
+    name: 'Leave without saving?',
+  });
+  expect(dialog.textContent).toContain('Some changes on this page are not saved.');
+  await userEvent.click(screen.getByRole('button', { name: 'Stay on this page' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(router.state.location.pathname).toBe('/settings');
+
+  void router.navigate({ to: '/findings' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }));
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe('/findings');
+  });
+});
+
+test('a section anchor on the same page does not ask about changes that are not saved', async () => {
+  const { router } = renderWithApp(<SettingsScreen />, { path: '/settings' });
+  const increase = await screen.findByLabelText('Minimum rise');
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '35');
+  await router.navigate({ to: '/settings', hash: 'data' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(router.state.location.hash).toBe('data');
+});
+
+test('a chosen theme shows at once, and leaving without saving brings back the saved theme', async () => {
+  const { unmount } = renderWithApp(<SettingsScreen />, { path: '/settings' });
+  await userEvent.click(await screen.findByRole('radio', { name: 'Dark' }));
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  unmount();
+  expect(document.documentElement.dataset.theme).toBeUndefined();
+});
+
+test('a saved theme stays, and the page does not ask after the save', async () => {
+  vi.spyOn(api, 'updateSettings').mockImplementation((settings) => Promise.resolve(settings));
+  const { router } = renderWithApp(<SettingsScreen />, { path: '/settings' });
+  await userEvent.click(await screen.findByRole('radio', { name: 'Dark' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Save appearance settings' }));
+  expect(await screen.findByText('Saved the appearance settings.')).toBeDefined();
+  await router.navigate({ to: '/findings' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  delete document.documentElement.dataset.theme;
+});
+
+test('Back with changes that are not saved asks, and Stay keeps the page', async () => {
+  window.history.replaceState(null, '', '/findings');
+  const { router } = renderWithApp(<SettingsScreen />, { history: createBrowserHistory() });
+  await router.navigate({ to: '/settings' });
+  const settle = await screen.findByLabelText('Settle window (days)');
+  await userEvent.clear(settle);
+  await userEvent.type(settle, '5');
+  router.history.back();
+  await userEvent.click(await screen.findByRole('button', { name: 'Stay on this page' }));
+  await waitFor(() => {
+    expect(router.state.location.pathname).toBe('/settings');
+  });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  window.history.replaceState(null, '', '/');
+});
+
+test('new settings from another window do not count as changes that are not saved', async () => {
+  const settings = vi.spyOn(api, 'settings');
+  function Refetch() {
+    const client = useQueryClient();
+    return (
+      <button type="button" onClick={() => void client.invalidateQueries({ queryKey: keys.settings })}>
+        Refetch
+      </button>
+    );
+  }
+  const { router } = renderWithApp(
+    <>
+      <Refetch />
+      <SettingsScreen />
+    </>,
+    { path: '/settings' },
+  );
+  await screen.findByLabelText('Settle window (days)');
+  settings.mockResolvedValue({
+    number_format: 'system',
+    reporting_time_zone: 'UTC',
+    settle_window_days: 4,
+    theme: 'system',
+    upload_limit_bytes: 2_147_483_648,
+    lookback_window_days: 90,
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Refetch' }));
+  await waitFor(() => {
+    expect(settings.mock.calls.length).toBeGreaterThan(1);
+  });
+  await router.navigate({ to: '/findings' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(router.state.location.pathname).toBe('/findings');
 });

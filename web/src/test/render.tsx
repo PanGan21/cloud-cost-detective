@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider, type RouterHistory } from '@tanstack/react-router';
 import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { IntlProvider } from 'react-intl';
@@ -9,11 +9,15 @@ import { parseSearch, stringifySearch } from '../state/url.ts';
 
 // Renders a component with the providers of the app: a memory router at the given path, a query
 // client that does not retry, and the English catalog with en-US number formats.
-export function renderWithApp(ui: ReactElement, { path = '/', locale = 'en-US' }: { path?: string; locale?: string } = {}) {
+// A test of the browser back button passes a browser history, because a memory history does not block it.
+export function renderWithApp(
+  ui: ReactElement,
+  { path = '/', locale = 'en-US', history }: { path?: string; locale?: string; history?: RouterHistory } = {},
+) {
   const rootRoute = createRootRoute({ component: () => ui });
   const router = createRouter({
     routeTree: rootRoute.addChildren([createRoute({ getParentRoute: () => rootRoute, path: '$' })]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+    history: history ?? createMemoryHistory({ initialEntries: [path] }),
     parseSearch,
     stringifySearch,
   });
