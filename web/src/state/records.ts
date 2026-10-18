@@ -10,6 +10,8 @@ export interface RecordsTarget {
   periodAmounts?: Money[];
   // The heading when the value is not money, for example the label of an evidence item. Without it, the heading is "Cost records".
   title?: string;
+  // The text instead of the count when the period has no records on purpose, for example the days before a new cost.
+  emptyText?: string;
   costKind: CostKind;
   context: string[];
   scope: Scope;
@@ -64,6 +66,7 @@ function isTarget(value: unknown): value is RecordsTarget {
   return (
     (amount === null || isMoney(amount)) &&
     (value.title === undefined || typeof value.title === 'string') &&
+    (value.emptyText === undefined || typeof value.emptyText === 'string') &&
     (value.periodAmounts === undefined || (Array.isArray(value.periodAmounts) && value.periodAmounts.every(isMoney))) &&
     typeof value.costKind === 'string' &&
     Array.isArray(context) &&

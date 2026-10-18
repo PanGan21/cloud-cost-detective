@@ -1,4 +1,15 @@
-import type { FindingHistoryEntry, FindingSummary, FindingTab, ReviewEvent, Rule, RuleRun, Scope, Suppression } from '../../api/types.ts';
+import type {
+  FindingHistoryEntry,
+  FindingSummary,
+  FindingTab,
+  ReviewEvent,
+  ReviewRequest,
+  Rule,
+  RuleRun,
+  Scope,
+  Suppression,
+  SuppressionDuration,
+} from '../../api/types.ts';
 import type { Formatters } from '../../format/useFormat.ts';
 import { dimensionName, keyLabel } from '../../i18n/labels.ts';
 import type { Translate } from '../../i18n/t.ts';
@@ -37,6 +48,17 @@ export function scopeText(scope: Scope, t: Translate, format: Formatters): strin
   return parts.length === 0 ? t('scope.all') : format.list(parts, 'unit');
 }
 
+export type ImpactFinding = Pick<FindingSummary, 'impact' | 'impact_label' | 'event_start' | 'event_end'>;
+
+// "one-time, ended Aug 26" for an event that ended before the last day with data. An event that reaches the last day
+// can still be running, so it keeps the plain label from section 5.4.4.
+export function impactLabel(finding: ImpactFinding, t: Translate, date: (iso: string) => string, dataEnd: string | undefined): string {
+  const end = finding.event_end;
+  if (finding.impact_label === 'one_time' && end !== undefined && dataEnd !== undefined && end < dataEnd)
+    return t('impact.oneTimeEnded', { date: date(end) });
+  return t('impact.label', { label: finding.impact_label });
+}
+
 // The days of an event, or undefined for a finding of a continuous rule.
 export function eventText(finding: FindingSummary, format: Formatters): string | undefined {
   if (finding.event_start === undefined) return undefined;
@@ -50,6 +72,11 @@ export function reasonText(event: ReviewEvent, t: Translate): string | undefined
   return event.reason === 'other' && event.note !== undefined ? event.note : t('dismiss.reason.word', { reason: event.reason });
 }
 
+// Ends a sentence with a period, unless a note in it already ends with punctuation, as in "approved by finance.".
+export function endSentence(text: string): string {
+  return /[.!?…]$/.test(text.trimEnd()) ? text : `${text}.`;
+}
+
 // What a suppression does to future findings. A deleted or ended suppression gives no expiry.
 export function hiddenText(suppression: Suppression | undefined, t: Translate, format: Formatters): string {
   if (suppression === undefined) return t('finding.hidden');
@@ -60,6 +87,27 @@ export function hiddenText(suppression: Suppression | undefined, t: Translate, f
 // Only the latest review action that is not undone can be undone. It also gives the date of the review status.
 export function latestReview(history: readonly FindingHistoryEntry[]): ReviewEvent | undefined {
   return history.flatMap((entry) => (entry.review === undefined || entry.review.undone_at !== undefined ? [] : [entry.review])).at(-1);
+}
+
+const DAY_MS = 86_400_000;
+
+// The duration choice of the dismiss menu that is nearest to the duration of a suppression.
+function durationOf(suppression: Suppression): SuppressionDuration {
+  if (suppression.expires_at === undefined) return 'no_expiry';
+  const days = (Date.parse(suppression.expires_at) - Date.parse(suppression.created_at)) / DAY_MS;
+  return days <= 60 ? '30_days' : '90_days';
+}
+
+// The request that does a review action again, for the undo of "Reopen": the same reason and note, and a suppression
+// again if the reopen deleted one. A new suppression counts its days from now.
+export function repeatRequest(event: ReviewEvent, suppression: Suppression | undefined): ReviewRequest {
+  if (event.action !== 'dismiss' || event.reason === undefined) return { action: event.action };
+  return {
+    action: 'dismiss',
+    reason: event.reason,
+    ...(event.note === undefined || event.note === '' ? {} : { note: event.note }),
+    ...(suppression === undefined ? {} : { suppress: durationOf(suppression) }),
+  };
 }
 
 // A rule whose latest run skipped it, for example for missing data or because it is turned off.

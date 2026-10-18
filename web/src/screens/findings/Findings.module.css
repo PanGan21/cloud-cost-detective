@@ -18,6 +18,11 @@
   line-height: 26px;
 }
 
+/* The link shows when the counts are in, so it appears in its place and never moves to the right. */
+.rankPending {
+  visibility: hidden;
+}
+
 /* The panel hangs from the left edge of the line, so it stays on the page wherever the line wraps. */
 .rank details {
   position: static;
@@ -165,13 +170,18 @@
   max-width: var(--text-width);
 }
 
+/* The box has the width of the tables, so a change of tab does not change the layout. The text keeps its line length. */
 .emptyState {
   display: grid;
+  justify-items: start;
   gap: var(--space-3);
-  max-width: var(--text-width);
   padding: var(--space-5);
   background: var(--sheet);
   border: 1px solid var(--rule);
+}
+
+.emptyState > p {
+  max-width: var(--text-width);
 }
 
 .emptyActions {

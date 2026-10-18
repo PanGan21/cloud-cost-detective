@@ -285,8 +285,12 @@ describe('the app', () => {
     renderApp('/');
     const next = await screen.findByRole('heading', { name: 'What to look at next' });
     const section = next.closest('section') ?? document.body;
-    expect(await within(section).findByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeDefined();
-    expect(within(section).getByText('+190.00 USD').parentElement?.textContent).toBe('+190.00 USD, if it continues');
+    expect(
+      await within(section).findByRole('link', {
+        name: 'New service: Vector DB, 190 USD',
+      }),
+    ).toBeDefined();
+    expect(within(section).getByText('+190.00 USD').parentElement?.textContent).toBe('+190.00 USD, a month if it continues');
     expect(within(section).getByText('Medium confidence')).toBeDefined();
     expect(within(section).getByRole('link', { name: 'See all 2 findings' }).getAttribute('href')).toBe('/findings?currency=USD');
     // The Vector DB finding is in September and the Aug 26 spike is in August, so both bridge rows carry the evidence mark.

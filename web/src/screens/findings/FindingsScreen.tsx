@@ -12,7 +12,7 @@ import { href, useGo, useRawSearch } from '../../state/url.ts';
 import { useDeleteSuppression, type SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
 import { useStartAnalysis } from '../../state/useStartAnalysis.ts';
 import { Menu } from '../explore/Menu.tsx';
-import { eventText, FINDING_TABS, findingHref, hiddenText, reasonText } from './findingText.ts';
+import { endSentence, eventText, FINDING_TABS, findingHref, hiddenText, reasonText } from './findingText.ts';
 import { EndedNote, ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import styles from './Findings.module.css';
 import {
@@ -71,7 +71,7 @@ export function FindingsScreen() {
                 : t('findings.summaryCurrency', { count: data.counts.open, currency: state.currency })}
           </p>
           {/* A popover, so the tabs and the list below stay in place when it opens. */}
-          <span className={styles.rank}>
+          <span className={cx(styles.rank, data === undefined && styles.rankPending)}>
             <Menu label={t('findings.howWeRank')}>
               <div className={styles.rankText}>
                 <p>{t('findings.rankText')}</p>
@@ -313,7 +313,7 @@ function FindingRow({ finding, ruleOff, rank, made, deletion }: FindingRowProps)
         <EndedNote finding={finding} />
         {reason === undefined ? null : (
           <span className={styles.secondary}>
-            {t('findings.dismissedReason', { reason })}
+            {endSentence(t('findings.dismissedReason', { reason }))}
             {made === undefined ? null : (
               <>
                 {` ${hiddenText(made, t, format)} `}

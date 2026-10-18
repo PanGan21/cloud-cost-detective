@@ -41,6 +41,14 @@
   gap: var(--space-3);
 }
 
+/* The menu label and the link button are at least 24 px tall, the minimum target size (section 13.8). */
+.actions > details > summary,
+.actions > .link-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 .review {
   display: grid;
   gap: var(--space-2);
@@ -192,9 +200,18 @@
   gap: var(--space-1) var(--space-4);
 }
 
-/* The duration choice and the note field share this space, so the button under it stays in place. */
+/* The blocks of the reasons share one cell, so the cell has the height of the tallest block at every width. */
 .dismissDetail {
-  min-height: 9.5rem;
+  display: grid;
+}
+
+.detailBlock {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.detailHidden {
+  visibility: hidden;
 }
 
 .noteField {

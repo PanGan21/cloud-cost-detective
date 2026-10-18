@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
 import type { AnalysisRun, Job } from '../../api/types.ts';
-import { findingList, newCostSummary, spikeRule, spikeSummary } from '../../test/findings.ts';
+import { findingsCoverage, findingList, newCostSummary, spikeRule, spikeSummary } from '../../test/findings.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { FindingsScreen } from './FindingsScreen.tsx';
 
@@ -20,6 +20,7 @@ const run: AnalysisRun = {
 const job: Job = { id: 'job-1', kind: 'analysis_run', status: 'queued', progress: 0, message: '', created_at: '2026-10-10T09:13:00Z' };
 
 beforeEach(() => {
+  vi.spyOn(api, 'coverage').mockResolvedValue(findingsCoverage);
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
   vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
   vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [run] });
@@ -37,14 +38,25 @@ test('ranks open findings with impact, confidence, and risk as words', async () 
 
   expect(await screen.findByText('2 open findings.')).toBeDefined();
   expect(findings).toHaveBeenCalledWith({ status: 'open', limit: 100 });
+  // The "ended" label waits for the last day with data.
+  expect(await screen.findByText('one-time, ended Aug 28')).toBeDefined();
   const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
   expect(rows.map((row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
-    ['1', 'New service: Vector DB, 190 USDSep 4, 2026', '+190.00 USDif it continues', 'Medium', 'Medium'],
-    ['2', 'Object Storage cost increased 42 % on Aug 26Aug 26 to Aug 28, 2026', '+64.00 USDone-time', 'High', 'Low'],
+    ['1', 'New service: Vector DB, 190 USDSep 4, 2026', '+190.00 USDa month if it continues', 'Medium', 'Medium'],
+    ['2', 'Object Storage cost increased 42 % on Aug 26Aug 26 to Aug 28, 2026', '+64.00 USDone-time, ended Aug 28', 'High', 'Low'],
   ]);
-  expect(screen.getByRole('link', { name: 'Object Storage cost increased 42 % on Aug 26' }).getAttribute('href')).toBe(
-    '/findings/anomaly.spike.0123456789abcdef',
-  );
+  expect(
+    within(screen.getByRole('table'))
+      .getAllByRole('columnheader')
+      .map((cell) => cell.textContent),
+  ).toEqual(['Rank', 'Finding', 'Impact a month', 'Confidence', 'Change risk']);
+  expect(
+    screen
+      .getByRole('link', {
+        name: 'Object Storage cost increased 42 % on Aug 26',
+      })
+      .getAttribute('href'),
+  ).toBe('/findings/anomaly.spike.0123456789abcdef');
 });
 
 test('shows each list with its count and keeps the filters in the URL', async () => {
@@ -66,7 +78,11 @@ test('explains the rank formula in plain words', async () => {
   renderWithApp(<FindingsScreen />, { path: '/findings' });
   const label = await screen.findByText('How we rank these');
   await userEvent.click(label);
-  expect(screen.getByText('Monthly impact, reduced for lower confidence and higher risk.')).toBeDefined();
+  expect(
+    screen.getByText(
+      /^Costs that continue come first\. Events that ended more than 30 days ago come after them\. In each group: monthly impact/,
+    ),
+  ).toBeDefined();
   const popover = label.closest('details');
   expect(popover?.open).toBe(true);
   await userEvent.keyboard('{Escape}');
@@ -363,5 +379,25 @@ test('a finding of a continuous rule has a date line too', async () => {
   delete growth.event_end;
   vi.spyOn(api, 'findings').mockResolvedValue(findingList([growth]));
   renderWithApp(<FindingsScreen />, { path: '/findings' });
-  expect(await screen.findByText('First found Oct 2, 2026')).toBeDefined();
+  expect(await screen.findByText('Found on Oct 2, 2026')).toBeDefined();
+});
+
+test('a dismissal note that ends with its own punctuation gets no second period', async () => {
+  const review = {
+    id: 'rev-1',
+    at: '2026-10-12T08:00:00Z',
+    action: 'dismiss' as const,
+    reason: 'other' as const,
+    note: 'Approved by finance.',
+  };
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([{ ...spikeSummary, status: 'dismissed', review }], 0));
+  renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
+  expect(await screen.findByText('Dismissed: Approved by finance.')).toBeDefined();
+});
+
+test('"How we rank these" shows only when the counts are in, so it never moves', async () => {
+  vi.spyOn(api, 'findings').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  const rank = await screen.findByText('How we rank these');
+  expect(rank.closest('span')?.className).toMatch(/rankPending/);
 });

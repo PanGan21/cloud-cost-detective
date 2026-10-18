@@ -1,4 +1,4 @@
-import type { FindingDetail, FindingList, FindingSummary, Rule } from '../api/types.ts';
+import type { Coverage, FindingDetail, FindingList, FindingSummary, Rule } from '../api/types.ts';
 
 export const usd = (amount: string) => ({ amount, currency: 'USD' });
 
@@ -127,4 +127,22 @@ export const spikeRule: Rule = {
     },
   ],
   last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'evaluated', needs: [], params: {}, finding_count: 1 },
+};
+
+// Data up to Oct 8, so an event that ends before that day has ended.
+export const findingsCoverage: Coverage = {
+  empty: false,
+  first_date: '2026-06-03',
+  data_end_date: '2026-10-08',
+  reference_date: '2026-10-06',
+  settle_window_days: 2,
+  provisional_days: 2,
+  missing_days: [],
+  accounts: [],
+  currencies: [],
+  time_zones: ['UTC'],
+  tag_keys: [],
+  rollup_tag_keys: [],
+  purchases_not_spread: false,
+  effective_cost_missing: false,
 };

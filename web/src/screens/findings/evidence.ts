@@ -51,6 +51,15 @@ export function evidenceTarget(item: EvidenceItem, findingTitle: string, usedFor
   return { ...target, periodAmounts: [money, previous] };
 }
 
+// The days of an evidence item whose records are empty on purpose, such as the days before a new cost.
+// The drawer then says why instead of "0 cost records".
+export function noCostDays(item: EvidenceItem): number | undefined {
+  // "These days" names one period. A comparison has two, and its drawer can show records of either.
+  const periods = item.query_ref === undefined ? [] : queryPeriods(item.query_ref);
+  const period = periods.length === 1 ? periods[0] : undefined;
+  return item.no_records_expected === true && period !== undefined ? dayCount(period) : undefined;
+}
+
 function contains(outer: Period, inner: Period): boolean {
   return outer.from <= inner.from && outer.to >= inner.to;
 }

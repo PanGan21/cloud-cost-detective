@@ -1,3 +1,4 @@
+import { useCoverage } from '../../api/queries.ts';
 import type { FindingSummary, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -6,15 +7,17 @@ import { useFormat } from '../../format/useFormat.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
 import type { SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
-import { ruleSettingsHref } from './findingText.ts';
+import { impactLabel, ruleSettingsHref, type ImpactFinding } from './findingText.ts';
 import styles from './Findings.module.css';
 
-// The impact with its label from section 5.4.4. Anomaly impacts are cost increases, so they carry a "+".
+// The impact with its label. Anomaly impacts are cost increases, so they carry a "+".
 // A table shows the amount in Mono, so the digits of the rows line up (section 13.3.4).
-export function ImpactText({ finding, stacked = false, mono = false }: { finding: Pick<FindingSummary, 'impact' | 'impact_label'>; stacked?: boolean; mono?: boolean }) {
+export function ImpactText({ finding, stacked = false, mono = false }: { finding: ImpactFinding; stacked?: boolean; mono?: boolean }) {
   const t = useT();
+  const format = useFormat();
   const amount = <Amount money={finding.impact} signed tone mono={mono} />;
-  const label = t('impact.label', { label: finding.impact_label });
+  const dataEnd = useCoverage().data?.data_end_date;
+  const label = impactLabel(finding, t, format.date, dataEnd);
   if (!stacked) return <Msg id="impact.value" values={{ amount, label }} />;
   return (
     <>

@@ -181,9 +181,9 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
   const rows = records.data.pages.flatMap((page) => page.records);
   return (
     <>
-      <p>{t('records.count', { count: first?.total_count ?? 0 })}</p>
+      {rows.length === 0 && target.emptyText !== undefined ? null : <p>{t('records.count', { count: first?.total_count ?? 0 })}</p>}
       {rows.length === 0 ? (
-        <p>{t('records.empty')}</p>
+        <p>{target.emptyText ?? t('records.empty')}</p>
       ) : (
         <div className="table-frame">
           <table className="ledger stack-table">

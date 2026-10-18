@@ -598,7 +598,8 @@ export const messages = {
   'confidence.word': '{value, select, high {High} medium {Medium} low {Low} other {{value}}}',
   'risk.word': '{value, select, low {Low} medium {Medium} high {High} other {{value}}}',
   'impact.label':
-    '{label, select, if_it_continues {if it continues} one_time {one-time} added_each_month {added each month} each_month {each month} other {{label}}}',
+    '{label, select, if_it_continues {a month if it continues} one_time {one-time} added_each_month {more each month at this rate} each_month {each month} other {{label}}}',
+  'impact.oneTimeEnded': 'one-time, ended {date}',
   'impact.value': '{amount}, {label}',
   'scope.all': 'All costs',
   'scope.filter': '{dimension} is {values}',
@@ -617,9 +618,10 @@ export const messages = {
   'findings.summaryCurrency':
     '{count, plural, =0 {No open findings in {currency}.} one {# open finding in {currency}.} other {# open findings in {currency}.}}',
   'findings.howWeRank': 'How we rank these',
-  'findings.rankText': 'Monthly impact, reduced for lower confidence and higher risk.',
+  'findings.rankText':
+    'Costs that continue come first. Events that ended more than 30 days ago come after them. In each group: monthly impact, reduced for lower confidence and higher change risk.',
   'findings.rankFormula':
-    'Priority = impact × confidence factor × risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Risk: low 1.0, medium 0.7, high 0.4.',
+    'In each group, priority = monthly impact × confidence factor × change risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Change risk: low 1.0, medium 0.9, high 0.8.',
   'findings.rankCurrency': 'Findings in different currencies have separate ranks.',
   'findings.lists': 'Finding lists',
   'findings.tab': '{tab, select, open {Open} acknowledged {Acknowledged} dismissed {Dismissed} resolved {Resolved} ended {Ended} other {{tab}}}',
@@ -636,11 +638,11 @@ export const messages = {
   'findings.group': 'Findings in {currency}',
   'findings.column.rank': 'Rank',
   'findings.column.finding': 'Finding',
-  'findings.column.impact': 'Impact',
+  'findings.column.impact': 'Impact a month',
   'findings.column.confidence': 'Confidence',
-  'findings.column.risk': 'Risk',
+  'findings.column.risk': 'Change risk',
   'findings.endedSince': 'Not detected since {date}',
-  'findings.firstFound': 'First found {date}',
+  'findings.firstFound': 'Found on {date}',
   'findings.endedByLimits': 'Ended: no longer passes the limits you set',
   'findings.ruleOff': 'The {name} rule is turned off in Settings, so this finding is not checked again.',
   'findings.ruleOffLink': 'Open the {name} rule',
@@ -651,7 +653,8 @@ export const messages = {
   'findings.hiddenUntil': 'Hidden by suppression until {date}',
   'findings.hiddenNoExpiry': 'Hidden by suppression with no expiry',
   'findings.deleteSuppression': 'Delete suppression',
-  'findings.dismissedReason': 'Dismissed: {reason}.',
+  // The reason can be a note that ends with its own punctuation, so the code ends the sentence.
+  'findings.dismissedReason': 'Dismissed: {reason}',
   'findings.shown': 'Showing {shown, number} of {total, number} findings.',
   'findings.showMore': 'Show more findings',
   'findings.empty.open': 'No open findings.',
@@ -676,7 +679,8 @@ export const messages = {
   'findings.notRun.turnOn': 'Open rule settings',
 
   'finding.back': '‹ Findings',
-  'finding.subtitle': '{rule} rule. First found {date}.',
+  'finding.subtitle': '{rule} rule. Found on {date}.',
+  'finding.subtitleRun': '{rule} rule. Found on {date} by analysis run {run}.',
   'finding.state':
     '{status, select, acknowledged {Acknowledged on {date}.} dismissed {Dismissed on {date}.} resolved {Resolved on {date}.} other {Open.}}',
   'finding.stateNoDate': '{status, select, acknowledged {Acknowledged.} dismissed {Dismissed.} resolved {Resolved.} other {Open.}}',
@@ -693,8 +697,14 @@ export const messages = {
     '{action, select, acknowledge {Acknowledged.} dismiss {Dismissed.} resolve {Marked resolved.} other {Saved.}}',
   'finding.undone': 'Undone.',
   'finding.reopen': 'Reopen',
-  'finding.reopened': '{status, select, open {Reopened.} acknowledged {Undone. The finding is acknowledged.} dismissed {Undone. The finding is dismissed.} resolved {Undone. The finding is resolved.} other {Undone.}}',
-  'finding.dismissedWith': 'Dismissed on {date}: {reason}.',
+  'finding.reopened':
+    '{status, select, open {Reopened.} acknowledged {Undone. The finding is acknowledged.} dismissed {Undone. The finding is dismissed.} resolved {Undone. The finding is resolved.} other {Undone.}}',
+  'finding.reopenedShown': 'Future findings for this scope show again.',
+  'finding.changedElsewhere':
+    'This finding changed in another window. It is now {status, select, acknowledged {acknowledged} dismissed {dismissed} resolved {resolved} other {open}}.',
+  'finding.noCostDays':
+    '{newCost, select, true {No cost in these {days, plural, one {# day} other {# days}}. This is why the cost is new.} other {No cost in these {days, plural, one {# day} other {# days}}.}}',
+  'finding.dismissedWith': 'Dismissed on {date}: {reason}',
   'finding.hidden': 'Future findings for this scope are hidden.',
   'finding.hiddenUntil': 'Future findings for this scope are hidden until {date}.',
   'finding.hiddenNoExpiry': 'Future findings for this scope are hidden. The suppression does not expire.',
@@ -717,7 +727,7 @@ export const messages = {
   'finding.seeQuery': 'See query',
   'finding.impact': 'Impact',
   'finding.confidence': 'Confidence: {value}',
-  'finding.risk': 'Risk: {value}',
+  'finding.risk': 'Change risk: {value}',
   'finding.missingData': 'Missing data',
   'finding.nextSteps': 'Next steps',
   'finding.investigate': 'Investigate',
@@ -728,10 +738,11 @@ export const messages = {
   'finding.history': 'History',
   'finding.history.run':
     '{kind, select, found {Found by analysis run {run}} updated {Updated by analysis run {run}} rule_updated {Rule updated from version {from} to {to}} no_longer_detected {No longer detected by analysis run {run}} detected_again {Detected again by analysis run {run}} suppressed {Hidden by a suppression in analysis run {run}} other {Changed by analysis run {run}}}',
+  'finding.history.endedByLimits': 'Ended by analysis run {run}',
   'finding.history.note': '{text}: {note}',
   'finding.history.review': '{action, select, acknowledge {Acknowledged} resolve {Marked resolved} other {Dismissed}}',
   'finding.history.dismissed': 'Dismissed: {reason}',
-  'finding.history.hidden': '{text}. {hidden}',
+  'finding.history.hidden': '{text} {hidden}',
   'finding.history.undone': '{text} (undone on {date})',
 
   'dismiss.reason': 'Why dismiss this finding?',
@@ -751,6 +762,8 @@ export const messages = {
   'dismiss.effectNoExpiry':
     'Future findings from this rule for this scope stay hidden until you delete the suppression. You can still see them in the Dismissed list.',
   'dismiss.submit': 'Dismiss finding',
+  'dismiss.chooseHelp': 'Choose a reason. With "Expected cost", you can also hide future findings from this rule for this scope.',
+  'dismiss.plainHelp': 'The finding moves to the Dismissed list. Future findings from this rule still show.',
 
   'reports.title': 'Export a report',
   'reports.period': 'Period',

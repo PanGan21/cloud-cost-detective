@@ -6,6 +6,7 @@ import { keys, useFinding, useRules, useSuppressions } from '../../api/queries.t
 import type { EvidenceItem, FindingDetail, ObservedValue, ReviewEvent, ReviewRequest, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
+import { useScreenTitle } from '../../components/AppShellPage.ts';
 import { cx } from '../../components/cx.ts';
 import { EvidenceMark } from '../../components/EvidenceMark.tsx';
 import { isPlainClick } from '../../components/plainClick.ts';
@@ -21,16 +22,17 @@ import { encodeRecordsTarget } from '../../state/records.ts';
 import { useDeleteSuppression } from '../../state/useDeleteSuppression.ts';
 import { useOverlayParam, usePathname } from '../../state/url.ts';
 import { DismissMenu } from './DismissMenu.tsx';
-import { evidenceTarget } from './evidence.ts';
+import { evidenceTarget, noCostDays } from './evidence.ts';
 import { FindingChart } from './FindingChart.tsx';
 import styles from './FindingDetail.module.css';
 import { FindingHistory } from './FindingHistory.tsx';
 import { ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
-import { hiddenText, latestReview, reasonText, scopeText } from './findingText.ts';
+import { endSentence, hiddenText, latestReview, reasonText, repeatRequest, scopeText } from './findingText.ts';
 
 const DETAIL_PATH = /^\/findings\/([^/]+)$/;
 // A cost for each unit has a unit such as "USD per hour".
 const RATE_UNIT = /^([A-Z]{3}) per /;
+const NEW_COST_RULE = 'anomaly.new_cost';
 
 export function FindingDetailScreen() {
   const t = useT();
@@ -61,9 +63,16 @@ function FindingNotFound() {
   );
 }
 
+// The undo of a review action undoes its event. The undo of "Reopen" sends the review action again.
 interface Undo {
-  eventId: string;
+  id: string;
   message: string;
+  redo?: ReviewRequest;
+}
+
+// Another window changed the finding first: the action is no longer possible, or the review is already undone.
+function changedElsewhere(failure: unknown): boolean {
+  return failure instanceof ApiError && (failure.status === 409 || failure.status === 404);
 }
 
 // A main column with the explanation and a margin column with the review actions (section 13.5.6).
@@ -75,6 +84,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [undo, setUndo] = useState<Undo | null>(null);
+  const [changed, setChanged] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const actions = useRef<HTMLDivElement>(null);
   const focusAfterChange = useFocusAfterChange(finding);
@@ -87,6 +97,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
   });
   const suppressions = useSuppressions().data?.suppressions ?? [];
   const rule = useRules().data?.rules.find((item) => item.id === finding.rule_id);
+  useScreenTitle(finding.title);
 
   const afterChange = (next: FindingDetail) => {
     client.setQueryData(keys.finding(finding.key), next);
@@ -94,41 +105,91 @@ function FindingView({ finding }: { finding: FindingDetail }) {
     void client.invalidateQueries({ queryKey: keys.suppressions });
   };
 
+  // The page shows the finding as it is now, and says that it changed. A finding that no longer exists gets its own page.
+  const fail = async (failure: unknown) => {
+    if (!changedElsewhere(failure)) {
+      setError(failure);
+      return;
+    }
+    setUndo(null);
+    focusAfterChange(reviewStart);
+    await Promise.all([
+      client.invalidateQueries({ queryKey: keys.finding(finding.key) }),
+      client.invalidateQueries({ queryKey: keys.findingLists }),
+      client.invalidateQueries({ queryKey: keys.suppressions }),
+    ]);
+    setChanged(true);
+    // The note mounts with its text, which a live region does not read, so the announcer says it too.
+    const now = client.getQueryData<FindingDetail>(keys.finding(finding.key));
+    if (now !== undefined) announce(t('finding.changedElsewhere', { status: now.status }));
+  };
+
   const review = async (request: ReviewRequest) => {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setChanged(false);
     try {
       const result = await api.reviewFinding(finding.key, request);
       afterChange(result.finding);
       if (deletion.deleted !== null) deletion.end();
-      setUndo({ eventId: result.event.id, message: t('finding.done', { action: request.action }) });
+      setUndo({
+        id: result.event.id,
+        message: t('finding.done', { action: request.action }),
+      });
     } catch (failure) {
-      setError(failure);
+      await fail(failure);
     } finally {
       setBusy(false);
     }
   };
 
-  // "Reopen" says the status after the undo, because the finding can go back to acknowledged instead of open.
-  const undoReview = async (eventId: string, reopen = false) => {
+  const undoReview = async (eventId: string) => {
     if (busy) return;
     setBusy(true);
     setError(null);
+    setChanged(false);
     try {
       const restored = await api.undoReview(finding.key, eventId);
       focusAfterChange(reviewStart);
       setUndo(null);
       afterChange(restored);
-      announce(reopen ? t('finding.reopened', { status: restored.status }) : t('finding.undone'));
+      announce(t('finding.undone'));
     } catch (failure) {
-      setError(failure);
+      await fail(failure);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Reopen" undoes the latest review, and its own undo sends that review again with the same reason, note, and suppression.
+  // The message says the status after the reopen, because the finding can go back to acknowledged instead of open.
+  const reopen = async (event: ReviewEvent) => {
+    if (busy) return;
+    const suppression = suppressions.find((item) => item.id === event.suppression_id);
+    setBusy(true);
+    setError(null);
+    setChanged(false);
+    try {
+      const restored = await api.undoReview(finding.key, event.id);
+      afterChange(restored);
+      if (deletion.deleted !== null) deletion.end();
+      const reopened = t('finding.reopened', { status: restored.status });
+      setUndo({
+        id: `reopen-${event.id}`,
+        message: suppression === undefined ? reopened : `${reopened} ${t('finding.reopenedShown')}`,
+        redo: repeatRequest(event, suppression),
+      });
+    } catch (failure) {
+      await fail(failure);
     } finally {
       setBusy(false);
     }
   };
 
   const latest = latestReview(finding.history);
+  // The date is the time of the run that found the finding, not a date of the data, so the line names the run.
+  const foundRun = finding.history.find((entry) => entry.run?.kind === 'found')?.run?.run_id;
   return (
     <>
       <div className={styles.layout}>
@@ -137,7 +198,16 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             {finding.title}
           </h1>
           <p className={styles.meta}>
-            {t('finding.subtitle', { rule: finding.rule_name, date: format.instantDate(finding.first_seen_at) })}
+            {foundRun === undefined
+              ? t('finding.subtitle', {
+                  rule: finding.rule_name,
+                  date: format.instantDate(finding.first_seen_at),
+                })
+              : t('finding.subtitleRun', {
+                  rule: finding.rule_name,
+                  date: format.instantDate(finding.first_seen_at),
+                  run: foundRun,
+                })}
             {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined
               ? ` ${finding.ended_by_limits === true ? t('finding.endedByLimits') : t('finding.notDetected', { date: format.instantDate(finding.no_longer_detected_at) })}`
               : ''}
@@ -156,9 +226,10 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             suppressions={suppressions}
             busy={busy}
             onReview={(request) => void review(request)}
-            onReopen={(eventId) => void undoReview(eventId, true)}
+            onReopen={(event) => void reopen(event)}
           />
           {finding.suppression === undefined ? null : <SuppressionNote suppression={finding.suppression} deletion={deletion} />}
+          {changed ? <p className="small-note">{t('finding.changedElsewhere', { status: finding.status })}</p> : null}
           {error === null ? null : <ProblemNote error={error} />}
           {deletion.error === null ? null : <ProblemNote error={deletion.error} />}
         </aside>
@@ -221,15 +292,21 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             <h2 id="finding-history" className="section-heading">
               {t('finding.history')}
             </h2>
-            <FindingHistory history={finding.history} suppressions={suppressions} busy={busy} onUndo={(eventId) => void undoReview(eventId)} />
+            <FindingHistory
+              history={finding.history}
+              endedByLimits={finding.ended_by_limits === true}
+              suppressions={suppressions}
+              busy={busy}
+              onUndo={(eventId) => void undoReview(eventId)}
+            />
           </section>
         </div>
       </div>
       {undo === null ? null : (
         <UndoMessage
-          key={undo.eventId}
+          key={undo.id}
           message={undo.message}
-          onUndo={() => void undoReview(undo.eventId)}
+          onUndo={() => void (undo.redo === undefined ? undoReview(undo.id) : review(undo.redo))}
           onTimeout={() => {
             focusAfterTimeout(reviewStart);
             setUndo(null);
@@ -253,7 +330,7 @@ interface ReviewActionsProps {
   suppressions: readonly Suppression[];
   busy: boolean;
   onReview: (request: ReviewRequest) => void;
-  onReopen: (eventId: string) => void;
+  onReopen: (event: ReviewEvent) => void;
 }
 
 // The actions keep their order for every status, so nothing moves after a review. Acknowledge is the one primary
@@ -282,7 +359,7 @@ function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onR
           className="button"
           aria-disabled={busy}
           onClick={() => {
-            onReopen(latest.id);
+            onReopen(latest);
           }}
         >
           {t('finding.reopen')}
@@ -320,7 +397,7 @@ function ReviewNote({ finding, latest, suppressions }: { finding: FindingDetail;
   if (finding.status !== 'dismissed' || reason === undefined) return <p>{t('finding.state', { status: finding.status, date })}</p>;
   return (
     <>
-      <p>{t('finding.dismissedWith', { date, reason })}</p>
+      <p>{endSentence(t('finding.dismissedWith', { date, reason }))}</p>
       {suppression === undefined ? null : <p className="small-note">{hiddenText(suppression, t, format)}</p>}
     </>
   );
@@ -377,18 +454,26 @@ function Evidence({ finding }: { finding: FindingDetail }) {
       </h2>
       <ul className={styles.evidence}>
         {finding.evidence.map((item) => (
-          <EvidenceRow key={item.id} item={item} title={finding.title} />
+          <EvidenceRow key={item.id} item={item} finding={finding} />
         ))}
       </ul>
     </section>
   );
 }
 
-function EvidenceRow({ item, title }: { item: EvidenceItem; title: string }) {
+function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDetail }) {
   const t = useT();
   const overlay = useOverlayParam('records');
-  const target = evidenceTarget(item, title, t('records.usedForValue'));
-  const encoded = target === undefined ? undefined : encodeRecordsTarget(target);
+  const target = evidenceTarget(item, finding.title, t('records.usedForValue'));
+  const days = noCostDays(item);
+  const emptyText =
+    days === undefined
+      ? undefined
+      : t('finding.noCostDays', {
+          days,
+          newCost: String(finding.rule_id === NEW_COST_RULE),
+        });
+  const encoded = target === undefined ? undefined : encodeRecordsTarget(emptyText === undefined ? target : { ...target, emptyText });
   const value = <ObservedText value={item.value} />;
   return (
     <li className={styles.evidenceItem}>
