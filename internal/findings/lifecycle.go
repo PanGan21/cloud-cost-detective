@@ -17,13 +17,26 @@ var (
 		domain.ConfidenceLow: domain.MustDecimal("0.3"),
 	}
 	riskFactors = map[domain.Risk]domain.Decimal{
-		domain.RiskLow: domain.MustDecimal("1.0"), domain.RiskMedium: domain.MustDecimal("0.7"), domain.RiskHigh: domain.MustDecimal("0.4"),
+		domain.RiskLow: domain.MustDecimal("1.0"), domain.RiskMedium: domain.MustDecimal("0.9"), domain.RiskHigh: domain.MustDecimal("0.8"),
 	}
 )
 
-// Priority is impact × confidence factor × risk factor (section 5.6).
+// recentDays is the number of days after its last day that an event still ranks with the costs that continue.
+const recentDays = 30
+
+// Priority is impact × confidence factor × risk factor (section 5.6). The
+// risk is the risk of the change, so it lowers the priority less than a low
+// confidence does.
 func Priority(impact domain.Decimal, c domain.Confidence, r domain.Risk) domain.Decimal {
 	return impact.Mul(confidenceFactors[c]).Mul(riskFactors[r]).Round(10)
+}
+
+// pastEvent reports whether the event of a finding ended more than 30 days
+// before the reference date of its account in the run. Such an event ranks
+// after the findings whose cost continues (section 5.6).
+func pastEvent(run storage.AnalysisRun, f storage.Finding) bool {
+	a, ok := runAccount(run, f.Scope)
+	return ok && f.EventEnd != nil && f.EventEnd.DaysUntil(a.ReferenceDate) > recentDays
 }
 
 // hiddenNote is the history note of a new finding that a suppression hid.

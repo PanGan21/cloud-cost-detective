@@ -1405,7 +1405,7 @@ export interface components {
             params: {
                 [key: string]: components["schemas"]["Decimal"];
             };
-            /** @description Impact × confidence factor × risk factor. The list sorts by it, highest first. */
+            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
             priority: components["schemas"]["Decimal"];
             /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
             review?: components["schemas"]["ReviewEvent"];
@@ -1490,7 +1490,7 @@ export interface components {
              * @description When the finding became no_longer_detected.
              */
             no_longer_detected_at?: string;
-            /** @description Impact × confidence factor × risk factor. The list sorts by it, highest first. */
+            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
             priority: components["schemas"]["Decimal"];
             /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
             review?: components["schemas"]["ReviewEvent"];

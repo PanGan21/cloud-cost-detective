@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -137,12 +138,49 @@ func TestPriority(t *testing.T) {
 		r    domain.Risk
 		want string
 	}{
-		{domain.ConfidenceHigh, domain.RiskLow, "100"}, {domain.ConfidenceMedium, domain.RiskMedium, "42"},
-		{domain.ConfidenceLow, domain.RiskHigh, "12"},
+		{domain.ConfidenceHigh, domain.RiskLow, "100"}, {domain.ConfidenceMedium, domain.RiskMedium, "54"},
+		{domain.ConfidenceLow, domain.RiskHigh, "24"},
 	} {
 		if got := Priority(domain.MustDecimal("100"), c.c, c.r); got.CmpTo(domain.MustDecimal(c.want)) != 0 {
 			t.Errorf("%s, %s: got %s, want %s", c.c, c.r, got, c.want)
 		}
+	}
+}
+
+// A finding whose cost continues ranks above an event that ended more than 30
+// days before the reference date of its account, also when the event added
+// more. An event that ended 30 days before still ranks by its priority.
+func TestOngoingCostRanksAboveAnOldEvent(t *testing.T) {
+	ts := newTestService(t)
+	old := eventFinding("Data Transfer", "2026-09-07", "900") // 31 days before Oct 8
+	recent := eventFinding("Compute", "2026-09-08", "300")    // 30 days before Oct 8
+	priceBack := eventFinding("Database", "2026-08-01", "500")
+	priceBack.ImpactLabel = domain.ImpactIfItContinues
+	ongoing := eventFinding("Vector DB", "2026-09-01", "192")
+	ongoing.ImpactLabel, ongoing.Risk = domain.ImpactIfItContinues, domain.RiskHigh
+	ongoing.EventStart, ongoing.EventEnd = nil, nil
+	other := eventFinding("Search", "2026-08-01", "100") // in an account whose data ends Aug 20
+	other.Scope.Filters[1].Values = []string{"dev"}
+	ts.clock = ts.clock.Add(time.Hour)
+	run := testRun(domain.MustDate("2026-10-08"))
+	run.Coverage.Accounts = append(run.Coverage.Accounts, storage.RunAccount{
+		Provider: "AWS", BillingAccountID: "dev", Currency: "USD", FirstDate: firstDataDate, ReferenceDate: domain.MustDate("2026-08-20"),
+	})
+	r := fakeRule{kind: domain.RuleEvent, version: "1.0"}
+	growth := fakeRule{id: "anomaly.growth", kind: domain.RuleContinuous, version: "1.0"}
+	if _, err := ts.save(context.Background(), run, []detection.Outcome{
+		{Rule: r, Result: detection.Result{Status: domain.RuleEvaluated, Findings: []detection.Finding{old, recent, priceBack, other}}},
+		{Rule: growth, Result: detection.Result{Status: domain.RuleEvaluated, Findings: []detection.Finding{ongoing}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range ts.list(t, domain.TabOpen).Findings {
+		got = append(got, f.Title)
+	}
+	want := []string{"Compute spiked", "Vector DB spiked", "Search spiked", "Data Transfer spiked", "Database spiked"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 

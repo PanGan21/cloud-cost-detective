@@ -24,7 +24,7 @@ type FindingSummary struct {
 	EventEnd           *domain.Date          `json:"event_end,omitempty" doc:"The last day of the event. Only for event rules."`
 	Impact             domain.Money          `json:"impact" doc:"Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings."`
 	ImpactLabel        domain.ImpactLabel    `json:"impact_label"`
-	Priority           domain.Decimal        `json:"priority" doc:"Impact × confidence factor × risk factor. The list sorts by it, highest first."`
+	Priority           domain.Decimal        `json:"priority" doc:"Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first."`
 	Confidence         domain.Confidence     `json:"confidence"`
 	Risk               domain.Risk           `json:"risk"`
 	Status             domain.ReviewStatus   `json:"status" doc:"The review status. It belongs to the user."`

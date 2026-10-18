@@ -155,13 +155,18 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 		t.Fatalf("got %d findings, counts %+v, currencies %v", list.Total, list.Counts, list.Currencies)
 	}
 	keyPattern := regexp.MustCompile(domain.FindingKeyPattern)
-	for i, f := range list.Findings {
+	for _, f := range list.Findings {
 		if !keyPattern.MatchString(f.Key) || f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionActive {
 			t.Errorf("finding %+v", f)
 		}
-		if i > 0 && f.Priority.CmpTo(list.Findings[i-1].Priority) > 0 {
-			t.Errorf("finding %d has a higher priority than finding %d", i, i-1)
-		}
+	}
+	// Costs that continue come first, by priority. The spike of Aug 26 ended more than 30 days before the reference date.
+	var order []string
+	for _, f := range list.Findings {
+		order = append(order, f.RuleID)
+	}
+	if want := []string{"anomaly.new_cost", "anomaly.unit_rate_change", "anomaly.sustained_growth", "anomaly.spike"}; !slices.Equal(order, want) {
+		t.Errorf("got the order %v, want %v", order, want)
 	}
 	var top FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?status=open&currency=USD&limit=3", nil, http.StatusOK, &top)

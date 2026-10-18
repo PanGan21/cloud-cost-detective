@@ -95,7 +95,11 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 		}
 	}
 	slices.Sort(out.Currencies)
-	slices.SortFunc(out.Findings, byPriority)
+	order, err := s.ranking(ctx)
+	if err != nil {
+		return List{}, err
+	}
+	slices.SortFunc(out.Findings, order)
 	out.Total = len(out.Findings)
 	out.Findings = out.Findings[min(f.Offset, len(out.Findings)):]
 	if f.Limit > 0 && len(out.Findings) > f.Limit {
@@ -121,11 +125,35 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 	return out, nil
 }
 
-// byPriority sorts by currency, then by priority and impact, highest first.
-func byPriority(a, b storage.Finding) int {
-	if c := cmp.Compare(a.Impact.Currency, b.Impact.Currency); c != 0 {
-		return c
+// ranking returns the order of the findings (section 5.6): by currency, then
+// the findings whose cost continues before the events that ended more than 30
+// days before the reference date of their account in the latest run, then by
+// priority and impact, highest first.
+func (s *Service) ranking(ctx context.Context) (func(a, b storage.Finding) int, error) {
+	runs, err := s.store.AnalysisRuns(ctx, 1)
+	if err != nil {
+		return nil, err
 	}
+	var run storage.AnalysisRun
+	if len(runs) > 0 {
+		run = runs[0]
+	}
+	return func(a, b storage.Finding) int {
+		if c := cmp.Compare(a.Impact.Currency, b.Impact.Currency); c != 0 {
+			return c
+		}
+		if pa, pb := pastEvent(run, a), pastEvent(run, b); pa != pb {
+			if pa {
+				return 1
+			}
+			return -1
+		}
+		return byPriority(a, b)
+	}, nil
+}
+
+// byPriority sorts by priority and impact, highest first.
+func byPriority(a, b storage.Finding) int {
 	if c := b.Priority.CmpTo(a.Priority); c != 0 {
 		return c
 	}
@@ -147,7 +175,11 @@ func (s *Service) ByStatus(ctx context.Context, statuses []domain.ReviewStatus) 
 		return nil, err
 	}
 	all = slices.DeleteFunc(all, func(f storage.Finding) bool { return !slices.Contains(statuses, f.Status) })
-	slices.SortFunc(all, byPriority)
+	order, err := s.ranking(ctx)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(all, order)
 	reviews, err := s.store.LatestReviews(ctx)
 	if err != nil {
 		return nil, err
