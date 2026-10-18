@@ -234,6 +234,7 @@ export const messages = {
   'records.badLink': 'This link does not describe cost records. Select the amount on the screen again.',
   'records.openInExplore': 'Open in Explore',
   'records.downloadCsv': 'Download CSV',
+  'records.downloadCsvFor': 'Download CSV for {period}',
   'records.downloaded': 'Downloaded {name}.',
   'records.query': 'Query',
   'records.periodChoice': 'Period of the records',

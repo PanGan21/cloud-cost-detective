@@ -175,6 +175,18 @@ describe('RecordsDrawer amounts in the period', () => {
     return { amount: usd('0.5'), costKind: 'actual', context: ['DNS'], scope, periods: [day], measure: 'effective', tagValues: 'as_charged', ref: null };
   }
 
+  test('shows a change in the heading, the total of each period on its button, and names the period of the download', async () => {
+    vi.spyOn(api, 'records').mockResolvedValue({ records: [], sources: [], total_count: 0, query_ref: { function: 'records', params: {} } });
+    const september = { from: '2026-09-01', to: '2026-09-30' };
+    const august = { from: '2026-08-01', to: '2026-08-31' };
+    const change: RecordsTarget = { ...target({}), amount: usd('-20'), periods: [september, august], periodAmounts: [usd('80'), usd('100')] };
+    renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(change)}` });
+    expect(await screen.findByRole('button', { name: /2026: 80\.00 USD$/ })).toBeDefined();
+    expect(screen.getByRole('button', { name: /2026: 100\.00 USD$/ })).toBeDefined();
+    expect(screen.getAllByText('−20.00 USD')[0]).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Download CSV for .*2026$/ })).toBeDefined();
+  });
+
   test('shows the part of a long charge inside the period next to its full amount, and a single source row', async () => {
     vi.spyOn(api, 'records').mockResolvedValue({
       records: [record],

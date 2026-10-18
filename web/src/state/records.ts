@@ -6,7 +6,8 @@ import { toScope, type QueryFilter } from './exploreQuery.ts';
 export interface RecordsTarget {
   // Null when the value behind the records is not money, for example a resource name in an evidence item.
   amount: Money | null;
-  // The total of each period, when a target with two periods shows two totals instead of one change.
+  // The total of each period of a target with two periods. The drawer shows them next to the periods. When the amount
+  // is one of these totals and not a change, the heading shows the total of the selected period.
   periodAmounts?: Money[];
   // The heading when the value is not money, for example the label of an evidence item. Without it, the heading is "Cost records".
   title?: string;

@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../api/endpoints.ts';
-import type { CostRecord, Measure, Money, Period, RecordsRequest } from '../api/types.ts';
+import type { CostKind, CostRecord, Measure, Money, Period, RecordsRequest } from '../api/types.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { useAnnounce } from '../state/announce.ts';
@@ -69,6 +69,7 @@ export function RecordsDrawer() {
 
 function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; onClose: () => void }) {
   const t = useT();
+  const format = useFormat();
   const announce = useAnnounce();
   const [periodIndex, setPeriodIndex] = useState(0);
   const [downloading, setDownloading] = useState(false);
@@ -82,7 +83,11 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   }
   const period = target.periods[periodIndex] ?? target.periods[0];
   if (period === undefined) return null;
-  const periodAmount = target.periodAmounts?.[periodIndex];
+  const totals = target.periodAmounts;
+  // An amount that is one of the totals, such as the value of an evidence item, shows the total of the selected period.
+  const amount = target.amount;
+  const amountIsTotal = amount !== null && totals !== undefined && totals.some((total) => total.amount === amount.amount);
+  const periodAmount = amountIsTotal ? totals[periodIndex] : undefined;
 
   const download = async () => {
     if (downloading) return;
@@ -116,8 +121,9 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
             {t('records.openInExplore')}
           </AppLink>
           {/* aria-disabled keeps focus on the button while it waits, so the drawer keeps its keys. */}
+          {/* The file holds the records of the selected period, so the button names it when there are two. */}
           <button type="button" className="button" onClick={() => void download()} aria-disabled={downloading}>
-            {t('records.downloadCsv')}
+            {target.periods.length > 1 ? t('records.downloadCsvFor', { period: format.period(period) }) : t('records.downloadCsv')}
           </button>
         </div>
       }
@@ -128,7 +134,13 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
         ))}
       </div>
       {target.periods.length > 1 ? (
-        <PeriodTabs periods={target.periods} selected={periodIndex} onSelect={setPeriodIndex} />
+        <PeriodTabs
+          periods={target.periods}
+          totals={totals}
+          costKind={target.costKind}
+          selected={periodIndex}
+          onSelect={setPeriodIndex}
+        />
       ) : null}
       <RecordsList key={periodIndex} target={target} period={period} />
       {target.ref === null ? null : (
@@ -141,7 +153,16 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   );
 }
 
-function PeriodTabs({ periods, selected, onSelect }: { periods: Period[]; selected: number; onSelect: (index: number) => void }) {
+interface PeriodTabsProps {
+  periods: Period[];
+  totals: Money[] | undefined;
+  costKind: CostKind;
+  selected: number;
+  onSelect: (index: number) => void;
+}
+
+// One button for each period of a change, with the total of that period.
+function PeriodTabs({ periods, totals, costKind, selected, onSelect }: PeriodTabsProps) {
   const format = useFormat();
   const t = useT();
   return (
@@ -157,6 +178,12 @@ function PeriodTabs({ periods, selected, onSelect }: { periods: Period[]; select
           }}
         >
           {format.period(period)}
+          {totals?.[index] === undefined ? null : (
+            <>
+              {': '}
+              <Amount money={totals[index]} kind={costKind} />
+            </>
+          )}
         </button>
       ))}
     </div>
