@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -51,9 +52,10 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 	})
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), "test")
+	assistant := ai.New(store, engine, f, queue)
 	deps := Deps{
 		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
-		Reports: reports.New(store, engine, f), Workspace: "test", Version: "test", LocalPathImports: localPaths,
+		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: "test", Version: "test", LocalPathImports: localPaths,
 	}
 	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store}
 }

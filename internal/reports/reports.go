@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,13 +25,15 @@ type Service struct {
 	store    *storage.Store
 	engine   *analytics.Engine
 	findings *findings.Service
+	// ai writes the AI paragraphs. It is nil when the tool has no AI assistant.
+	ai Explainer
 	// mu makes two exports take turns, so that they do not give one pseudonym to two IDs.
 	mu sync.Mutex
 }
 
-// New returns the reports service of a workspace.
-func New(store *storage.Store, engine *analytics.Engine, f *findings.Service) *Service {
-	return &Service{store: store, engine: engine, findings: f}
+// New returns the reports service of a workspace. ai writes the AI paragraphs, or is nil.
+func New(store *storage.Store, engine *analytics.Engine, f *findings.Service, ai Explainer) *Service {
+	return &Service{store: store, engine: engine, findings: f, ai: ai}
 }
 
 // Options are the choices of a report. Zero values use the defaults of section 5.7.
@@ -41,6 +44,10 @@ type Options struct {
 	Statuses []domain.ReviewStatus
 	Format   domain.ReportFormat
 	Redact   bool
+	// AI includes one AI paragraph for each currency (section 5.7, "AI text").
+	AI bool
+	// AcceptProvider records the consent of the user for the endpoint of the AI provider.
+	AcceptProvider bool
 	// TimeZone is the IANA reporting time zone of the export time. Empty gives UTC.
 	TimeZone string
 }
@@ -65,6 +72,9 @@ var errNoReport = domain.Errorf(domain.KindNotFound, "Open the list of earlier r
 
 // Create makes a snapshot with the options and stores it as a new report.
 func (s *Service) Create(ctx context.Context, o Options) (storage.Report, error) {
+	if err := s.checkAI(ctx, o); err != nil {
+		return storage.Report{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap, err := s.build(ctx, o, true)
@@ -77,7 +87,7 @@ func (s *Service) Create(ctx context.Context, o Options) (storage.Report, error)
 	}
 	r := storage.Report{
 		ID: storage.NewID(), CreatedAt: snap.CreatedAt, Format: formatOf(o.Format), Period: snap.Period,
-		ComparePeriod: snap.ComparePeriod, Statuses: snap.Statuses, Redacted: snap.Redacted,
+		ComparePeriod: snap.ComparePeriod, Statuses: snap.Statuses, Redacted: snap.Redacted, AIText: o.AI,
 		FindingCount: len(snap.Findings), Snapshot: data,
 	}
 	if err := s.store.CreateReport(ctx, r); err != nil {
@@ -86,8 +96,24 @@ func (s *Service) Create(ctx context.Context, o Options) (storage.Report, error)
 	return r, nil
 }
 
+// checkAI fails when a report cannot have AI text: the assistant is not ready,
+// the endpoint needs consent, or the format has no answers.
+func (s *Service) checkAI(ctx context.Context, o Options) error {
+	if !o.AI {
+		return nil
+	}
+	if formatOf(o.Format) == domain.ReportCSV {
+		return domain.Errorf(domain.KindInvalid, "Choose HTML, Markdown, or JSON for AI explanations.",
+			"A CSV report has one row for each finding and no AI explanations.")
+	}
+	if s.ai == nil {
+		return domain.Errorf(domain.KindConflict, "Export without AI explanations.", "AI explanations are not available.")
+	}
+	return s.ai.Check(ctx, o.AcceptProvider)
+}
+
 // Preview returns the title and the HTML start of the report with the options.
-// It stores nothing, also no new pseudonyms.
+// It stores nothing, also no new pseudonyms. It never calls the model.
 func (s *Service) Preview(ctx context.Context, o Options) (string, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -205,12 +231,30 @@ func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, er
 	if err := s.addFindings(ctx, &snap); err != nil {
 		return Snapshot{}, err
 	}
+	if o.AI && save {
+		// The paragraphs have the real names, so that the redaction below treats them as the other texts.
+		if snap.AI, err = s.ai.Explain(ctx, snap.Period, snap.ComparePeriod, currencies(snap.Spend)); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	snap.AIAtExport = o.AI && !save
 	if o.Redact {
 		if err := s.redact(ctx, &snap, save); err != nil {
 			return Snapshot{}, err
 		}
 	}
 	return snap, nil
+}
+
+// currencies returns the currencies of the spend, in order, each one time.
+func currencies(spend []SpendGroup) []domain.Currency {
+	var out []domain.Currency
+	for _, g := range spend {
+		if !slices.Contains(out, g.Currency) {
+			out = append(out, g.Currency)
+		}
+	}
+	return out
 }
 
 func statusesOf(in []domain.ReviewStatus) ([]domain.ReviewStatus, error) {

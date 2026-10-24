@@ -41,7 +41,7 @@ func newWorkspace(t *testing.T) workspace {
 	t.Cleanup(func() { _ = store.Close() })
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), "test")
-	return workspace{store: store, ingest: ingest.New(store), engine: engine, findings: f, reports: New(store, engine, f)}
+	return workspace{store: store, ingest: ingest.New(store), engine: engine, findings: f, reports: New(store, engine, f, nil)}
 }
 
 type noReporter struct{}

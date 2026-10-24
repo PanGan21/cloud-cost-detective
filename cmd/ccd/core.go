@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
@@ -64,9 +65,10 @@ func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.
 	queue := jobs.New(store, log)
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), version)
+	assistant := ai.New(store, engine, f, queue)
 	return &core{store: store, queue: queue, deps: api.Deps{
 		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
-		Reports: reports.New(store, engine, f), Workspace: name, Version: version, LocalPathImports: localPaths,
+		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: name, Version: version, LocalPathImports: localPaths,
 	}}, nil
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
@@ -40,6 +41,7 @@ type Deps struct {
 	Analytics *analytics.Engine
 	Findings  *findings.Service
 	Reports   *reports.Service
+	AI        *ai.Service
 	Jobs      *jobs.Queue
 	// Workspace is the name of the open workspace.
 	Workspace string
