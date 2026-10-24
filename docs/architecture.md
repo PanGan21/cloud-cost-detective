@@ -733,6 +733,7 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **AI text.** A report includes AI text only if the user selects "Include AI explanations". Export then makes one paragraph for each currency, after the answer of that currency. The paragraph uses the evidence of a guided Increase question (section 5.8.1) for the report period and the comparison period. It uses the AI provider and the mode of the settings. The paragraph shows the facts and the possible causes as plain text. Its label is "AI explanation (model <name>, not checked by a person)".
 - **AI text at export.** The snapshot stores the paragraphs. Thus a download never calls the model. If a paragraph fails answer validation, the report does not include it and says why. If the AI provider fails, the export stops with status 502 and stores nothing. The fix is "Export without AI explanations, or test the model in Settings." The AI log records each paragraph (section 5.8.5).
 - **AI text and redaction.** A redacted report keeps the pseudonyms in the AI paragraph. A report that is not redacted changes them back to the real IDs. Each format escapes AI text the same as billing text. The preview never calls the model. It says "AI explanations are made at export." The option `--ai` of `ccd report` selects AI text.
+- **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:". A number that is not in the evidence gets the note "(not in evidence)". The note comes after the full token with its unit, for example "99 % (not in evidence)". The paragraph has no evidence IDs such as "E2" or "finding F1", because a report has no evidence links. A CSV report has one row for each finding and no answers. Thus `POST /reports` with `ai` and the format `csv` returns 422. A report with AI text needs a ready assistant, else 409. A hosted endpoint needs consent, else 409 with the type `consent-required`. The field `accept_provider: true` records consent. `ccd report --ai` asks for consent in a terminal, and the option `--yes` gives it.
 - **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. The report and the UI use the words "stand-in name" for a pseudonym. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
 - **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, the quarter before a quarter. For other periods, it is the same number of days just before the period. The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
 - **Report contents in detail.** The top changes are the five largest changes by service, the same as the bridge chart on the Overview. The findings use the order of the Findings screen: by currency, then by priority. The section "Rules that did not run" also lists the rules that did not examine some data.
@@ -778,6 +779,12 @@ The assistant uses an AI provider adapter. The first adapter supports any HTTP A
 | `request_timeout_seconds` | 120 | The time limit of one request. |
 
 **Local or hosted.** The host of the endpoint tells if the AI provider is local or hosted (section 1, "Local endpoint"). The choice "On this computer" or "Hosted" in Settings only sets a default endpoint. An endpoint that is not local must use HTTPS (section 10.1).
+
+**Rules of the AI settings.**
+
+- `enabled` can change from `false` to `true` only when the stored test result has the mode `tool` or `guided`. Else `PUT /ai/settings` returns 409. A change to the endpoint or the model of an assistant that is on keeps it on. But the assistant is not ready until the next test.
+- The endpoint must not contain a user name, a password, a query, or a fragment. The database never holds a secret.
+- `answer_tokens` is at most half of `context_tokens`, so that the evidence fits.
 
 **Requests.** The tool sends the header `Authorization: Bearer <key>` only when a key is stored. All requests use temperature 0. Each request has a timeout of `request_timeout_seconds`. A connection has a timeout of 10 seconds. One question has a limit of 5 minutes. The input budget is `context_tokens` minus `answer_tokens`, and the tool estimates tokens as bytes divided by 4.
 
@@ -831,6 +838,12 @@ The language model cannot read the database. It can only call a fixed set of rea
 
 `get_unit_cost` and `get_metric_summary` are part of milestone M5, with the metrics data.
 
+A scope filter can also use the dimension `currency`, with ISO 4217 codes as values. Without a dimension, `get_top_contributors` does not include the changes of tag keys that are not on the allowlist. The rules store the dimension of the largest change in its query.
+
+`get_finding` hides the label and the value of an evidence item whose query uses such a tag key. It also hides them for a `contributors` query with no dimension, because such a query covers all dimensions.
+
+The arguments of a call must not have unknown fields. A tool error, for example a field that is not valid, goes to the model as the tool result `{"error": "..."}`. A tool error never repeats the arguments or the tool name of the model. Thus the model cannot add a number to the evidence through an error.
+
 Each tool result includes the percentages and differences that analytics already calculated. Thus the model does not need to calculate them.
 
 **Values and IDs.**
@@ -843,9 +856,9 @@ Each tool result includes the percentages and differences that analytics already
 
 **Limits for each question.**
 
-- At most 6 tool calls. The assistant does not run a 7th call. It asks the model for the final answer with the evidence that it has, and it sends no tools.
+- At most 6 tool calls. The assistant does not run a 7th call. If one response has more calls than the limit allows, each extra call gets the error "The limit of tool calls is reached." as its result. It asks the model for the final answer with the evidence that it has, and it sends no tools.
 - At most 50 rows for each tool result. A larger result keeps 50 rows and adds `truncated: true` and `rows_total`.
-- A fixed token budget (section 5.8.1). A result that is larger than the budget returns the error "Result too large: ask for fewer rows or a shorter period." This error counts as a call.
+- A fixed token budget (section 5.8.1). A result that is larger than the budget returns the error "Result too large: ask for fewer rows or a shorter period." This error counts as a call. The rows of that result get no E-IDs.
 - Tool errors go to the model as tool results.
 
 These limits make the evidence bundle small and bounded.
@@ -869,7 +882,11 @@ Redaction works in both directions. Reports and the AI assistant use the same re
 1. Tool-call arguments from the model can contain pseudonyms. The step changes them to the real values before the tool runs. If sharing is off, an account or resource filter value must be a known pseudonym. Else the tool returns an error to the model.
 2. The step changes pseudonyms in the answer to the real names before the UI shows it. Only exact pseudonyms at word boundaries change. An unknown pseudonym in the answer gets the mark "Not in evidence".
 
-The `pseudonym` table stores the map in the workspace database. Thus pseudonyms stay stable across conversations, reports, and the AI log. The map never goes off the computer. Deletion of the AI log does not delete the map. The map stays until the user deletes the workspace.
+The `pseudonym` table stores the map in the workspace database. Each real value has one pseudonym, and each pseudonym has one real value. Unique indexes enforce this, and a lock makes two callers take turns. Thus pseudonyms stay stable across conversations, reports, and the AI log.
+
+The migration `0007_ai.sql` repairs a workspace that has duplicates. It keeps the first pseudonym of each real value. It gives a new number to a later real value with a pseudonym that is in use. Stored reports do not change, because they hold the pseudonyms as text.
+
+The map never goes off the computer. Deletion of the AI log does not delete the map. The map stays until the user deletes the workspace.
 
 **Consent.** Before the first question to a hosted endpoint, the UI asks for consent (section 13.5.7). The sheet shows the redacted question and the data that is not sent. In guided mode, it also shows the exact evidence bundle. In tool mode, it shows what each tool can send. After each answer, "What was sent" shows the exact requests.
 
@@ -880,23 +897,39 @@ Consent applies to one endpoint. The setting `ai_consent` stores each accepted e
 Tag values, resource names, and service names come from user files. They can contain text that looks like an instruction to the model. The assistant uses these controls:
 
 1. The system prompt is fixed text in the code. It has a version, and the AI log records the version.
-2. The question and the evidence go to the model as the JSON string fields `question` and `evidence`. They never go as instruction text. Tool results go in tool messages as JSON. The system prompt marks these fields as data, not instructions.
-3. Redaction cuts each data string to 128 characters and deletes control characters.
+2. The user message is one JSON object. Its field `question` is a JSON string. Its field `evidence` is a JSON object. They never go as instruction text. Tool results go in tool messages as JSON. The system prompt marks these fields as data, not instructions. In guided mode, `evidence` has the reference date and the results of the tools of the question type. In tool mode, `evidence` has the reference date, the first date, the data end date, and the last full month. It also has the currencies and the F-ID of the finding on the screen.
+3. Redaction first deletes control characters (Unicode Cc) and format characters (Unicode Cf). An example of a format character is a zero-width space or a soft hyphen. Thus such a character cannot hide an ID. Redaction does this also for the question. An ID also matches in its clean form. Then redaction replaces the identifiers. It cuts each data string to 128 characters. Texts that the rules write are cut to 400 characters, for example finding titles, observations, labels, and next steps. Redaction replaces the identifiers first and then cuts, so that a cut never leaves a part of a real ID. The reverse map deletes the same characters from the real values. `ccd ask` deletes them from all output. Thus an escape sequence in billing data cannot change the terminal.
 4. The model has no tools except read-only tools. Text in the data cannot make the tool change anything.
 5. The UI shows answer text as plain text. It never renders HTML or Markdown links from the model.
 6. Answer validation (section 5.8.6) catches numbers that are not in the evidence.
 
 #### 5.8.5 Conversations
 
-A conversation contains a maximum of 10 questions. The 11th question gets status 409 and the message "Start a new conversation." Each follow-up question sends the earlier questions, the earlier answers, and the evidence IDs, inside the token budget. If the budget is too small, the assistant drops the oldest evidence first. The `ai_conversation` table stores each conversation. The user can start a new conversation at any time.
+A conversation contains a maximum of 10 questions. The 11th question gets status 409 and a message that tells the user to start a new conversation. The `ai_conversation` table stores each conversation. The user can start a new conversation at any time.
 
-A conversation keeps its endpoint, its model, and its mode. A change to one of them ends the conversation, and the next question starts a new one. Only one question at a time runs in a conversation. A second question gets status 409. The Ask panel shows only the latest conversation. The AI log keeps the earlier conversations.
+Each follow-up question sends the earlier questions, the earlier answers, and the evidence IDs, inside the token budget. If the budget is too small, the assistant drops the oldest evidence first, and then the oldest questions. The earlier questions, answers, and evidence go through redaction again before each request. In tool mode, the earlier questions use at most half of the room that the new question leaves. Thus the tool results fit.
+
+A conversation keeps its endpoint, its model, its mode, and its privacy settings: `share_account_ids`, `share_resource_ids`, and `tag_keys`. A change to one of them ends the conversation. Thus earlier answers never go with other privacy settings. A question to an ended conversation gets status 409 and the fix "Start a new conversation." The UI then starts a new one.
+
+Only one question at a time runs in a conversation. A second question gets status 409. The Ask panel shows only the latest conversation. The AI log keeps the earlier conversations.
 
 Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
 
 The assistant does not stream the answer text. Answer validation needs the full JSON. The UI shows progress steps instead: "Getting evidence", "Waiting for the model", and "Validating the answer". These steps are the messages of the job.
 
-**AI log.** One `ai_log` row is one question or one report paragraph. It stores the original question, the exact request bodies, the response bodies, and the validated answer. It also stores the evidence index, the status, and the validation result. The request bodies are redacted, and the log never stores headers. The tool never deletes log rows automatically. "Delete AI log" deletes all conversations and the log, but not the pseudonym map (section 5.8.3).
+**AI log.** One `ai_log` row is one question or one report paragraph. The row stores these items:
+
+- The original question, the exact request bodies, the response bodies, and the validated answer.
+- The evidence index, the status, and the validation result.
+- In `validation_result`: the question as it was sent, and the question type. Also the error of a question with no answer.
+
+The request bodies are redacted, and the log never stores headers. A question that the AI provider fails writes a row with the status `failed`. A question that the user stops after the first request writes a row with the status `cancelled`. Thus the log shows what was sent. A question that the user stops before the first request writes no row.
+
+The tool never deletes log rows automatically. "Delete AI log" deletes all conversations and the log, but not the pseudonym map (section 5.8.3). `POST /ai/log/restore` undoes the delete. Only the latest delete can be undone. The next delete of the AI log and the next server start (`ccd start`) delete the deleted rows permanently. `ccd ai delete-log` deletes the rows permanently at once.
+
+While a question runs, "Delete AI log" gets status 409. This includes each queued or running `ai_answer` job. It also includes a job that ended its question but did not save its result yet.
+
+The result of an `ai_answer` job holds a copy of the answer. While its log row is deleted, `GET /jobs` and `GET /jobs/{id}` do not show the answer. A permanent delete also removes the copy from the job. Then it writes the database file again (`FORCE CHECKPOINT`), so that no old text stays in the write-ahead log.
 
 #### 5.8.6 Answer format and validation
 
@@ -911,13 +944,14 @@ Each list has at most 8 items. Each text has at most 400 characters, and the too
 
 Answer validation runs before the UI shows the answer:
 
-1. Each fact must cite at least one evidence ID. Each cited E-ID or F-ID must exist in the conversation. Answer validation removes each fact that fails. The panel then says "N statements left out: they named no evidence."
+1. Each fact must cite at least one evidence ID. Each cited E-ID or F-ID must exist in the conversation. Answer validation removes each fact that fails. The panel then says "N statements left out: they did not cite valid evidence."
 2. Answer validation finds each number in the text (rules below). Each number must match a value in the evidence bundle. If a number does not match, the UI marks it "Not in evidence". A number that does not match never causes a retry.
-3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. This request includes the parse error. If the second answer is also not valid, the UI shows the error text of section 13.5.7. It also shows the evidence list with E-links.
+3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. The schema accepts a list item as a string or as an object with `text`. Each item needs a text that is not empty. A list with more than 8 items keeps the first 8. A possible cause keeps its known IDs and loses the unknown ones. This request includes the parse error. If the second answer is also not valid, the UI shows the error text of section 13.5.7. It also shows the evidence list with E-links.
 
 **Number rules.**
 
-- Before the number scan, answer validation masks pseudonyms, E-IDs, F-IDs, and evidence strings that the answer quotes exactly.
+- Before the number scan, answer validation masks pseudonyms, E-IDs, and F-IDs. It also removes control characters from the answer.
+- The answer can quote a name of the evidence, for example a service name. A plain number inside a quoted name is part of the name, for example "Service 2.0". An amount or a percentage inside a quoted name still needs a match.
 - These tokens are numbers: amounts, percentages, and numbers with a decimal part or with 3 or more digits. Thousands separators are permitted.
 - These tokens are not numbers:
   - Dates, and years next to a month name.
@@ -926,6 +960,9 @@ Answer validation runs before the UI shows the answer:
 - A number matches when it equals an evidence value after rounding to the decimal places that the model used.
 - An amount with a currency code must match an evidence amount in the same currency.
 - A percentage must match a percentage in the evidence. Answer validation never calculates a percentage itself.
+- A number with no currency code and no percent sign can match any evidence value.
+- A number with an explicit + or − sign must match the signed value. A number with no sign uses the absolute value, so "fell 10.58 EUR" matches the change −10.58 EUR. Answer validation does not check words of direction, such as "fell". The signs $, €, £, and ¥ before a number count as USD, EUR, GBP, and JPY.
+- The values come from the evidence fields, not from names, the question, or tool errors. A number in a service name, a dimension value, an account, or a label is not an evidence value. Thus a name with a number in it cannot add a value.
 
 Answer validation does not check that a number belongs to the right label. This is a known limit. The evidence links let the user do this check.
 
@@ -1165,8 +1202,8 @@ erDiagram
 | `schedule` | `id`, `name`, `timezone`, `weekly_hours` (JSON) |
 | `setting` | `key`, `value` (JSON), `updated_at` |
 | `job` | `id`, `kind`, `status`, `progress`, `message`, `created_at`, `started_at`, `finished_at`, `result` (JSON) |
-| `ai_conversation` | `id`, `created_at`, `endpoint`, `model`, `mode`, `ended_at` |
-| `ai_log` | `id`, `conversation_id` (NULL for a report paragraph), `source` (ask or report), `turn`, `at`, `question`, `requests` (JSON), `responses` (JSON), `answer` (JSON), `evidence` (JSON index from each E-ID and F-ID to its query reference or finding key), `status` (answered, invalid, or failed), `validation_result` (JSON), `prompt_version`, `duration_ms` |
+| `ai_conversation` | `id`, `created_at`, `endpoint`, `model`, `mode`, `privacy` (JSON text of the sharing switches and the tag allowlist), `ended_at`, `deleted_at` |
+| `ai_log` | `id`, `conversation_id` (NULL for a report paragraph), `source` (ask or report), `turn`, `at`, `question`, `requests` (JSON), `responses` (JSON), `answer` (JSON), `evidence` (JSON index from each E-ID and F-ID to its query reference or finding key), `status` (answered, invalid, failed, or cancelled), `validation_result` (JSON), `prompt_version`, `duration_ms`, `endpoint`, `deleted_at` |
 | `pseudonym` | `kind`, `real_value`, `pseudonym` |
 | `plugin_state` | `name`, `type` (mapping, yaml_rule, wasm_rule, or connector_program), `version`, `sha256`, `enabled`, `enabled_at` |
 | `source` (M8) | `id`, `provider`, `kind` (focus_export, cur, bigquery, or cost_api), `config` (JSON, no secrets), `conflict_choice`, `interval_hours`, `enabled` |
@@ -1277,7 +1314,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Suppressions | `GET /suppressions`, `DELETE /suppressions/{id}`, `POST /suppressions/{id}/restore` |
 | Prices | `GET /prices`, `POST /prices`, `PUT /prices/{id}`, `DELETE /prices/{id}` |
 | Reports | `POST /reports`, `POST /reports/preview`, `GET /reports`, `GET /reports/{id}/download`, `DELETE /reports/{id}`, `POST /reports/{id}/restore` |
-| AI | `GET /ai/status`, `GET /ai/settings`, `PUT /ai/settings`, `PUT /ai/key`, `DELETE /ai/key`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/conversations/{id}`, `GET /ai/log`, `GET /ai/log/{id}`, `DELETE /ai/log` |
+| AI | `GET /ai/status`, `GET /ai/settings`, `PUT /ai/settings`, `PUT /ai/key`, `DELETE /ai/key`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/conversations/{id}`, `GET /ai/log`, `GET /ai/log/{id}`, `DELETE /ai/log`, `POST /ai/log/restore` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
 | Plugins | `GET /plugins`, `PUT /plugins/{name}` |
 | Connectors | `GET /connectors`, `POST /connectors/{id}/test`, `POST /connectors/{id}/run` |
@@ -1290,10 +1327,16 @@ The API has no endpoint that changes external systems.
 - `GET /ai/status` returns `ready`, `local`, `endpoint_host`, `model`, `mode`, `tested_at`, `api_key_store`, and `consent_needed`.
 - `GET /ai/settings` returns the `ai` setting with `api_key_set` (true or false) and `api_key_store` (`env`, `keychain`, or `file`). The API never returns the key.
 - `PUT /ai/key` stores the API key, and `DELETE /ai/key` removes it. The API cannot change or delete a key from the environment.
-- `POST /ai/preview` takes a question and an optional `finding_key`. It returns the redacted question, and the evidence bundle or the tool categories.
+- `POST /ai/preview` takes a question and an optional `finding_key`. It returns the redacted question, and the evidence bundle or the tool categories. The preview shows the evidence of a first question only. Its E-IDs start at E1. It does not show the earlier questions of a conversation.
+- `PUT /ai/settings` ignores the fields that it does not know. Thus a client can send back the body of `GET /ai/settings` with its read-only fields.
 - `POST /ai/conversations/{id}/ask` returns `202 Accepted` with a job of kind `ai_answer`. With no consent, it returns 409 with the type `consent-required`. The field `accept_provider: true` records consent.
-- `GET /ai/conversations/{id}` returns the questions and answers of a conversation. `GET /ai/log/{id}` returns one row of the AI log.
-- `DELETE /ai/log` deletes the AI log and all conversations.
+- `GET /ai/conversations/{id}` returns the questions and answers of a conversation. `GET /ai/log/{id}` returns one row of the AI log. Each row of `GET /ai/log` has the host of its AI provider and tells if the AI provider is local.
+- Errors of the AI provider use plain words, for example "Nothing answers at 127.0.0.1:11434". The technical error is only in the AI log (`validation_result.provider_error`).
+- The tools list of `POST /ai/preview` gives each tool a plain label next to its name, for example "Cost totals for a period".
+- The evidence labels use plain words and dates, for example "Compute, Sep 1 to 30, 2026, in EUR". The query reference keeps the exact selection.
+- `DELETE /ai/log` deletes the AI log and all conversations. `POST /ai/log/restore` undoes the delete. With `?permanent=true`, the delete cannot be undone.
+- The result of an `ai_answer` job is the field `ai_answer` of the job. It has the answer and the evidence list with E-IDs and F-IDs. It also has the number of statements that answer validation removed.
+- An error of the AI provider gives status 502. A missing consent gives 409 with the type `consent-required`. An assistant that is not ready gives 409 with the type `ai-not-ready`.
 - `PUT /settings` replaces all settings except the AI settings.
 
 ## 9. CLI
@@ -1314,9 +1357,9 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. The AI settings are not part of this command. |
-| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact] [--ai]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. |
+| `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact] [--ai] [--yes]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. |
 | `ccd ask "QUESTION" [--yes] [--conversation ID] [--json]` | Ask the AI assistant. The command prints the four answer sections and then the evidence list: E-ID, label, value, and query. Each call starts a new conversation, unless `--conversation` gives one. If the endpoint needs consent, a terminal shows the preview and asks "Send? [y/N]". With no terminal, the command stops with exit code 4 and the fix "Run it in a terminal or add --yes." A workspace with no cost data stops the command with exit code 2. |
-| `ccd ai [status\|test\|set KEY VALUE\|set-key\|delete-key\|log\|delete-log]` | Show or change the AI settings, test the model, and manage the API key and the AI log. `set-key` reads the key from standard input, never from an argument. |
+| `ccd ai [status\|test\|set KEY VALUE\|set-key\|delete-key\|log\|delete-log]` | Show or change the AI settings, test the model, and manage the API key and the AI log. `set-key` reads the key from standard input, never from an argument. `set` takes the JSON name of a setting, for example `ccd ai set model llama3.1:8b`. A list setting takes values separated by commas. `test` prints the mode and the result of each test prompt. `delete-log` deletes the AI log permanently. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
 | `ccd setup aws\|azure\|gcp [--out DIR]` (M8) | Write the files that create a billing export and the read-only access for the tool. It changes nothing in the cloud account. |
@@ -1348,6 +1391,16 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
    3. The file `<workspace>/secrets.yaml`. The tool refuses to read it if its permission is broader than `0600`.
 
    A save from the UI or the CLI writes to the keychain. If no keychain is available, the save writes to `secrets.yaml` with the permission `0600`. A keychain is not available when the first keychain call fails, for example on Linux with no Secret Service. With `CCD_SECRET_STORE=file`, the tool uses only the file store. The tests and the container image set this variable.
+
+   The deletion of a workspace with `ccd workspace delete` also deletes its keychain item. A save of a key to the keychain removes an older copy from `secrets.yaml`. A delete of a key fails when the keychain gives an error other than "not found". Each keychain call has a time limit of 5 seconds.
+
+   A key that is too long for the macOS keychain goes to `secrets.yaml`, and `api_key_note` in the AI status says so. `CCD_SECRET_STORE` accepts only `file`. Another value is an error. `ccd ai set-key` does not show the key as the user types it in a terminal.
+
+   **API key and endpoint.** The tool stores the endpoint with the API key. It never sends a stored key to another endpoint. Two endpoints are the same when their scheme, host, port, and path are the same. Scheme and host ignore case.
+
+   If the endpoint is another one, the test and the questions fail. The reason is "The stored API key is for <endpoint>", and the fix is "Type the API key for this AI provider". The AI status shows this reason and its fix, and the field `api_key_other_host` is true.
+
+   A key from the environment variable goes to each endpoint, because the user sets it for the process. An API error never repeats a value of the request, so it never repeats a key. A save that falls back to `secrets.yaml` first deletes an older keychain item. The save fails if the keychain still gives the older key. An error about `secrets.yaml` never quotes the file.
 
    The UI shows which store holds each secret. The API never returns a secret. Logs never contain secrets, and the AI log stores no headers. Known limit: on macOS, `go-keyring` gives the secret to `/usr/bin/security` as a command argument. A process list can thus show it for a short time.
 7. **Untrusted text.** The tool never trusts text from source files. This applies to every output: the UI (React escapes text), reports (section 5.7), and AI prompts (section 5.8.4).
@@ -1635,7 +1688,7 @@ Before the screen design, we compared the plan with the default look of many gen
 - **Findings.** The ranked list of things to look at.
 - **Reports.** Export a report.
 - **Data.** Imports, data coverage, and mapping profiles.
-- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". The short text of medium widths keeps this state, for example "Data to Oct 10 · 2 provisional". On narrow screens, the line is in the menu. If the workspace has no data, the line says "No data yet", and a click opens the import flow.
+- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". The short text from 960 to 1339 px keeps this state, for example "Data to Oct 10 · 2 provisional". At 1340 px and wider, the line shows its full text. Below 960 px, the line is in the menu, and "Ask" stays next to "Menu". If the workspace has no data, the line says "No data yet", and a click opens the import flow.
 - **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job. The line does not show `ai_answer` jobs, because the Ask panel shows their progress.
 - **Ask.** A text button with a fixed width at the end of the top bar. It opens the Ask panel. The button shows also when AI is off. The panel then explains the feature and links to Settings. The rest of the tool works the same. The first-start screen does not show the button.
 - **Settings.** A text link at the end of the navigation.
@@ -2107,7 +2160,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 - **Four fixed sections.** "From your data", "Possible causes", "Not known", and "Next steps". They show the four lists of the answer JSON in section 5.8.6. Facts always use normal text. Possible causes always use italic text and a "Test it" line. The first section is not "Measured", because that word is for measured savings.
 - **Evidence chips.** `[E1]` opens the evidence in the records drawer, above the Ask panel. `[F1]` opens the finding. Escape closes the records drawer and puts focus on the chip again. The URL state is then `?ask=1&records=<query_ref>`. The chips are buttons in the tab order.
 - **Number validation.** A number that answer validation cannot match to the evidence has a dotted underline and the note "Not in evidence". An unknown pseudonym gets the same note.
-- **Removed statements.** If answer validation removed facts, the panel says "N statements left out: they named no evidence."
+- **Removed statements.** If answer validation removed facts, the panel says "N statements left out: they did not cite valid evidence."
 - **AI provider line.** The header always shows where the question goes, for example "Local model: on" or "Hosted: api.example.com".
 - **Mode.** In guided mode, the panel shows the note: "This model cannot select data itself. The tool selects the data for each type of question."
 - **States.**
@@ -2238,7 +2291,7 @@ Settings has one page with sections and a left list of anchors.
 
 | Section | Contents |
 |---|---|
-| AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. What to share: "Share account IDs" (off), "Share resource IDs and names" (off), and tag keys (allowlist). "Ask before each new AI provider" (on). AI log: count, size, "View", and "Delete AI log". |
+| AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. What to share: "Share account IDs" (off), "Share resource IDs and names" (off), and tag keys (allowlist). "Ask before each new AI provider" (on). AI log: count, size, "View", and "Delete AI log". "View" opens `/settings/ai-log`. "Delete AI log" has an undo message, not a dialog. |
 | Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Turned off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If limits are not saved, the page asks before the user leaves it. |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2 GB). The section has its own "Save data settings". |
@@ -2251,7 +2304,9 @@ Settings has one page with sections and a left list of anchors.
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
 
-**AI assistant section.** It is the first section of Settings. "Turn on" is possible only after a test passes. The AI provider type only sets a default endpoint. The section shows the store that holds the key, the mode, and the test date. "Save and test model" saves the section and runs the capability test (section 5.8.1). The field errors of this section follow the rules below.
+**AI assistant section.** It is the first section of Settings. "Turn on" is possible only after a test passes. The section shows the store that holds the key, the mode, and the test date. "Save and test model" saves the section and runs the capability test (section 5.8.1). The field errors of this section follow the rules below.
+
+The AI provider type only sets a default endpoint. "On this computer" sets `http://127.0.0.1:11434/v1`. "Hosted" sets `https://api.openai.com/v1`.
 
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
 
@@ -2294,7 +2349,7 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 | 640 to 1023 px | One column. The margin column of the finding detail moves below the title. Drawers cover 80 % of the width. Wide tables scroll inside their own frame. |
 | Less than 640 px | Tables become stacked rows with the amount on the right. The bridge chart keeps its rows and shortens the labels. Drawers cover the full screen. Page gutter is 16 px. |
 
-Below 800 px, the top navigation becomes a menu button, and the coverage line moves into the menu. The "Ask" button stays in the bar, next to "Menu". The product name, the links, and a readable coverage line need 800 px in one row. From 800 to 1199 px, the coverage line shows only the last date, for example "Data to Oct 10". Its full text shows when the pointer is on it.
+Below 960 px, the top navigation becomes a menu button, and the coverage line moves into the menu. The "Ask" button stays in the bar, next to "Menu". The product name, the links, and a readable coverage line need 960 px in one row. From 960 to 1339 px, the coverage line shows only the last date, for example "Data to Oct 10". Its full text shows when the pointer is on it. At 1340 px and wider, the coverage line shows its full text.
 
 The page never scrolls horizontally.
 
@@ -2338,6 +2393,7 @@ A generator makes the API client from the OpenAPI schema of the server. All UI t
 | `/data/resources` | Resource matching |
 | `/import` | Import flow |
 | `/settings#section` | Settings |
+| `/settings/ai-log` | AI log: the questions and the report paragraphs, with the exact requests and responses of each row |
 
 The records drawer, the Ask panel, and the job details are URL state too (`?records=<query_ref>`, `?ask=1`, `?job=<id>`). The browser back button closes them.
 
