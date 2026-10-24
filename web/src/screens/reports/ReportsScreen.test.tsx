@@ -33,6 +33,7 @@ const september: Report = {
   period: { from: '2026-09-01', to: '2026-09-30' },
   compare_period: { from: '2026-08-01', to: '2026-08-31' },
   redacted: false,
+  ai_text: false,
   statuses: ['open', 'acknowledged', 'resolved'],
   title: 'Cost report, September 2026',
 };

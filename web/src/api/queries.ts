@@ -37,6 +37,13 @@ export const keys = {
   reports: ['reports', 'list'] as const,
   reportPreview: (request: ReportRequest | undefined) => ['reports', 'preview', request] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
+  ai: ['ai'] as const,
+  aiStatus: ['ai', 'status'] as const,
+  aiSettings: ['ai', 'settings'] as const,
+  aiConversations: ['ai', 'conversations'] as const,
+  aiConversation: (conversationId: string) => ['ai', 'conversations', conversationId] as const,
+  aiLog: ['ai', 'log'] as const,
+  aiLogEntry: (entryId: string) => ['ai', 'log', entryId] as const,
 };
 
 // "network": the server does not answer. "expired": the server does not accept the access token.
@@ -78,6 +85,27 @@ export function useCoverage() {
 
 export function useSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: api.settings });
+}
+
+// Settings in another window can turn the assistant on or off, so the state refetches on focus.
+export function useAiStatus(enabled = true) {
+  return useQuery({ queryKey: keys.aiStatus, queryFn: api.aiStatus, enabled, refetchOnWindowFocus: true });
+}
+
+export function useAiSettings() {
+  return useQuery({ queryKey: keys.aiSettings, queryFn: api.aiSettings });
+}
+
+export function useAiLog() {
+  return useQuery({ queryKey: keys.aiLog, queryFn: api.aiLog });
+}
+
+export function useAiLogEntry(entryId: string | undefined) {
+  return useQuery({
+    queryKey: keys.aiLogEntry(entryId ?? ''),
+    queryFn: () => api.aiLogEntry(entryId ?? ''),
+    enabled: entryId !== undefined,
+  });
 }
 
 export function useActiveJobs() {

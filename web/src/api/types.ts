@@ -2,6 +2,24 @@ import type { components, operations } from './schema';
 
 type Schemas = components['schemas'];
 
+export type AiAnswer = Schemas['Answer'];
+export type AiAnswerResult = Schemas['AnswerResult'];
+export type AiAnswerText = Schemas['AnswerText'];
+export type AiConversation = Schemas['Conversation'];
+export type AiConversationList = Schemas['ConversationList'];
+export type AiEvidence = Schemas['Evidence'];
+export type AiLogEntry = Schemas['LogEntry'];
+export type AiLogList = Schemas['LogList'];
+export type AiLogSummary = Schemas['LogSummary'];
+export type AiMode = Schemas['AssistantMode'];
+export type AiModelTest = Schemas['ModelTest'];
+export type AiPreview = Schemas['QuestionPreview'];
+export type AiQuestion = Schemas['AskRequest'];
+export type AiSettings = Schemas['AssistantSettings'];
+export type AiSettingsResponse = Schemas['AssistantSettingsResponse'];
+export type AiStatus = Schemas['AssistantStatus'];
+export type KeyStore = Schemas['KeyStore'];
+
 export type BillingField = Schemas['BillingField'];
 export type BreakdownGroup = Schemas['BreakdownGroup'];
 export type BreakdownRequest = Schemas['BreakdownRequest'];

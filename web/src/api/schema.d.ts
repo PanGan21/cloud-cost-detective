@@ -4,6 +4,242 @@
  */
 
 export interface paths {
+    "/api/v1/ai/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List conversations
+         * @description The conversations, newest first, with no turns.
+         */
+        get: operations["list-ai-conversations"];
+        put?: never;
+        /**
+         * Start a conversation
+         * @description Starts a new, empty conversation with the current endpoint, model, and mode. 409 when the assistant is not ready.
+         */
+        post: operations["create-ai-conversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a conversation
+         * @description The questions and answers of a conversation, oldest first.
+         */
+        get: operations["get-ai-conversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a question
+         * @description Starts a job of kind ai_answer. The job messages are the steps "Getting evidence", "Waiting for the model", and "Validating the answer". The result of the job (field ai_answer) holds the answer. 409 with the type consent-required when the endpoint needs consent: send accept_provider true after the user accepts. Other 409 answers: the assistant is not ready, a question of the conversation runs, the conversation has 10 questions, or a change to the endpoint, the model, or the mode ended it.
+         */
+        post: operations["ask-ai"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store the API key
+         * @description Stores the API key in the OS keychain, or in secrets.yaml (permission 0600) in the workspace when no keychain is available. It clears the stored test result. A key from the environment variable CCD_SECRET_AI_API_KEY cannot change: that gives 409.
+         */
+        put: operations["set-ai-key"];
+        post?: never;
+        /**
+         * Delete the API key
+         * @description Removes the API key from the keychain and from secrets.yaml. It clears the stored test result. A key from the environment cannot be deleted: that gives 409.
+         */
+        delete: operations["delete-ai-key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the AI log
+         * @description The AI log rows, newest first, with no request and response bodies. Each row is one question or one report paragraph. The tool never deletes rows automatically.
+         */
+        get: operations["list-ai-log"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete the AI log
+         * @description Deletes all rows of the AI log and all conversations. POST /ai/log/restore undoes the delete until the next delete of the AI log or the next server start (ccd start). With permanent true, the rows go for good at once. The map of stand-in names stays. 409 while a question runs.
+         */
+        delete: operations["delete-ai-log"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/log/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore the deleted AI log
+         * @description Undoes the latest delete of the AI log and the conversations. The answer is the AI log. 409 when there is no delete to undo.
+         */
+        post: operations["restore-ai-log"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/log/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an AI log row
+         * @description One row with the exact request and response bodies. The request bodies are redacted, and the log never stores headers.
+         */
+        get: operations["get-ai-log-entry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a question
+         * @description Shows what a question sends: the question with stand-in names, and in guided mode the exact evidence bundle, or in tool mode what each tool can send. It sends nothing to the AI provider and stores nothing. 409 when the assistant is not ready.
+         */
+        post: operations["preview-ai-question"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/provider/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the model
+         * @description Runs the capability test with two fixed prompts and stores the result. The result sets the mode: tool, guided, or not_available. The prompts send no data of the workspace. A failed test is a result, not an error.
+         */
+        post: operations["test-ai-provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the AI settings
+         * @description The AI settings, the stored result of the capability test, and the store of the API key. The API never returns the key.
+         */
+        get: operations["get-ai-settings"];
+        /**
+         * Change the AI settings
+         * @description Replaces all AI settings. A change to the endpoint or the model clears the stored test result and ends the open conversations. The assistant can change from off to on only after the capability test passed. An endpoint that is not local must use https.
+         */
+        put: operations["update-ai-settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the state of the AI assistant
+         * @description Tells whether the assistant is ready, where questions go, and whether the next question needs consent. The assistant is ready when it is on and the capability test found the mode tool or guided.
+         */
+        get: operations["get-ai-status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analysis-runs": {
         parameters: {
             query?: never;
@@ -639,7 +875,7 @@ export interface paths {
         put?: never;
         /**
          * Export a report
-         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored.
+         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.
          */
         post: operations["create-report"];
         delete?: never;
@@ -924,6 +1160,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        APIKeyRequest: {
+            /** @description The API key, at most 4096 bytes. The API never returns it, also not in an error. */
+            key: string;
+        };
         AccountCoverage: {
             billing_account_id: string;
             currencies: components["schemas"]["Currency"][];
@@ -965,6 +1205,183 @@ export interface components {
         };
         AnalysisRunList: {
             runs: components["schemas"]["AnalysisRun"][];
+        };
+        Answer: {
+            /** @description Statements from the data. Each one cites evidence. */
+            facts: components["schemas"]["AnswerFact"][];
+            next_steps: components["schemas"]["AnswerText"][];
+            /** @description Possible causes. Show them in italic text, each with its test. */
+            possible_causes: components["schemas"]["AnswerCause"][];
+            /** @description Data that the answer needs but does not have. */
+            unknowns: components["schemas"]["AnswerText"][];
+        };
+        AnswerCause: {
+            /** @description The E-IDs and F-IDs that support the cause. */
+            evidence: string[];
+            /** @description The text in parts, in order. Joined, they give text. */
+            parts: components["schemas"]["TextPart"][];
+            /** @description The data that would test the cause. The panel shows it as "Test it: ...". */
+            test: components["schemas"]["AnswerText"];
+            /** @description Plain text. Never render it as HTML or Markdown. */
+            text: string;
+        };
+        AnswerFact: {
+            /** @description The E-IDs and F-IDs that the fact cites, for example ["E1", "F2"]. */
+            evidence: string[];
+            /** @description The text in parts, in order. Joined, they give text. */
+            parts: components["schemas"]["TextPart"][];
+            /** @description Plain text. Never render it as HTML or Markdown. */
+            text: string;
+        };
+        AnswerResult: {
+            /** @description Only for the status answered. */
+            answer?: components["schemas"]["Answer"];
+            /** Format: date-time */
+            at: string;
+            conversation_id: string;
+            /** @description Why there is no answer. Only for the statuses invalid and failed. */
+            error?: string;
+            /** @description The evidence of the question, in ID order. It also shows when the answer is not valid. */
+            evidence: components["schemas"]["Evidence"][];
+            fix?: string;
+            /**
+             * Format: int64
+             * @description The statements that answer validation removed because they did not cite valid evidence. The panel says "N statements left out: they did not cite valid evidence."
+             */
+            left_out: number;
+            /** @description The AI log row of the question. GET /ai/log/{id} shows the exact requests. */
+            log_id: string;
+            mode: components["schemas"]["AssistantMode"];
+            /** @description The question as the user wrote it. */
+            question: string;
+            /** @description Guided mode: the type of the question. */
+            question_type?: components["schemas"]["QuestionType"];
+            /** @description The question as it went to the AI provider, with stand-in names. */
+            sent_question: string;
+            status: components["schemas"]["AnswerStatus"];
+            /** Format: int64 */
+            turn: number;
+        };
+        /** @enum {string} */
+        AnswerStatus: "answered" | "invalid" | "failed" | "cancelled";
+        AnswerText: {
+            /** @description The text in parts, in order. Joined, they give text. */
+            parts: components["schemas"]["TextPart"][];
+            /** @description Plain text. Never render it as HTML or Markdown. */
+            text: string;
+        };
+        AskRequest: {
+            /** @description The user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3). */
+            accept_provider?: boolean;
+            /** @description The finding on the screen, when the user asks on a finding page. */
+            finding_key?: string;
+            /** @description The question of the user. */
+            question: string;
+        };
+        /** @enum {string} */
+        AssistantMode: "tool" | "guided" | "not_available" | "not_tested";
+        AssistantSettings: {
+            /**
+             * Format: int64
+             * @description The largest answer in tokens. It must be less than half of context_tokens. The default is 1024.
+             */
+            answer_tokens: number;
+            /** @description Ask for consent before the first question to a new hosted endpoint. The default is true. */
+            ask_before_new_provider: boolean;
+            /**
+             * Format: int64
+             * @description The context size of the model in tokens. The default is 8192.
+             */
+            context_tokens: number;
+            /** @description The assistant is on. It can change from false to true only after the capability test passed for the endpoint, the model, and the key. The default is false. */
+            enabled: boolean;
+            /** @description The base URL of an API that is compatible with the OpenAI chat-completions format, for example http://127.0.0.1:11434/v1 for Ollama. An endpoint that is not local must use https. */
+            endpoint: string;
+            /** @description The model name, for example "llama3.1:8b". The capability test and the questions need it. */
+            model: string;
+            /**
+             * Format: int64
+             * @description The time limit of one request to the AI provider. The default is 120.
+             */
+            request_timeout_seconds: number;
+            /** @description Send real account IDs to the AI provider. When false, they go as stand-in names such as account-1. The default is false. */
+            share_account_ids: boolean;
+            /** @description Send real resource IDs and names to the AI provider. When false, they go as stand-in names such as resource-17. The default is false. */
+            share_resource_ids: boolean;
+            /** @description The tag keys that go to the AI provider. The comparison ignores case. The default is env, environment, team, project, app, and application. */
+            tag_keys: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        AssistantSettingsResponse: {
+            /**
+             * Format: int64
+             * @description The largest answer in tokens. It must be less than half of context_tokens. The default is 1024.
+             */
+            answer_tokens: number;
+            /** @description Why secrets.yaml holds the key and not the keychain, for example a key that is too long for the macOS keychain. */
+            api_key_note?: string;
+            /** @description True when the stored API key is for another endpoint: another scheme, host, port, or path. The tool then never sends it. A key from the environment is never for another endpoint. */
+            api_key_other_host: boolean;
+            /** @description True when an API key is stored or set in the environment. The API never returns the key. */
+            api_key_set: boolean;
+            /** @description The store that holds the API key: env (the variable CCD_SECRET_AI_API_KEY), keychain, file (secrets.yaml in the workspace), or none. */
+            api_key_store: components["schemas"]["KeyStore"];
+            /** @description Ask for consent before the first question to a new hosted endpoint. The default is true. */
+            ask_before_new_provider: boolean;
+            /**
+             * Format: int64
+             * @description The context size of the model in tokens. The default is 8192.
+             */
+            context_tokens: number;
+            /** @description The assistant is on. It can change from false to true only after the capability test passed for the endpoint, the model, and the key. The default is false. */
+            enabled: boolean;
+            /** @description The base URL of an API that is compatible with the OpenAI chat-completions format, for example http://127.0.0.1:11434/v1 for Ollama. An endpoint that is not local must use https. */
+            endpoint: string;
+            /** @description The model name, for example "llama3.1:8b". The capability test and the questions need it. */
+            model: string;
+            /**
+             * Format: int64
+             * @description The time limit of one request to the AI provider. The default is 120.
+             */
+            request_timeout_seconds: number;
+            /** @description Send real account IDs to the AI provider. When false, they go as stand-in names such as account-1. The default is false. */
+            share_account_ids: boolean;
+            /** @description Send real resource IDs and names to the AI provider. When false, they go as stand-in names such as resource-17. The default is false. */
+            share_resource_ids: boolean;
+            /** @description The tag keys that go to the AI provider. The comparison ignores case. The default is env, environment, team, project, app, and application. */
+            tag_keys: string[];
+            /** @description The result of the last capability test. Absent when no test ran since the last change to the endpoint, the model, or the key. */
+            test?: components["schemas"]["ModelTest"];
+        } & {
+            [key: string]: unknown;
+        };
+        AssistantStatus: {
+            /** @description Why secrets.yaml holds the key and not the keychain, for example a key that is too long for the macOS keychain. */
+            api_key_note?: string;
+            /** @description True when the stored API key is for another endpoint: another scheme, host, port, or path. The tool then never sends it. A key from the environment is never for another endpoint. */
+            api_key_other_host: boolean;
+            api_key_store: components["schemas"]["KeyStore"];
+            /** @description True when the next question needs consent for the endpoint (section 5.8.3). */
+            consent_needed: boolean;
+            enabled: boolean;
+            /** @description The host of the endpoint, with the port when it has one, for example "api.example.com" or "127.0.0.1:11434". */
+            endpoint_host: string;
+            /** @description How to make the assistant ready. */
+            fix?: string;
+            /** @description True when the endpoint host is localhost or a loopback address. A local endpoint keeps all data on this computer. */
+            local: boolean;
+            mode: components["schemas"]["AssistantMode"];
+            model: string;
+            /** @description True when the assistant is on and the mode is tool or guided. */
+            ready: boolean;
+            /** @description Why the assistant is not ready, in plain words. Absent when it is ready. */
+            reason?: string;
+            /**
+             * Format: date-time
+             * @description When the capability test ran. Absent when the mode is not_tested.
+             */
+            tested_at?: string;
         };
         /** @enum {string} */
         BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone";
@@ -1169,6 +1586,54 @@ export interface components {
             period_b: components["schemas"]["PeriodStatus"];
             query_ref: components["schemas"]["QueryRef"];
         };
+        Conversation: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When a change to the endpoint, the model, or the mode ended the conversation. A question to an ended conversation gives 409.
+             */
+            ended_at?: string;
+            endpoint_host: string;
+            id: string;
+            mode: components["schemas"]["AssistantMode"];
+            model: string;
+            /** Format: int64 */
+            question_count: number;
+            /**
+             * Format: int64
+             * @description The most questions in one conversation: 10.
+             */
+            question_limit: number;
+            /** @description The ai_answer job of the question that runs now. Only one question runs at a time. */
+            running_job_id?: string;
+            turns: components["schemas"]["AnswerResult"][];
+        };
+        ConversationList: {
+            conversations: components["schemas"]["ConversationSummary"][];
+        };
+        ConversationSummary: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When a change to the endpoint, the model, or the mode ended the conversation. A question to an ended conversation gives 409.
+             */
+            ended_at?: string;
+            endpoint_host: string;
+            id: string;
+            mode: components["schemas"]["AssistantMode"];
+            model: string;
+            /** Format: int64 */
+            question_count: number;
+            /**
+             * Format: int64
+             * @description The most questions in one conversation: 10.
+             */
+            question_limit: number;
+            /** @description The ai_answer job of the question that runs now. Only one question runs at a time. */
+            running_job_id?: string;
+        };
         /** @enum {string} */
         CostKind: "actual" | "estimated" | "allocated";
         CostRecord: {
@@ -1329,6 +1794,18 @@ export interface components {
             message?: string;
             /** @description The value at the given location */
             value?: unknown;
+        };
+        Evidence: {
+            /** @description For an F-ID: the finding. */
+            finding_key?: string;
+            /** @description For example "E3" or "F1". It is unique in the conversation. */
+            id: string;
+            /** @description What the value is, for example "Object Storage, net cost, 2026-09-01 to 2026-09-30". */
+            label: string;
+            /** @description For an E-ID: the query that selects the records. It shows the records with the current data. */
+            query_ref?: components["schemas"]["QueryRef"];
+            /** @description The value as the model saw it, for example "196.00 USD". */
+            value?: string;
         };
         EvidenceItem: {
             /** @description The evidence mark, for example "E1". The chart and the text use the same mark. */
@@ -1679,7 +2156,11 @@ export interface components {
         };
         /** @enum {string} */
         InputMethod: "upload" | "path" | "sample";
+        /** @enum {string} */
+        JSONMethod: "response_format" | "prompt";
         Job: {
+            /** @description The answer of an ai_answer job. Only when the status is succeeded or failed and the question reached the AI provider. */
+            ai_answer?: components["schemas"]["AnswerResult"];
             /** Format: date-time */
             created_at: string;
             /** @description Why the job failed. Only when the status is failed. */
@@ -1712,7 +2193,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import" | "analysis_run";
+        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import" | "analysis_run" | "ai_answer";
         JobList: {
             jobs: components["schemas"]["Job"][];
         };
@@ -1720,6 +2201,74 @@ export interface components {
         JobStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         /** @enum {string} */
         KeyKind: "value" | "missing" | "other";
+        /** @enum {string} */
+        KeyStore: "none" | "env" | "keychain" | "file";
+        LogEntry: {
+            /** @description The validated answer, with the stand-in names as the model wrote them. */
+            answer?: components["schemas"]["Answer"];
+            /** Format: date-time */
+            at: string;
+            /** @description Absent for a report paragraph. */
+            conversation_id?: string;
+            /** Format: int64 */
+            duration_ms: number;
+            /** @description The host of the AI provider that the row sent its requests to. */
+            endpoint_host: string;
+            /** @description The index of each E-ID and F-ID to its query reference or finding key. */
+            evidence: components["schemas"]["Evidence"][];
+            id: string;
+            /** @description True when that AI provider is on this computer. */
+            local: boolean;
+            /** @description The version of the fixed system prompt. */
+            prompt_version: string;
+            /** @description The original question. A report paragraph has a fixed question. */
+            question: string;
+            /** @description The exact request bodies, after redaction. The log never stores headers. */
+            requests: unknown[];
+            /** @description The exact response bodies. A response that is not JSON is a JSON string. */
+            responses: unknown[];
+            source: components["schemas"]["LogSource"];
+            status: components["schemas"]["AnswerStatus"];
+            /** Format: int64 */
+            turn: number;
+            validation_result?: components["schemas"]["Validation"];
+        };
+        LogList: {
+            /**
+             * Format: int64
+             * @description All rows of the AI log.
+             */
+            count: number;
+            entries: components["schemas"]["LogSummary"][];
+            /**
+             * Format: int64
+             * @description The size of the stored requests, responses, and answers.
+             */
+            size_bytes: number;
+        };
+        /** @enum {string} */
+        LogSource: "ask" | "report";
+        LogSummary: {
+            /** Format: date-time */
+            at: string;
+            /** @description Absent for a report paragraph. */
+            conversation_id?: string;
+            /** Format: int64 */
+            duration_ms: number;
+            /** @description The host of the AI provider that the row sent its requests to. */
+            endpoint_host: string;
+            id: string;
+            /** @description True when that AI provider is on this computer. */
+            local: boolean;
+            /** @description The version of the fixed system prompt. */
+            prompt_version: string;
+            /** @description The original question. A report paragraph has a fixed question. */
+            question: string;
+            source: components["schemas"]["LogSource"];
+            status: components["schemas"]["AnswerStatus"];
+            /** Format: int64 */
+            turn: number;
+        };
         Mapping: {
             /**
              * @description The decimal separator of the amounts. comma reads "5,41" as 5.41. Empty is point.
@@ -1764,6 +2313,25 @@ export interface components {
             effective_cost: components["schemas"]["Money"];
             /** Format: int64 */
             record_count: number;
+        };
+        ModelTest: {
+            /** @description How the assistant asks for JSON. Absent when the JSON test failed. */
+            json_method?: components["schemas"]["JSONMethod"];
+            /** @description The model must return a valid answer that cites E1 and contains 12.50. */
+            json_test: components["schemas"]["ModelTestStep"];
+            /** @description tool, guided, or not_available. */
+            mode: components["schemas"]["AssistantMode"];
+            /** Format: date-time */
+            tested_at: string;
+            /** @description The model must call get_test_value with valid JSON arguments and then return a valid answer that cites E1. */
+            tool_test: components["schemas"]["ModelTestStep"];
+        };
+        ModelTestStep: {
+            /** @description How to fix the failure. */
+            fix?: string;
+            passed: boolean;
+            /** @description Why the step failed, in plain words. Absent when it passed. */
+            reason?: string;
         };
         Money: {
             amount: components["schemas"]["Decimal"];
@@ -1895,6 +2463,35 @@ export interface components {
             /** @description The request body of the function, with all defaults filled in. Send it to POST /api/v1/query/<function> to repeat the query. */
             params: unknown;
         };
+        QuestionPreview: {
+            /** @description True when the question needs consent for the endpoint. Send it with accept_provider true after the user accepts. */
+            consent_needed: boolean;
+            endpoint_host: string;
+            /** @description Guided mode: the exact evidence bundle as JSON text. Absent in tool mode, because the model selects the tools. */
+            evidence?: string;
+            /** @description A fixed answer that needs no model, for example for unit cost questions. The question then sends nothing. */
+            fixed_answer?: string;
+            local: boolean;
+            mode: components["schemas"]["AssistantMode"];
+            /** @description What the question does not send, one plain line for each part, for example "Billing rows". */
+            not_sent: string[];
+            /** @description The question as it goes to the AI provider: known account IDs, resource IDs, and resource names are stand-in names. */
+            question: string;
+            /** @description Guided mode: the type of the question. */
+            question_type?: components["schemas"]["QuestionType"];
+            /** @description What the question sends, one plain line for each part, for example "Totals, not single records, by service (14 rows)". */
+            sends: string[];
+            /** @description Tool mode: the tools that the model can call and what each one can send. Empty in guided mode. */
+            tools: components["schemas"]["ToolInfo"][];
+        };
+        QuestionPreviewRequest: {
+            /** @description The finding on the screen, when the user asks on a finding page. */
+            finding_key?: string;
+            /** @description The question of the user. */
+            question: string;
+        };
+        /** @enum {string} */
+        QuestionType: "finding" | "savings" | "unit_cost" | "missing_data" | "increase" | "breakdown" | "general";
         /** @enum {string} */
         ReceiveOutcome: "received" | "already_imported";
         ReceiveResult: {
@@ -1963,6 +2560,8 @@ export interface components {
             total_count: number;
         };
         Report: {
+            /** @description True when the report has AI explanations. */
+            ai_text: boolean;
             compare_period: components["schemas"]["Period"];
             /** Format: date-time */
             created_at: string;
@@ -1994,6 +2593,10 @@ export interface components {
             title: string;
         };
         ReportRequest: {
+            /** @description With ai: the user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3). */
+            accept_provider?: boolean;
+            /** @description Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails, the answer is 502 and nothing is stored. */
+            ai?: boolean;
             /** @description The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period. */
             compare_period?: components["schemas"]["Period"];
             /**
@@ -2340,8 +2943,21 @@ export interface components {
         };
         /** @enum {string} */
         TagValues: "as_charged" | "latest";
+        TextPart: {
+            /** @description True for a number that answer validation cannot match to the evidence, or for an unknown stand-in name. Show it with a dotted underline and the note "Not in evidence". */
+            not_in_evidence?: boolean;
+            text: string;
+        };
         /** @enum {string} */
         Theme: "system" | "light" | "dark";
+        ToolInfo: {
+            /** @description The tool in plain words, for example "Cost totals for a period". */
+            label: string;
+            /** @description For example "get_breakdown". */
+            name: string;
+            /** @description What the tool sends to the AI provider, in plain words. */
+            sends: string;
+        };
         TrendGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
@@ -2405,6 +3021,30 @@ export interface components {
             /** @description One point for each bucket of the period, in time order, also for buckets with no cost. */
             points: components["schemas"]["TrendPoint"][];
         };
+        Validation: {
+            /** @description Why the question has no answer. Only for the statuses invalid and failed. */
+            error?: string;
+            /** @description The parse and schema errors, one for each attempt that failed. */
+            errors: string[];
+            fix?: string;
+            /**
+             * Format: int64
+             * @description The facts that did not cite valid evidence: no ID, or an ID that does not exist in the conversation.
+             */
+            left_out: number;
+            /** @description The technical error of the AI provider, for example a network error. Only the AI log shows it. */
+            provider_error?: string;
+            /** @description Guided mode: the type of the question. */
+            question_type?: components["schemas"]["QuestionType"];
+            /** @description True when the first answer did not parse or did not obey the schema, so the tool asked one more time. */
+            retried: boolean;
+            /** @description The question as it went to the AI provider, with stand-in names. */
+            sent_question: string;
+            /** @description The stand-in names in the answer that the pseudonym map does not have. */
+            unknown_names: string[];
+            /** @description The numbers that match no value in the evidence. */
+            unmatched_numbers: string[];
+        };
         ValidationProblem: {
             code: components["schemas"]["ProblemCode"];
             /** @description Up to 20 rows with the problem. */
@@ -2449,6 +3089,768 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    "list-ai-conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-ai-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The conversation ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "ask-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The conversation ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-ai-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["APIKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-ai-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-ai-log": {
+        parameters: {
+            query?: {
+                /** @description The number of rows, newest first. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogList"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-ai-log": {
+        parameters: {
+            query?: {
+                /** @description Remove the rows for good at once, with no undo. ccd ai delete-log uses it. */
+                permanent?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-ai-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogList"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-log-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The AI log row ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogEntry"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "preview-ai-question": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionPreview"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "test-ai-provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelTest"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-ai-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-ai-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantStatus"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "list-analysis-runs": {
         parameters: {
             query?: {
@@ -4539,6 +5941,15 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

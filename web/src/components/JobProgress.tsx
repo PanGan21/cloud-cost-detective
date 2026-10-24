@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { api } from '../api/endpoints.ts';
 import { keys, useActiveJobs, useJob, useRefreshData } from '../api/queries.ts';
 import { isJobDone } from '../api/types.ts';
@@ -20,7 +20,9 @@ export function JobLine() {
   const active = useActiveJobs();
   const refreshData = useRefreshData();
   const seen = useRef(new Set<string>());
-  const jobs = active.data?.jobs;
+  // The Ask panel shows the progress of a question, and a question changes no data (section 13.4.1).
+  const allJobs = active.data?.jobs;
+  const jobs = useMemo(() => allJobs?.filter((item) => item.kind !== 'ai_answer'), [allJobs]);
   const list = jobs ?? [];
   const listed = list.find((item) => item.status === 'running') ?? list[0];
   // The job itself is polled more often than the list, so the line shows its latest state and ends with it.

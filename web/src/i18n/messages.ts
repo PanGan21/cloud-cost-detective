@@ -72,6 +72,7 @@ export const messages = {
   'job.kind.import_delete': 'Deleting an import',
   'job.kind.sample_import': 'Importing the sample data',
   'job.kind.analysis_run': 'Running the analysis',
+  'job.kind.ai_answer': 'Answering a question',
   'job.status.queued': 'Waiting to start.',
   'job.status.running': 'Running.',
   'job.status.succeeded': 'Done.',
