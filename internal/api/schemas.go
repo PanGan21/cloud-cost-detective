@@ -124,6 +124,12 @@ func registerSchemas(r huma.Registry) {
 		reflect.TypeFor[SplitUnavailableReason]():     reflect.TypeFor[enum[SplitUnavailableReason]](),
 		reflect.TypeFor[ReceiveOutcome]():             reflect.TypeFor[enum[ReceiveOutcome]](),
 		reflect.TypeFor[Theme]():                      reflect.TypeFor[enum[Theme]](),
+		reflect.TypeFor[AssistantMode]():              reflect.TypeFor[enum[AssistantMode]](),
+		reflect.TypeFor[JSONMethod]():                 reflect.TypeFor[enum[JSONMethod]](),
+		reflect.TypeFor[QuestionType]():               reflect.TypeFor[enum[QuestionType]](),
+		reflect.TypeFor[AnswerStatus]():               reflect.TypeFor[enum[AnswerStatus]](),
+		reflect.TypeFor[LogSource]():                  reflect.TypeFor[enum[LogSource]](),
+		reflect.TypeFor[KeyStore]():                   reflect.TypeFor[enum[KeyStore]](),
 	}
 	for t, alias := range aliases {
 		r.RegisterTypeAlias(t, alias)

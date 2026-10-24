@@ -85,6 +85,7 @@ func newAPI(mux *http.ServeMux, s *server) huma.API {
 	registerAnalysis(api, s)
 	registerFindings(api, s)
 	registerReports(api, s)
+	registerAI(api, s)
 	addDefaultProblem(api)
 	return api
 }

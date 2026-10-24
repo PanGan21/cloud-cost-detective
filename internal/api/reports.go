@@ -14,11 +14,13 @@ import (
 
 // ReportRequest holds the choices of a report. Absent fields use the defaults of section 5.7.
 type ReportRequest struct {
-	Period        *domain.Period        `json:"period,omitempty" doc:"The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before."`
-	ComparePeriod *domain.Period        `json:"compare_period,omitempty" doc:"The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."`
-	Statuses      []domain.ReviewStatus `json:"statuses,omitempty" minItems:"1" uniqueItems:"true" doc:"The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid."`
-	Format        domain.ReportFormat   `json:"format,omitempty" default:"html" doc:"html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."`
-	Redact        bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored."`
+	Period         *domain.Period        `json:"period,omitempty" doc:"The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before."`
+	ComparePeriod  *domain.Period        `json:"compare_period,omitempty" doc:"The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."`
+	Statuses       []domain.ReviewStatus `json:"statuses,omitempty" minItems:"1" uniqueItems:"true" doc:"The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid."`
+	Format         domain.ReportFormat   `json:"format,omitempty" default:"html" doc:"html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."`
+	Redact         bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored."`
+	AI             bool                  `json:"ai,omitempty" doc:"Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails, the answer is 502 and nothing is stored."`
+	AcceptProvider bool                  `json:"accept_provider,omitempty" doc:"With ai: the user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3)."`
 }
 
 // Report is one stored report. Its snapshot keeps the numbers of the time of export.
@@ -33,6 +35,7 @@ type Report struct {
 	Title         string                `json:"title" doc:"For example \"Cost report, September 2026\"."`
 	FileName      string                `json:"file_name" doc:"The name of the downloaded file, for example \"report-2026-09.html\", or \"report-2026-09-ids-hidden.html\" for a redacted report."`
 	FindingCount  int                   `json:"finding_count" minimum:"0" doc:"The findings in the report."`
+	AIText        bool                  `json:"ai_text" doc:"True when the report has AI explanations."`
 }
 
 // ReportList is the list of stored reports, newest first.
@@ -59,7 +62,7 @@ func registerReports(api huma.API, s *server) {
 	errs := []int{http.StatusConflict, http.StatusUnprocessableEntity}
 	huma.Register(api, created(operation(http.MethodPost, "/reports", "create-report", "Reports",
 		"Export a report",
-		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored.", errs)),
+		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.", append(errs, http.StatusBadGateway))),
 		s.createReport)
 	huma.Register(api, operation(http.MethodPost, "/reports/preview", "preview-report", "Reports",
 		"Preview a report",
@@ -103,12 +106,15 @@ func reportOf(r storage.Report) Report {
 	return Report{
 		ID: r.ID, CreatedAt: r.CreatedAt, Format: r.Format, Period: r.Period, ComparePeriod: r.ComparePeriod,
 		Statuses: r.Statuses, Redacted: r.Redacted, Title: reports.Title(r.Period), FileName: reports.FileName(r.Period, r.Format, r.Redacted),
-		FindingCount: r.FindingCount,
+		FindingCount: r.FindingCount, AIText: r.AIText,
 	}
 }
 
 func optionsOf(r ReportRequest) reports.Options {
-	return reports.Options{Period: r.Period, ComparePeriod: r.ComparePeriod, Statuses: r.Statuses, Format: r.Format, Redact: r.Redact}
+	return reports.Options{
+		Period: r.Period, ComparePeriod: r.ComparePeriod, Statuses: r.Statuses, Format: r.Format, Redact: r.Redact,
+		AI: r.AI, AcceptProvider: r.AcceptProvider,
+	}
 }
 
 func (s *server) createReport(ctx context.Context, in *createReportInput) (*reportOutput, error) {

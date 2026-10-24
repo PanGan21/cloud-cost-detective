@@ -70,6 +70,10 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	if err := core.store.PurgeDeletedReports(ctx); err != nil {
 		return err
 	}
+	// The undo of a delete of the AI log also lasts until the next start of the server.
+	if err := core.store.PurgeAILog(ctx); err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return fmt.Errorf("listen on %s port %d: %w. Use --port to choose another port", host, port, err)

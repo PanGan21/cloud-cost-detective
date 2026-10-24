@@ -282,6 +282,9 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-findings", "get-finding", "review-finding", "undo-review",
 		"list-suppressions", "delete-suppression", "restore-suppression",
 		"create-report", "preview-report", "list-reports", "download-report", "delete-report", "restore-report",
+		"get-ai-status", "get-ai-settings", "update-ai-settings", "set-ai-key", "delete-ai-key", "test-ai-provider",
+		"preview-ai-question", "create-ai-conversation", "list-ai-conversations", "get-ai-conversation", "ask-ai",
+		"list-ai-log", "get-ai-log-entry", "delete-ai-log", "restore-ai-log",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {
@@ -308,11 +311,12 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 func TestJobOperationsAnswerAccepted(t *testing.T) {
 	doc := OpenAPI()
 	for path, method := range map[string]string{
-		Prefix + "/imports/sample":        http.MethodPost,
-		Prefix + "/imports/{id}/validate": http.MethodPost,
-		Prefix + "/imports/{id}/commit":   http.MethodPost,
-		Prefix + "/imports/{id}":          http.MethodDelete,
-		Prefix + "/analysis-runs":         http.MethodPost,
+		Prefix + "/imports/sample":            http.MethodPost,
+		Prefix + "/imports/{id}/validate":     http.MethodPost,
+		Prefix + "/imports/{id}/commit":       http.MethodPost,
+		Prefix + "/imports/{id}":              http.MethodDelete,
+		Prefix + "/analysis-runs":             http.MethodPost,
+		Prefix + "/ai/conversations/{id}/ask": http.MethodPost,
 	} {
 		op := doc.Paths[path].Post
 		if method == http.MethodDelete {

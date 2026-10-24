@@ -27,6 +27,7 @@ type Job struct {
 	FinishedAt *time.Time       `json:"finished_at,omitempty"`
 	Error      *JobError        `json:"error,omitempty" doc:"Why the job failed. Only when the status is failed."`
 	NextJobID  string           `json:"next_job_id,omitempty" doc:"The job that this job started when it ended, for example the analysis run after an import commit."`
+	AIAnswer   *AnswerResult    `json:"ai_answer,omitempty" doc:"The answer of an ai_answer job. Only when the status is succeeded or failed and the question reached the AI provider."`
 }
 
 // JobError tells the user why a job failed and how to fix it.
@@ -104,6 +105,14 @@ func jobOf(j storage.Job) Job {
 	}
 	if j.Error != nil {
 		out.Error = &JobError{Title: j.Error.Title, Detail: j.Error.Detail, Fix: j.Error.Fix}
+	}
+	if j.Kind == domain.JobAIAnswer && len(j.Result) > 0 {
+		var answer AnswerResult
+		if err := json.Unmarshal(j.Result, &answer); err != nil {
+			out.Error = &JobError{Title: "Result not readable", Detail: "The answer of the job cannot be read: " + err.Error() + ".", Fix: "Ask the question again."}
+			return out
+		}
+		out.AIAnswer = &answer
 	}
 	return out
 }
