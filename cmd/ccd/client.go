@@ -220,9 +220,10 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 	return job, nil
 }
 
-// isTerminal reports whether w is a terminal, so that a line can be written again in place.
-func isTerminal(w io.Writer) bool {
-	f, ok := w.(*os.File)
+// isTerminal reports whether a standard stream is a terminal: an output can
+// write a line again in place, and an input can ask the user.
+func isTerminal(stream any) bool {
+	f, ok := stream.(*os.File)
 	if !ok {
 		return false
 	}

@@ -24,7 +24,7 @@ type reportResult struct {
 
 func newReportCommand() *cobra.Command {
 	var period, compare, status, format, out string
-	var redact bool
+	var redact, withAI, yes bool
 	cmd := &cobra.Command{
 		Use:   "report",
 		Short: "Export a report of the spend and the findings",
@@ -32,7 +32,9 @@ func newReportCommand() *cobra.Command {
 			"The default file is report-<period>.<format> in the current folder, for example report-2026-09.html.\n" +
 			"With --redact, -ids-hidden comes before the extension, for example report-2026-09-ids-hidden.html.\n" +
 			"The command never replaces a file: if the file exists, it stops with an error and exports nothing.\n" +
-			"A period with no cost data stops with exit code 2 and exports nothing.",
+			"A period with no cost data stops with exit code 2 and exports nothing.\n" +
+			"With --ai, the report has one AI paragraph for each currency. A hosted endpoint needs consent: a terminal asks \"Send? [y/N]\", and --yes gives it.\n" +
+			"If the AI assistant is not ready or the AI provider fails, the command stops with exit code 4 and exports nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			f := domain.ReportFormat(format)
@@ -44,7 +46,7 @@ func newReportCommand() *cobra.Command {
 				return err
 			}
 			return withClient(cmd, func(c *client) error {
-				req := api.ReportRequest{Statuses: statuses, Format: f, Redact: redact}
+				req := api.ReportRequest{Statuses: statuses, Format: f, Redact: redact, AI: withAI, AcceptProvider: yes}
 				if err := reportPeriods(cmd, c, period, compare, &req); err != nil {
 					return err
 				}
@@ -61,6 +63,8 @@ func newReportCommand() *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", strings.Join(defaults, ","), "the review statuses of the findings in the report, separated by commas")
 	cmd.Flags().StringVar(&format, "format", string(domain.ReportHTML), "the file format: html, md, csv, or json")
 	cmd.Flags().StringVar(&out, "out", "", "the file to write. The default is report-<period>.<format> in the current folder, or report-<period>-ids-hidden.<format> with --redact")
+	cmd.Flags().BoolVar(&withAI, "ai", false, "include AI explanations: one paragraph for each currency, made by the AI assistant at export")
+	cmd.Flags().BoolVar(&yes, "yes", false, "with --ai, accept to send the evidence of the report to a hosted endpoint")
 	cmd.Flags().BoolVar(&redact, "redact", false, "replace account IDs, resource IDs, and resource names with stand-in names, such as account-1. The file name gets -ids-hidden before the extension")
 	return cmd
 }
@@ -133,8 +137,16 @@ func exportReport(cmd *cobra.Command, c *client, req api.ReportRequest, out stri
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 	defer stop()
 	var r api.Report
-	if err := c.do(ctx, http.MethodPost, "/reports", req, &r); err != nil {
-		return discard(err)
+	err = c.do(ctx, http.MethodPost, "/reports", req, &r)
+	if isConsentRequired(err) {
+		if err := confirm(cmd, []string{"The AI explanations send the evidence of each currency of the report to the AI provider."}); err != nil {
+			return discard(err)
+		}
+		req.AcceptProvider = true
+		err = c.do(ctx, http.MethodPost, "/reports", req, &r)
+	}
+	if err != nil {
+		return discard(aiExit(ctx, c, err))
 	}
 	body, err := c.download(ctx, "/reports/"+r.ID+"/download")
 	if err != nil {

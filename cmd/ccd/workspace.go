@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -67,6 +68,9 @@ func newWorkspaceCommand() *cobra.Command {
 			}
 			if err := storage.DeleteWorkspace(root, args[0]); err != nil {
 				return lockError(err)
+			}
+			if err := secrets.Forget(filepath.Join(root, args[0])); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "Warning: the workspace is deleted, but its API key can stay in the keychain.", err)
 			}
 			return report(cmd, workspaceEntry{Name: args[0], Path: filepath.Join(root, args[0])}, "Deleted workspace %s.\n", args[0])
 		},

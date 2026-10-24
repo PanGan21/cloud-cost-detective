@@ -1,0 +1,534 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/ai"
+	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
+)
+
+// aiError gives an error the exit code 4: the AI assistant gave no answer (section 9).
+func aiError(err error) error { return &exitError{code: exitAI, err: err} }
+
+// isConsentRequired reports whether an API error asks for consent for the endpoint.
+func isConsentRequired(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && e.problem.Type == ai.ProblemConsentRequired
+}
+
+// confirm asks "Send? [y/N]" in a terminal. With no terminal, it fails with exit code 4.
+func confirm(cmd *cobra.Command, lines []string) error {
+	if !isTerminal(cmd.InOrStdin()) {
+		return aiError(errors.New("This needs your consent to send data to the AI provider. Run it in a terminal or add --yes"))
+	}
+	out := cmd.ErrOrStderr()
+	for _, l := range lines {
+		fmt.Fprintln(out, l)
+	}
+	fmt.Fprint(out, "Send? [y/N] ")
+	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return aiError(errors.New("Nothing was sent"))
+	}
+	return nil
+}
+
+func newAskCommand() *cobra.Command {
+	var yes bool
+	var conversation string
+	cmd := &cobra.Command{
+		Use:   "ask QUESTION",
+		Short: "Ask the AI assistant a question about your costs",
+		Long: "Ask the AI assistant. The command prints the four answer sections and then the evidence list.\n" +
+			"Each call starts a new conversation, unless --conversation gives one.\n" +
+			"A hosted endpoint needs consent: a terminal shows what the question sends and asks \"Send? [y/N]\". --yes gives the consent.\n" +
+			"The command stops with exit code 4 when the assistant gives no answer, and with exit code 2 when the workspace has no cost data.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cmd, func(c *client) error { return ask(cmd, c, args[0], conversation, yes) })
+		},
+	}
+	cmd.Flags().BoolVar(&yes, "yes", false, "accept to send the question and its evidence to a hosted endpoint")
+	cmd.Flags().StringVar(&conversation, "conversation", "", "ask in this conversation, so that the question can use the earlier answers")
+	return cmd
+}
+
+func ask(cmd *cobra.Command, c *client, question, conversation string, yes bool) error {
+	ctx := cmd.Context()
+	var cov api.Coverage
+	if err := c.do(ctx, http.MethodGet, "/coverage", nil, &cov); err != nil {
+		return err
+	}
+	if cov.Empty {
+		return dataError(errors.New("The workspace has no cost data to ask about. Import a billing file or run \"ccd sample\" first"))
+	}
+	if conversation == "" {
+		var conv api.Conversation
+		if err := c.do(ctx, http.MethodPost, "/ai/conversations", struct{}{}, &conv); err != nil {
+			return aiExit(ctx, c, err)
+		}
+		conversation = conv.ID
+	}
+	req := api.AskRequest{Question: question, AcceptProvider: yes}
+	var accepted api.JobAccepted
+	err := c.do(ctx, http.MethodPost, "/ai/conversations/"+conversation+"/ask", req, &accepted)
+	if isConsentRequired(err) {
+		var preview api.QuestionPreview
+		if err := c.do(ctx, http.MethodPost, "/ai/preview", api.QuestionPreviewRequest{Question: question}, &preview); err != nil {
+			return aiExit(ctx, c, err)
+		}
+		if err := confirm(cmd, previewLines(preview)); err != nil {
+			return err
+		}
+		req.AcceptProvider = true
+		err = c.do(ctx, http.MethodPost, "/ai/conversations/"+conversation+"/ask", req, &accepted)
+	}
+	if err != nil {
+		return aiExit(ctx, c, err)
+	}
+	job, err := c.wait(cmd, accepted.Job)
+	res := job.AIAnswer
+	if res == nil {
+		if err == nil {
+			err = errors.New("the job has no answer")
+		}
+		return aiError(err)
+	}
+	if flagJSON(cmd) {
+		if perr := printJSON(cmd, res); perr != nil {
+			return perr
+		}
+	} else {
+		printAnswer(cmd.OutOrStdout(), *res)
+	}
+	if err != nil {
+		return aiError(err)
+	}
+	if res.Status != ai.AnswerAnswered {
+		return aiError(errors.New(redact.Clean(res.Error)))
+	}
+	return nil
+}
+
+// aiExit gives the AI errors of the API the exit code 4, with the CLI step. Other errors keep their code.
+func aiExit(ctx context.Context, c *client, err error) error {
+	var e *apiError
+	if errors.As(err, &e) && (e.problem.Type == ai.ProblemNotReady || e.problem.Type == ai.ProblemConsentRequired || e.problem.Status == http.StatusBadGateway) {
+		return aiError(withCLIHint(ctx, c, err))
+	}
+	return err
+}
+
+// cliHints are the CLI steps for the reasons of the API, which name no command.
+var cliHints = []struct{ reason, hint string }{
+	{"The stored API key is for", ` Run "ccd ai set-key" to store the key for this AI provider`},
+	{"The AI settings have no model name", ` Run "ccd ai set model NAME", then "ccd ai test"`},
+	{"The model is not tested", ` Run "ccd ai test"`},
+	{"The assistant can be turned on only after", ` Run "ccd ai test" first`},
+}
+
+// offReason starts the reason of an assistant that is off. Its CLI step depends on the state of the settings.
+const offReason = "The AI assistant is off"
+
+// cliHint returns the CLI step for a reason of the API, or "". status gives the
+// state of the assistant, for the steps that depend on it.
+func cliHint(reason string, status func() (api.AssistantStatus, error)) string {
+	if strings.HasPrefix(reason, offReason) {
+		s, err := status()
+		if err != nil {
+			return ""
+		}
+		return offHint(s)
+	}
+	for _, h := range cliHints {
+		if strings.HasPrefix(reason, h.reason) {
+			return h.hint
+		}
+	}
+	return ""
+}
+
+// offHint gives the steps that turn on the assistant from its current state.
+func offHint(s api.AssistantStatus) string {
+	switch {
+	case s.Model == "":
+		return ` Run "ccd ai set model NAME", then "ccd ai test", then "ccd ai set enabled true"`
+	case s.Mode != ai.ModeTool && s.Mode != ai.ModeGuided:
+		return ` Run "ccd ai test", then "ccd ai set enabled true"`
+	}
+	return ` Run "ccd ai set enabled true"`
+}
+
+// withCLIHint adds the CLI step to an API error whose fix names only the UI.
+func withCLIHint(ctx context.Context, c *client, err error) error {
+	var e *apiError
+	if !errors.As(err, &e) {
+		return err
+	}
+	hint := cliHint(e.problem.Detail, func() (api.AssistantStatus, error) {
+		var s api.AssistantStatus
+		return s, c.do(ctx, http.MethodGet, "/ai/status", nil, &s)
+	})
+	if hint == "" {
+		return err
+	}
+	return fmt.Errorf("%w%s", err, hint)
+}
+
+// previewLines are the lines of the consent sheet in the terminal (section 13.5.7).
+func previewLines(p api.QuestionPreview) []string {
+	lines := []string{"This question sends the following to " + p.EndpointHost + ":", "  Question: " + strconv.Quote(p.Question)}
+	for _, s := range p.Sends[1:] {
+		lines = append(lines, "  "+s)
+	}
+	for _, t := range p.Tools {
+		lines = append(lines, "  Tool "+t.Name+": "+t.Sends)
+	}
+	lines = append(lines, "Not sent: "+strings.Join(p.NotSent, ", "))
+	if p.Evidence != "" {
+		lines = append(lines, "The exact evidence:", p.Evidence)
+	}
+	return lines
+}
+
+func ids(list []string) string {
+	if len(list) == 0 {
+		return ""
+	}
+	return "  [" + strings.Join(list, "] [") + "]"
+}
+
+// printAnswer prints the four sections and then the evidence list.
+func printAnswer(out io.Writer, r api.AnswerResult) {
+	w := safeWriter{out}
+	if r.Status != ai.AnswerAnswered || r.Answer == nil {
+		fmt.Fprintln(w, r.Error)
+	} else {
+		a := r.Answer
+		if len(a.Facts) > 0 {
+			fmt.Fprintln(w, "From your data")
+			for _, f := range a.Facts {
+				fmt.Fprintf(w, "- %s%s\n", f.Plain(), ids(f.Evidence))
+			}
+		}
+		if len(a.PossibleCauses) > 0 {
+			fmt.Fprintln(w, "\nPossible causes")
+			for _, c := range a.PossibleCauses {
+				fmt.Fprintf(w, "- %s%s\n", c.Plain(), ids(c.Evidence))
+				if c.Test.Text != "" {
+					fmt.Fprintf(w, "  Test it: %s\n", c.Test.Plain())
+				}
+			}
+		}
+		for _, s := range []struct {
+			title string
+			list  []ai.AnswerText
+		}{{"Not known", a.Unknowns}, {"Next steps", a.NextSteps}} {
+			if len(s.list) == 0 {
+				continue
+			}
+			fmt.Fprintln(w, "\n"+s.title)
+			for _, t := range s.list {
+				fmt.Fprintf(w, "- %s\n", t.Plain())
+			}
+		}
+		if r.LeftOut > 0 {
+			if r.LeftOut == 1 {
+				fmt.Fprintln(w, "\n1 statement left out: it did not cite valid evidence.")
+			} else {
+				fmt.Fprintf(w, "\n%d statements left out: they did not cite valid evidence.\n", r.LeftOut)
+			}
+		}
+	}
+	if len(r.Evidence) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nEvidence")
+	t := newTable(w)
+	for _, e := range r.Evidence {
+		query := ""
+		switch {
+		case e.QueryRef != nil:
+			query = string(e.QueryRef.Function) + " " + compactJSON(e.QueryRef.Params)
+		case e.FindingKey != "":
+			query = "finding " + e.FindingKey
+		}
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", e.ID, e.Label, e.Value, query)
+	}
+	_ = t.Flush()
+	fmt.Fprintf(w, "\nConversation %s, question %d.\n", r.ConversationID, r.Turn)
+}
+
+// safeWriter deletes the control and format characters except line breaks and
+// tabs. Answer texts and real names from the billing data can hold escape
+// sequences, which must not change the terminal.
+type safeWriter struct{ w io.Writer }
+
+func (s safeWriter) Write(p []byte) (int, error) {
+	text := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if redact.Clean(string(r)) == "" {
+			return -1
+		}
+		return r
+	}, string(p))
+	if _, err := io.WriteString(s.w, text); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func compactJSON(raw json.RawMessage) string {
+	var b bytes.Buffer
+	if json.Compact(&b, raw) != nil {
+		return string(raw)
+	}
+	return b.String()
+}
+
+func newAICommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "ai",
+		Short: "Show or change the AI settings, test the model, and manage the API key and the AI log",
+		Args:  cobra.NoArgs,
+		RunE:  aiStatus,
+	}
+	cmd.AddCommand(&cobra.Command{
+		Use: "status", Short: "Show whether the AI assistant is ready and where questions go", Args: cobra.NoArgs, RunE: aiStatus,
+	}, &cobra.Command{
+		Use: "test", Short: "Test the model and store the mode", Args: cobra.NoArgs, RunE: aiTest,
+	}, &cobra.Command{
+		Use: "set KEY VALUE", Short: "Change one AI setting, for example \"ccd ai set model llama3.1:8b\"", Args: cobra.ExactArgs(2), RunE: aiSet,
+	}, &cobra.Command{
+		Use: "set-key", Short: "Store the API key, read from standard input", Args: cobra.NoArgs, RunE: aiSetKey,
+	}, &cobra.Command{
+		Use: "delete-key", Short: "Delete the stored API key", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return withClient(cmd, func(c *client) error {
+				var out api.AssistantSettingsResponse
+				if err := c.do(cmd.Context(), http.MethodDelete, "/ai/key", nil, &out); err != nil {
+					return err
+				}
+				return report(cmd, out, "Deleted the API key.\n")
+			})
+		},
+	}, &cobra.Command{
+		Use: "log", Short: "List the AI log, newest first", Args: cobra.NoArgs, RunE: aiLog,
+	}, &cobra.Command{
+		Use: "delete-log", Short: "Delete the AI log and all conversations for good. The stand-in names stay", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return withClient(cmd, func(c *client) error {
+				if err := c.do(cmd.Context(), http.MethodDelete, "/ai/log?permanent=true", nil, nil); err != nil {
+					return err
+				}
+				return report(cmd, struct{}{}, "Deleted the AI log.\n")
+			})
+		},
+	})
+	return cmd
+}
+
+func aiStatus(cmd *cobra.Command, _ []string) error {
+	return withClient(cmd, func(c *client) error {
+		var s api.AssistantStatus
+		if err := c.do(cmd.Context(), http.MethodGet, "/ai/status", nil, &s); err != nil {
+			return err
+		}
+		if flagJSON(cmd) {
+			return printJSON(cmd, s)
+		}
+		where := "hosted"
+		if s.Local {
+			where = "on this computer"
+		}
+		t := newTable(cmd.OutOrStdout())
+		fmt.Fprintf(t, "Ready\t%s\n", yesNo(s.Ready))
+		fmt.Fprintf(t, "On\t%s\n", yesNo(s.Enabled))
+		fmt.Fprintf(t, "Endpoint\t%s (%s)\n", s.EndpointHost, where)
+		fmt.Fprintf(t, "Model\t%s\n", s.Model)
+		fmt.Fprintf(t, "Mode\t%s\n", s.Mode)
+		if s.TestedAt != nil {
+			fmt.Fprintf(t, "Tested\t%s\n", s.TestedAt.Format("2006-01-02 15:04"))
+		}
+		fmt.Fprintf(t, "API key\t%s\n", s.APIKeyStore)
+		fmt.Fprintf(t, "Consent needed\t%s\n", yesNo(s.ConsentNeeded))
+		if err := t.Flush(); err != nil {
+			return err
+		}
+		if !s.Ready {
+			text := s.Reason + " " + s.Fix
+			if hint := cliHint(s.Reason, func() (api.AssistantStatus, error) { return s, nil }); hint != "" {
+				text += hint + "."
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), text)
+		}
+		return nil
+	})
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func aiTest(cmd *cobra.Command, _ []string) error {
+	return withClient(cmd, func(c *client) error {
+		var r api.ModelTest
+		if err := c.do(cmd.Context(), http.MethodPost, "/ai/provider/test", nil, &r); err != nil {
+			return withCLIHint(cmd.Context(), c, err)
+		}
+		if flagJSON(cmd) {
+			return printJSON(cmd, r)
+		}
+		out := cmd.OutOrStdout()
+		fmt.Fprintf(out, "Mode: %s.\n", r.Mode)
+		for _, s := range []struct {
+			name string
+			step ai.ModelTestStep
+		}{{"JSON test", r.JSONTest}, {"Tool test", r.ToolTest}} {
+			if s.step.Passed {
+				fmt.Fprintf(out, "%s: passed.\n", s.name)
+			} else {
+				fmt.Fprintf(out, "%s: failed. %s %s\n", s.name, s.step.Reason, s.step.Fix)
+			}
+		}
+		if r.Mode == ai.ModeTool || r.Mode == ai.ModeGuided {
+			fmt.Fprintln(out, "Run \"ccd ai set enabled true\" to turn on the assistant.")
+		}
+		return nil
+	})
+}
+
+// aiSet changes one AI setting. The value has the type of the setting: true
+// or false, a whole number, a list separated by commas, or text.
+func aiSet(cmd *cobra.Command, args []string) error {
+	key, text := args[0], args[1]
+	return withClient(cmd, func(c *client) error {
+		var cur api.AssistantSettingsResponse
+		if err := c.do(cmd.Context(), http.MethodGet, "/ai/settings", nil, &cur); err != nil {
+			return err
+		}
+		data, err := json.Marshal(cur.AssistantSettings)
+		if err != nil {
+			return err
+		}
+		var values map[string]any
+		if err := json.Unmarshal(data, &values); err != nil {
+			return err
+		}
+		old, ok := values[key]
+		if !ok {
+			return unknownSetting(key, values)
+		}
+		switch old.(type) {
+		case bool:
+			b, err := strconv.ParseBool(text)
+			if err != nil {
+				return fmt.Errorf("%s needs true or false, not %q", key, text)
+			}
+			values[key] = b
+		case float64:
+			n, err := strconv.Atoi(text)
+			if err != nil {
+				return fmt.Errorf("%s needs a whole number, not %q", key, text)
+			}
+			values[key] = n
+		case []any, nil:
+			list := []string{}
+			for part := range strings.SplitSeq(text, ",") {
+				if p := strings.TrimSpace(part); p != "" {
+					list = append(list, p)
+				}
+			}
+			values[key] = list
+		default:
+			values[key] = text
+		}
+		var out api.AssistantSettingsResponse
+		if err := c.do(cmd.Context(), http.MethodPut, "/ai/settings", values, &out); err != nil {
+			return withCLIHint(cmd.Context(), c, err)
+		}
+		return report(cmd, out, "Changed %s to %s.\n", key, text)
+	})
+}
+
+// readKey reads the API key from standard input. In a terminal, the key does not show as the user types it.
+func readKey(cmd *cobra.Command) (string, error) {
+	in := cmd.InOrStdin()
+	if f, ok := in.(*os.File); ok && isTerminal(f) {
+		fmt.Fprint(cmd.ErrOrStderr(), "Paste the API key and press Enter: ")
+		b, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(cmd.ErrOrStderr())
+		if err != nil {
+			return "", fmt.Errorf("read the API key from the terminal: %w", err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	line, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read the API key from standard input: %w", err)
+	}
+	return strings.TrimSpace(line), nil
+}
+
+func aiSetKey(cmd *cobra.Command, _ []string) error {
+	key, err := readKey(cmd)
+	if err != nil {
+		return err
+	}
+	if key == "" {
+		return errors.New("standard input has no API key. Give it on standard input, for example: ccd ai set-key < key.txt")
+	}
+	return withClient(cmd, func(c *client) error {
+		var out api.AssistantSettingsResponse
+		if err := c.do(cmd.Context(), http.MethodPut, "/ai/key", api.APIKeyRequest{Key: key}, &out); err != nil {
+			return err
+		}
+		return report(cmd, out, "Stored the API key in the %s store. Run \"ccd ai test\" to test the model with it.\n", out.APIKeyStore)
+	})
+}
+
+func aiLog(cmd *cobra.Command, _ []string) error {
+	return withClient(cmd, func(c *client) error {
+		var l api.LogList
+		if err := c.do(cmd.Context(), http.MethodGet, "/ai/log?limit=1000", nil, &l); err != nil {
+			return err
+		}
+		if flagJSON(cmd) {
+			return printJSON(cmd, l)
+		}
+		out := cmd.OutOrStdout()
+		if l.Count == 0 {
+			fmt.Fprintln(out, "The AI log is empty. Questions and AI report paragraphs appear here.")
+			return nil
+		}
+		t := newTable(out)
+		fmt.Fprintln(t, "ID\tAT\tSOURCE\tSTATUS\tQUESTION")
+		for _, e := range l.Entries {
+			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", e.ID, e.At.Format("2006-01-02 15:04"), e.Source, e.Status, e.Question)
+		}
+		if err := t.Flush(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%d rows, %d bytes.\n", l.Count, l.SizeBytes)
+		return nil
+	})
+}

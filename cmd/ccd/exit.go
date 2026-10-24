@@ -13,6 +13,8 @@ const (
 	exitUsage  = 1
 	exitData   = 2
 	exitLocked = 3
+	// exitAI: the AI assistant gave no answer.
+	exitAI = 4
 )
 
 // exitError is an error with the exit code of the command.
