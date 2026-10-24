@@ -225,7 +225,7 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 		{ID: "E2", Label: "Total", Value: moneyValue(g.money(ch.sumB)), Previous: ptr(moneyValue(g.money(ch.sumA))),
 			QueryRef: rf.compare(g.query, c.a, b), ValueIsTotal: true},
 	}
-	if e, ok := topContributor(top, g); ok {
+	if e, ok := topContributor(&rf, top, g, c.a, b); ok {
 		dr.evidence = append(dr.evidence, e)
 	}
 	if c.b.Days() == 7 {
@@ -236,15 +236,20 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 	return dr, rf.err
 }
 
-// topContributor is the evidence of the largest change inside the group.
-func topContributor(top analytics.ContributorsResponse, g group) (domain.EvidenceItem, bool) {
+// topContributor is the evidence of the largest change inside the group. Its
+// query names the dimension of the change, so that a reader of the evidence,
+// for example the AI assistant, knows which dimension the label is about.
+func topContributor(rf *refs, top analytics.ContributorsResponse, g group, a, b domain.Period) (domain.EvidenceItem, bool) {
 	for _, cg := range top.Groups {
 		if cg.Currency != g.currency() || cg.CostKind != g.series.CostKind || len(cg.Contributors) == 0 {
 			continue
 		}
 		c := cg.Contributors[0]
 		label := fmt.Sprintf("Largest change: %s %s", dimensionWord(c.Dimension), contributorName(c.Key))
-		return domain.EvidenceItem{ID: "E3", Label: label, Value: moneyValue(c.Change), QueryRef: &top.QueryRef}, true
+		ref := rf.make(domain.QueryContributors, analytics.ContributorsRequest{
+			QueryOptions: options(g.query), PeriodA: a, PeriodB: b, Dimension: c.Dimension, Limit: 1,
+		})
+		return domain.EvidenceItem{ID: "E3", Label: label, Value: moneyValue(c.Change), QueryRef: ref}, true
 	}
 	return domain.EvidenceItem{}, false
 }

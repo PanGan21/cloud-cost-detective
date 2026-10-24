@@ -506,6 +506,24 @@ func TestPeriodChange(t *testing.T) {
 	}
 }
 
+// The largest change names its dimension in the query, so that a reader can tell a tag from a service.
+func TestLargestChangeNamesItsDimension(t *testing.T) {
+	g := group{series: analytics.Series{Currency: "USD", CostKind: domain.CostKindActual}}
+	top := analytics.ContributorsResponse{Groups: []analytics.ContributorsGroup{{
+		CostGroup: analytics.CostGroup{Currency: "USD", CostKind: domain.CostKindActual},
+		Contributors: []analytics.Contributor{{
+			Dimension: domain.TagDimension("cost_center"), Key: analytics.DimensionKey{Kind: analytics.KeyValue, Value: "x"},
+			Change: domain.MustMoney("5", "USD"),
+		}},
+	}}}
+	var rf refs
+	ev, ok := topContributor(&rf, top, g, domain.Period{}, domain.Period{})
+	var req analytics.ContributorsRequest
+	if !ok || rf.err != nil || json.Unmarshal(ev.QueryRef.Params, &req) != nil || req.Dimension != "tag:cost_center" {
+		t.Fatalf("got %+v, %v", ev, rf.err)
+	}
+}
+
 func TestPeriodChangeIgnoresNormalFluctuation(t *testing.T) {
 	d := &data{}
 	monthlyCompute(d, throughApril5, false)
