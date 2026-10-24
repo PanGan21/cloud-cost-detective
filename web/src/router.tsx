@@ -70,6 +70,11 @@ const routeTree = rootRoute.addChildren([
     path: '/settings',
     component: lazyRouteComponent(screen(() => import('./screens/settings/SettingsScreen.tsx')), 'SettingsScreen'),
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/ai-log',
+    component: lazyRouteComponent(screen(() => import('./screens/settings/AiLogScreen.tsx')), 'AiLogScreen'),
+  }),
 ]);
 
 export function createAppRouter(history?: RouterHistory) {
