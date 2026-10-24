@@ -21,6 +21,7 @@ import { href, useGo, usePathname } from '../../state/url.ts';
 import styles from './Data.module.css';
 import { IMPORT_EVENT_LABELS, IMPORT_STATE_LABELS, partitionName, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { ProblemList } from './ProblemList.tsx';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 const DETAIL_PATH = /^\/data\/imports\/([^/]+)$/;
 
@@ -264,7 +265,7 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
   return (
     <section className="section">
       <h2 className="section-heading">{t('importDetail.partitions')}</h2>
-      <div className="table-frame">
+      <TableFrame label={t('importDetail.partitions')}>
         <table className="ledger stack-table">
           <thead>
             <tr>
@@ -305,7 +306,7 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableFrame>
     </section>
   );
 }

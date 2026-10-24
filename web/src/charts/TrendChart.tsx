@@ -11,6 +11,7 @@ import { axisTicks, chartNumber, decimalText, domainOf, MISSING_FILL, niceCeil, 
 import { ValueTypeLegend } from './ValueTypeLegend.tsx';
 import styles from './TrendChart.module.css';
 import { cx } from '../components/cx.ts';
+import { TableFrame } from '../components/TableFrame.tsx';
 
 interface ChartSeries {
   id: string;
@@ -392,7 +393,7 @@ function TrendTable({ caption, costKind, series, bucketLabel, records, mark, hei
   const t = useT();
   const buckets = series[0]?.points ?? [];
   return (
-    <div className={cx('table-frame', styles.tableFrame)} style={height === undefined ? undefined : { height }}>
+    <TableFrame label={t('table.chart')} className={styles.tableFrame} style={height === undefined ? undefined : { height }}>
       <table className="ledger">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -431,6 +432,6 @@ function TrendTable({ caption, costKind, series, bucketLabel, records, mark, hei
           ))}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }

@@ -15,6 +15,7 @@ import styles from './Explore.module.css';
 import { cx } from '../../components/cx.ts';
 import { changeArrow } from './changeArrow.ts';
 import { otherScope } from './otherScope.ts';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 export interface ExploreRow {
   key: DimensionKey;
@@ -80,7 +81,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
   const showSplit = showUsage || showPrice;
 
   return (
-    <div className="table-frame">
+    <TableFrame label={t('table.explore')}>
       <table className="ledger stack-table">
         <thead>
           <tr>
@@ -216,7 +217,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
           })}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }
 

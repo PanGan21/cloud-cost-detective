@@ -17,6 +17,7 @@ import { explainError } from './explainError.ts';
 import { ProblemNote } from './ProblemNote.tsx';
 import styles from './RecordsDrawer.module.css';
 import { cx } from './cx.ts';
+import { TableFrame } from './TableFrame.tsx';
 
 const PAGE_SIZE = 100;
 
@@ -212,7 +213,7 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
       {rows.length === 0 ? (
         <p>{target.emptyText ?? t('records.empty')}</p>
       ) : (
-        <div className="table-frame">
+        <TableFrame label={t('table.records')}>
           <table className="ledger stack-table">
             <thead>
               <tr>
@@ -261,7 +262,7 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
               })}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       )}
       {records.hasNextPage ? (
         <button

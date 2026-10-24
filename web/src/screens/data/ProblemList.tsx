@@ -8,6 +8,7 @@ import { useAnnounce } from '../../state/announce.ts';
 import { fieldSpec } from '../import/mappingFields.ts';
 import styles from './ProblemList.module.css';
 import { problemRows, problemSentence, type ExampleRows } from './problemRows.ts';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 // The columns of an example row show these fields, so the value column repeats none of them.
 const SHOWN_FIELDS: readonly BillingField[] = ['ChargePeriodStart', 'ServiceName', 'BilledCost'];
@@ -49,7 +50,7 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
   const more = rows.total - rows.examples.length;
   return (
     <div id={id} className={styles.examples}>
-      <div className="table-frame">
+      <TableFrame label={t('table.problems')}>
         <table className="ledger">
           <thead>
             <tr>
@@ -76,7 +77,7 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </TableFrame>
       {more > 0 ? <p className="small-note">{t('problems.more', { count: more })}</p> : null}
       {more > 0 && rows.rejectedOf !== undefined ? <DownloadRejected importId={rows.rejectedOf} /> : null}
     </div>

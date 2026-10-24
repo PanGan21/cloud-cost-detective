@@ -16,6 +16,7 @@ import { useAnnounce } from '../../state/announce.ts';
 import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
 import { isGone, useDeleteReport, type ReportDeletion } from '../../state/useDeleteReport.ts';
 import styles from './Reports.module.css';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 const STATUSES: readonly ReviewStatus[] = ['open', 'acknowledged', 'dismissed', 'resolved'];
 const DEFAULT_STATUSES: readonly ReviewStatus[] = ['open', 'acknowledged', 'resolved'];
@@ -482,7 +483,7 @@ function ReportTable({
   const t = useT();
   const format = useFormat();
   return (
-    <div className="table-frame">
+    <TableFrame label={t('table.reports')}>
       <table className="ledger stack-table">
         <thead>
           <tr>
@@ -552,6 +553,6 @@ function ReportTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }

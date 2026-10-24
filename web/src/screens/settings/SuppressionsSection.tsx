@@ -8,6 +8,7 @@ import { useT } from '../../i18n/t.ts';
 import { useDeleteSuppression, type SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
 import { SuppressionUndo } from '../findings/FindingParts.tsx';
 import { findingHref, scopeText } from '../findings/findingText.ts';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 // Active suppressions with their rule, scope, and expiry date, and "Delete" for each one (section 13.5.10).
 export function SuppressionsSection() {
@@ -37,7 +38,7 @@ function SuppressionTable({ suppressions, deletion }: { suppressions: readonly S
 
   return (
     <>
-      <div className="table-frame">
+      <TableFrame label={t('table.suppressions')}>
         <table className="ledger stack-table">
           <thead>
             <tr>
@@ -64,7 +65,7 @@ function SuppressionTable({ suppressions, deletion }: { suppressions: readonly S
             ))}
           </tbody>
         </table>
-      </div>
+      </TableFrame>
     </>
   );
 }

@@ -25,6 +25,7 @@ import {
   type FindingsListState,
 } from './listQuery.ts';
 import { RulesNotRun } from './RulesNotRun.tsx';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 const PAGE_SIZE = 100;
 const MAX_LIMIT = 500;
@@ -242,7 +243,7 @@ function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTa
   return (
     <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
       {groups.map((group) => (
-        <div key={group.currency} className="table-frame">
+        <TableFrame key={group.currency} label={t('findings.group', { currency: group.currency })}>
           <table className={cx('ledger stack-table', styles.table)}>
             <caption className={groups.length > 1 ? styles.caption : 'sr-only'}>{t('findings.group', { currency: group.currency })}</caption>
             <thead>
@@ -277,7 +278,7 @@ function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTa
               ))}
             </tbody>
           </table>
-        </div>
+        </TableFrame>
       ))}
     </div>
   );

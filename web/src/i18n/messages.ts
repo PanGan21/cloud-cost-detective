@@ -14,6 +14,14 @@ export const messages = {
   'common.yes': 'Yes',
   'common.undo': 'Undo',
 
+  'table.records': 'Records table',
+  'table.chart': 'Chart as a table',
+  'table.suppressions': 'Suppressions table',
+  'table.explore': 'Cost table',
+  'table.problems': 'Rows with this problem',
+  'table.imports': 'Imports table',
+  'table.reports': 'Earlier reports table',
+
   'format.money': '{number} {currency}',
   // A no-break space keeps the number and the percent sign on one line.
   'format.percent': '{number}\u00a0%',

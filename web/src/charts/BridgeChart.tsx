@@ -10,6 +10,7 @@ import type { RecordsTarget } from '../state/records.ts';
 import styles from './BridgeChart.module.css';
 import { chartNumber, percentOf, type Domain } from './chartNumber.ts';
 import { cx } from '../components/cx.ts';
+import { TableFrame } from '../components/TableFrame.tsx';
 
 export interface BridgeRow {
   id: string;
@@ -265,7 +266,7 @@ function BridgeTable({ caption, rows, height }: { caption: string; rows: BridgeR
   const effect = (row: BridgeRow, money: Money | undefined) =>
     money === undefined ? '–' : <Amount money={money} kind={row.costKind} signed mono />;
   return (
-    <div className={cx('table-frame', styles.table)} style={height === undefined ? undefined : { height }}>
+    <TableFrame label={t('table.chart')} className={styles.table} style={height === undefined ? undefined : { height }}>
       <table className="ledger stack-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -316,6 +317,6 @@ function BridgeTable({ caption, rows, height }: { caption: string; rows: BridgeR
           })}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }

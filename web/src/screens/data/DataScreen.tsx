@@ -17,6 +17,7 @@ import { href } from '../../state/url.ts';
 import styles from './Data.module.css';
 import { IMPORT_STATE_LABELS, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { cx } from '../../components/cx.ts';
+import { TableFrame } from '../../components/TableFrame.tsx';
 
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
 export function DataScreen() {
@@ -275,7 +276,7 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
   const t = useT();
   const format = useFormat();
   return (
-    <div className="table-frame">
+    <TableFrame label={t('table.imports')}>
       <table className="ledger stack-table">
         <thead>
           <tr>
@@ -340,7 +341,7 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
           ))}
         </tbody>
       </table>
-    </div>
+    </TableFrame>
   );
 }
 
