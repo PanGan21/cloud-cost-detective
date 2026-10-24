@@ -3,32 +3,48 @@ import { useT } from '../i18n/t.ts';
 import styles from './Drawer.module.css';
 import { useFocusTrap } from './useFocusTrap.ts';
 import { useOutsidePress } from './useOutsidePress.ts';
+import { cx } from './cx.ts';
 
 interface DrawerProps {
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  // A line under the title, such as where the Ask panel sends a question. Its height is kept while it loads.
+  meta?: ReactNode;
+  className?: string | undefined;
+  // False while another drawer is open above this one, so a press in that drawer does not close this one.
+  closeOnOutsidePress?: boolean;
 }
 
-export function Drawer({ title, onClose, children, footer }: DrawerProps) {
+export function Drawer({ title, onClose, children, footer, meta, className, closeOnOutsidePress = true }: DrawerProps) {
   const t = useT();
   const titleId = useId();
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(panel, onClose);
-  useOutsidePress(panel, onClose, true, 'click');
+  useOutsidePress(panel, onClose, closeOnOutsidePress, 'click');
   return (
-    <aside ref={panel} className={styles.drawer} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-      <header className={styles.header}>
-        <h2 id={titleId} className="section-heading">
-          {title}
-        </h2>
+    <div
+      ref={panel}
+      className={cx(styles.drawer, className)}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
+    >
+      <div className={styles.header}>
+        <div className={styles.titles}>
+          <h2 id={titleId} className="section-heading">
+            {title}
+          </h2>
+          {meta === undefined ? null : <div className={styles.meta}>{meta}</div>}
+        </div>
         <button type="button" className="button" onClick={onClose}>
           {t('common.close')}
         </button>
-      </header>
+      </div>
       <div className={styles.body}>{children}</div>
-      {footer === undefined ? null : <footer className={styles.footer}>{footer}</footer>}
-    </aside>
+      {footer === undefined ? null : <div className={styles.footer}>{footer}</div>}
+    </div>
   );
 }

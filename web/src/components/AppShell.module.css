@@ -53,9 +53,3 @@
   font-weight: 600;
   color: #1c2433;
 }
-
-@media (min-width: 1024px) {
-  .withDrawer {
-    margin-right: var(--drawer-width);
-  }
-}

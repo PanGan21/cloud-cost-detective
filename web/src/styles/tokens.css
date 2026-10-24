@@ -43,7 +43,7 @@
   --radius-pill: 999px;
   --content-width: 1200px;
   --text-width: 72ch;
-  --drawer-width: 480px;
+  --drawer-width: 420px;
   --bar-height: 57px;
   --gutter: var(--space-5);
 }

@@ -8,7 +8,8 @@
   background: var(--sheet);
   border-left: 1px solid var(--rule);
   box-shadow: var(--shadow);
-  animation: slide-in 180ms ease-out both;
+  /* No fill after the slide, so the drawer keeps no transform. A transform would trap fixed children, such as a dialog. */
+  animation: slide-in 180ms ease-out backwards;
 }
 
 .header {
@@ -18,6 +19,18 @@
   gap: var(--space-3);
   padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--rule);
+}
+
+.titles {
+  display: grid;
+  min-width: 0;
+}
+
+.meta {
+  min-height: 24px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--graphite);
 }
 
 .header h2 {

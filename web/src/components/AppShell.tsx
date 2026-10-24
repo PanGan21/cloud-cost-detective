@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import { useConnectionProblem, useWorkspace } from '../api/queries.ts';
 import { useT } from '../i18n/t.ts';
 import { useShortcuts } from '../state/shortcuts.ts';
-import { firstValue, usePathname, useRawSearch } from '../state/url.ts';
+import { usePathname } from '../state/url.ts';
 import { useStartImport } from '../state/useStartImport.ts';
 import styles from './AppShell.module.css';
 import { pageTitle, ScreenTitleContext, usePageChange } from './AppShellPage.ts';
@@ -14,7 +14,6 @@ import { JobDetails, JobLine } from './JobProgress.tsx';
 import { RecordsDrawer } from './RecordsDrawer.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { TopBar } from './TopBar.tsx';
-import { cx } from './cx.ts';
 
 export function AppShell() {
   const t = useT();
@@ -64,7 +63,6 @@ function Shell({ network }: { network: boolean }) {
   const t = useT();
   const workspace = useWorkspace();
   const pathname = usePathname();
-  const search = useRawSearch();
   const start = useStartImport();
   const [helpOpen, setHelpOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -73,7 +71,6 @@ function Shell({ network }: { network: boolean }) {
   }, []);
   useShortcuts(showHelp);
 
-  const drawerOpen = firstValue(search, 'records') !== undefined || firstValue(search, 'job') !== undefined;
   const minimal = workspace.data?.empty === true && pathname === '/';
 
   // A file dropped anywhere on the page starts the import flow.
@@ -114,7 +111,7 @@ function Shell({ network }: { network: boolean }) {
           <StartStatus state={start.state} />
         </div>
       )}
-      <main id="main" tabIndex={-1} className={cx(styles.main, drawerOpen && styles.withDrawer)}>
+      <main id="main" tabIndex={-1} className={styles.main}>
         <Outlet />
       </main>
       <RecordsDrawer />
