@@ -49,7 +49,10 @@ func newHumaError(status int, msg string, errs ...error) huma.StatusError {
 			continue
 		}
 		if d, ok := err.(huma.ErrorDetailer); ok {
-			p.Errors = append(p.Errors, d.ErrorDetail())
+			detail := d.ErrorDetail()
+			// An error never repeats a value of the request, because a request can hold a secret, for example the API key.
+			detail.Value = nil
+			p.Errors = append(p.Errors, detail)
 			continue
 		}
 		p.Errors = append(p.Errors, &huma.ErrorDetail{Message: err.Error()})
