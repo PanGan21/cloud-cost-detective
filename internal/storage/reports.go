@@ -202,6 +202,24 @@ func (s *Store) Pseudonyms(ctx context.Context, kind PseudonymKind, values []str
 	return out, nil
 }
 
+// PseudonymTable returns the real value of each pseudonym in the table.
+func (s *Store) PseudonymTable(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT pseudonym, real_value FROM pseudonym")
+	if err != nil {
+		return nil, fmt.Errorf("read pseudonyms: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var pseudonym, real string
+		if err := rows.Scan(&pseudonym, &real); err != nil {
+			return nil, fmt.Errorf("read pseudonyms: %w", err)
+		}
+		out[pseudonym] = real
+	}
+	return out, rows.Err()
+}
+
 // Identifiers are the identifiers that redaction replaces.
 type Identifiers struct {
 	// Accounts holds the billing account IDs and the sub-account IDs.

@@ -1,0 +1,284 @@
+// Package redact replaces account IDs, resource IDs, and resource names with
+// pseudonyms, for example account-1, and changes pseudonyms back to the real
+// values (sections 5.7 and 5.8.3). Reports and the AI assistant use it with
+// the same pseudonym table, so one ID has the same pseudonym everywhere.
+package redact
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// identifier is one text that redaction replaces: an account ID, a resource
+// ID, or a resource name. A resource name gets the pseudonym of its resource ID.
+type identifier struct {
+	text string
+	kind storage.PseudonymKind
+	real string
+}
+
+// prefixLen is the length of the index keys of the identifiers.
+const prefixLen = 4
+
+// Redactor finds identifiers in text and replaces them with pseudonyms. A
+// match must start and end at a word boundary, so that the ID "db" does not
+// match inside "mongodb". Letters, digits, and "_" are word characters.
+type Redactor struct {
+	// index holds the identifiers by their first prefixLen bytes, or by all bytes when shorter, longest first.
+	index map[string][]identifier
+	// foldIndex is index with the ASCII letters of the keys and texts in lower case, for matches that ignore case.
+	foldIndex map[string][]identifier
+	// found holds the real values of each kind in the order that they first appear.
+	found      map[storage.PseudonymKind][]string
+	seen       map[identifier]bool
+	pseudonyms map[storage.PseudonymKind]map[string]string
+	// reals maps each pseudonym of the pseudonym table to its real value.
+	reals map[string]string
+	// tableRead is true after Assign read the whole pseudonym table one time.
+	tableRead bool
+}
+
+// New returns a redactor for the identifiers.
+func New(ids storage.Identifiers) *Redactor {
+	r := &Redactor{
+		index: map[string][]identifier{}, foldIndex: map[string][]identifier{},
+		found: map[storage.PseudonymKind][]string{}, seen: map[identifier]bool{},
+		pseudonyms: map[storage.PseudonymKind]map[string]string{}, reals: map[string]string{},
+	}
+	added := map[string]bool{}
+	addText := func(id identifier) {
+		if id.text == "" || added[id.text] {
+			return
+		}
+		added[id.text] = true
+		r.index[key(id.text)] = append(r.index[key(id.text)], id)
+		folded := identifier{text: lowerASCII(id.text), kind: id.kind, real: id.real}
+		r.foldIndex[key(folded.text)] = append(r.foldIndex[key(folded.text)], folded)
+	}
+	// A caller can clean a text before the match, so an ID also matches in its clean form.
+	add := func(id identifier) {
+		addText(id)
+		addText(identifier{text: Clean(id.text), kind: id.kind, real: id.real})
+	}
+	for _, a := range ids.Accounts {
+		add(identifier{text: a, kind: storage.PseudonymAccount, real: a})
+	}
+	for _, res := range ids.Resources {
+		add(identifier{text: res, kind: storage.PseudonymResource, real: res})
+	}
+	names := make([]string, 0, len(ids.ResourceNames))
+	for name := range ids.ResourceNames {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		add(identifier{text: name, kind: storage.PseudonymResource, real: ids.ResourceNames[name]})
+	}
+	for _, index := range []map[string][]identifier{r.index, r.foldIndex} {
+		for _, list := range index {
+			slices.SortStableFunc(list, func(a, b identifier) int { return len(b.text) - len(a.text) })
+		}
+	}
+	return r
+}
+
+func key(text string) string { return text[:min(len(text), prefixLen)] }
+
+// lowerASCII changes only the ASCII capital letters, so that each byte keeps its position.
+func lowerASCII(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+func wordByte(c byte) bool {
+	return c >= 0x80 || c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// match returns the longest identifier of index that starts at s[i], or false.
+func match(index map[string][]identifier, s string, i int) (identifier, bool) {
+	if i > 0 && wordByte(s[i-1]) && wordByte(s[i]) {
+		return identifier{}, false
+	}
+	for n := min(prefixLen, len(s)-i); n > 0; n-- {
+		for _, id := range index[s[i:i+n]] {
+			j := i + len(id.text)
+			if !strings.HasPrefix(s[i:], id.text) {
+				continue
+			}
+			if j == len(s) || !wordByte(s[j]) || !wordByte(s[j-1]) {
+				return id, true
+			}
+		}
+	}
+	return identifier{}, false
+}
+
+// each calls fn for each identifier in s, from left to right, with its start
+// and end. With fold, the match ignores the case of ASCII letters.
+func (r *Redactor) each(s string, fold bool, fn func(id identifier, start, end int)) {
+	index, text := r.index, s
+	if fold {
+		index, text = r.foldIndex, lowerASCII(s)
+	}
+	for i := 0; i < len(text); i++ {
+		id, ok := match(index, text, i)
+		if !ok {
+			continue
+		}
+		fn(id, i, i+len(id.text))
+		i += len(id.text) - 1
+	}
+}
+
+// Scan records the identifiers in s, in the order that they first appear. It returns s.
+func (r *Redactor) Scan(s string) string { return r.scan(s, false) }
+
+// ScanFold is Scan with matches that ignore case, for the text of the user.
+func (r *Redactor) ScanFold(s string) string { return r.scan(s, true) }
+
+func (r *Redactor) scan(s string, fold bool) string {
+	r.each(s, fold, func(id identifier, _, _ int) {
+		if k := (identifier{kind: id.kind, real: id.real}); !r.seen[k] {
+			r.seen[k] = true
+			r.found[id.kind] = append(r.found[id.kind], id.real)
+		}
+	})
+	return s
+}
+
+// Assign gives each identifier that Scan found its pseudonym from the
+// pseudonym table. An identifier with no pseudonym gets the next free
+// number. With save false, new pseudonyms are not stored. The first call also
+// reads the whole table for Reverse. Later calls add only their new pseudonyms.
+func (r *Redactor) Assign(ctx context.Context, store *storage.Store, save bool) error {
+	for _, kind := range []storage.PseudonymKind{storage.PseudonymAccount, storage.PseudonymResource} {
+		var missing []string
+		for _, v := range r.found[kind] {
+			if _, ok := r.pseudonyms[kind][v]; !ok {
+				missing = append(missing, v)
+			}
+		}
+		if len(missing) == 0 {
+			continue
+		}
+		// Unsaved pseudonyms are not in the table, so a call with save false numbers all values again, in the same order.
+		values := missing
+		if !save {
+			values = r.found[kind]
+		}
+		m, err := store.Pseudonyms(ctx, kind, values, save)
+		if err != nil {
+			return err
+		}
+		if r.pseudonyms[kind] == nil {
+			r.pseudonyms[kind] = map[string]string{}
+		}
+		for real, p := range m {
+			r.pseudonyms[kind][real], r.reals[p] = p, real
+		}
+	}
+	if r.tableRead {
+		return nil
+	}
+	table, err := store.PseudonymTable(ctx)
+	if err != nil {
+		return err
+	}
+	for p, real := range table {
+		r.reals[p] = real
+	}
+	r.tableRead = true
+	return nil
+}
+
+// Replace returns s with each identifier replaced by its pseudonym. Call Scan and Assign first.
+func (r *Redactor) Replace(s string) string { return r.replace(s, false) }
+
+// ReplaceFold is Replace with matches that ignore case, for the text of the user.
+func (r *Redactor) ReplaceFold(s string) string { return r.replace(s, true) }
+
+func (r *Redactor) replace(s string, fold bool) string {
+	var b strings.Builder
+	last := 0
+	r.each(s, fold, func(id identifier, start, end int) {
+		p, ok := r.pseudonyms[id.kind][id.real]
+		if !ok {
+			return
+		}
+		b.WriteString(s[last:start])
+		b.WriteString(p)
+		last = end
+	})
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// pseudonymText matches a text in the form of a pseudonym, at word boundaries.
+var pseudonymText = regexp.MustCompile(`\b(?:account|resource)-[0-9]+\b`)
+
+// Pseudonyms returns the start and end of each text in s that has the form of a pseudonym.
+func Pseudonyms(s string) [][]int {
+	var out [][]int
+	for _, loc := range pseudonymText.FindAllStringIndex(s, -1) {
+		// \b counts "_" and bytes of other scripts differently from wordByte, so check the edges again.
+		if (loc[0] > 0 && wordByte(s[loc[0]-1])) || (loc[1] < len(s) && wordByte(s[loc[1]])) {
+			continue
+		}
+		out = append(out, loc)
+	}
+	return out
+}
+
+// Real returns the real value of a pseudonym, and false for an unknown pseudonym.
+func (r *Redactor) Real(pseudonym string) (string, bool) {
+	v, ok := r.reals[pseudonym]
+	return v, ok
+}
+
+// Reverse returns s with each known pseudonym at word boundaries changed back
+// to its real value. Call Assign first. Unknown pseudonyms stay.
+func (r *Redactor) Reverse(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range Pseudonyms(s) {
+		real, ok := r.reals[s[loc[0]:loc[1]]]
+		if !ok {
+			continue
+		}
+		b.WriteString(s[last:loc[0]])
+		// A real value from the billing data can hold control characters, for example ESC. They must not reach a terminal.
+		b.WriteString(Clean(real))
+		last = loc[1]
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+// Clean deletes the control characters (Unicode Cc) and the format characters
+// (Unicode Cf) of a text, for example ESC, a zero-width space, and a soft
+// hyphen. A format character can hide an ID from the match, and a control
+// character can change the output of a terminal.
+func Clean(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+}

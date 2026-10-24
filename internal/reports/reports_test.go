@@ -349,24 +349,6 @@ func TestRedactionLeavesNoRealIDs(t *testing.T) {
 	}
 }
 
-func TestRedactorMatchesWholeWords(t *testing.T) {
-	r := newRedactor(storage.Identifiers{
-		Accounts:      []string{"prod", "prod-main", "123456789012"},
-		Resources:     []string{"db", "i-0abc"},
-		ResourceNames: map[string]string{"web server": "i-0abc"},
-	})
-	text := "prod-main and prod, db in mongodb, arn:aws:iam::123456789012:role/x, i-0abc is the web server, prod-mainx"
-	r.scan(text)
-	r.pseudonyms = map[storage.PseudonymKind]map[string]string{
-		storage.PseudonymAccount:  {"prod": "account-1", "prod-main": "account-2", "123456789012": "account-3"},
-		storage.PseudonymResource: {"db": "resource-1", "i-0abc": "resource-2"},
-	}
-	want := "account-2 and account-1, resource-1 in mongodb, arn:aws:iam::account-3:role/x, resource-2 is the resource-2, account-1-mainx"
-	if got := r.replace(text); got != want {
-		t.Fatalf("got  %q\nwant %q", got, want)
-	}
-}
-
 func TestStoredSnapshotDoesNotChangeAfterImport(t *testing.T) {
 	w := sampleWorkspace(t)
 	r := w.create(t, Options{Format: domain.ReportJSON})

@@ -5,126 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
-	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 )
-
-// identifier is one text that redaction replaces: an account ID, a resource
-// ID, or a resource name. A resource name gets the pseudonym of its resource ID.
-type identifier struct {
-	text string
-	kind storage.PseudonymKind
-	real string
-}
-
-// prefixLen is the length of the index keys of the identifiers.
-const prefixLen = 4
-
-// redactor finds identifiers in text and replaces them with pseudonyms. A
-// match must start and end at a word boundary, so that the ID "db" does not
-// match inside "mongodb". Letters, digits, and "_" are word characters.
-type redactor struct {
-	// index holds the identifiers by their first prefixLen bytes, or by all bytes when shorter, longest first.
-	index map[string][]identifier
-	// found holds the real values of each kind in the order that they first appear.
-	found      map[storage.PseudonymKind][]string
-	seen       map[identifier]bool
-	pseudonyms map[storage.PseudonymKind]map[string]string
-}
-
-func newRedactor(ids storage.Identifiers) *redactor {
-	r := &redactor{index: map[string][]identifier{}, found: map[storage.PseudonymKind][]string{}, seen: map[identifier]bool{}}
-	added := map[string]bool{}
-	add := func(id identifier) {
-		if id.text == "" || added[id.text] {
-			return
-		}
-		added[id.text] = true
-		k := id.text[:min(len(id.text), prefixLen)]
-		r.index[k] = append(r.index[k], id)
-	}
-	for _, a := range ids.Accounts {
-		add(identifier{text: a, kind: storage.PseudonymAccount, real: a})
-	}
-	for _, res := range ids.Resources {
-		add(identifier{text: res, kind: storage.PseudonymResource, real: res})
-	}
-	names := make([]string, 0, len(ids.ResourceNames))
-	for name := range ids.ResourceNames {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		add(identifier{text: name, kind: storage.PseudonymResource, real: ids.ResourceNames[name]})
-	}
-	for _, list := range r.index {
-		slices.SortStableFunc(list, func(a, b identifier) int { return len(b.text) - len(a.text) })
-	}
-	return r
-}
-
-func wordByte(c byte) bool {
-	return c >= 0x80 || c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
-}
-
-// match returns the longest identifier that starts at s[i], or false.
-func (r *redactor) match(s string, i int) (identifier, bool) {
-	if i > 0 && wordByte(s[i-1]) && wordByte(s[i]) {
-		return identifier{}, false
-	}
-	for n := min(prefixLen, len(s)-i); n > 0; n-- {
-		for _, id := range r.index[s[i:i+n]] {
-			j := i + len(id.text)
-			if !strings.HasPrefix(s[i:], id.text) {
-				continue
-			}
-			if j == len(s) || !wordByte(s[j]) || !wordByte(s[j-1]) {
-				return id, true
-			}
-		}
-	}
-	return identifier{}, false
-}
-
-// scan records the identifiers in s, in the order that they first appear.
-func (r *redactor) scan(s string) string {
-	for i := 0; i < len(s); i++ {
-		id, ok := r.match(s, i)
-		if !ok {
-			continue
-		}
-		if key := (identifier{kind: id.kind, real: id.real}); !r.seen[key] {
-			r.seen[key] = true
-			r.found[id.kind] = append(r.found[id.kind], id.real)
-		}
-		i += len(id.text) - 1
-	}
-	return s
-}
-
-// replace returns s with each identifier replaced by its pseudonym.
-func (r *redactor) replace(s string) string {
-	var b strings.Builder
-	last := 0
-	for i := 0; i < len(s); i++ {
-		id, ok := r.match(s, i)
-		if !ok {
-			continue
-		}
-		b.WriteString(s[last:i])
-		b.WriteString(r.pseudonyms[id.kind][id.real])
-		last = i + len(id.text)
-		i = last - 1
-	}
-	if last == 0 {
-		return s
-	}
-	b.WriteString(s[last:])
-	return b.String()
-}
 
 // redact replaces the account IDs, resource IDs, and resource names of all
 // cost records in each text of the snapshot (section 5.8.3). With save false,
@@ -134,21 +18,18 @@ func (s *Service) redact(ctx context.Context, snap *Snapshot, save bool) error {
 	if err != nil {
 		return err
 	}
-	r := newRedactor(ids)
-	if err := walkText(snap, r.scan); err != nil {
+	r := redact.New(ids)
+	if err := walkText(snap, r.Scan); err != nil {
 		return err
 	}
-	r.pseudonyms = map[storage.PseudonymKind]map[string]string{}
-	for _, kind := range []storage.PseudonymKind{storage.PseudonymAccount, storage.PseudonymResource} {
-		if r.pseudonyms[kind], err = s.store.Pseudonyms(ctx, kind, r.found[kind], save); err != nil {
-			return err
-		}
+	if err := r.Assign(ctx, s.store, save); err != nil {
+		return err
 	}
 	for i := range snap.Findings {
 		// The key is a hash of the real scope, so a guess of the IDs could be checked against it.
 		snap.Findings[i].Key = ""
 	}
-	return walkText(snap, r.replace)
+	return walkText(snap, r.Replace)
 }
 
 // walkText changes each text of the snapshot that can hold an identifier with fn.
