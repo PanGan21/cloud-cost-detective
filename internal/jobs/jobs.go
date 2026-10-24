@@ -351,6 +351,7 @@ var titles = map[domain.ErrorKind]string{
 	domain.KindForbidden:   "Not allowed",
 	domain.KindTooLarge:    "Too large",
 	domain.KindUnsupported: "Format not supported",
+	domain.KindUpstream:    "AI provider failed",
 }
 
 func (q *Queue) update(id string, change func(*storage.Job)) {

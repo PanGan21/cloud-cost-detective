@@ -16,6 +16,8 @@ const (
 	KindForbidden
 	KindTooLarge
 	KindUnsupported
+	// KindUpstream is a failure of an external service, for example the AI provider.
+	KindUpstream
 )
 
 // Error is a failure that the user can fix. Detail says what happened and Fix
@@ -24,6 +26,8 @@ type Error struct {
 	Kind   ErrorKind
 	Detail string
 	Fix    string
+	// Type names the problem for a client that must act on it, for example "consent-required". Empty for most errors.
+	Type string
 }
 
 func (e *Error) Error() string { return e.Detail }

@@ -79,12 +79,17 @@ var kindStatus = map[domain.ErrorKind]int{
 	domain.KindForbidden:   http.StatusForbidden,
 	domain.KindTooLarge:    http.StatusRequestEntityTooLarge,
 	domain.KindUnsupported: http.StatusUnsupportedMediaType,
+	domain.KindUpstream:    http.StatusBadGateway,
 }
 
 // problemOf changes an error of the core into a Problem.
 func problemOf(err error) error {
 	if e, ok := domain.AsError(err); ok {
-		return NewProblem(kindStatus[e.Kind], e.Detail, e.Fix)
+		p := NewProblem(kindStatus[e.Kind], e.Detail, e.Fix)
+		if e.Type != "" {
+			p.Type = e.Type
+		}
+		return p
 	}
 	if errors.Is(err, storage.ErrNotFound) {
 		return NewProblem(http.StatusNotFound, capitalize(err.Error())+".", fixFor(http.StatusNotFound))
