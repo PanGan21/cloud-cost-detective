@@ -26,6 +26,8 @@ type Job struct {
 	Error      *JobError
 	// NextJobID is the job that this job started when it ended, for example the analysis run after an import.
 	NextJobID string
+	// Result is the result of the job as JSON, for example the answer of an ai_answer job. Most jobs have none.
+	Result json.RawMessage
 }
 
 // JobError tells why a job failed. The job table keeps it in the result column.
@@ -36,18 +38,22 @@ type JobError struct {
 }
 
 type jobResult struct {
-	Error     *JobError `json:"error,omitempty"`
-	NextJobID string    `json:"next_job_id,omitempty"`
+	Error     *JobError       `json:"error,omitempty"`
+	NextJobID string          `json:"next_job_id,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
 }
 
-const jobColumns = "id, kind, status, progress, message, COALESCE(import_id, ''), created_at, started_at, finished_at, CAST(result AS VARCHAR)"
+// jobColumns end with a flag that hides the answer of an ai_answer job whose AI log row is deleted.
+const jobColumns = `id, kind, status, progress, message, COALESCE(import_id, ''), created_at, started_at, finished_at, CAST(result AS VARCHAR),
+	kind = 'ai_answer' AND NOT EXISTS (SELECT 1 FROM ai_log l WHERE l.id = json_extract_string(job.result, '$.result.log_id') AND l.deleted_at IS NULL)`
 
 func scanJob(r rowScanner) (Job, error) {
 	var j Job
 	var kind, status string
 	var started, finished sql.NullTime
 	var result sql.NullString
-	if err := r.Scan(&j.ID, &kind, &status, &j.Progress, &j.Message, &j.ImportID, &j.CreatedAt, &started, &finished, &result); err != nil {
+	var hideAnswer bool
+	if err := r.Scan(&j.ID, &kind, &status, &j.Progress, &j.Message, &j.ImportID, &j.CreatedAt, &started, &finished, &result, &hideAnswer); err != nil {
 		return Job{}, err
 	}
 	j.Kind, j.Status = domain.JobKind(kind), domain.JobStatus(status)
@@ -62,14 +68,17 @@ func scanJob(r rowScanner) (Job, error) {
 		if err := json.Unmarshal([]byte(result.String), &res); err != nil {
 			return Job{}, fmt.Errorf("read job %s: %w", j.ID, err)
 		}
-		j.Error, j.NextJobID = res.Error, res.NextJobID
+		j.Error, j.NextJobID, j.Result = res.Error, res.NextJobID, res.Result
+		if hideAnswer {
+			j.Result = nil
+		}
 	}
 	return j, nil
 }
 
 // SaveJob writes the job, as a new row or over the row with the same ID.
 func (s *Store) SaveJob(ctx context.Context, j Job) error {
-	result, err := jsonText(jobResult{Error: j.Error, NextJobID: j.NextJobID})
+	result, err := jsonText(jobResult{Error: j.Error, NextJobID: j.NextJobID, Result: j.Result})
 	if err != nil {
 		return fmt.Errorf("save job %s: %w", j.ID, err)
 	}

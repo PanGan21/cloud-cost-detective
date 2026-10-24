@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"github.com/duckdb/duckdb-go/v2"
 )
@@ -42,6 +43,8 @@ type Store struct {
 	db   *sql.DB
 	dir  string
 	lock *Lock
+	// pseudonymMu makes the calls of Pseudonyms take turns, so that two callers never give one number to two values.
+	pseudonymMu sync.Mutex
 }
 
 // OpenWorkspace locks the workspace folder dir, opens its database, applies

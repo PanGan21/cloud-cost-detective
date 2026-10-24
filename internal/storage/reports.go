@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -21,6 +22,8 @@ type Report struct {
 	ComparePeriod domain.Period
 	Statuses      []domain.ReviewStatus
 	Redacted      bool
+	// AIText is true when the report has AI explanations.
+	AIText bool
 	// FindingCount is the length of the findings list of the snapshot. Reports and GetReport set it.
 	FindingCount int
 	// Snapshot is read only by GetReport.
@@ -28,7 +31,7 @@ type Report struct {
 }
 
 const reportColumns = `id, created_at, format, CAST(period AS VARCHAR), CAST(compare_period AS VARCHAR),
-	CAST(statuses AS VARCHAR), redacted, COALESCE(json_array_length(snapshot, '$.findings'), 0)`
+	CAST(statuses AS VARCHAR), redacted, COALESCE(ai_text, false), COALESCE(json_array_length(snapshot, '$.findings'), 0)`
 
 // CreateReport stores a new report.
 func (s *Store) CreateReport(ctx context.Context, r Report) error {
@@ -40,8 +43,9 @@ func (s *Store) CreateReport(ctx context.Context, r Report) error {
 		}
 		texts = append(texts, t)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO report VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, CAST(? AS JSON), NULL)`,
-		r.ID, r.CreatedAt, string(r.Format), texts[0], texts[1], texts[2], r.Redacted, string(r.Snapshot))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO report (id, created_at, format, period, compare_period, statuses, redacted, snapshot, ai_text)
+		VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, CAST(? AS JSON), ?)`,
+		r.ID, r.CreatedAt, string(r.Format), texts[0], texts[1], texts[2], r.Redacted, string(r.Snapshot), r.AIText)
 	if err != nil {
 		return fmt.Errorf("save report: %w", err)
 	}
@@ -85,7 +89,7 @@ func scanReport(r rowScanner, extra ...any) (Report, error) {
 	var out Report
 	var format, period, compare, statuses string
 	var count int64
-	dest := append([]any{&out.ID, &out.CreatedAt, &format, &period, &compare, &statuses, &out.Redacted, &count}, extra...)
+	dest := append([]any{&out.ID, &out.CreatedAt, &format, &period, &compare, &statuses, &out.Redacted, &out.AIText, &count}, extra...)
 	if err := r.Scan(dest...); err != nil {
 		return Report{}, err
 	}
@@ -160,6 +164,8 @@ const (
 // value with no pseudonym gets the next free number, in the order of values.
 // With save false, the new pseudonyms are not stored.
 func (s *Store) Pseudonyms(ctx context.Context, kind PseudonymKind, values []string, save bool) (map[string]string, error) {
+	s.pseudonymMu.Lock()
+	defer s.pseudonymMu.Unlock()
 	out := make(map[string]string, len(values))
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, "SELECT real_value, pseudonym FROM pseudonym WHERE kind = ?", string(kind))
@@ -178,7 +184,13 @@ func (s *Store) Pseudonyms(ctx context.Context, kind PseudonymKind, values []str
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return fmt.Errorf("read pseudonyms: %w", err)
 		}
-		next := len(known) + 1
+		// The next number follows the largest number in use. With no gaps, this is the count plus one.
+		next := 1
+		for _, p := range known {
+			if n, err := strconv.Atoi(strings.TrimPrefix(p, string(kind)+"-")); err == nil && n >= next {
+				next = n + 1
+			}
+		}
 		for _, v := range values {
 			if p, ok := known[v]; ok {
 				out[v] = p
