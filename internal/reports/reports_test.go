@@ -241,20 +241,20 @@ func TestDefaultPeriods(t *testing.T) {
 	for _, c := range cases {
 		p := LastFullMonth(domain.MustDate(c.ref))
 		got := p.From.String() + ".." + p.To.String()
-		b := periodBefore(p)
+		b := PeriodBefore(p)
 		if got != c.period || b.From.String()+".."+b.To.String() != c.compare {
 			t.Errorf("reference date %s: got %s and %s..%s", c.ref, got, b.From, b.To)
 		}
 	}
-	q := periodBefore(domain.Period{From: domain.MustDate("2026-07-01"), To: domain.MustDate("2026-09-30")})
+	q := PeriodBefore(domain.Period{From: domain.MustDate("2026-07-01"), To: domain.MustDate("2026-09-30")})
 	if q.From.String() != "2026-04-01" || q.To.String() != "2026-06-30" {
 		t.Errorf("a quarter: got %s..%s, want the quarter before", q.From, q.To)
 	}
-	y := periodBefore(domain.Period{From: domain.MustDate("2026-01-01"), To: domain.MustDate("2026-02-28")})
+	y := PeriodBefore(domain.Period{From: domain.MustDate("2026-01-01"), To: domain.MustDate("2026-02-28")})
 	if y.From.String() != "2025-11-01" || y.To.String() != "2025-12-31" {
 		t.Errorf("two months across a year: got %s..%s", y.From, y.To)
 	}
-	b := periodBefore(domain.Period{From: domain.MustDate("2026-09-11"), To: domain.MustDate("2026-09-20")})
+	b := PeriodBefore(domain.Period{From: domain.MustDate("2026-09-11"), To: domain.MustDate("2026-09-20")})
 	if b.From.String() != "2026-09-01" || b.To.String() != "2026-09-10" {
 		t.Errorf("got %s..%s, want the 10 days before", b.From, b.To)
 	}

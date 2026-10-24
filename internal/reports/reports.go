@@ -180,7 +180,7 @@ func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, er
 	if o.Period != nil {
 		period = *o.Period
 	}
-	compare := periodBefore(period)
+	compare := PeriodBefore(period)
 	if o.ComparePeriod != nil {
 		compare = *o.ComparePeriod
 	}
@@ -231,15 +231,15 @@ func statusesOf(in []domain.ReviewStatus) ([]domain.ReviewStatus, error) {
 // LastFullMonth is the default period: the month of the reference date when
 // the reference date is its last day, and else the month before.
 func LastFullMonth(ref domain.Date) domain.Period {
-	m := monthOf(ref)
+	m := MonthOf(ref)
 	if m.To.Compare(ref) == 0 {
 		return m
 	}
-	return monthOf(m.From.AddDays(-1))
+	return MonthOf(m.From.AddDays(-1))
 }
 
-// monthOf is the calendar month that holds d.
-func monthOf(d domain.Date) domain.Period {
+// MonthOf is the calendar month that holds d.
+func MonthOf(d domain.Date) domain.Period {
 	t := d.Time()
 	return domain.Period{From: domain.NewDate(t.Year(), t.Month(), 1), To: domain.NewDate(t.Year(), t.Month()+1, 0)}
 }
@@ -247,7 +247,7 @@ func monthOf(d domain.Date) domain.Period {
 // wholeMonths is the number of calendar months in p, or 0 when p does not
 // start on the first day of a month and end on the last day of a month.
 func wholeMonths(p domain.Period) int {
-	if monthOf(p.From).From.Compare(p.From) != 0 || monthOf(p.To).To.Compare(p.To) != 0 {
+	if MonthOf(p.From).From.Compare(p.From) != 0 || MonthOf(p.To).To.Compare(p.To) != 0 {
 		return 0
 	}
 	from, to := p.From.Time(), p.To.Time()
@@ -256,9 +256,9 @@ func wholeMonths(p domain.Period) int {
 
 func wholeMonth(p domain.Period) bool { return wholeMonths(p) == 1 }
 
-// periodBefore is the same number of whole months just before a period of
+// PeriodBefore is the same number of whole months just before a period of
 // whole months, and else the same number of days just before the period.
-func periodBefore(p domain.Period) domain.Period {
+func PeriodBefore(p domain.Period) domain.Period {
 	if n := wholeMonths(p); n > 0 {
 		t := p.From.Time()
 		return domain.Period{From: domain.NewDate(t.Year(), t.Month()-time.Month(n), 1), To: p.From.AddDays(-1)}
