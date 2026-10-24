@@ -10,8 +10,8 @@
 .row {
   display: grid;
   /* The coverage line takes the space that is left, so it never moves the links. */
-  grid-template-columns: auto auto minmax(0, 1fr);
-  grid-template-areas: 'brand nav status';
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: 'brand nav status ask';
   align-items: center;
   column-gap: var(--space-7);
   min-height: calc(var(--bar-height) - 1px);
@@ -143,8 +143,26 @@
   display: none;
 }
 
+/* A fixed width, so the button never moves the coverage line or the menu button. */
+.ask {
+  grid-area: ask;
+  position: relative;
+  width: 4.5rem;
+}
+
+.askDot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--marker);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
 /* The coverage line gets more room before it must cut its text. */
-@media (max-width: 1099px) {
+@media (max-width: 1199px) {
   .row {
     column-gap: var(--space-5);
   }
@@ -155,9 +173,9 @@
 }
 
 /* Six links leave little room at the narrowest one-row width, so the gaps get smaller and the short coverage line stays readable. */
-@media (min-width: 800px) and (max-width: 949px) {
+@media (min-width: 960px) and (max-width: 1049px) {
   .row {
-    column-gap: var(--space-4);
+    column-gap: var(--space-3);
   }
 
   .nav {
@@ -169,8 +187,8 @@
   }
 }
 
-/* Next to the links, the full coverage line does not fit, so it shows the short text. */
-@media (min-width: 800px) and (max-width: 1199px) {
+/* Next to the links and the Ask button, the full coverage line does not fit, so it shows the short text. */
+@media (min-width: 960px) and (max-width: 1339px) {
   .coverageFull {
     display: none;
   }
@@ -180,14 +198,15 @@
   }
 }
 
-/* Below this width, the links and a readable coverage line do not fit in one row (section 13.7). */
-@media (max-width: 799px) {
+/* Below this width, the links, a readable coverage line, and the Ask button do not fit in one row (section 13.7). */
+@media (max-width: 959px) {
   .row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
-      'brand menu'
-      'nav nav'
-      'status status';
+      'brand ask menu'
+      'nav nav nav'
+      'status status status';
+    column-gap: var(--space-2);
     row-gap: var(--space-2);
     padding-block: var(--space-3);
   }
@@ -195,6 +214,12 @@
   .menuButton {
     grid-area: menu;
     display: inline-flex;
+  }
+
+  /* At the narrowest widths, the product name wraps, so the Ask and Menu buttons stay on the page. */
+  .brand {
+    min-width: 0;
+    white-space: normal;
   }
 
   .nav {

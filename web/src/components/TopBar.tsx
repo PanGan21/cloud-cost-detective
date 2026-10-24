@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFindings, useWorkspace } from '../api/queries.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
+import { useAskOverlay, useAskRunning } from '../state/ask.ts';
 import { usePathname } from '../state/url.ts';
 import { AppLink } from './AppLink.tsx';
 import { CoverageLine } from './CoverageLine.tsx';
@@ -116,10 +117,37 @@ export function TopBar({ minimal }: { minimal: boolean }) {
             <div ref={status} className={cx(styles.status, menuOpen && styles.open)} data-testid="coverage-status">
               <CoverageLine />
             </div>
+            <AskButton />
           </>
         )}
       </div>
     </header>
+  );
+}
+
+// Opens the Ask panel. It shows also when the AI assistant is off, and the panel then explains how to set it up.
+function AskButton() {
+  const t = useT();
+  const ask = useAskOverlay();
+  const running = useAskRunning() && !ask.isOpen;
+  return (
+    <button
+      type="button"
+      className={cx('button', styles.ask)}
+      aria-haspopup="dialog"
+      aria-expanded={ask.isOpen}
+      aria-keyshortcuts="a"
+      onClick={ask.open}
+    >
+      {t('ask.button')}
+      {/* A question runs while the panel is closed. The dot sits inside the fixed width, so nothing moves. */}
+      {running ? (
+        <>
+          <span className={styles.askDot} aria-hidden="true" />
+          <span className="sr-only">{t('ask.buttonRunning')}</span>
+        </>
+      ) : null}
+    </button>
   );
 }
 

@@ -2,11 +2,13 @@ import { Outlet, useLocation, useRouterState } from '@tanstack/react-router';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import { useConnectionProblem, useWorkspace } from '../api/queries.ts';
 import { useT } from '../i18n/t.ts';
+import { useAskOverlay } from '../state/ask.ts';
 import { useShortcuts } from '../state/shortcuts.ts';
 import { usePathname } from '../state/url.ts';
 import { useStartImport } from '../state/useStartImport.ts';
 import styles from './AppShell.module.css';
 import { pageTitle, ScreenTitleContext, usePageChange } from './AppShellPage.ts';
+import { AskPanel } from './ask/AskPanel.tsx';
 import { rememberReturnPath } from './returnPath.ts';
 import { hasFiles } from './dragFiles.ts';
 import { StartStatus } from './ImportStart.tsx';
@@ -69,9 +71,9 @@ function Shell({ network }: { network: boolean }) {
   const showHelp = useCallback(() => {
     setHelpOpen(true);
   }, []);
-  useShortcuts(showHelp);
-
   const minimal = workspace.data?.empty === true && pathname === '/';
+  const ask = useAskOverlay();
+  useShortcuts(showHelp, minimal ? undefined : ask.open);
 
   // A file dropped anywhere on the page starts the import flow.
   const onDragOver = (event: DragEvent) => {
@@ -114,6 +116,7 @@ function Shell({ network }: { network: boolean }) {
       <main id="main" tabIndex={-1} className={styles.main}>
         <Outlet />
       </main>
+      {minimal ? null : <AskPanel />}
       <RecordsDrawer />
       <JobDetails />
       {helpOpen ? (

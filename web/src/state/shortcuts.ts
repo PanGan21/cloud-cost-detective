@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useGo, usePathname } from './url.ts';
+import { firstValue, useGo, usePathname, useRawSearch } from './url.ts';
 
 export const SENTENCE_START_ID = 'query-sentence-start';
 
@@ -31,9 +31,12 @@ function moveRowFocus(step: 1 | -1): void {
 }
 
 // The keyboard shortcuts of section 13.4.3 that apply to the screens of this release.
-export function useShortcuts(showHelp: () => void): void {
+// `openAsk` is undefined where the Ask button does not show, as on the first-start screen.
+export function useShortcuts(showHelp: () => void, openAsk: (() => void) | undefined): void {
   const go = useGo();
   const pathname = usePathname();
+  const search = useRawSearch();
+  const overlayOpen = firstValue(search, 'records') !== undefined || firstValue(search, 'job') !== undefined;
   const goPending = useRef(0);
 
   useEffect(() => {
@@ -67,6 +70,12 @@ export function useShortcuts(showHelp: () => void): void {
         case 'k':
           moveRowFocus(-1);
           break;
+        case 'a':
+          // The records drawer and the job details open above the Ask panel, so the panel would open hidden under them.
+          if (openAsk === undefined || overlayOpen) break;
+          event.preventDefault();
+          openAsk();
+          break;
         case '?':
           event.preventDefault();
           showHelp();
@@ -77,5 +86,5 @@ export function useShortcuts(showHelp: () => void): void {
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [go, pathname, showHelp]);
+  }, [go, pathname, showHelp, openAsk, overlayOpen]);
 }

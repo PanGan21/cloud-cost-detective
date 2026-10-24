@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../api/endpoints.ts';
 import { findingList } from '../test/findings.ts';
 import { renderWithApp } from '../test/render.tsx';
+import { setAskRunning } from '../state/ask.ts';
 import { TopBar } from './TopBar.tsx';
 
 afterEach(() => {
@@ -129,4 +130,32 @@ test('the short coverage line keeps the provisional days', async () => {
   });
   renderWithApp(<TopBar minimal={false} />);
   expect(await screen.findByText('Data to Oct 10 · 2 provisional')).toBeDefined();
+});
+
+test('the Ask button opens the Ask panel in the address, and the first-start bar has no Ask button', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  const { router, unmount } = renderWithApp(<TopBar minimal={false} />);
+  const ask = await screen.findByRole('button', { name: 'Ask' });
+  expect(ask.getAttribute('aria-expanded')).toBe('false');
+  await userEvent.click(ask);
+  expect(router.state.location.search).toEqual({ ask: '1' });
+  expect(ask.getAttribute('aria-expanded')).toBe('true');
+  unmount();
+  renderWithApp(<TopBar minimal />);
+  expect(await screen.findByText('Cloud Cost Detective')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Ask' })).toBeNull();
+});
+
+test('the Ask button shows a dot while a question runs and the panel is closed', async () => {
+  vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<TopBar minimal={false} />);
+  const ask = await screen.findByRole('button', { name: 'Ask' });
+  act(() => {
+    setAskRunning(true);
+  });
+  expect(ask.textContent).toBe('AskA question is running');
+  act(() => {
+    setAskRunning(false);
+  });
+  expect(ask.textContent).toBe('Ask');
 });

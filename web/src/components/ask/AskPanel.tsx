@@ -1,0 +1,618 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import type { AiAnswerResult, AiEvidence, AiStatus, Job } from '../../api/types.ts';
+import { useFinding } from '../../api/queries.ts';
+import { useT } from '../../i18n/t.ts';
+import { ASK_FIELD_ID, setAskRunning, useAskOverlay } from '../../state/ask.ts';
+import { encodeRecordsTarget } from '../../state/records.ts';
+import { firstValue, href, useGo, useOverlayParam, usePathname, useRawSearch } from '../../state/url.ts';
+import { queryTarget } from '../../screens/findings/evidence.ts';
+import { findingHref } from '../../screens/findings/findingText.ts';
+import { AppLink } from '../AppLink.tsx';
+import { cx } from '../cx.ts';
+import { Drawer } from '../Drawer.tsx';
+import { JobErrorNote, ProblemNote } from '../ProblemNote.tsx';
+import { useFocusAfterChange } from '../useFocusAfterChange.ts';
+import { AnswerView, EvidenceList, type EvidenceActions } from './AnswerView.tsx';
+import toastStyles from '../UndoMessage.module.css';
+import styles from './AskPanel.module.css';
+import { ANSWER_STEPS, currentStep, MAX_QUESTION_LENGTH } from './askText.ts';
+import { ConsentSheet } from './ConsentSheet.tsx';
+import { useAskSession, type AskSession } from './useAskSession.ts';
+
+const SUGGESTIONS = ['ask.suggest.increase', 'ask.suggest.services', 'ask.suggest.first', 'ask.suggest.missing'] as const;
+const FINDING_SUGGESTIONS = ['ask.suggest.findingWhy', 'ask.suggest.findingCheck'] as const;
+const SETTINGS_HREF = '/settings#ai';
+// The field shows how many characters are left when fewer than this many are left.
+const COUNT_FROM = 50;
+// On wide screens, the panel stays open next to a finding that an F-link opens (section 13.7).
+const WIDE_LAYOUT = '(min-width: 1024px)';
+
+function findingKeyOf(pathname: string): string | undefined {
+  const match = /^\/findings\/([^/]+)$/.exec(pathname);
+  return match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+}
+
+// The AI assistant panel (section 13.5.7). Its state stays while the panel is closed, so the conversation and a
+// running question are there when it opens again.
+export function AskPanel() {
+  const t = useT();
+  const overlay = useAskOverlay();
+  const [opened, setOpened] = useState(overlay.isOpen);
+  if (overlay.isOpen && !opened) setOpened(true);
+  const findingKey = findingKeyOf(usePathname());
+  const session = useAskSession(opened, findingKey);
+  const [draft, setDraft] = useState('');
+
+  // The answer replaces the progress block in one change. A polite live region says so, and keeps the words until
+  // the next answer. A closed panel uses the status message of the app.
+  const job = session.pending?.job;
+  const doneJob = job === undefined || job.status === 'queued' || job.status === 'running' ? undefined : job;
+  const [live, setLive] = useState<{ jobId: string; text: string } | undefined>(undefined);
+  if (doneJob !== undefined && live?.jobId !== doneJob.id) {
+    setLive({ jobId: doneJob.id, text: t(doneJob.ai_answer?.status === 'answered' ? 'ask.answerReady' : 'ask.notAnswered') });
+  }
+  // A new question empties the region, so that the same words for the next answer are a change that is read.
+  const runningId = doneJob === undefined ? session.pending?.jobId : undefined;
+  if (runningId !== undefined && live !== undefined && live.jobId !== runningId) setLive(undefined);
+  const isOpen = overlay.isOpen;
+  // An answer that arrives while the panel is closed shows a message with "Open". An answer seen in the open panel,
+  // or a message that ended, does not show it again.
+  const [seen, setSeen] = useState<string | undefined>(undefined);
+  if (isOpen && live !== undefined && seen !== live.jobId) setSeen(live.jobId);
+  const running = session.running;
+  useEffect(() => {
+    setAskRunning(running);
+  }, [running]);
+  useEffect(() => () => {
+    setAskRunning(false);
+  }, []);
+
+  if (!overlay.isOpen) {
+    if (live === undefined || seen === live.jobId) return null;
+    const jobId = live.jobId;
+    return (
+      <AnswerToast
+        key={jobId}
+        text={live.text}
+        onOpen={overlay.open}
+        onEnd={() => {
+          setSeen(jobId);
+        }}
+      />
+    );
+  }
+  return (
+    <Panel
+      session={session}
+      findingKey={findingKey}
+      live={live?.text ?? ''}
+      draft={draft}
+      onDraft={setDraft}
+      onClose={overlay.close}
+    />
+  );
+}
+
+const TOAST_MS = 10_000;
+
+// The status message of an answer that arrived while the panel was closed. It does not take focus.
+function AnswerToast({ text, onOpen, onEnd }: { text: string; onOpen: () => void; onEnd: () => void }) {
+  const t = useT();
+  const end = useRef(onEnd);
+  useEffect(() => {
+    end.current = onEnd;
+  }, [onEnd]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      end.current();
+    }, TOAST_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div
+      className={toastStyles.message}
+      role="status"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        end.current();
+      }}
+    >
+      <span>{text}</span>
+      <button type="button" className={toastStyles.undo} onClick={onOpen}>
+        {t('ask.open')}
+      </button>
+    </div>
+  );
+}
+
+interface PanelProps {
+  session: AskSession;
+  findingKey: string | undefined;
+  live: string;
+  draft: string;
+  onDraft: (text: string) => void;
+  onClose: () => void;
+}
+
+function Panel({ session, findingKey, live, draft, onDraft, onClose }: PanelProps) {
+  const t = useT();
+  const search = useRawSearch();
+  const status = session.status.data;
+  // A press in the records drawer or the job details above the panel must not close the panel.
+  const above = firstValue(search, 'records') !== undefined || firstValue(search, 'job') !== undefined;
+  const ready = session.ready;
+
+  // Focus goes to the question field when the panel is ready for a question.
+  useEffect(() => {
+    if (ready) document.getElementById(ASK_FIELD_ID)?.focus();
+  }, [ready]);
+
+  return (
+    <Drawer
+      title={t('ask.title')}
+      meta={<PanelMeta status={status} session={session} />}
+      className={styles.panel}
+      onClose={onClose}
+      closeOnOutsidePress={!above}
+      footer={
+        ready ? <Composer session={session} draft={draft} onDraft={onDraft} findingKey={findingKey} /> : undefined
+      }
+    >
+      <p className="sr-only" role="status" aria-live="polite">
+        {live}
+      </p>
+      {session.status.isPending ? (
+        <p>{t('common.loading')}</p>
+      ) : session.status.isError ? (
+        <ProblemNote error={session.status.error} />
+      ) : status === undefined ? null : !status.enabled ? (
+        <AiOff />
+      ) : !ready ? (
+        <NotReady status={status} />
+      ) : (
+        <Conversation session={session} findingKey={findingKey} onDraft={onDraft} />
+      )}
+      {session.consent === undefined ? null : (
+        <ConsentSheet
+          preview={session.consent.preview}
+          onCancel={session.closeConsent}
+          onSend={() => {
+            const question = session.consent?.question ?? '';
+            session.closeConsent();
+            void session.send(question, true).then((started) => {
+              if (started) onDraft('');
+              document.getElementById(ASK_FIELD_ID)?.focus();
+            });
+          }}
+        />
+      )}
+    </Drawer>
+  );
+}
+
+// Where the question goes, always in view, and "New conversation".
+function PanelMeta({ status, session }: { status: AiStatus | undefined; session: AskSession }) {
+  const t = useT();
+  if (status === undefined) return null;
+  const state = status.ready ? 'ready' : 'not_ready';
+  const provider = !status.enabled
+    ? t('ask.provider.off')
+    : status.local
+      ? t('ask.provider.local', { state })
+      : t('ask.provider.hosted', { host: status.endpoint_host, state });
+  const empty = session.turns.length === 0 && session.pending === undefined;
+  return (
+    <span className={styles.meta}>
+      <span>{provider}</span>
+      {session.ready ? (
+        <button
+          type="button"
+          className="link-button"
+          aria-disabled={empty || session.running}
+          onClick={() => {
+            if (empty) return;
+            void session.startNew().then((started) => {
+              if (started) document.getElementById(ASK_FIELD_ID)?.focus();
+            });
+          }}
+        >
+          {t('ask.newConversation')}
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+function AiOff() {
+  const t = useT();
+  return (
+    <div className={styles.intro}>
+      <p>{t('ask.off.intro')}</p>
+      <p>{t('ask.off.needs')}</p>
+      <p>
+        <AppLink href={SETTINGS_HREF} className="button button-primary">
+          {t('ask.off.setUp')}
+        </AppLink>
+      </p>
+      <p className="small-note">{t('ask.off.rest')}</p>
+    </div>
+  );
+}
+
+// The assistant is on, but the model is not tested or cannot give answers in the required format.
+function NotReady({ status }: { status: AiStatus }) {
+  const t = useT();
+  const text = status.mode === 'not_available' ? t('ask.notAvailable') : t('ask.notTested');
+  return (
+    <div className={styles.intro}>
+      <p>{status.reason ?? text}</p>
+      {status.fix === undefined ? null : <p className="small-note">{status.fix}</p>}
+      <p>
+        <AppLink href={SETTINGS_HREF} className="button button-primary">
+          {t('ask.openSettings')}
+        </AppLink>
+      </p>
+    </div>
+  );
+}
+
+interface ConversationProps {
+  session: AskSession;
+  findingKey: string | undefined;
+  onDraft: (text: string) => void;
+}
+
+function Conversation({ session, findingKey, onDraft }: ConversationProps) {
+  const t = useT();
+  const actions = useEvidenceActions();
+  const status = session.status.data;
+  const pendingTurn = useRef<HTMLLIElement>(null);
+  const lastTurn = useRef<HTMLLIElement>(null);
+  const empty = session.turns.length === 0 && session.pending === undefined;
+  const findingTitle = useFinding(findingKey).data?.title;
+
+  // A new question scrolls into view at the top of the panel, so its answer appears below it. The answer itself
+  // never scrolls the panel, so a user who scrolled up keeps their place.
+  const pendingJob = session.pending?.jobId;
+  useEffect(() => {
+    if (pendingJob !== undefined) pendingTurn.current?.scrollIntoView({ block: 'start' });
+  }, [pendingJob]);
+  // A panel that opens on a long conversation shows its latest turn.
+  const hasTurns = session.turns.length > 0;
+  useEffect(() => {
+    if (hasTurns) lastTurn.current?.scrollIntoView({ block: 'start' });
+  }, [hasTurns]);
+
+  const sendAgain = (question: string) => {
+    void session.send(question).then(() => {
+      document.getElementById(ASK_FIELD_ID)?.focus();
+    });
+  };
+
+  return (
+    <>
+      {status?.mode === 'guided' ? <p className={styles.providerNote}>{t('ask.guidedNote')}</p> : null}
+      {empty ? (
+        <section className={styles.intro} aria-labelledby="ask-try">
+          {session.ended ? <p className={styles.providerNote}>{t('ask.ended')}</p> : null}
+          <h3 id="ask-try" className={styles.partHeading}>
+            {findingKey === undefined || findingTitle === undefined ? t('ask.try') : t('ask.tryFinding', { title: findingTitle })}
+          </h3>
+          <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
+        </section>
+      ) : (
+        <ol className={styles.conversation} aria-label={t('ask.conversation')}>
+          {session.turns.map((turn, index) => (
+            <li key={turn.log_id} ref={index === session.turns.length - 1 ? lastTurn : undefined} className={styles.turn}>
+              <p className={styles.question}>{turn.question}</p>
+              <TurnResult
+                result={turn}
+                actions={actions}
+                onTryAgain={() => {
+                  sendAgain(turn.question);
+                }}
+              />
+            </li>
+          ))}
+          {session.pending === undefined ? null : (
+            <li ref={pendingTurn} className={styles.turn}>
+              {session.pending.question === undefined ? null : <p className={styles.question}>{session.pending.question}</p>}
+              <PendingResult
+                job={session.pending.job}
+                actions={actions}
+                onStop={() => void session.stop()}
+                onTryAgain={
+                  session.pending.question === undefined
+                    ? undefined
+                    : () => {
+                        sendAgain(session.pending?.question ?? '');
+                      }
+                }
+              />
+            </li>
+          )}
+        </ol>
+      )}
+      {session.loadError === null ? null : <ProblemNote error={session.loadError} />}
+      {session.conversationFull ? <p className={styles.providerNote}>{t('ask.conversationFull')}</p> : null}
+      {session.error === null ? null : <ProblemNote error={session.error} />}
+    </>
+  );
+}
+
+// The suggested questions. On a finding page they ask about that finding, and the question sends its key.
+function Suggestions({ session, findingKey, onDraft }: { session: AskSession; findingKey: string | undefined; onDraft: (text: string) => void }) {
+  const t = useT();
+  const suggestions = findingKey === undefined ? SUGGESTIONS : FINDING_SUGGESTIONS;
+  return (
+    <ul className={styles.suggestions}>
+      {suggestions.map((id) => (
+        <li key={id}>
+          <button
+            type="button"
+            className={cx('button', styles.suggestion)}
+            onClick={() => {
+              void session.send(t(id)).then((started) => {
+                if (started) onDraft('');
+                document.getElementById(ASK_FIELD_ID)?.focus();
+              });
+            }}
+          >
+            {t(id)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PendingResult({
+  job,
+  actions,
+  onStop,
+  onTryAgain,
+}: {
+  job: Job | undefined;
+  actions: EvidenceActions;
+  onStop: () => void;
+  onTryAgain: (() => void) | undefined;
+}) {
+  const t = useT();
+  const focusAfter = useFocusAfterChange(job?.status);
+  if (job === undefined || job.status === 'queued' || job.status === 'running') {
+    return (
+      <Progress
+        job={job}
+        onStop={() => {
+          focusAfter(() => document.getElementById(ASK_FIELD_ID));
+          onStop();
+        }}
+      />
+    );
+  }
+  if (job.ai_answer !== undefined) return <TurnResult result={job.ai_answer} actions={actions} onTryAgain={onTryAgain} />;
+  return (
+    <div className={styles.answer}>
+      {job.status === 'cancelled' ? <p>{t('ask.stopped')}</p> : job.error === undefined ? null : <JobErrorNote error={job.error} />}
+      <TryAgain onTryAgain={onTryAgain} />
+    </div>
+  );
+}
+
+// Three fixed lines, so the block keeps its height while the steps change.
+function Progress({ job, onStop }: { job: Job | undefined; onStop: () => void }) {
+  const t = useT();
+  const headingId = useId();
+  const step = currentStep(job);
+  return (
+    <div className={styles.progress} role="group" aria-labelledby={headingId} aria-busy="true">
+      <div className={styles.progressHead}>
+        <span id={headingId}>{t('ask.running')}</span>
+        <button type="button" className="button" onClick={onStop}>
+          {t('ask.stop')}
+        </button>
+      </div>
+      <ol className={styles.steps}>
+        {ANSWER_STEPS.map((item, index) => {
+          const state = index < step ? 'done' : index === step ? 'current' : 'waiting';
+          return (
+            <li
+              key={item.message}
+              className={cx(styles.step, state === 'done' && styles.stepDone, state === 'current' && styles.stepCurrent)}
+              aria-current={state === 'current' ? 'step' : undefined}
+            >
+              <span className={styles.stepMark} aria-hidden="true" />
+              <span>
+                {t(item.label)}
+                <span className="sr-only">{`, ${t(state === 'done' ? 'ask.step.done' : state === 'current' ? 'ask.step.current' : 'ask.step.waiting')}`}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+function TurnResult({ result, actions, onTryAgain }: { result: AiAnswerResult; actions: EvidenceActions; onTryAgain: (() => void) | undefined }) {
+  const t = useT();
+  if (result.status === 'answered' && result.answer !== undefined) {
+    return <AnswerView result={result} answer={result.answer} actions={actions} />;
+  }
+  return (
+    <div className={styles.answer}>
+      {result.status === 'invalid' ? (
+        <p>{t('ask.invalid')}</p>
+      ) : result.status === 'cancelled' ? (
+        <p>{t('ask.stoppedSent')}</p>
+      ) : (
+        <div className={styles.failure} role="alert">
+          <p>{result.error ?? t('ask.failed')}</p>
+          {result.fix === undefined ? null : <p className="small-note">{result.fix}</p>}
+          {/* A failure of the AI provider, such as a wrong key or an address that does not answer, is fixed in Settings. */}
+          <p>
+            <AppLink href={SETTINGS_HREF}>{t('ask.openSettings')}</AppLink>
+          </p>
+        </div>
+      )}
+      <EvidenceList evidence={result.evidence} actions={actions} />
+      <TryAgain onTryAgain={onTryAgain} />
+    </div>
+  );
+}
+
+function TryAgain({ onTryAgain }: { onTryAgain: (() => void) | undefined }) {
+  const t = useT();
+  if (onTryAgain === undefined) return null;
+  return (
+    <div>
+      <button type="button" className="button" onClick={onTryAgain}>
+        {t('ask.tryAgain')}
+      </button>
+    </div>
+  );
+}
+
+// An E-link opens its records in the records drawer above the panel. An F-link opens the finding.
+function useEvidenceActions(): EvidenceActions {
+  const records = useOverlayParam('records');
+  const go = useGo();
+  return {
+    openerFor: (item: AiEvidence) => {
+      if (item.finding_key !== undefined && item.finding_key !== '') {
+        const key = item.finding_key;
+        return () => {
+          const wide = typeof window.matchMedia === 'function' && window.matchMedia(WIDE_LAYOUT).matches;
+          go(href(findingHref(key), wide ? { ask: '1' } : {}));
+        };
+      }
+      const target = item.query_ref === undefined ? undefined : queryTarget(item.query_ref, null, item.value === undefined ? [] : [item.value], item.label);
+      if (target === undefined) return undefined;
+      return () => {
+        records.open(encodeRecordsTarget(target));
+      };
+    },
+  };
+}
+
+function FindingPrompt({
+  session,
+  findingKey,
+  onDraft,
+  onNew,
+}: {
+  session: AskSession;
+  findingKey: string;
+  onDraft: (text: string) => void;
+  onNew: () => void;
+}) {
+  const t = useT();
+  const title = useFinding(findingKey).data?.title;
+  return (
+    <div className={styles.findingPrompt}>
+      <div className={styles.findingPromptHead}>
+        <p className="small-note">{title === undefined ? t('ask.aboutFinding') : t('ask.aboutNamedFinding', { title })}</p>
+        <button type="button" className="link-button" aria-disabled={session.running} onClick={onNew}>
+          {t('ask.newConversation')}
+        </button>
+      </div>
+      <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
+    </div>
+  );
+}
+
+// The question field stays at the bottom of the panel. Enter sends, and Shift+Enter makes a new line.
+function Composer({
+  session,
+  draft,
+  onDraft,
+  findingKey,
+}: {
+  session: AskSession;
+  draft: string;
+  onDraft: (text: string) => void;
+  findingKey: string | undefined;
+}) {
+  const t = useT();
+  const noteId = useId();
+  const left = MAX_QUESTION_LENGTH - draft.length;
+  const problem = session.fieldProblem;
+  const help = left < COUNT_FROM ? t('ask.charactersLeft', { count: Math.max(0, left) }) : t('ask.fieldHelp');
+  const empty = session.turns.length === 0 && session.pending === undefined;
+  const full = session.conversationFull;
+  const startNew = () => {
+    void session.startNew().then((started) => {
+      if (started) document.getElementById(ASK_FIELD_ID)?.focus();
+    });
+  };
+  // A full conversation disables the field. When a new conversation enables it again, focus goes back to it.
+  const wasFull = useRef(full);
+  useEffect(() => {
+    if (wasFull.current && !full) document.getElementById(ASK_FIELD_ID)?.focus();
+    wasFull.current = full;
+  }, [full]);
+
+  const submit = () => {
+    void session.send(draft).then((started) => {
+      if (started) onDraft('');
+    });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    submit();
+  };
+
+  return (
+    <form
+      className={styles.composer}
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+      noValidate
+    >
+      {/* After "Ask about this" on a finding, the questions about the finding stay at hand above the field. */}
+      {findingKey === undefined || empty ? null : <FindingPrompt session={session} findingKey={findingKey} onDraft={onDraft} onNew={startNew} />}
+      <label htmlFor={ASK_FIELD_ID} className="sr-only">
+        {t('ask.field')}
+      </label>
+      <textarea
+        id={ASK_FIELD_ID}
+        className={cx('input', styles.field)}
+        disabled={full}
+        rows={3}
+        maxLength={MAX_QUESTION_LENGTH}
+        placeholder={t('ask.field')}
+        value={draft}
+        aria-invalid={problem !== undefined}
+        aria-describedby={noteId}
+        onKeyDown={onKeyDown}
+        onChange={(event) => {
+          onDraft(event.target.value);
+          if (problem !== undefined) session.clearFieldProblem();
+        }}
+      />
+      <div className={styles.composerRow}>
+        <div className={styles.fieldNote} id={noteId}>
+          <p className={cx('small-note', problem !== undefined && styles.hiddenNote)}>{help}</p>
+          {problem === undefined ? null : <p className="field-error">{t(problem)}</p>}
+        </div>
+        {/* A full conversation takes no more questions, so the place of Send starts a new one. */}
+        {full ? (
+          <button type="button" className={cx('button button-primary', styles.sendButton)} onClick={startNew}>
+            {t('ask.newConversation')}
+          </button>
+        ) : (
+          // aria-disabled keeps focus on the button while a question runs.
+          <button type="submit" className={cx('button button-primary', styles.sendButton)} aria-disabled={session.sending || session.running}>
+            {t('ask.send')}
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}

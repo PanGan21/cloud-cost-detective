@@ -18,6 +18,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
+import { useAskOverlay } from '../../state/ask.ts';
 import { encodeRecordsTarget } from '../../state/records.ts';
 import { useDeleteSuppression } from '../../state/useDeleteSuppression.ts';
 import { useOverlayParam, usePathname } from '../../state/url.ts';
@@ -378,12 +379,24 @@ function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onR
           {t('finding.resolve')}
         </button>
       ) : null}
+      <AskAboutThis />
       {open || latest === undefined ? null : (
         <div className={styles.review}>
           <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />
         </div>
       )}
     </div>
+  );
+}
+
+// Opens the Ask panel, which offers the questions about this finding.
+function AskAboutThis() {
+  const t = useT();
+  const ask = useAskOverlay();
+  return (
+    <button type="button" className="link-button" aria-haspopup="dialog" onClick={ask.open}>
+      {t('finding.askAbout')}
+    </button>
   );
 }
 

@@ -12,6 +12,7 @@ const SHORTCUTS: readonly { keys: string; action: MessageId }[] = [
   { keys: 'g d', action: 'shortcuts.data' },
   { keys: 'j / k', action: 'shortcuts.rows' },
   { keys: 'Enter', action: 'shortcuts.open' },
+  { keys: 'a', action: 'shortcuts.ask' },
   { keys: '?', action: 'shortcuts.help' },
 ];
 
