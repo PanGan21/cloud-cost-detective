@@ -14,7 +14,9 @@ import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { applyTheme } from '../../state/theme.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
+import { FieldNotes } from './FieldNotes.tsx';
 import { RulesSection } from './RulesSection.tsx';
+import { describedBy, useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
 import styles from './Settings.module.css';
 import { SuppressionsSection } from './SuppressionsSection.tsx';
 import { cx } from '../../components/cx.ts';
@@ -85,18 +87,6 @@ export function SettingsScreen() {
       <LeaveDialog unsaved={unsaved.size > 0} />
     </div>
   );
-}
-
-type MarkUnsaved = (part: string, changed: boolean) => void;
-
-// Tells the screen whether a part has changes that are not saved. A part that goes away has none.
-function useUnsavedMark(onUnsaved: MarkUnsaved, part: string, changed: boolean) {
-  useEffect(() => {
-    onUnsaved(part, changed);
-    return () => {
-      onUnsaved(part, false);
-    };
-  }, [onUnsaved, part, changed]);
 }
 
 // The parts of the page with changes that are not saved: a rule ID, "data", or "appearance".
@@ -202,28 +192,6 @@ function problemsOf(draft: Draft): Problems {
   if (!isTimeZone(draft.reportingTimeZone)) problems.timeZone = 'settings.error.timeZone';
   if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.upload = 'settings.error.upload';
   return problems;
-}
-
-// The help text of a field, or its error in the same place. The place keeps the height of both, so the fields below
-// do not move. For aria-describedby.
-function FieldNotes({ id, help, problem }: { id: string; help: string; problem: MessageId | undefined }) {
-  const t = useT();
-  return (
-    <div className={styles.fieldNote}>
-      <p id={`${id}-help`} className={cx('small-note', problem !== undefined && styles.hiddenNote)}>
-        {help}
-      </p>
-      {problem === undefined ? null : (
-        <p id={`${id}-error`} className="field-error">
-          {t(problem)}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function describedBy(id: string, problem: MessageId | undefined): string {
-  return problem === undefined ? `${id}-help` : `${id}-error`;
 }
 
 // The settings sections save one at a time. The state belongs to the screen.
