@@ -66,24 +66,30 @@ func WriteServerInfo(dir string, info ServerInfo) error {
 	if err != nil {
 		return fmt.Errorf("write %s: %w", ServerFile, err)
 	}
-	tmp, err := os.CreateTemp(dir, ServerFile+".*")
+	return WritePrivateFile(filepath.Join(dir, ServerFile), data)
+}
+
+// WritePrivateFile writes a file that only the user can read, with the
+// permission 0600. It writes a new file and puts it in place in one step.
+func WritePrivateFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
-		return fmt.Errorf("write %s: %w", ServerFile, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write %s: %w", ServerFile, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		return fmt.Errorf("write %s: %w", ServerFile, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write %s: %w", ServerFile, err)
+		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(dir, ServerFile)); err != nil {
-		return fmt.Errorf("write %s: %w", ServerFile, err)
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
 }
