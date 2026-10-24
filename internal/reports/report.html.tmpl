@@ -14,6 +14,12 @@
 <p class="subtitle">{{.Subtitle}}</p>
 {{- range .Answers}}
 <p class="lead">{{.Text}}</p>
+{{- with .AI}}
+<p><span class="note">{{.Label}}</span><br>{{if .Text}}{{.Text}}{{else}}<span class="note">{{.LeftOut}}</span>{{end}}</p>
+{{- end}}
+{{- end}}
+{{- if .AINote}}
+<p class="note">{{.AINote}}</p>
 {{- end}}
 {{- if .AnswerNotes}}
 <p class="note">{{range $i, $n := .AnswerNotes}}{{if $i}} {{end}}{{$n}}{{end}}</p>

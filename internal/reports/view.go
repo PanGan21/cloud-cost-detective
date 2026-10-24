@@ -31,6 +31,8 @@ type view struct {
 	Rules         []ruleView
 	Keys          []fact
 	Method        []string
+	// AINote is the note of a preview with AI explanations.
+	AINote string
 }
 
 type fact struct{ Label, Value string }
@@ -38,6 +40,8 @@ type fact struct{ Label, Value string }
 // answerView is the answer of one currency and cost kind, worded like the Overview.
 type answerView struct {
 	Text string
+	// AI is the AI paragraph of the currency, after its first answer.
+	AI *AIParagraph
 }
 
 // focusView is "What to look at first": the largest change and the top findings.
@@ -156,9 +160,18 @@ func viewOf(s Snapshot, preview bool) view {
 	if n := s.FindingsOutside; n > 0 {
 		v.Method = append(slices.Clip(v.Method), "The report does not include "+plural(n, "finding")+" with the selected statuses, because their days are outside the period.")
 	}
+	// The AI paragraph of a currency follows its first answer.
+	placed := map[domain.Currency]bool{}
 	for _, g := range s.Spend {
-		v.Answers = append(v.Answers, answerOf(s, g))
+		a := answerOf(s, g)
+		if i := slices.IndexFunc(s.AI, func(p AIParagraph) bool { return p.Currency == g.Currency }); i >= 0 && !placed[g.Currency] {
+			a.AI, placed[g.Currency] = &s.AI[i], true
+		}
+		v.Answers = append(v.Answers, a)
 		v.Spend = append(v.Spend, spendViewOf(s, g))
+	}
+	if s.AIAtExport {
+		v.AINote = aiPreviewNote
 	}
 	for _, g := range s.Daily {
 		v.Daily = append(v.Daily, dailyViewOf(g, s.Coverage))

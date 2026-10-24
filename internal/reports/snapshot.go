@@ -37,6 +37,10 @@ type Snapshot struct {
 	FindingsOutside int        `json:"findings_outside_period"`
 	RulesNotRun     []RuleNote `json:"rules_not_run"`
 	Method          []string   `json:"method"`
+	// AI holds one AI paragraph for each currency, when the user selected AI explanations.
+	AI []AIParagraph `json:"ai,omitempty"`
+	// AIAtExport is true in a preview with AI explanations. The preview never calls the model, so it says that export makes them.
+	AIAtExport bool `json:"-"`
 }
 
 // Coverage is the data that the report reads.

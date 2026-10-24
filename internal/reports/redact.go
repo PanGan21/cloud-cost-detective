@@ -48,6 +48,9 @@ func walkText(snap *Snapshot, fn func(string) string) error {
 			return err
 		}
 	}
+	for i := range snap.AI {
+		snap.AI[i].Text = fn(snap.AI[i].Text)
+	}
 	for i := range snap.RulesNotRun {
 		n := &snap.RulesNotRun[i]
 		n.Reason = fn(n.Reason)

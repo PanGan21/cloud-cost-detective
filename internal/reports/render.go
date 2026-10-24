@@ -92,6 +92,9 @@ func renderMarkdown(s Snapshot) []byte {
 	line("# %s\n\n%s", md(v.Title), md(v.Subtitle))
 	for _, a := range v.Answers {
 		line("\n%s", md(a.Text))
+		if a.AI != nil {
+			line("\n*%s:* %s", md(a.AI.Label), md(a.AI.Text+a.AI.LeftOut))
+		}
 	}
 	for _, n := range v.AnswerNotes {
 		line("\n%s", md(n))
