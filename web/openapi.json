@@ -2149,7 +2149,8 @@
           "import_commit",
           "import_delete",
           "sample_import",
-          "analysis_run"
+          "analysis_run",
+          "ai_answer"
         ],
         "type": "string"
       },

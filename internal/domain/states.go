@@ -32,10 +32,13 @@ const (
 	JobImportDelete   JobKind = "import_delete"
 	JobSampleImport   JobKind = "sample_import"
 	JobAnalysisRun    JobKind = "analysis_run"
+	// JobAIAnswer is one question to the AI assistant. It writes no data, but it waits in the
+	// same queue as the write jobs, so that all evidence of the question is from one data state.
+	JobAIAnswer JobKind = "ai_answer"
 )
 
 func (JobKind) Values() []JobKind {
-	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport, JobAnalysisRun}
+	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport, JobAnalysisRun, JobAIAnswer}
 }
 func (k JobKind) Valid() bool { return slices.Contains(k.Values(), k) }
 

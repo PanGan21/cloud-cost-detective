@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,6 +36,16 @@ func (r *Run) Progress(percent int, message string) {
 // SetNext records the job that this job started for the work after it.
 func (r *Run) SetNext(jobID string) {
 	r.q.update(r.id, func(j *storage.Job) { j.NextJobID = jobID })
+}
+
+// SetResult records the result of the job, for example the answer of an ai_answer job.
+func (r *Run) SetResult(v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("save the job result: %w", err)
+	}
+	r.q.update(r.id, func(j *storage.Job) { j.Result = b })
+	return nil
 }
 
 // SetImport records the import that the job works on.
