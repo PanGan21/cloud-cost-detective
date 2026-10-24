@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { Coverage, Report } from '../../api/types.ts';
+import { AI_OFF, aiStatus } from '../../test/ai.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ReportsScreen } from './ReportsScreen.tsx';
 
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.3.0', empty: false, local_path_imports: false });
   vi.spyOn(api, 'coverage').mockResolvedValue(coverage);
   vi.spyOn(api, 'reports').mockResolvedValue({ reports: [] });
+  vi.spyOn(api, 'aiStatus').mockResolvedValue(AI_OFF);
   vi.spyOn(api, 'previewReport').mockImplementation((request) =>
     Promise.resolve({ title: `Cost report, ${request.period?.from ?? ''}`, html: '<p>Preview</p>' }),
   );
@@ -396,5 +398,52 @@ test('while coverage loads, the form shows with its final structure, so the list
   expect(screen.getByRole('heading', { name: 'Preview' })).toBeDefined();
   expect(api.previewReport).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Export report' }));
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('Include AI explanations shows only when the assistant is ready, and sends ai at export only', async () => {
+  vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus());
+  const preview = vi.spyOn(api, 'previewReport');
+  const create = vi.spyOn(api, 'createReport').mockResolvedValue({ ...september, ai_text: true });
+  vi.spyOn(api, 'downloadReport').mockResolvedValue('report-2026-09.html');
+  await renderReady();
+  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Include AI explanations' });
+  expect(box.checked).toBe(false);
+  expect(box.disabled).toBe(false);
+  const calls = preview.mock.calls.length;
+  await userEvent.click(box);
+  expect(screen.getByText(/AI explanations are made at export\./)).toBeDefined();
+  // The preview never calls the model, so the choice does not load a new preview.
+  expect(preview.mock.calls.length).toBe(calls);
+  expect(preview.mock.calls.every(([request]) => !('ai' in request))).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'Export report' }));
+  await waitFor(() => {
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ ai: true }));
+  });
+});
+
+test('Include AI explanations is disabled until the hosted endpoint has consent, and says why', async () => {
+  vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus({ local: false, endpoint_host: 'api.example.com', consent_needed: true }));
+  const { router } = renderWithApp(<ReportsScreen />, { path: '/reports' });
+  await screen.findByRole('option', { name: 'September 2026' });
+  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Include AI explanations' });
+  expect(box.disabled).toBe(true);
+  const reason = screen.getByText(/^Ask one question in the Ask panel first\. It shows what goes to api\.example\.com/);
+  expect(box.getAttribute('aria-describedby')).toBe(reason.id);
+  expect(box.parentElement?.className).toMatch(/choiceDisabled/);
+  await userEvent.click(screen.getByRole('button', { name: 'Open Ask' }));
+  expect(router.state.location.search).toEqual({ ask: '1' });
+});
+
+test('while the AI status loads, the form keeps its loading state, so the AI choice does not move the form', async () => {
+  vi.spyOn(api, 'aiStatus').mockReturnValue(new Promise(() => undefined));
+  const create = vi.spyOn(api, 'createReport');
+  renderWithApp(<ReportsScreen />, { path: '/reports' });
+  const exportButton = await screen.findByRole('button', { name: 'Export report' });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(screen.getByLabelText<HTMLSelectElement>('Period').disabled).toBe(true);
+  expect(exportButton.getAttribute('aria-disabled')).toBe('true');
+  expect(screen.queryByRole('checkbox', { name: 'Include AI explanations' })).toBeNull();
+  await userEvent.click(exportButton);
   expect(create).not.toHaveBeenCalled();
 });

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
+import { keys, useAiStatus, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
 import type { Coverage, Period, Report, ReportFormat, ReportPreview, ReportRequest, ReviewStatus } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
@@ -13,6 +13,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
+import { useAskOverlay } from '../../state/ask.ts';
 import { lastFullMonth, parseMonth, previousPeriod } from '../../state/periods.ts';
 import { isGone, useDeleteReport, type ReportDeletion } from '../../state/useDeleteReport.ts';
 import styles from './Reports.module.css';
@@ -33,6 +34,7 @@ interface Choices {
   statuses: readonly ReviewStatus[];
   format: ReportFormat;
   redact: boolean;
+  ai: boolean;
 }
 
 // Reports has one form and one preview, and the list of earlier reports (section 13.5.8).
@@ -92,6 +94,7 @@ function defaultChoices(coverage: Coverage): Choices | undefined {
     statuses: DEFAULT_STATUSES,
     format: 'html',
     redact: false,
+    ai: false,
   };
 }
 
@@ -105,11 +108,14 @@ const LOADING_CHOICES: Choices = {
   statuses: DEFAULT_STATUSES,
   format: 'html',
   redact: false,
+  ai: false,
 };
 
 function ExportSection() {
   const t = useT();
   const coverage = useCoverage();
+  // The AI choice adds a row to the form, so the form keeps its loading state until the AI status is known too.
+  const aiLoading = useAiStatus().isPending;
   if (coverage.isError) {
     return (
       <>
@@ -118,7 +124,7 @@ function ExportSection() {
       </>
     );
   }
-  if (coverage.data === undefined) return <ExportForm key="loading" coverage={undefined} defaults={LOADING_CHOICES} />;
+  if (coverage.data === undefined || aiLoading) return <ExportForm key="loading" coverage={undefined} defaults={LOADING_CHOICES} />;
   const defaults = defaultChoices(coverage.data);
   if (defaults === undefined) return <NoDataNote />;
   return <ExportForm key="ready" coverage={coverage.data} defaults={defaults} />;
@@ -133,7 +139,8 @@ function LoadingSelect({ id }: { id: string }) {
   );
 }
 
-function reportRequest(choices: Choices): ReportRequest {
+// The preview never calls the model, so its request has no AI choice and does not load again when the choice changes.
+function reportRequest(choices: Omit<Choices, 'ai'>): ReportRequest {
   return {
     period: choices.period,
     compare_period: choices.comparison,
@@ -154,7 +161,10 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
     statuses: useId(),
     format: useId(),
     redact: useId(),
+    ai: useId(),
   };
+  const ai = useAiChoice();
+  const openAsk = useAskOverlay().open;
   const firstStatus = useRef<HTMLInputElement>(null);
   const [choices, setChoices] = useState(defaults);
   const [exporting, setExporting] = useState(false);
@@ -193,7 +203,7 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
       announce(t('reports.exporting'));
     }, EXPORTING_NOTE_MS);
     try {
-      const report = await api.createReport(reportRequest(choices));
+      const report = await api.createReport({ ...reportRequest(choices), ...(choices.ai && ai.allowed ? { ai: true } : {}) });
       clearTimeout(slow);
       await client.invalidateQueries({ queryKey: keys.reports });
       // The report is stored now, so a failed download must not lead to a second export.
@@ -313,7 +323,6 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
         <fieldset className={styles.row}>
           <legend className={cx(styles.rowLabel, styles.legend)}>{t('reports.options')}</legend>
           <div className={styles.choices}>
-            {/* "Include AI explanations" shows here when the AI assistant is on (milestone M4). */}
             <label className={styles.choice}>
               <input
                 type="checkbox"
@@ -328,6 +337,34 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
             <p id={`${ids.redact}-help`} className={cx('small-note', styles.choiceNote)}>
               {t('reports.redactHelp')}
             </p>
+            {/* It shows only when the AI assistant is ready. A hosted endpoint needs consent first (section 13.5.8). */}
+            {ai.shown ? (
+              <>
+                <label className={cx(styles.choice, !ai.allowed && styles.choiceDisabled)}>
+                  <input
+                    type="checkbox"
+                    checked={choices.ai && ai.allowed}
+                    disabled={!ai.allowed}
+                    aria-describedby={`${ids.ai}-help`}
+                    onChange={(event) => {
+                      update({ ai: event.target.checked });
+                    }}
+                  />
+                  {t('reports.ai')}
+                </label>
+                <p id={`${ids.ai}-help`} className={cx('small-note', styles.choiceNote)}>
+                  {ai.allowed ? t('reports.aiHelp') : t('reports.aiConsent', { host: ai.host })}
+                  {ai.allowed ? null : (
+                    <>
+                      {' '}
+                      <button type="button" className="link-button" onClick={openAsk}>
+                        {t('reports.openAsk')}
+                      </button>
+                    </>
+                  )}
+                </p>
+              </>
+            ) : null}
           </div>
         </fieldset>
         <div className={styles.submit}>
@@ -341,13 +378,35 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
           )}
         </div>
       </form>
-      <Preview choices={choices} ready={coverage !== undefined} noStatus={noStatus} />
+      <Preview
+        choices={choices}
+        ready={coverage !== undefined}
+        noStatus={noStatus}
+        aiShown={ai.shown}
+        withAi={choices.ai && ai.allowed}
+      />
     </div>
   );
 }
 
+// "Include AI explanations" shows when the assistant is ready, and works once the endpoint has consent.
+function useAiChoice(): { shown: boolean; allowed: boolean; host: string } {
+  const status = useAiStatus().data;
+  const shown = status?.ready === true;
+  return { shown, allowed: shown && !status.consent_needed, host: status?.endpoint_host ?? '' };
+}
+
 // The start of the report. The server sends it as a complete HTML document with no scripts.
-function Preview({ choices, ready, noStatus }: { choices: Choices; ready: boolean; noStatus: boolean }) {
+interface PreviewProps {
+  choices: Choices;
+  ready: boolean;
+  noStatus: boolean;
+  // The AI note has its own line, kept while the AI choice shows, so that the note never pushes the preview down.
+  aiShown: boolean;
+  withAi: boolean;
+}
+
+function Preview({ choices, ready, noStatus, aiShown, withAi }: PreviewProps) {
   const t = useT();
   const headingId = useId();
   // The preview is the same for each format, so a new format does not load a new one.
@@ -379,6 +438,11 @@ function Preview({ choices, ready, noStatus }: { choices: Choices; ready: boolea
         {t('reports.preview')}
       </h2>
       <p className="small-note">{t('reports.previewHelp')}</p>
+      {aiShown ? (
+        <p className={cx('small-note', !withAi && styles.hiddenNote)} aria-hidden={!withAi}>
+          {t('reports.aiAtExport')}
+        </p>
+      ) : null}
       {/* The sheet keeps its size. While a changed preview loads, the previous one stays, dimmed. */}
       <div className={cx(styles.sheet, frameFocused && styles.sheetFocused)} aria-busy={preview.isFetching}>
         {shown === undefined ? null : (
@@ -516,6 +580,7 @@ function ReportTable({
                 <span className={styles.formatCell}>
                   {t('reports.formatName', { format: report.format })}
                   {report.redacted ? <span className="small-note">{t('reports.redacted')}</span> : null}
+                  {report.ai_text ? <span className="small-note">{t('reports.withAi')}</span> : null}
                 </span>
               </td>
               <td data-label={t('reports.table.findings')} className="number">

@@ -235,3 +235,8 @@
     justify-content: flex-start;
   }
 }
+
+.choiceDisabled {
+  color: var(--graphite);
+  cursor: not-allowed;
+}
