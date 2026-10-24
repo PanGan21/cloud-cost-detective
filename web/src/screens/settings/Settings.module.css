@@ -40,6 +40,15 @@
   max-width: 28rem;
 }
 
+.fullInput {
+  width: 100%;
+}
+
+/* A list of tag keys is longer than one address, so its field is wider. */
+.wideField {
+  max-width: 40rem;
+}
+
 .number {
   width: 8rem;
 }
@@ -164,6 +173,39 @@
 
 .unit {
   color: var(--graphite);
+}
+
+/* The note of a check box lines up with its label, not with the box. */
+.checkNote {
+  padding-left: calc(13px + var(--space-2));
+}
+
+.keyLine {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.testRow {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+
+/* The longest result has a reason of two lines, its fix, and the date. Its height is kept for every result, so a test
+   that starts or ends does not move the AI log below. */
+.testResult {
+  display: grid;
+  align-content: start;
+  min-height: 84px;
+  max-width: var(--text-width);
+}
+
+.logLine {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--rule);
 }
 
 /* The help text and the error of a field share one place. */

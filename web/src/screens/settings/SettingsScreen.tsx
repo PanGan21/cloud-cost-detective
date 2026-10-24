@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useCallback, useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
+import { keys, useAiSettings, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { Settings, Theme } from '../../api/types.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -14,6 +14,7 @@ import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { applyTheme } from '../../state/theme.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
+import { AiSection } from './AiSection.tsx';
 import { FieldNotes } from './FieldNotes.tsx';
 import { RulesSection } from './RulesSection.tsx';
 import { describedBy, useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
@@ -26,6 +27,7 @@ const MAX_SETTLE_DAYS = 14;
 const MIN_LOOKBACK_DAYS = 7;
 const MAX_LOOKBACK_DAYS = 365;
 const SECTIONS = [
+  { id: 'ai', label: 'settings.ai' },
   { id: 'rules', label: 'settings.rules' },
   { id: 'data', label: 'settings.data' },
   { id: 'appearance', label: 'settings.appearance' },
@@ -40,13 +42,14 @@ const THEMES: readonly { value: Theme; label: MessageId }[] = [
 const LOCALES = ['en-US', 'en-GB', 'en-IN', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 'nl-NL', 'pt-BR', 'sv-SE', 'pl-PL', 'ja-JP', 'zh-CN', 'ko-KR'];
 const NUMBER_EXAMPLE = '-1234.5';
 
-// One page with sections and a list of anchors (section 13.5.10). This release has the Rules, Data, Appearance,
-// Suppressions, and Workspace sections.
+// One page with sections and a list of anchors (section 13.5.10). This release has the AI assistant, Rules, Data,
+// Appearance, Suppressions, and Workspace sections.
 export function SettingsScreen() {
   const t = useT();
   const settings = useSettings();
+  const aiSettings = useAiSettings();
   // The sections appear together when their data is in, so that a late section does not push the others down.
-  const loading = [settings, useRules(), useSuppressions(), useWorkspace()].some((query) => query.isPending);
+  const loading = [settings, aiSettings, useRules(), useSuppressions(), useWorkspace()].some((query) => query.isPending);
   useScrollToAnchor(!loading);
   // One settings save at a time, so that a save never sends the old values of the other section.
   const saving = useState(false);
@@ -70,6 +73,8 @@ export function SettingsScreen() {
             <p>{t('common.loading')}</p>
           ) : (
             <>
+              <QueryStatus query={aiSettings} />
+              {aiSettings.data === undefined ? null : <AiSection settings={aiSettings.data} onUnsaved={markUnsaved} />}
               <RulesSection onUnsaved={markUnsaved} />
               <QueryStatus query={settings} />
               {settings.data === undefined ? null : (
