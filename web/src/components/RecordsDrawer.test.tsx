@@ -94,7 +94,7 @@ describe('RecordsDrawer', () => {
     expect((await screen.findByRole('heading', { level: 2 })).textContent).toBe('+100.80 USD');
   });
 
-  test('keeps IDs on one line with the full ID on hover, and shows the full query', async () => {
+  test('wraps long IDs so they show in full, and shows the full query', async () => {
     const usdMoney = { amount: '41.2', currency: 'USD' };
     vi.spyOn(api, 'records').mockResolvedValue({
       records: [
@@ -138,8 +138,8 @@ describe('RecordsDrawer', () => {
     };
     renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
 
-    const sku = await screen.findByText('storage-standard-eu-west-1');
-    expect(sku.getAttribute('title')).toBe('storage-standard-eu-west-1');
+    // The whole ID is in the cell, not only in a tooltip.
+    expect((await screen.findByText('storage-standard-eu-west-1')).textContent).toBe('storage-standard-eu-west-1');
     await userEvent.click(screen.getByText('Query'));
     expect(screen.getByText('compare({"service":"Object Storage","period_b":"2026-09-01/2026-09-30"})')).toBeDefined();
   });

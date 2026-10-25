@@ -172,7 +172,7 @@ function PeriodTabs({ periods, totals, costKind, selected, onSelect }: PeriodTab
         <button
           key={`${period.from}${period.to}`}
           type="button"
-          className="button"
+          className={cx('button', styles.periodTab)}
           aria-pressed={index === selected}
           onClick={() => {
             onSelect(index);
@@ -303,11 +303,7 @@ function RecordsList({ target, period }: { target: RecordsTarget; period: Period
   );
 }
 
-// IDs never break at their hyphens. A long ID ends with an ellipsis and shows in full on hover.
+// A long ID wraps, so the drawer never cuts it.
 function IdText({ text }: { text: string }) {
-  return (
-    <span className={styles.id} title={text}>
-      {text}
-    </span>
-  );
+  return <span className={styles.id}>{text}</span>;
 }

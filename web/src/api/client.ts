@@ -124,12 +124,14 @@ export async function apiDownload(method: string, path: string, fallbackName: st
   const response = await send(method, path, body, '*/*');
   const name = fileNameFrom(response, fallbackName);
   const url = URL.createObjectURL(await response.blob());
+  // The link stays out of the page, so its click never reaches the page and never closes an open drawer or menu.
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
-  document.body.append(link);
   link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  // The browser starts the download after the click, so the URL stays until then.
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
   return name;
 }

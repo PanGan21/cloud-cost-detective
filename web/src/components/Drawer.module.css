@@ -45,6 +45,9 @@
   padding: var(--space-4) var(--space-5);
   display: grid;
   align-content: start;
+  /* A scroll container in a row, such as a table frame, would let the row shrink to nothing on a short screen.
+     Each row takes its full height, and the body scrolls instead. */
+  grid-auto-rows: max-content;
   gap: var(--space-4);
 }
 

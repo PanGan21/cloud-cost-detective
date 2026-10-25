@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { renderWithApp } from '../test/render.tsx';
 import { Dialog } from './Dialog.tsx';
+import { apiDownload } from '../api/client.ts';
 import { Drawer } from './Drawer.tsx';
 
 afterEach(cleanup);
@@ -81,4 +82,36 @@ test('a press on an element that leaves the page does not count as outside', asy
   );
   await userEvent.click(await screen.findByRole('button', { name: 'Vanish' }));
   expect(onClose).not.toHaveBeenCalled();
+});
+
+test('a download from inside a drawer does not close it', async () => {
+  const onClose = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response('a,b\n', { status: 200, headers: { 'Content-Disposition': 'attachment; filename="records.csv"' } }))),
+  );
+  URL.createObjectURL = vi.fn(() => 'blob:records');
+  URL.revokeObjectURL = vi.fn();
+  const clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  renderWithApp(
+    <Drawer title="Records" onClose={onClose}>
+      <button type="button" onClick={() => void apiDownload('POST', '/records.csv', 'records.csv')}>
+        Download CSV
+      </button>
+    </Drawer>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Download CSV' }));
+  await vi.waitFor(() => {
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+  const link = clicked.mock.contexts[0] as HTMLAnchorElement;
+  expect(link.isConnected).toBe(false);
+  // The click of a real link would reach the page only if the link were in it.
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+  });
+  link.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  expect(onClose).not.toHaveBeenCalled();
+  clicked.mockRestore();
+  vi.unstubAllGlobals();
 });

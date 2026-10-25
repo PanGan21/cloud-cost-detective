@@ -10,6 +10,12 @@
   border-radius: var(--radius-control);
 }
 
+/* While a drawer is open, the message sits above its footer, so it does not cover the buttons. The footer has
+   at most two rows of buttons, 121px high. */
+:global(body):has([role='dialog'][aria-modal='true']) .toast {
+  bottom: calc(121px + var(--space-3));
+}
+
 /* The status message covers the bottom of the page, like the undo message, so the page keeps the same room to scroll the last rows above it. */
 :global(body):has(.toast) :global(.page) {
   padding-bottom: calc(var(--space-8) + 64px);

@@ -30,11 +30,17 @@
   border-top: 1px solid var(--rule);
 }
 
+/* An ID wraps inside its column, so the full ID is always visible. */
 .id {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+/* The selected period of a change is filled, so it reads as chosen at a glance. */
+.periodTab[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
 }
 
 /* A width of 0 lets a text column shrink below its content, so the table never grows past the drawer. */
@@ -56,10 +62,4 @@
   padding-top: var(--space-2);
   overflow-wrap: anywhere;
   user-select: all;
-}
-
-@media (max-width: 639px) {
-  .id {
-    max-width: 60vw;
-  }
 }
