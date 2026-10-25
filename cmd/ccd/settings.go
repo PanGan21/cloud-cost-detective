@@ -94,7 +94,7 @@ func withValues(s api.Settings, changed map[string]any) (api.Settings, error) {
 	dec.DisallowUnknownFields()
 	var out api.Settings
 	if err := dec.Decode(&out); err != nil {
-		return api.Settings{}, fmt.Errorf("a setting has a value of the wrong type: %w", err)
+		return api.Settings{}, fmt.Errorf("A setting has a value of the wrong type: %w", err)
 	}
 	return out, nil
 }

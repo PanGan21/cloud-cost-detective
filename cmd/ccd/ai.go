@@ -104,7 +104,7 @@ func ask(cmd *cobra.Command, c *client, question, conversation string, yes bool)
 	res := job.AIAnswer
 	if res == nil {
 		if err == nil {
-			err = errors.New("the job has no answer")
+			err = errors.New("The job has no answer")
 		}
 		return aiError(err)
 	}
@@ -525,7 +525,7 @@ func aiSetKey(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if key == "" {
-		return errors.New("standard input has no API key. Give it on standard input, for example: ccd ai set-key < key.txt")
+		return errors.New("Standard input has no API key. Give it on standard input, for example: ccd ai set-key < key.txt")
 	}
 	return withClient(cmd, func(c *client) error {
 		var out api.AssistantSettingsResponse
@@ -575,7 +575,7 @@ func reportingZone(ctx context.Context, c *client) (*time.Location, error) {
 	}
 	zone, err := time.LoadLocation(set.ReportingTimeZone)
 	if err != nil {
-		return nil, fmt.Errorf("the reporting time zone %q is not known. Change it with \"ccd settings set reporting_time_zone ZONE\": %w", set.ReportingTimeZone, err)
+		return nil, fmt.Errorf("The reporting time zone %q is not known. Change it with \"ccd settings set reporting_time_zone ZONE\": %w", set.ReportingTimeZone, err)
 	}
 	return zone, nil
 }

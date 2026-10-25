@@ -189,7 +189,7 @@ func chooseMapping(cmd *cobra.Command, c *client, imp api.ImportDetail, o import
 			req.Mapping.Fields = withConstant(req.Mapping.Fields, v.field, v.value)
 		}
 		if !slices.ContainsFunc(req.Mapping.Fields, func(f domain.FieldMapping) bool { return f.Field == v.field }) {
-			return req, dataError(fmt.Errorf("the file has no %s column. Run the command again with %s", v.field, v.flag))
+			return req, dataError(fmt.Errorf("The file has no %s column. Run the command again with %s", v.field, v.flag))
 		}
 	}
 	return req, nil
@@ -211,7 +211,7 @@ func findProfile(cmd *cobra.Command, c *client, nameOrID string) (api.MappingPro
 			return p, nil
 		}
 	}
-	return api.MappingProfile{}, dataError(fmt.Errorf("no mapping profile has the name or ID %q. Run \"ccd mappings list\" to see them", nameOrID))
+	return api.MappingProfile{}, dataError(fmt.Errorf("No mapping profile has the name or ID %q. Run \"ccd mappings list\" to see them", nameOrID))
 }
 
 func printImportResult(cmd *cobra.Command, d api.ImportDetail) {

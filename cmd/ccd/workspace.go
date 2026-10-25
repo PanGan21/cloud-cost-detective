@@ -55,7 +55,7 @@ func newWorkspaceCommand() *cobra.Command {
 			if err := storage.UseWorkspace(root, args[0]); err != nil {
 				return err
 			}
-			return report(cmd, workspaceEntry{Name: args[0], Path: filepath.Join(root, args[0]), Current: true}, "Now using workspace %s.\n", args[0])
+			return report(cmd, workspaceEntry{Name: args[0], Path: filepath.Join(root, args[0]), Current: true}, "Changed the current workspace to %s.\n", args[0])
 		},
 	}, &cobra.Command{
 		Use:   "delete NAME",

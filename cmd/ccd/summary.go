@@ -21,7 +21,7 @@ func referenceDate(cmd *cobra.Command, c *client) (domain.Date, error) {
 		return domain.Date{}, err
 	}
 	if cov.Empty || cov.ReferenceDate == nil {
-		return domain.Date{}, dataError(errors.New("the workspace has no cost data. Run \"ccd sample\" or \"ccd import PATH\" first"))
+		return domain.Date{}, dataError(errors.New("The workspace has no cost data. Run \"ccd sample\" or \"ccd import PATH\" first"))
 	}
 	return *cov.ReferenceDate, nil
 }
@@ -69,7 +69,7 @@ func newSummaryCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&period, "period", "last-30-days", "the period: "+periodHelp)
-	cmd.Flags().StringVar(&by, "by", "", "break the cost down by a dimension, for example service, billing_account, or tag:env")
+	cmd.Flags().StringVar(&by, "by", "", "show the cost of each value of a dimension, for example service, billing_account, or tag:env")
 	cmd.Flags().StringVar(&measure, "measure", string(domain.MeasureEffective), "the cost to sum: effective, billed, or list")
 	return cmd
 }

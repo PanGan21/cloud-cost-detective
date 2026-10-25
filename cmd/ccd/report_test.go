@@ -80,7 +80,7 @@ func TestReportCommandInDirectMode(t *testing.T) {
 		t.Fatalf("a refused report left a file: %v", err)
 	}
 	missing := filepath.Join(t.TempDir(), "no-such-folder", "r.html")
-	if _, err := cli("report", "--out", missing); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "cannot be written") {
+	if _, err := cli("report", "--out", missing); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "ccd cannot write the file") {
 		t.Fatalf("a folder that does not exist: got %v", err)
 	}
 	if n := storedReports(t, ws); n != 3 {

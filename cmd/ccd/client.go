@@ -208,7 +208,7 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 	}
 	switch job.Status {
 	case domain.JobFailed:
-		msg := "the job failed"
+		msg := "The job failed"
 		if job.Error != nil {
 			msg = job.Error.Detail
 			if job.Error.Fix != "" {
@@ -217,7 +217,7 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 		}
 		return job, dataError(errors.New(msg))
 	case domain.JobCancelled:
-		return job, errors.New("the job was cancelled")
+		return job, errors.New("The job was cancelled")
 	}
 	return job, nil
 }

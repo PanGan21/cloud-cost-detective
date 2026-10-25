@@ -13,7 +13,7 @@ import (
 func newRootCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "ccd",
-		Short:         "Find out where your cloud money goes",
+		Short:         "See where your cloud money goes",
 		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,

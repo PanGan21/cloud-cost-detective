@@ -65,7 +65,7 @@ func newAnalyzeCommand() *cobra.Command {
 					return err
 				}
 				if len(runs.Runs) == 0 {
-					return errors.New("the analysis run is done, but it is not in the list of runs")
+					return errors.New("The analysis run is done, but it is not in the list of runs")
 				}
 				if flagJSON(cmd) {
 					return printJSON(cmd, runs.Runs[0])

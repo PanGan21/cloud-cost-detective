@@ -127,7 +127,7 @@ func exportReport(cmd *cobra.Command, c *client, req api.ReportRequest, out stri
 		return fmt.Errorf("%s already exists. Delete it, or give another file with --out", name)
 	}
 	if err != nil {
-		return fmt.Errorf("the file %s cannot be written: %w. Give a file in a folder that exists and that you can write to", name, err)
+		return fmt.Errorf("ccd cannot write the file %s: %w. Give a file in a folder that exists and that you can write to", name, err)
 	}
 	created, err := f.Stat()
 	if err != nil {
@@ -162,10 +162,10 @@ func exportReport(cmd *cobra.Command, c *client, req api.ReportRequest, out stri
 		return discard(err)
 	}
 	if _, err := f.Write(body); err != nil {
-		return discard(fmt.Errorf("the report is stored, but the file %s cannot be written: %w. Download it again from the Reports screen", name, err))
+		return discard(fmt.Errorf("The report is stored, but ccd cannot write the file %s: %w. Download it again from the Reports screen", name, err))
 	}
 	if err := f.Close(); err != nil {
-		return discard(fmt.Errorf("the report is stored, but the file %s cannot be written: %w. Download it again from the Reports screen", name, err))
+		return discard(fmt.Errorf("The report is stored, but ccd cannot write the file %s: %w. Download it again from the Reports screen", name, err))
 	}
 	if flagJSON(cmd) {
 		return printJSON(cmd, reportResult{Report: r, Path: name})

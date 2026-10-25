@@ -93,7 +93,7 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	}
 	defer func() { _ = storage.RemoveServerInfo(dir) }()
 	url := fmt.Sprintf("http://%s/?token=%s", net.JoinHostPort(urlHost, strconv.Itoa(port)), token)
-	fmt.Fprintf(cmd.OutOrStdout(), "Cloud Cost Detective is running with workspace %q.\nOpen %s\nPress Ctrl+C to stop.\n", name, url)
+	fmt.Fprintf(cmd.OutOrStdout(), "Started Cloud Cost Detective with workspace %q.\nOpen %s\nPress Ctrl+C to stop.\n", name, url)
 	if browser {
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintln(cmd.ErrOrStderr(), "Cannot open the browser. Open the address above.")
