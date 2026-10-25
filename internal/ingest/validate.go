@@ -256,7 +256,7 @@ var fieldWords = map[domain.BillingField]string{
 	domain.FieldResourceID: "Resource ID", domain.FieldResourceName: "Resource name", domain.FieldRegionID: "Region",
 	domain.FieldSkuID: "SKU", domain.FieldSkuPriceID: "SKU price ID", domain.FieldPricingCategory: "Pricing category",
 	domain.FieldConsumedQuantity: "Usage quantity", domain.FieldConsumedUnit: "Usage unit",
-	domain.FieldChargeCategory: "Charge type", domain.FieldChargeFrequency: "Charge frequency",
+	domain.FieldChargeCategory: "Charge category", domain.FieldChargeFrequency: "Charge frequency",
 	domain.FieldBillingPeriodStart: "Invoice month", domain.FieldTags: "Tags", domain.FieldLineItemID: "Line ID",
 	domain.FieldCostKind: "Cost kind", domain.FieldSourceTimeZone: "Time zone",
 }
@@ -293,7 +293,7 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 	case domain.ProblemOptionalFieldEmpty:
 		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemChargeCategoryInferred:
-		return "Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
+		return "Charge category is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
 	case domain.ProblemChargeDateFuture:
 		return fmt.Sprintf("Charge dates are after the day of the check, %s. Check the year or the time zone.", value)
 	case domain.ProblemPurchaseNotSpread:

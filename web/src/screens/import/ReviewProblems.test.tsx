@@ -197,14 +197,14 @@ describe('ReviewProblems, notes', () => {
             code: 'charge_category_inferred',
             level: 'warning',
             field: 'ChargeCategory',
-            message: 'Charge type is not in the file.',
+            message: 'Charge category is not in the file.',
             row_count: 5,
             examples: [{ source_row: 2 }],
           },
         ],
       },
     });
-    expect(await screen.findByText(/^Charge type is not in the file\. The tool treats positive amounts as usage/)).toBeDefined();
+    expect(await screen.findByText(/^Charge category is not in the file\. The tool treats positive amounts as usage/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Show rows' })).toBeNull();
   });
 });

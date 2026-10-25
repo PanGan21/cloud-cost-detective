@@ -146,9 +146,9 @@ export const messages = {
   'costKind.allocated': 'Allocated cost',
 
   'dimension.name':
-    '{dimension, select, provider {cloud provider} billing_account {account} sub_account {sub-account} service_category {service category} service {service} resource {resource} region {region} sku {SKU} charge_category {charge type} charge_frequency {charge frequency} pricing_category {pricing category} tag {tag {key}} other {{dimension}}}',
+    '{dimension, select, provider {cloud provider} billing_account {account} sub_account {sub-account} service_category {service category} service {service} resource {resource} region {region} sku {SKU} charge_category {charge category} charge_frequency {charge frequency} pricing_category {pricing category} tag {tag {key}} other {{dimension}}}',
   'dimension.heading':
-    '{dimension, select, provider {Cloud provider} billing_account {Account} sub_account {Sub-account} service_category {Service category} service {Service} resource {Resource} region {Region} sku {SKU} charge_category {Charge type} charge_frequency {Charge frequency} pricing_category {Pricing category} tag {Tag {key}} other {{dimension}}}',
+    '{dimension, select, provider {Cloud provider} billing_account {Account} sub_account {Sub-account} service_category {Service category} service {Service} resource {Resource} region {Region} sku {SKU} charge_category {Charge category} charge_frequency {Charge frequency} pricing_category {Pricing category} tag {Tag {key}} other {{dimension}}}',
   'dimension.missing':
     '{dimension, select, provider {(no cloud provider)} billing_account {(no account)} sub_account {(no sub-account)} service_category {(no service category)} service {(no service)} resource {(no resource ID)} region {(no region)} sku {(no SKU)} tag {(no tag)} other {(no value)}}',
   'dimension.other': 'Other',
@@ -521,7 +521,7 @@ export const messages = {
   'problems.unknownValue':
     '{count, plural, one {# row has a {field} that the tool does not know.} other {# rows have a {field} that the tool does not know.}}',
   'problems.noChargeType':
-    '{count, plural, one {# row has no charge type.} other {# rows have no charge type.}} The tool treats positive amounts as usage and negative amounts as adjustments.',
+    '{count, plural, one {# row has no charge category.} other {# rows have no charge category.}} The tool treats positive amounts as usage and negative amounts as adjustments.',
   'problems.purchaseNotSpread':
     '{count, plural, one {# row is a purchase with no effective cost. The tool uses the billed cost and does not spread it.} other {# rows are purchases with no effective cost. The tool uses the billed cost and does not spread them.}}',
   'problems.future':
@@ -597,7 +597,7 @@ export const messages = {
   'mapping.field.resourceId': 'Resource ID',
   'mapping.field.account': 'Account',
   'mapping.field.tags': 'Tags',
-  'mapping.field.chargeType': 'Charge type',
+  'mapping.field.chargeType': 'Charge category',
   'mapping.field.costKind': 'Cost kind',
   'mapping.field.effectiveCost': 'Effective cost',
   'mapping.field.timeZone': 'Time zone',
@@ -663,7 +663,7 @@ export const messages = {
   'review.duplicatesReplaced':
     '{count, plural, one {# row is already in the workspace. The replacement imports this row again.} other {# rows are already in the workspace. The replacement imports these rows again.}}',
   'review.chargeTypeNotInFile':
-    'Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
+    'Charge category is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
   'review.currencies': 'The file has {count} currencies: {currencies}. They stay separate.',
   'review.changed':
     '{count, plural, one {# row changed since the last import of {months}.} other {# rows changed since the last import of {months}.}}',

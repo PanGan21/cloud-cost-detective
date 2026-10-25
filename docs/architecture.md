@@ -1881,7 +1881,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 │ Resource ID       [ resource_id     ▾ ]  vol-0a1f..., i-07c2..., (empty)     │
 │ Account           [ account_id      ▾ ]  1234-5678, 1234-5678                │
 │ Tags              [ tag:* columns   ▾ ]  env=prod, team=api                  │
-│ Charge type       [ Not in file     ▾ ]  The tool guesses from the sign.     │
+│ Charge category   [ Not in file     ▾ ]  The tool guesses from the sign.     │
 │ Cost kind         [ All actual      ▾ ]                                      │
 │ Effective cost    [ Not in file     ▾ ]  The tool will not spread purchases. │
 │ Time zone         [ UTC             ▾ ]  Daily totals use this time zone.    │
@@ -2055,7 +2055,7 @@ Explore answers any cost question. The query is a sentence with editable parts. 
   - Measure (the switch above the sentence): effective cost, billed cost, list cost, net cost, or credits.
   - Cost kind (in the filter menu): actual, estimated, or allocated.
   - Dimension: cloud provider, account, sub-account, service category, service, resource, region, or SKU.
-  - Dimension (more): charge type, charge frequency, pricing category, or any tag key.
+  - Dimension (more): charge category, charge frequency, pricing category, or any tag key.
   - Period: presets and a calendar. Grain: day, week, or month. The presets end at the reference date. A note shows the dates of a preset, for example "Dates: Sep 9 to Oct 8, 2026."
   - Comparison: none, previous period, same period last year, or custom.
   - Custom dates open with the dates of the current period or comparison.
