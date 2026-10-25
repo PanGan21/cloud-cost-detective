@@ -48,6 +48,7 @@ function renderTable(comparable: boolean, columns = DEFAULT_EXPLORE_QUERY.column
       columns={columns}
       queryRef={null}
       comparable={comparable}
+      dataEnd={undefined}
     />,
   );
 }

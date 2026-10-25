@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { useAnalytics, useCoverage } from '../../api/queries.ts';
 import type {
@@ -9,9 +10,7 @@ import type {
   DimensionKey,
   Money,
   Period,
-  QueryRef,
   Scope,
-  TrendGroup,
   TrendPoint,
   TrendRequest,
   TrendSeries,
@@ -46,10 +45,10 @@ import { ExploreActions } from './ExploreActions.tsx';
 import { ExploreTable, type ExploreRow } from './ExploreTable.tsx';
 import { mainCurrencyFirst } from './groups.ts';
 import { otherScope } from './otherScope.ts';
-import { comparable, dataDays, partialNote, type DataDays } from './partialNote.ts';
+import { comparable, dataDays, noDataBucket, partialNote, type DataDays } from './partialNote.ts';
 import { QuerySentence } from './QuerySentence.tsx';
 import { SavedViews } from './SavedViews.tsx';
-import { byDailyChange, chartValues, tableRows } from './tableRows.ts';
+import { byDailyChange, chartValues, tableRows, untilDataEnd } from './tableRows.ts';
 import { cx } from '../../components/cx.ts';
 
 const TABLE_ROWS = 10;
@@ -71,7 +70,12 @@ export function ExploreScreen() {
     );
   }
   if (coverage.data.empty || (coverage.data.reference_date ?? coverage.data.data_end_date) === undefined) return <EmptyExplore />;
-  return <ExploreView coverage={coverage.data} query={query} rawPeriod={firstValue(search, 'period')} dropped={droppedParts(search, query)} />;
+  // A tag key that no record has is not valid, so it goes the way of other parts that are not valid.
+  const tagKey = tagKeyOf(query.by);
+  const unknownTag = tagKey !== undefined && !coverage.data.tag_keys.includes(tagKey);
+  const shown = unknownTag ? { ...query, by: DEFAULT_EXPLORE_QUERY.by } : query;
+  const dropped = droppedParts(search, shown);
+  return <ExploreView coverage={coverage.data} query={shown} rawPeriod={firstValue(search, 'period')} dropped={dropped} />;
 }
 
 // A workspace with no cost data: the same box with the ways to add data as on the other screens.
@@ -163,21 +167,6 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
   const compare = useAnalytics('compare', api.compare, compareRequest, true);
   const shownDays = compare.data === undefined ? undefined : { a: dataDays(compare.data.period_a.period, coverage), b: dataDays(compare.data.period_b.period, coverage) };
   const changesComparable = shownDays === undefined || comparable(shownDays.a, shownDays.b);
-  // With a comparison, the chart shows the values at the top of the table, so a value that moves the most
-  // never hides in the grey "Other" of the chart. It waits for the comparison to know them.
-  // One request serves the charts of all groups, so with several currencies or cost kinds the charts keep their own top values.
-  const compareGroups = compare.data?.groups;
-  const onlyGroup = compareGroups?.length === 1 ? compareGroups[0] : undefined;
-  const topValues =
-    compareRequest === undefined || (compareGroups !== undefined && onlyGroup === undefined)
-      ? []
-      : onlyGroup === undefined
-        ? undefined
-        : chartValues(orderedRows(tableRows(onlyGroup, undefined, undefined, undefined), changesComparable), CHART_SERIES);
-  const chartRequest: TrendRequest | undefined =
-    period === undefined || topValues === undefined
-      ? undefined
-      : { ...base, period, grain: query.grain, dimension: query.by, top_n: CHART_SERIES, ...(topValues.length > 0 ? { values: topValues } : {}) };
   const sparkRequest: TrendRequest | undefined =
     period === undefined ? undefined : { ...base, period, grain: query.grain, dimension: query.by, top_n: SPARK_SERIES };
   const splitRequest: ContributorsRequest | undefined =
@@ -186,7 +175,6 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
       : { ...base, period_a: compareRequest.period_a, period_b: compareRequest.period_b, dimension: query.by, limit: SPLIT_LIMIT };
 
   const breakdown = useAnalytics('breakdown', api.breakdown, breakdownRequest, true);
-  const chart = useAnalytics('trend', api.trend, chartRequest, true);
   const spark = useAnalytics('trend', api.trend, sparkRequest, true);
   const splits = useAnalytics('contributors', api.contributors, splitRequest, true);
 
@@ -221,13 +209,13 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
     days === undefined || comparable(days.a, days.b) ? undefined : notComparableNote(days.a, days.b, t),
     listNote,
   ].filter((note) => note !== undefined);
-  const stale = table.isPlaceholderData || chart.isPlaceholderData;
+  const stale = table.isPlaceholderData;
 
   const groups = mainCurrencyFirst<{ currency: string; cost_kind: CostKind }>(
     (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [],
     coverage,
   );
-  const currencies = [...new Set(groups.map((group) => group.currency))];
+  const noData = noDataBucket(coverage, query.filters);
 
   return (
     <div className="page">
@@ -237,28 +225,30 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
         <SavedViews query={query} />
       </div>
       {slow ? <p className="small-note">{t('explore.slow')}</p> : null}
-      {/* One line of notes with a fixed room, also when it is empty, so a new period never moves the page. */}
-      <p className={cx('small-note', styles.notes)}>{notes.join(' ')}</p>
-      <div className={styles.toolbar}>
-        <Breadcrumbs query={query} />
-        {compareRequest !== undefined ? (
-          <ColumnMenu
-            columns={columns}
-            onChange={(next) => {
-              setQuery({ ...query, columns: next });
-            }}
-          />
+      <div className={styles.lead}>
+        {/* The notes have a fixed room, also when they are empty, so a new period never moves the page. */}
+        <p className={cx('small-note', styles.notes)}>{notes.join(' ')}</p>
+        <div className={styles.toolbar}>
+          <Breadcrumbs query={query} />
+          {compareRequest !== undefined ? (
+            <ColumnMenu
+              columns={columns}
+              onChange={(next) => {
+                setQuery({ ...query, columns: next });
+              }}
+            />
+          ) : null}
+        </div>
+        {/* The workspace currencies are known before the answer, so this line never moves the page when the answer comes. */}
+        {coverage.currencies.length > 1 ? (
+          <p className="small-note">
+            {t('overview.currencyNote', { currencies: format.list(coverage.currencies.slice(1).map((item) => item.currency)) })}
+          </p>
         ) : null}
       </div>
       {table.isPending && period !== undefined && table.fetchStatus !== 'idle' ? <p>{t('common.loading')}</p> : null}
       {table.isError ? <ProblemNote error={table.error} /> : null}
-      {chart.isError ? <ProblemNote error={chart.error} /> : null}
       {table.data !== undefined && groups.length === 0 ? <p>{t('explore.empty')}</p> : null}
-      {currencies.length > 1 ? (
-        <p className="small-note">
-          {t('overview.currencyNote', { currencies: format.list(currencies.slice(1)) })}
-        </p>
-      ) : null}
       {period === undefined
         ? null
         : groups.map((group) => {
@@ -273,7 +263,6 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
               ),
               changesComparable,
             );
-            const chartGroup = chart.data?.groups.find(sameGroup(group));
             const title =
               group.cost_kind === 'actual'
                 ? group.currency
@@ -281,17 +270,16 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
             return (
               <section key={groupKey(group)} className={cx('section', stale && styles.stale)} aria-label={title} aria-busy={stale}>
                 {groups.length > 1 ? <h2 className="section-heading">{title}</h2> : null}
-                {chartGroup === undefined ? (
-                  chart.data === undefined && !chart.isError ? <div className={styles.chartLoading} aria-hidden="true" /> : null
-                ) : (
-                  <ExploreChart
-                    query={query}
-                    period={period}
-                    compared={comparison !== null}
-                    group={chartGroup}
-                    queryRef={chart.data?.query_ref ?? null}
-                  />
-                )}
+                <ExploreChart
+                  query={query}
+                  period={period}
+                  compared={comparison !== null}
+                  costGroup={group}
+                  values={chartValues(rows, CHART_SERIES)}
+                  dataEnd={coverage.data_end_date}
+                  noData={noData}
+                  stale={table.isPlaceholderData}
+                />
                 <ExploreTable
                   query={query}
                   costKind={group.cost_kind}
@@ -301,6 +289,7 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
                   columns={columns}
                   queryRef={table.data?.query_ref ?? null}
                   comparable={changesComparable}
+                  dataEnd={coverage.data_end_date}
                 />
               </section>
             );
@@ -323,45 +312,84 @@ interface ExploreChartProps {
   query: ExploreQuery;
   period: Period;
   compared: boolean;
-  group: TrendGroup;
-  queryRef: QueryRef | null;
+  costGroup: { currency: string; cost_kind: CostKind };
+  // The values at the top of the table of this group. The chart shows them, so its "Other" is the rest of this group.
+  values: string[];
+  dataEnd: string | undefined;
+  noData: (point: TrendPoint) => boolean;
+  // True while the table loads a new answer. Its top values are still those of the old answer.
+  stale: boolean;
 }
 
-function ExploreChart({ query, period, compared, group, queryRef }: ExploreChartProps) {
+// Each currency and cost kind has its own chart query with the top values of its own table, so a value that moves
+// the most never hides in the grey "Other" of the chart.
+function ExploreChart({ costGroup, dataEnd, noData, stale, ...asked }: ExploreChartProps) {
   const t = useT();
   const format = useFormat();
-  const keys = new Map(group.series.map((series, index) => [seriesId(series, index), series.key]));
-  const shown = group.series.flatMap((series) => (series.key === undefined ? [] : [series.key]));
+  // The chart keeps its question while the table loads, so it never asks for the old top values of a new question.
+  const [held, setHeld] = useState(asked);
+  if (!stale && JSON.stringify(held) !== JSON.stringify(asked)) setHeld(asked);
+  const { query, period, compared, values } = held;
+  const scope = { ...toScope(query.filters, [costGroup.cost_kind]), currencies: [costGroup.currency] };
+  const request: TrendRequest = {
+    measure: query.measure,
+    tag_values: query.tagValues,
+    scope,
+    period,
+    grain: query.grain,
+    dimension: query.by,
+    top_n: CHART_SERIES,
+    ...(values.length > 0 ? { values } : {}),
+  };
+  const chart = useAnalytics('trend', api.trend, request, true);
+  if (chart.isError) return <ProblemNote error={chart.error} />;
+  const group = chart.data?.groups.find(sameGroup(costGroup));
+  if (group === undefined) return chart.data === undefined ? <div className={styles.chartLoading} aria-hidden="true" /> : null;
+  const queryRef = chart.data?.query_ref ?? null;
+  // The buckets after the data end date have no data yet, so the axis ends with the data.
+  const series = group.series.map((item, index) => ({ ...item, id: seriesId(item, index), points: untilDataEnd(item.points, dataEnd) }));
+  const keys = new Map(series.map((item) => [item.id, item.key]));
+  const shown = group.series.flatMap((item) => (item.key === undefined ? [] : [item.key]));
+  const only = series.length === 1 ? series[0] : undefined;
+  // A single series has no legend, so the caption names its value.
+  const caption =
+    only?.key?.kind === 'value'
+      ? t('explore.chartCaptionOne', { value: keyLabel(query.by, only.key, t) })
+      : t('explore.chartCaption', { dimension: dimensionName(query.by, t) });
   return (
-    <TrendChart
-      caption={t('explore.chartCaption', { dimension: dimensionName(query.by, t) })}
-      note={compared ? t('explore.chartCurrentOnly', { period: format.period(period) }) : undefined}
-      summary={t('explore.chartSummary', { count: group.series.length })}
-      costKind={group.cost_kind}
-      grain={query.grain}
-      series={group.series.map((series, index) => ({
-        id: seriesId(series, index),
-        label: series.key === undefined ? t('explore.total') : keyLabel(query.by, series.key, t),
-        points: series.points,
-      }))}
-      bucketLabel={bucketLabeler(query.grain, format)}
-      records={(series, point) => {
-        const key = keys.get(series.id);
-        const bucket = { from: point.start, to: point.end };
-        const scope = seriesScope(query, key, shown, group.cost_kind, point.amount);
-        if (scope === undefined) return undefined;
-        return {
-          amount: point.amount,
-          costKind: group.cost_kind,
-          context: [series.label, format.period(bucket)],
-          scope,
-          periods: [bucket],
-          measure: query.measure,
-          tagValues: query.tagValues,
-          ref: queryRef,
-        };
-      }}
-    />
+    <div className={cx(chart.isPlaceholderData && styles.stale)} aria-busy={chart.isPlaceholderData}>
+      <TrendChart
+        caption={caption}
+        // The line stays, empty, with no comparison, so a new comparison does not move the chart.
+        note={compared ? t('explore.chartCurrentOnly', { period: format.period(period) }) : ''}
+        summary={t('explore.chartSummary', { count: series.length })}
+        costKind={group.cost_kind}
+        grain={query.grain}
+        series={series.map((item) => ({
+          id: item.id,
+          label: item.key === undefined ? t('explore.total') : keyLabel(query.by, item.key, t),
+          points: item.points,
+        }))}
+        bucketLabel={bucketLabeler(query.grain, format)}
+        noData={noData}
+        records={(item, point) => {
+          const key = keys.get(item.id);
+          const bucket = { from: point.start, to: point.end };
+          const recordsScope = seriesScope(query, key, shown, group.cost_kind, point.amount);
+          if (recordsScope === undefined) return undefined;
+          return {
+            amount: point.amount,
+            costKind: group.cost_kind,
+            context: [item.label, format.period(bucket)],
+            scope: recordsScope,
+            periods: [bucket],
+            measure: query.measure,
+            tagValues: query.tagValues,
+            ref: queryRef,
+          };
+        }}
+      />
+    </div>
   );
 }
 

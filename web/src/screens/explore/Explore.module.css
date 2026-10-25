@@ -17,10 +17,14 @@
   flex: 1 1 600px;
 }
 
+/* The line keeps the room of three rows, also with no filter, so the first filter does not move the page.
+   The rows stay at the top of that room. */
 .sentenceLine {
   display: flex;
   flex-wrap: wrap;
+  align-content: start;
   align-items: baseline;
+  min-height: calc(3 * 40px + 2 * var(--space-1));
   gap: var(--space-1) var(--space-2);
   font-size: 24px;
   line-height: 40px;
@@ -78,6 +82,12 @@
 .stale {
   opacity: 0.55;
   transition: opacity 150ms ease-out;
+}
+
+/* The notes and the breadcrumbs belong together, so they sit closer than the parts of the page. */
+.lead {
+  display: grid;
+  gap: var(--space-3);
 }
 
 .notes {
@@ -395,4 +405,9 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-5);
+}
+
+/* In a stacked row, the trend line sits on the line of its label. */
+.trendCell {
+  align-items: center;
 }

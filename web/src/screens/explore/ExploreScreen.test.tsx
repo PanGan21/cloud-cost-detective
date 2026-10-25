@@ -73,3 +73,10 @@ test.each(['2026-10-09..2026-09-01', 'garbage', '2099-01'])(
     expect(screen.getByText(/Dates: Sep 9 to Oct 8, 2026\./)).toBeDefined();
   },
 );
+
+test('treats a tag key that no record has as not valid, and says so', async () => {
+  withData();
+  renderWithApp(<ExploreScreen />, { path: '/explore?by=tag:nosuchkey' });
+  expect(await screen.findByText(/The address had parts that are not valid\. Explore uses its defaults for them: dimension\./)).toBeDefined();
+  expect(screen.getByLabelText<HTMLSelectElement>('by').value).toBe('service');
+});

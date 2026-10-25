@@ -1,4 +1,4 @@
-import type { BreakdownGroup, CompareGroup, ContributorsGroup, DimensionKey, TrendGroup } from '../../api/types.ts';
+import type { BreakdownGroup, CompareGroup, ContributorsGroup, DimensionKey, TrendGroup, TrendPoint } from '../../api/types.ts';
 import { sameKey } from '../../state/dimensions.ts';
 import type { ExploreRow } from './ExploreTable.tsx';
 import { absDecimal, compareDecimals } from '../../format/decimal.ts';
@@ -52,4 +52,9 @@ export function byDailyChange(rows: readonly ExploreRow[]): ExploreRow[] {
 // The values of the first rows of the table, which the chart shows as its series, so the two agree.
 export function chartValues(rows: readonly ExploreRow[], count: number): string[] {
   return rows.flatMap((row) => (row.key.kind === 'value' && row.key.value !== undefined ? [row.key.value] : [])).slice(0, count);
+}
+
+// The buckets that start on or before the data end date. Later buckets have no data yet.
+export function untilDataEnd(points: readonly TrendPoint[], dataEnd: string | undefined): TrendPoint[] {
+  return dataEnd === undefined ? [...points] : points.filter((point) => point.start <= dataEnd);
 }

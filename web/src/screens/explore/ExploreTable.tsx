@@ -17,6 +17,7 @@ import styles from './Explore.module.css';
 import { cx } from '../../components/cx.ts';
 import { changeArrow } from './changeArrow.ts';
 import { otherScope } from './otherScope.ts';
+import { untilDataEnd } from './tableRows.ts';
 import { TableFrame } from '../../components/TableFrame.tsx';
 
 export interface ExploreRow {
@@ -40,9 +41,10 @@ interface ExploreTableProps {
   queryRef: QueryRef | null;
   // False when the two periods have data on a different share of their days. The arrows and colors then stay off.
   comparable: boolean;
+  dataEnd: string | undefined;
 }
 
-export function ExploreTable({ query, costKind, rows, period, comparison, columns, queryRef, comparable }: ExploreTableProps) {
+export function ExploreTable({ query, costKind, rows, period, comparison, columns, queryRef, comparable, dataEnd }: ExploreTableProps) {
   const t = useT();
   const format = useFormat();
   const heading = dimensionHeading(query.by, t);
@@ -216,13 +218,13 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                     </td>
                   </>
                 ) : null}
-                <td data-label={t('explore.table.trend')}>
+                <td data-label={t('explore.table.trend')} className={styles.trendCell}>
                   {row.key.kind === 'other' ? (
-                    <OtherTrend query={query} period={period} scope={scopeOf(row.key, row.amount)} />
+                    <OtherTrend query={query} period={period} scope={scopeOf(row.key, row.amount)} dataEnd={dataEnd} />
                   ) : row.spark === undefined ? (
                     '–'
                   ) : (
-                    <Sparkline points={row.spark} />
+                    <Sparkline points={untilDataEnd(row.spark, dataEnd)} />
                   )}
                 </td>
               </tr>
@@ -235,12 +237,12 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
 }
 
 // The trend of the "other" row needs its own query, because each query ranks its own top values.
-function OtherTrend({ query, period, scope }: { query: ExploreQuery; period: Period; scope: Scope | undefined }) {
+function OtherTrend({ query, period, scope, dataEnd }: { query: ExploreQuery; period: Period; scope: Scope | undefined; dataEnd: string | undefined }) {
   const trend = useAnalytics(
     'trend',
     api.trend,
     scope === undefined ? undefined : { scope, period, grain: query.grain, measure: query.measure, tag_values: query.tagValues, top_n: 1 },
   );
   const points = trend.data?.groups[0]?.series[0]?.points;
-  return points === undefined ? '–' : <Sparkline points={points} />;
+  return points === undefined ? '–' : <Sparkline points={untilDataEnd(points, dataEnd)} />;
 }

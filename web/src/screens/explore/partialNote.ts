@@ -1,4 +1,5 @@
-import type { Coverage, Period } from '../../api/types.ts';
+import type { Coverage, Period, TrendPoint } from '../../api/types.ts';
+import type { QueryFilter } from '../../state/exploreQuery.ts';
 import { addDays, dayCount } from '../../format/dates.ts';
 import type { Translate } from '../../i18n/t.ts';
 
@@ -56,4 +57,24 @@ export function partialNote(period: Period, label: string, coverage: Coverage, t
     );
   }
   return sentences.length === 0 ? undefined : sentences.join(' ');
+}
+
+// True for a bucket with a day that has no data, up to the data end date. With a filter on accounts, the days of those
+// accounts count, so a link from the missing days of one account shows them in the chart.
+export function noDataBucket(coverage: Coverage, filters: readonly QueryFilter[]): (point: TrendPoint) => boolean {
+  const end = coverage.data_end_date;
+  const accountFilter = filters.find((filter) => filter.dimension === 'billing_account' && filter.exclude !== true && filter.values.length > 0);
+  const accounts = accountFilter === undefined ? [] : coverage.accounts.filter((account) => accountFilter.values.includes(account.billing_account_id));
+  const ranges =
+    accounts.length > 0
+      ? accounts.map((account) => ({ first: account.first_date, missing: account.missing_days }))
+      : [{ first: coverage.first_date, missing: coverage.missing_days }];
+  return (point) => {
+    if (end === undefined) return false;
+    const to = point.end < end ? point.end : end;
+    if (point.start > to) return false;
+    return ranges.some(
+      (range) => (range.first !== undefined && range.first > point.start) || range.missing.some((day) => day >= point.start && day <= to),
+    );
+  };
 }

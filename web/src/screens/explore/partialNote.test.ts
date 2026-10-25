@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import type { Coverage } from '../../api/types.ts';
 import { messages } from '../../i18n/messages.ts';
 import type { Translate } from '../../i18n/t.ts';
-import { comparable, dataDays, partialNote } from './partialNote.ts';
+import { comparable, dataDays, noDataBucket, partialNote } from './partialNote.ts';
 
 const intl = createIntl({ locale: 'en-US', messages });
 const t: Translate = (id, values) => intl.formatMessage({ id }, values);
@@ -64,5 +64,22 @@ describe('comparable', () => {
     const previous = dataDays({ from: '2026-08-27', to: '2026-09-28' }, data);
     expect(previous).toEqual({ elapsed: 33, withData: 28, total: 33 });
     expect(comparable(previous, dataDays({ from: '2026-09-29', to: '2026-10-31' }, data))).toBe(false);
+  });
+});
+
+describe('noDataBucket', () => {
+  const point = (start: string, end: string) => ({ start, end, day_count: 1, provisional: false, amount: { amount: '0', currency: 'USD' } });
+  test('marks the buckets with a missing day of the workspace, or of the accounts of a filter', () => {
+    const data: Coverage = {
+      ...coverage('2026-06-13', '2026-10-10', ['2026-09-03']),
+      accounts: [{ provider: 'aws', billing_account_id: 'kunde', first_date: '2026-09-01', last_date: '2026-10-10', missing_days: ['2026-09-20'], currencies: ['EUR'] }],
+    };
+    const all = noDataBucket(data, []);
+    expect(all(point('2026-09-03', '2026-09-03'))).toBe(true);
+    expect(all(point('2026-09-20', '2026-09-20'))).toBe(false);
+    const kunde = noDataBucket(data, [{ dimension: 'billing_account', values: ['kunde'], missing: false }]);
+    expect(kunde(point('2026-08-25', '2026-08-31'))).toBe(true);
+    expect(kunde(point('2026-09-14', '2026-09-20'))).toBe(true);
+    expect(kunde(point('2026-09-07', '2026-09-13'))).toBe(false);
   });
 });
