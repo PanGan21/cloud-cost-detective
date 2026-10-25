@@ -16,8 +16,19 @@ Cloud Cost Detective is a local tool that reads your cloud bill and explains it.
 - Keeps each currency separate. It never adds amounts in different currencies.
 - Finds cost anomalies, for example a spike, a new service, or a higher price for each unit. Each finding has its evidence, impact, confidence, risk, and next steps. You can acknowledge, dismiss, or resolve a finding.
 - Exports a report of a period as HTML, Markdown, CSV, or JSON. The HTML report prints to PDF. A report can show stand-in names in place of account IDs, resource IDs, and resource names.
+- Answers questions about your costs with an optional AI assistant. Each answer shows the evidence that it uses.
 
-This release covers milestones 1 to 3: billing analysis, findings, and reports. The optional AI assistant is a later milestone. [docs/architecture.md](docs/architecture.md) describes the full design.
+This release covers milestones 1 to 4: billing analysis, findings, reports, and the AI assistant. [docs/architecture.md](docs/architecture.md) describes the full design.
+
+## AI assistant
+
+The AI assistant is optional. It is off by default. All other parts of the tool work when it is off.
+
+- **Local or hosted.** The assistant uses a model on this computer, for example with Ollama or llama.cpp. It can also use a hosted AI provider with an API that is compatible with the OpenAI chat-completions format.
+- **Private by default.** The tool sends only the evidence of a question, never your billing files. Stand-in names replace account IDs, resource IDs, and resource names. Before the first question to a new hosted endpoint, the tool shows what it sends and asks you.
+- **Checked answers.** The tool compares the numbers of each answer with the evidence. It marks a number that is not in the evidence. The AI log shows each question and the data that went to the AI provider.
+
+To configure it, open **Settings**, then **AI assistant**. Enter the model name, then select **Save and test model**. When the test passes, set the **AI assistant** switch to on. In the terminal, `ccd ai set model NAME`, `ccd ai test`, and `ccd ai set enabled true` do the same steps.
 
 ## Requirements
 
@@ -43,7 +54,7 @@ This release covers milestones 1 to 3: billing analysis, findings, and reports. 
 
 3. In the browser, select **Try with sample data**. The sample is 120 days of made-up costs for a small team.
 
-4. To use your own bill, select **Import a billing file**, or drop a file on the page.
+4. To use your own bill, drop a file on the page. Or, under **Import a billing file**, select **Choose a file**.
 
 To stop the program, press `Ctrl+C` in the terminal.
 
@@ -63,7 +74,9 @@ The program also works from the terminal. When the server runs, the commands use
 | `ccd findings` | List the findings, highest priority first. `--fail-on` gives exit code 10 for a match, for CI pipelines. |
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Acknowledge, dismiss, or resolve a finding, or undo its last review action. |
 | `ccd rules` | Show the rules, or change a rule parameter. |
-| `ccd report` | Export a report. The default is an HTML report of the last full month, in the file `report-<period>.html`. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. |
+| `ccd report` | Export a report. The default is an HTML report of the last full month, in the file `report-<period>.html`. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. With `--ai`, the report has one AI paragraph for each currency. |
+| `ccd ask "QUESTION"` | Ask the AI assistant a question about your costs. The command prints the answer and its evidence. |
+| `ccd ai` | Show or change the AI settings, test the model, and manage the API key and the AI log. |
 | `ccd mappings` | List, export, or import mapping profiles. |
 | `ccd settings` | Show or change the workspace settings. |
 | `ccd jobs` | Show or cancel jobs. |
