@@ -463,6 +463,18 @@ Each function accepts the option `tag_values = as_charged | latest`. The default
 7. **Unequal periods.** A comparison of periods with different day counts shows the daily average difference next to the total difference. Rules that compare periods use the daily average. "About the same" needs a change below 2 % in the total and in the daily average. If only one of them changes by 2 % or more, the text says both.
 8. **Partial periods.** If a period has missing or provisional days, the result says so. The daily averages over the days with data (`data_day_averages`) do not include the provisional days. They divide the cost of the settled days by the number of settled days with data (`days_a` and `days_b`). Provisional days often have only part of their cost, so they would pull an average down. The UI and the reports compare these averages when a period has missing days. They say that the averages do not include the provisional days.
 
+   A recurring charge of one day that recurs once a month gets its daily share in these averages. An example is a monthly support fee on the first day of a month. The rollup does not spread such a charge (rule 3).
+
+   A series is one account, service, and SKU. A month of a series gets the share when the series has cost on 2 or fewer days in that month. This is the limit of rule 5.
+
+   A charge of each day can start or end near the edge of a month, so that month has few days. The neighbor days of a month are the day before its first cost day and the day after its last cost day. A month does not get the share when a neighbor day has cost in a month with more than 2 cost days.
+
+   Thus the averages count a monthly charge for its calendar month. Each settled day with data in that month and in the period gets the cost of the charge divided by the days of the month.
+
+   For example, data on 8 days of October counts 8/31 of a fee of October 1. Without this rule, the full fee would count in 8 days, and the October average would rise for no reason. A charge on a day before the start of the period also counts for the days of its month inside the period. Its value of the dimension then has a row. Thus the sum of the rows is equal to the group. The totals do not change.
+
+   A charge of each day keeps its cost on its day. An example is the hourly fee of a commitment. This is also true in a month where the charge has few days, for example when it ends on the second day.
+
 #### 5.3.5 Price and volume split
 
 A cost change has two possible causes: more usage, or a different price. `contributors` separates them at SKU level when both periods have a consumed quantity in the same unit.

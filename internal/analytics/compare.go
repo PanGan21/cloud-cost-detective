@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
@@ -144,11 +145,174 @@ func (e *Engine) settledPairs(ctx context.Context, src source, req CompareReques
 		return settledAmounts{}, err
 	}
 	out := settledAmounts{byGroup: all, daysA: statusA.DaysWithData, daysB: statusB.DaysWithData}
-	if pa == req.PeriodA && pb == req.PeriodB {
-		return out, nil
+	if pa != req.PeriodA || pb != req.PeriodB {
+		if out.byGroup, err = e.pairs(ctx, src, req.Scope, pa, pb, req.Measure, req.Dimension); err != nil {
+			return settledAmounts{}, err
+		}
 	}
-	out.byGroup, err = e.pairs(ctx, src, req.Scope, pa, pb, req.Measure, req.Dimension)
-	return out, err
+	deltaA, err := e.recurringShares(ctx, src, req, pa)
+	if err != nil {
+		return settledAmounts{}, err
+	}
+	deltaB, err := e.recurringShares(ctx, src, req, pb)
+	if err != nil {
+		return settledAmounts{}, err
+	}
+	out.byGroup = withDeltas(out.byGroup, deltaA, deltaB)
+	return out, nil
+}
+
+// recurringDelta is the change of the amount of one key in one group.
+type recurringDelta struct {
+	g      groupKey
+	key    dimKey
+	amount domain.Decimal
+}
+
+// monthlyChargesSQL selects the active recurring charges of one day that
+// are monthly charges. A series is one account, service, and SKU, with the
+// same key as the inference of recurring charges (section 5.3.4, rule 5). A
+// month of a series is monthly when the series has cost on 2 or fewer days in
+// it. A month of a charge of each day can also have few days, when the charge
+// starts or ends near the edge of the month. Such a month is not monthly: the
+// day before its first day, or the day after its last day, has cost in a month
+// of the series with more than 2 days.
+var monthlyChargesSQL = `WITH d AS (
+		SELECT DISTINCT provider, billing_account_id, service_name, COALESCE(sku_id, '') AS sku, charge_date
+		FROM cost_record WHERE superseded_by_import IS NULL AND spread IS NULL AND charge_frequency = 'recurring'),
+	m AS (
+		SELECT provider, billing_account_id, service_name, sku, date_trunc('month', charge_date) AS month,
+			count(*) AS days, min(charge_date) AS first, max(charge_date) AS last
+		FROM d GROUP BY ALL)
+	SELECT r.id FROM cost_record r
+	JOIN m ON r.provider = m.provider AND r.billing_account_id = m.billing_account_id AND r.service_name = m.service_name
+		AND COALESCE(r.sku_id, '') = m.sku AND date_trunc('month', r.charge_date) = m.month
+	WHERE r.superseded_by_import IS NULL AND r.spread IS NULL AND r.charge_frequency = 'recurring'
+		AND m.days <= ` + strconv.Itoa(recurringMaxDays) + ` AND NOT EXISTS (
+			SELECT 1 FROM m n
+			WHERE n.provider = m.provider AND n.billing_account_id = m.billing_account_id AND n.service_name = m.service_name
+				AND n.sku = m.sku AND n.days > ` + strconv.Itoa(recurringMaxDays) + `
+				AND EXISTS (SELECT 1 FROM d WHERE d.provider = n.provider AND d.billing_account_id = n.billing_account_id
+					AND d.service_name = n.service_name AND d.sku = n.sku AND date_trunc('month', d.charge_date) = n.month
+					AND d.charge_date IN (CAST(m.first - INTERVAL 1 DAY AS DATE), CAST(m.last + INTERVAL 1 DAY AS DATE))))`
+
+// recurringCharge is the cost of the monthly charges of one key on one day.
+type recurringCharge struct {
+	recurringDelta
+	date domain.Date
+}
+
+// recurringShares returns the changes that give each monthly charge of one
+// day its daily share in the settled period p: its cost, divided by the days
+// of its calendar month, for each day with data in that month and in p. The
+// daily rollup does not spread such a charge, so a monthly fee on the first
+// day would otherwise count in full in a month with few days of data, and
+// not at all in a period that starts after that day (section 5.3.4, rule 8).
+func (e *Engine) recurringShares(ctx context.Context, src source, req CompareRequest, p domain.Period) ([]recurringDelta, error) {
+	if p.From.Compare(p.To) > 0 {
+		return nil, nil
+	}
+	charges, err := e.monthlyCharges(ctx, req, p)
+	if err != nil {
+		return nil, err
+	}
+	tl, err := e.timeline(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dataDays := map[domain.Period]int{}
+	out := make([]recurringDelta, 0, len(charges))
+	for _, c := range charges {
+		t := c.date.Time()
+		month := domain.Period{From: domain.NewDate(t.Year(), t.Month(), 1), To: domain.NewDate(t.Year(), t.Month()+1, 1).AddDays(-1)}
+		inside := domain.Period{From: maxDate(month.From, p.From), To: minDate(month.To, p.To)}
+		days, ok := dataDays[inside]
+		if !ok {
+			status, err := e.periodStatus(ctx, src, req.Scope, inside, tl)
+			if err != nil {
+				return nil, err
+			}
+			days = status.DaysWithData
+			dataDays[inside] = days
+		}
+		share := quotient(mul(c.amount, decimalOf(days)), decimalOf(month.Days()))
+		if p.Contains(c.date) {
+			share = sub(share, c.amount)
+		}
+		out = append(out, recurringDelta{c.g, c.key, share})
+	}
+	return out, nil
+}
+
+// monthlyCharges reads the monthly charges of one day from the first day of
+// the month of p to the end of p.
+func (e *Engine) monthlyCharges(ctx context.Context, req CompareRequest, p domain.Period) ([]recurringCharge, error) {
+	start := p.From.Time()
+	window := domain.Period{From: domain.NewDate(start.Year(), start.Month(), 1), To: p.To}
+	rec := partsSource(req.TagValues)
+	rec.from = "(SELECT * FROM " + rec.from + " WHERE id IN (" + monthlyChargesSQL + "))"
+	keyExpr := "NULL"
+	if req.Dimension != "" {
+		keyExpr = rec.expr(req.Dimension)
+	}
+	var w where
+	w.scope(rec, req.Scope)
+	w.period(window)
+	rows, err := e.db.QueryContext(ctx, "SELECT currency, cost_kind, "+keyExpr+", charge_date, "+sumSQL(req.Measure, "")+
+		" FROM "+rec.from+w.sql()+" GROUP BY ALL", w.args...)
+	if err != nil {
+		return nil, fmt.Errorf("share recurring charges: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []recurringCharge
+	for rows.Next() {
+		var currency, kind, sum string
+		var key sql.NullString
+		var date sql.NullTime
+		if err := rows.Scan(&currency, &kind, &key, &date, &sum); err != nil {
+			return nil, fmt.Errorf("share recurring charges: %w", err)
+		}
+		amount, err := parseDecimal(sum)
+		if err != nil {
+			return nil, err
+		}
+		g := groupKey{domain.Currency(currency), domain.CostKind(kind)}
+		out = append(out, recurringCharge{recurringDelta{g, keyOf(key), amount}, domain.DateOf(date.Time)})
+	}
+	return out, rows.Err()
+}
+
+// withDeltas adds the changes to the amounts of periods A and B. It copies
+// the pairs, because they can be the totals of the full periods.
+func withDeltas(all map[groupKey][]pair, deltaA, deltaB []recurringDelta) map[groupKey][]pair {
+	if len(deltaA) == 0 && len(deltaB) == 0 {
+		return all
+	}
+	out := make(map[groupKey][]pair, len(all))
+	for g, items := range all {
+		out[g] = slices.Clone(items)
+	}
+	apply := func(d recurringDelta, inA bool) {
+		items := out[d.g]
+		i := slices.IndexFunc(items, func(p pair) bool { return p.key == d.key })
+		if i < 0 {
+			items = append(items, pair{key: d.key, a: zero(), b: zero()})
+			i = len(items) - 1
+		}
+		if inA {
+			items[i].a = add(items[i].a, d.amount)
+		} else {
+			items[i].b = add(items[i].b, d.amount)
+		}
+		out[d.g] = items
+	}
+	for _, d := range deltaA {
+		apply(d, true)
+	}
+	for _, d := range deltaB {
+		apply(d, false)
+	}
+	return out
 }
 
 // dataDayAverages divides each total by the days with data of its period, so
@@ -209,6 +373,14 @@ func rankByChange(items []pair, n int) (top, rest []pair, missing *pair) {
 }
 
 func compareRows(g groupKey, items, settled []pair, n, daysA, daysB, settledDaysA, settledDaysB int, groupChange domain.Decimal) []CompareRow {
+	// A key with only a share of a monthly fee from before the period has no total, but its row carries the share,
+	// so the averages of the rows add up to the averages of the group.
+	items = slices.Clone(items)
+	for _, p := range settled {
+		if !slices.ContainsFunc(items, func(q pair) bool { return q.key == p.key }) {
+			items = append(items, pair{key: p.key, a: zero(), b: zero()})
+		}
+	}
 	top, rest, missing := rankByChange(items, n)
 	settledOf := map[dimKey]pair{}
 	for _, p := range settled {

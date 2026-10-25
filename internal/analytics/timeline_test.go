@@ -193,6 +193,166 @@ func TestMonthlyChargeDoesNotHideMissingDays(t *testing.T) {
 	}
 }
 
+// A monthly fee of one day counts its daily share on each day with data. With
+// 8 settled days in October, it counts 8/31 of its cost, not all of it, so
+// the daily averages of September and October stay the same.
+func TestDataDayAveragesGiveAMonthlyFeeItsDailyShare(t *testing.T) {
+	var rows strings.Builder
+	for d := domain.MustDate("2026-09-01"); d.Compare(domain.MustDate("2026-09-30")) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&rows, "%sT00:00:00Z,%sT00:00:00Z,10.00,10.00,,USD,Compute,aws,acct-1,usage,usage-based\n", d, d.AddDays(1))
+	}
+	rows.WriteString(dailyRows(1, 10))
+	rows.WriteString("2026-09-01T00:00:00Z,2026-09-02T00:00:00Z,155.00,155.00,,USD,Support,aws,acct-1,usage,recurring\n")
+	rows.WriteString("2026-10-01T00:00:00Z,2026-10-02T00:00:00Z,155.00,155.00,,USD,Support,aws,acct-1,usage,recurring\n")
+	e := engineWith(t, []byte(timelineHeader+rows.String()))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: september, PeriodB: october, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := res.Groups[0]
+	avg := g.DataDayAverages
+	// September: 10 + 155/30. October: 10 + 155/31.
+	if avg == nil || avg.DaysB != 8 || avg.A.Amount.String() != "15.1666666667" || avg.B.Amount.String() != "15.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+	if g.Total.B.Amount.String() != "255.0000000000" {
+		t.Fatalf("the total changed: got %s", g.Total.B.Amount)
+	}
+	for _, row := range g.Rows {
+		if row.Key.Value == "Support" && (row.DataDayAverages == nil || row.DataDayAverages.B.Amount.String() != "5.0000000000") {
+			t.Fatalf("got Support row %+v", row.DataDayAverages)
+		}
+	}
+	// A period that starts after the fee still holds its share of the days after the start.
+	late := domain.Period{From: domain.MustDate("2026-09-16"), To: domain.MustDate("2026-09-30")}
+	res, err = e.Compare(context.Background(), analytics.CompareRequest{PeriodA: late, PeriodB: october})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Groups[0].DataDayAverages.A.Amount.String(); got != "15.1666666667" {
+		t.Fatalf("got %s", got)
+	}
+}
+
+// A recurring charge of each day, such as the fee of a commitment, already
+// has a share of each day. The rule of the monthly fee does not change it.
+func TestDataDayAveragesKeepAChargeOfEachDay(t *testing.T) {
+	var rows strings.Builder
+	for d := domain.MustDate("2026-09-01"); d.Compare(domain.MustDate("2026-10-10")) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&rows, "%sT00:00:00Z,%sT00:00:00Z,24.00,24.00,,USD,SavingsPlan,aws,acct-1,usage,recurring\n", d, d.AddDays(1))
+	}
+	e := engineWith(t, []byte(timelineHeader+rows.String()))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: september, PeriodB: october})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if avg := res.Groups[0].DataDayAverages; avg.A.Amount.String() != "24.0000000000" || avg.B.Amount.String() != "24.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// A monthly fee before the start of the period has no cost in the period,
+// but its share has a row, so the averages of the rows add up to the group.
+func TestRowsCarryTheShareOfAFeeBeforeThePeriod(t *testing.T) {
+	var rows strings.Builder
+	for d := domain.MustDate("2026-09-01"); d.Compare(domain.MustDate("2026-10-10")) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&rows, "%sT00:00:00Z,%sT00:00:00Z,10.00,10.00,,USD,Compute,aws,acct-1,usage,usage-based\n", d, d.AddDays(1))
+	}
+	rows.WriteString("2026-09-01T00:00:00Z,2026-09-02T00:00:00Z,150.00,150.00,,USD,Support,aws,acct-1,usage,recurring\n")
+	rows.WriteString("2026-10-01T00:00:00Z,2026-10-02T00:00:00Z,150.00,150.00,,USD,Support,aws,acct-1,usage,recurring\n")
+	e := engineWith(t, []byte(timelineHeader+rows.String()))
+	late := domain.Period{From: domain.MustDate("2026-09-16"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: late, PeriodB: october, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := res.Groups[0]
+	sumA, sumB := domain.DecimalOf(0), domain.DecimalOf(0)
+	var support *analytics.DataDayAverages
+	for _, row := range g.Rows {
+		sumA, sumB = sumA.Add(row.DataDayAverages.A.Amount), sumB.Add(row.DataDayAverages.B.Amount)
+		if row.Key.Value == "Support" {
+			support = row.DataDayAverages
+		}
+	}
+	// 150 / 30 for each day of September.
+	if support == nil || support.A.Amount.String() != "5.0000000000" {
+		t.Fatalf("got Support row %+v in %+v", support, g.Rows)
+	}
+	if sumA.CmpTo(g.DataDayAverages.A.Amount) != 0 || sumB.CmpTo(g.DataDayAverages.B.Amount) != 0 {
+		t.Fatalf("rows add up to %s and %s, want %s and %s", sumA, sumB, g.DataDayAverages.A.Amount, g.DataDayAverages.B.Amount)
+	}
+}
+
+// rowsOf makes one charge of the amount for each day from the first to the last day.
+func rowsOf(from, to, amount, service, frequency string) string {
+	var b strings.Builder
+	for d := domain.MustDate(from); d.Compare(domain.MustDate(to)) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&b, "%sT00:00:00Z,%sT00:00:00Z,%s,%s,,USD,%s,aws,acct-1,usage,%s\n", d, d.AddDays(1), amount, amount, service, frequency)
+	}
+	return b.String()
+}
+
+func rowOf(rows []analytics.CompareRow, service string) *analytics.CompareRow {
+	for i := range rows {
+		if rows[i].Key.Value == service {
+			return &rows[i]
+		}
+	}
+	return nil
+}
+
+// The series decides, not the month: a charge of each day that ends on the
+// second day of a month still has its cost on its days in that month.
+func TestDataDayAveragesKeepAChargeOfEachDayThatEnds(t *testing.T) {
+	data := timelineHeader + rowsOf("2026-09-01", "2026-10-02", "24.00", "SavingsPlan", "recurring") +
+		rowsOf("2026-09-01", "2026-10-12", "10.00", "Compute", "usage-based")
+	e := engineWith(t, []byte(data))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: september, PeriodB: october, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2 days of 24 USD in 10 settled days of October.
+	if r := rowOf(res.Groups[0].Rows, "SavingsPlan"); r == nil || r.DataDayAverages.B.Amount.String() != "4.8000000000" {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+// A fee and its refund, a series with 3 days in a month, a leap February, and
+// a fee on a provisional day.
+func TestDataDayAveragesShareCases(t *testing.T) {
+	one := func(day, amount, service string) string { return rowsOf(day, day, amount, service, "recurring") }
+	data := timelineHeader + rowsOf("2028-01-01", "2028-03-12", "10.00", "Compute", "usage-based") +
+		one("2028-02-01", "290.00", "Support") + one("2028-02-03", "-290.00", "Support") +
+		one("2028-02-01", "29.00", "Three") + one("2028-02-02", "29.00", "Three") + one("2028-02-03", "29.00", "Three") +
+		one("2028-02-01", "58.00", "Leap") +
+		one("2028-03-11", "310.00", "Late")
+	e := engineWith(t, []byte(data))
+	february := domain.Period{From: domain.MustDate("2028-02-01"), To: domain.MustDate("2028-02-29")}
+	march := domain.Period{From: domain.MustDate("2028-03-01"), To: domain.MustDate("2028-03-31")}
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: february, PeriodB: march, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := res.Groups[0].Rows
+	for service, want := range map[string]string{"Support": "0.0000000000", "Three": "3.0000000000", "Leap": "2.0000000000", "Compute": "10.0000000000"} {
+		if r := rowOf(rows, service); r == nil || r.DataDayAverages.A.Amount.String() != want {
+			t.Errorf("%s: got %+v, want %s", service, r, want)
+		}
+	}
+	// A fee on a provisional day is not in the settled days.
+	if r := rowOf(rows, "Late"); r == nil || !r.DataDayAverages.B.Amount.IsZero() {
+		t.Errorf("Late: got %+v", r)
+	}
+}
+
 // The split reads the same days as the change, up to the data end date, so a
 // monthly charge of a month that is not over gives parts that add up.
 func TestSplitAddsUpWithAMonthlyChargeOfAnOpenMonth(t *testing.T) {
@@ -221,5 +381,104 @@ func TestSplitAddsUpWithAMonthlyChargeOfAnOpenMonth(t *testing.T) {
 	}
 	if sum.CmpTo(c.Change.Amount) != 0 {
 		t.Fatalf("parts add up to %s, want %s (%+v)", sum, c.Change.Amount, s)
+	}
+}
+
+func serviceAverages(t *testing.T, e *analytics.Engine, a, b domain.Period, service string) *analytics.DataDayAverages {
+	t.Helper()
+	res, err := e.Compare(context.Background(), analytics.CompareRequest{PeriodA: a, PeriodB: b, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := rowOf(res.Groups[0].Rows, service)
+	if r == nil {
+		t.Fatalf("no row of %s in %+v", service, res.Groups[0].Rows)
+	}
+	return r.DataDayAverages
+}
+
+// A monthly fee that becomes a charge of each day keeps the share of its last monthly month.
+func TestDataDayAveragesOfAFeeThatBecomesDaily(t *testing.T) {
+	data := timelineHeader + rowsOf("2026-06-01", "2026-10-12", "10.00", "Compute", "usage-based") +
+		rowsOf("2026-06-01", "2026-06-01", "300.00", "Support", "recurring") + rowsOf("2026-07-01", "2026-07-01", "300.00", "Support", "recurring") +
+		rowsOf("2026-08-01", "2026-08-01", "300.00", "Support", "recurring") + rowsOf("2026-09-01", "2026-09-01", "300.00", "Support", "recurring") +
+		rowsOf("2026-10-01", "2026-10-12", "10.00", "Support", "recurring")
+	e := engineWith(t, []byte(data))
+	late := domain.Period{From: domain.MustDate("2026-09-16"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	if avg := serviceAverages(t, e, late, october, "Support"); avg.A.Amount.String() != "10.0000000000" || avg.B.Amount.String() != "10.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// A charge of each day that becomes a monthly fee: its first monthly month
+// stays on its days, and the later months get the share.
+func TestDataDayAveragesOfADailyChargeThatBecomesMonthly(t *testing.T) {
+	data := timelineHeader + rowsOf("2026-06-01", "2026-10-10", "10.00", "Compute", "usage-based") +
+		rowsOf("2026-06-01", "2026-07-31", "10.00", "Support", "recurring") +
+		rowsOf("2026-08-01", "2026-08-01", "300.00", "Support", "recurring") + rowsOf("2026-09-01", "2026-09-01", "300.00", "Support", "recurring") +
+		rowsOf("2026-10-01", "2026-10-01", "300.00", "Support", "recurring")
+	e := engineWith(t, []byte(data))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	if avg := serviceAverages(t, e, september, october, "Support"); avg.A.Amount.String() != "10.0000000000" || avg.B.Amount.String() != "9.6774193548" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// A monthly fee whose first charge comes after the first day with data.
+func TestDataDayAveragesOfAFeeThatStartsInTheMonth(t *testing.T) {
+	data := timelineHeader + rowsOf("2026-09-10", "2026-10-10", "10.00", "Compute", "usage-based") +
+		rowsOf("2026-09-15", "2026-09-15", "300.00", "Support", "recurring") + rowsOf("2026-10-01", "2026-10-01", "310.00", "Support", "recurring")
+	e := engineWith(t, []byte(data))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	if avg := serviceAverages(t, e, september, october, "Support"); avg.A.Amount.String() != "10.0000000000" || avg.B.Amount.String() != "10.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// A month with a fee, a refund, and a new fee has 3 days, but the fee of the
+// next month still gets its share: the day before it has no cost.
+func TestDataDayAveragesAfterAMonthWithACorrection(t *testing.T) {
+	one := func(day, amount string) string { return rowsOf(day, day, amount, "Support", "recurring") }
+	data := timelineHeader + rowsOf("2026-07-01", "2026-10-10", "10.00", "Compute", "usage-based") +
+		one("2026-07-01", "300.00") + one("2026-08-01", "310.00") + one("2026-09-01", "300.00") +
+		one("2026-09-05", "-300.00") + one("2026-09-06", "300.00") + one("2026-10-01", "310.00")
+	e := engineWith(t, []byte(data))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	if avg := serviceAverages(t, e, september, october, "Support"); avg.B.Amount.String() != "10.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// A fee on the last day of a month and the next one on the first day: both get their share.
+func TestDataDayAveragesOfFeesOnTheLastAndFirstDay(t *testing.T) {
+	one := func(day string) string { return rowsOf(day, day, "310.00", "Support", "recurring") }
+	data := timelineHeader + rowsOf("2026-07-01", "2026-10-10", "10.00", "Compute", "usage-based") +
+		one("2026-07-31") + one("2026-08-31") + one("2026-10-01")
+	e := engineWith(t, []byte(data))
+	late := domain.Period{From: domain.MustDate("2026-08-16"), To: domain.MustDate("2026-08-31")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	if avg := serviceAverages(t, e, late, october, "Support"); avg.A.Amount.String() != "10.0000000000" || avg.B.Amount.String() != "10.0000000000" {
+		t.Fatalf("got %+v", avg)
+	}
+}
+
+// Data that starts in the middle of a month: a monthly fee gets its share, and
+// a charge of each day that starts 2 days before the end of the month keeps its days.
+func TestDataDayAveragesWhenTheDataStartsInAMonth(t *testing.T) {
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	fees := timelineHeader + rowsOf("2026-08-20", "2026-10-10", "10.00", "Compute", "usage-based") +
+		rowsOf("2026-09-01", "2026-09-01", "300.00", "Support", "recurring") + rowsOf("2026-10-01", "2026-10-01", "310.00", "Support", "recurring")
+	if avg := serviceAverages(t, engineWith(t, []byte(fees)), september, october, "Support"); avg.A.Amount.String() != "10.0000000000" || avg.B.Amount.String() != "10.0000000000" {
+		t.Fatalf("fees: got %+v", avg)
+	}
+	daily := timelineHeader + rowsOf("2026-09-29", "2026-10-12", "24.00", "Support", "recurring")
+	end := domain.Period{From: domain.MustDate("2026-09-29"), To: domain.MustDate("2026-09-30")}
+	if avg := serviceAverages(t, engineWith(t, []byte(daily)), end, october, "Support"); avg.A.Amount.String() != "24.0000000000" || avg.B.Amount.String() != "24.0000000000" {
+		t.Fatalf("daily: got %+v", avg)
 	}
 }
