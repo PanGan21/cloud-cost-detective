@@ -2355,7 +2355,9 @@ A fixed note at the top of Settings says: "This tool reads data only. It never c
 
 **AI assistant section.** It is the first section of Settings. "Turn on" is possible only after a test passes. The section shows the store that holds the key, the mode, and the test date. "Save and test model" saves the section and runs the capability test (section 5.8.1). The field errors of this section follow the rules below.
 
-The AI provider type only sets a default endpoint. "On this computer" sets `http://127.0.0.1:11434/v1`. "Hosted" sets `https://api.openai.com/v1`.
+The AI provider type only sets a default endpoint. "On this computer" sets `http://127.0.0.1:11434/v1`. "Hosted" sets `https://api.openai.com/v1`. The hint under the choice and the help of the address follow the choice. Both hints keep their place, so a change of the choice moves nothing.
+
+The key line says where the key is, for example "Key stored in a file on this computer." The server can reject the address, for example for a password in it. Its error then shows at the address field, in the place of the help. The field gets focus. A key for another address shows one message, at the key field. The test line then says "Add the key for this address, then test again." Tag keys can have commas or semicolons between them. A key with a space or with more than 128 characters is an error.
 
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
 

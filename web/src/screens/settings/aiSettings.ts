@@ -19,6 +19,7 @@ export interface AiProblems {
 
 export const AI_FIELD_ORDER = ['endpoint', 'model', 'tags'] as const;
 const MAX_TAG_KEYS = 50;
+const MAX_TAG_KEY_LENGTH = 128;
 
 // A local endpoint has a loopback address or localhost as its host (section 1). Each other endpoint is hosted.
 export function isLocalEndpoint(endpoint: string): boolean {
@@ -40,9 +41,10 @@ export function hostOf(endpoint: string): string {
   }
 }
 
+// The keys of the tag key field. A comma or a semicolon separates them.
 export function tagKeysOf(text: string): string[] {
   const keys = text
-    .split(',')
+    .split(/[,;]/)
     .map((key) => key.trim())
     .filter((key) => key !== '');
   return [...new Set(keys)];
@@ -60,9 +62,14 @@ export function aiProblems(draft: AiDraft): AiProblems {
   }
   if (endpoint === '') problems.endpoint = 'settings.ai.error.endpointEmpty';
   else if (url === undefined || (url.protocol !== 'http:' && url.protocol !== 'https:')) problems.endpoint = 'settings.ai.error.endpoint';
+  // The settings are stored as plain data, so the address must not hold a secret (section 5.8.1).
+  else if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') problems.endpoint = 'settings.ai.error.secret';
   else if (url.protocol === 'http:' && !isLocalEndpoint(endpoint)) problems.endpoint = 'settings.ai.error.https';
   if (draft.model.trim() === '') problems.model = 'settings.ai.error.model';
-  if (tagKeysOf(draft.tagKeys).length > MAX_TAG_KEYS) problems.tags = 'settings.ai.error.tags';
+  const tags = tagKeysOf(draft.tagKeys);
+  if (tags.length > MAX_TAG_KEYS) problems.tags = 'settings.ai.error.tags';
+  else if (tags.some((key) => /\s/.test(key))) problems.tags = 'settings.ai.error.tagSpace';
+  else if (tags.some((key) => Array.from(key).length > MAX_TAG_KEY_LENGTH)) problems.tags = 'settings.ai.error.tagLength';
   return problems;
 }
 

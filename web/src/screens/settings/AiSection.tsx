@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useAiLog } from '../../api/queries.ts';
 import type { AiModelTest, AiSettings, AiSettingsResponse, KeyStore } from '../../api/types.ts';
@@ -75,6 +76,16 @@ function passed(test: AiModelTest | undefined): boolean {
   return test?.mode === 'tool' || test?.mode === 'guided';
 }
 
+// The server rejects an address that holds a secret or is not https. Its message belongs at the address field.
+function isEndpointProblem(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 422 && error.problem?.type === 'ai-endpoint-invalid';
+}
+
+// A test that the server refuses because the stored key is for another address. The key field already says so.
+function isKeyForOtherHost(error: unknown, saved: AiSettingsResponse | undefined): boolean {
+  return error instanceof ApiError && error.status === 409 && error.problem?.type === 'ai-not-ready' && saved?.api_key_other_host === true;
+}
+
 // The AI assistant section, first in Settings (section 13.5.10). "Save and test model" is its one primary action.
 // The assistant can be turned on only after a test passed.
 export function AiSection({ settings, onUnsaved }: { settings: AiSettingsResponse; onUnsaved: MarkUnsaved }) {
@@ -86,10 +97,13 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
   const [base, setBase] = useState(draft);
   const [busy, setBusy] = useState<'testing' | 'switching' | 'key' | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
+  // The address problem of the server shows at the field until the user changes the address.
+  const [serverEndpoint, setServerEndpoint] = useState<string | undefined>(undefined);
   const allProblems = aiProblems(draft);
   const [touched, setTouched] = useState<ReadonlySet<keyof AiProblems>>(new Set());
   const [submitted, setSubmitted] = useState(false);
   const problems = shownProblems(allProblems, touched, submitted);
+  const endpointError = problems.endpoint === undefined ? serverEndpoint : t(problems.endpoint);
   const touch = (field: keyof AiProblems) => {
     if (!touched.has(field)) setTouched(new Set([...touched, field]));
   };
@@ -111,8 +125,9 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
   const saveAndTest = async () => {
     setBusy('testing');
     setError(null);
+    let saved: AiSettingsResponse | undefined;
     try {
-      let saved = await api.updateAiSettings(settingsOf(settings, draft));
+      saved = await api.updateAiSettings(settingsOf(settings, draft));
       if (draft.key.trim() !== '') saved = await api.setAiKey(draft.key.trim());
       const savedDraft = { ...draft, key: '' };
       setDraft(savedDraft);
@@ -122,8 +137,18 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
       keep({ ...saved, test });
       announce(t('settings.ai.tested', { mode: test.mode }));
     } catch (failure) {
-      announce('');
-      setError(failure);
+      if (isEndpointProblem(failure)) {
+        // The server says what is wrong with the address in its own words. It never repeats the address.
+        const text = `${failure.problem?.detail ?? ''} ${failure.problem?.fix ?? ''}`.trim();
+        setServerEndpoint(text);
+        document.getElementById(ids.endpoint)?.focus();
+        announce(t('settings.notSaved', { problem: text }));
+      } else if (isKeyForOtherHost(failure, saved)) {
+        announce(t('settings.ai.keyOtherHost'));
+      } else {
+        announce('');
+        setError(failure);
+      }
     } finally {
       setBusy(undefined);
       await refreshAi();
@@ -216,13 +241,22 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
                 name={ids.provider}
                 checked={kind === 'local' ? local : !local}
                 onChange={() => {
+                  setServerEndpoint(undefined);
                   set({ endpoint: kind === 'local' ? LOCAL_ENDPOINT : HOSTED_ENDPOINT });
                 }}
               />
               {t(kind === 'local' ? 'settings.ai.local' : 'settings.ai.hosted')}
             </label>
           ))}
-          <p className="small-note">{t(local ? 'settings.ai.localHelp' : 'settings.ai.hostedHelp')}</p>
+          {/* Both hints keep their place, so a change of the choice moves nothing below. */}
+          <div className={styles.fieldNote}>
+            <p className={cx('small-note', !local && styles.hiddenNote)} aria-hidden={!local}>
+              {t('settings.ai.localHelp')}
+            </p>
+            <p className={cx('small-note', local && styles.hiddenNote)} aria-hidden={local}>
+              {t('settings.ai.hostedHelp')}
+            </p>
+          </div>
         </fieldset>
 
         <div className={styles.field}>
@@ -234,14 +268,15 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
             spellCheck={false}
             autoComplete="off"
             value={draft.endpoint}
-            aria-invalid={problems.endpoint !== undefined}
-            aria-describedby={describedBy(ids.endpoint, problems.endpoint)}
+            aria-invalid={endpointError !== undefined}
+            aria-describedby={endpointError === undefined ? `${ids.endpoint}-help` : `${ids.endpoint}-error`}
             onChange={(event) => {
               touch('endpoint');
+              setServerEndpoint(undefined);
               set({ endpoint: event.target.value });
             }}
           />
-          <FieldNotes id={ids.endpoint} help={t('settings.ai.endpointHelp')} problem={problems.endpoint} />
+          <EndpointNotes id={ids.endpoint} local={local} problem={endpointError} />
         </div>
 
         <div className={styles.field}>
@@ -388,6 +423,27 @@ function Check({ checked, label, help, onChange }: { checked: boolean; label: Me
   );
 }
 
+// The help of the address follows the choice of local or hosted. Both helps and the error share one place, so the
+// fields below do not move.
+function EndpointNotes({ id, local, problem }: { id: string; local: boolean; problem: string | undefined }) {
+  const t = useT();
+  return (
+    <div className={styles.fieldNote}>
+      <p id={local ? `${id}-help` : undefined} className={cx('small-note', (!local || problem !== undefined) && styles.hiddenNote)} aria-hidden={!local}>
+        {t('settings.ai.endpointHelp')}
+      </p>
+      <p id={local ? undefined : `${id}-help`} className={cx('small-note', (local || problem !== undefined) && styles.hiddenNote)} aria-hidden={local}>
+        {t('settings.ai.endpointHostedHelp')}
+      </p>
+      {problem === undefined ? null : (
+        <p id={`${id}-error`} className="field-error">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // The mode, the test date, and the reason for each failed step. The place keeps its lines while a test runs.
 function TestResult({ test, testing, keyProblem }: { test: AiModelTest | undefined; testing: boolean; keyProblem: boolean }) {
   const t = useT();
@@ -403,7 +459,7 @@ function TestResult({ test, testing, keyProblem }: { test: AiModelTest | undefin
   if (test === undefined) {
     return (
       <div className={styles.testResult}>
-        <p className="small-note">{t('settings.ai.notTested')}</p>
+        <p className="small-note">{t(keyProblem ? 'settings.ai.testKeyFirst' : 'settings.ai.notTested')}</p>
       </div>
     );
   }

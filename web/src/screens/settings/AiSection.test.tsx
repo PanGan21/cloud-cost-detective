@@ -133,7 +133,7 @@ test('a stored key can be removed, and a key from the environment has no field',
   vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings({ api_key_set: true, api_key_store: 'file' }));
   const remove = vi.spyOn(api, 'deleteAiKey').mockResolvedValue(aiSettings());
   const ai = await section();
-  expect(ai.getByText('Key stored in secrets.yaml in the workspace folder.')).toBeDefined();
+  expect(ai.getByText('Key stored in a file on this computer.')).toBeDefined();
   await userEvent.click(ai.getByRole('button', { name: 'Remove key' }));
   expect(remove).toHaveBeenCalled();
   expect(await ai.findByText('Most models on this computer need no key.')).toBeDefined();
@@ -251,7 +251,7 @@ test('a key for another address shows one message in the place of the key help, 
   expect(key.placeholder).toBe('Type the key for this AI provider');
   expect(key.getAttribute('aria-describedby')).toBe(message[0]?.id);
   // The help text keeps its place, hidden, so the form does not move.
-  expect(ai.getByText('Key stored in secrets.yaml in the workspace folder.').className).toMatch(/hidden/);
+  expect(ai.getByText('Key stored in a file on this computer.').className).toMatch(/hidden/);
   await userEvent.type(key, 'sk-new');
   expect(message[0]?.getAttribute('aria-hidden')).toBe('true');
   expect(key.getAttribute('aria-invalid')).toBe('false');
@@ -277,4 +277,78 @@ test('the server flag shows the message for the saved address, and the test resu
   expect(ai.getAllByText(/another address/)).toHaveLength(1);
   expect(ai.queryByText('The stored API key is for api.old.example.')).toBeNull();
   expect(ai.getByText('Add the key for this address, then test again.')).toBeDefined();
+});
+
+test('a save whose test meets the key for another address shows the message once, not as an error above Save', async () => {
+  vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings({ endpoint: 'https://api.example.com/v1', model: 'm', api_key_set: true, api_key_store: 'file' }));
+  vi.spyOn(api, 'updateAiSettings').mockImplementation((body: AiSettings) =>
+    Promise.resolve(aiSettings({ ...body, api_key_set: true, api_key_store: 'file', api_key_other_host: true })),
+  );
+  vi.spyOn(api, 'testAiProvider').mockRejectedValue(
+    new ApiError('problem', 409, {
+      type: 'ai-not-ready',
+      title: 'Conflict',
+      status: 409,
+      detail: 'The stored API key is for https://api.old.example/v1. Add the key for this AI provider.',
+      fix: 'Type the API key for this AI provider.',
+    }),
+  );
+  const ai = await section();
+  await userEvent.click(ai.getByRole('button', { name: 'Save and test model' }));
+  await waitFor(() => {
+    expect(ai.getByText('Add the key for this address, then test again.')).toBeDefined();
+  });
+  expect(ai.getAllByText(/another address|stored API key/)).toHaveLength(1);
+  expect(ai.queryByText('Not tested yet. Save and test the model to use it.')).toBeNull();
+});
+
+test('an address with a password shows the error at the field, and the server error goes there too', async () => {
+  vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings({ model: 'm' }));
+  const ai = await section();
+  const address = ai.getByLabelText<HTMLInputElement>('Address');
+  const text = 'Remove the user name, password, and anything after ? or # from the address. Type the API key in its own field.';
+  await userEvent.clear(address);
+  await userEvent.type(address, 'http://user:pw@127.0.0.1:11434/v1');
+  expect(ai.getByText(text).id).toBe(address.getAttribute('aria-describedby'));
+  expect(address.getAttribute('aria-invalid')).toBe('true');
+  // A check of the server that the page does not make. The field shows the words of the server.
+  vi.spyOn(api, 'updateAiSettings').mockRejectedValue(
+    new ApiError('problem', 422, {
+      type: 'ai-endpoint-invalid',
+      title: 'Unprocessable Entity',
+      status: 422,
+      detail: 'The address is not an http or https URL.',
+      fix: 'Use a URL such as http://127.0.0.1:11434/v1.',
+    }),
+  );
+  await userEvent.clear(address);
+  await userEvent.type(address, 'http://127.0.0.1:11434/v1');
+  await userEvent.click(ai.getByRole('button', { name: 'Save and test model' }));
+  await waitFor(() => {
+    expect(document.activeElement).toBe(address);
+  });
+  const server = ai.getByText('The address is not an http or https URL. Use a URL such as http://127.0.0.1:11434/v1.');
+  expect(server.id).toBe(address.getAttribute('aria-describedby'));
+  expect(address.getAttribute('aria-invalid')).toBe('true');
+  expect(ai.queryByText(text)).toBeNull();
+});
+
+test('the hints of local and hosted keep their place, and the address help follows the choice', async () => {
+  const ai = await section();
+  const local = ai.getByText('All data stays on this computer.');
+  const hosted = ai.getByText(/Questions and the data that they need go to the provider/);
+  expect(hosted.className).toMatch(/hidden/);
+  await userEvent.click(ai.getByRole('radio', { name: 'Hosted' }));
+  expect(local.className).toMatch(/hidden/);
+  expect(hosted.className).not.toMatch(/hidden/);
+  const address = ai.getByLabelText('Address');
+  expect(document.getElementById(address.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/starts with https/);
+});
+
+test('tag keys split on commas and semicolons, and a key with a space or more than 128 characters is an error', () => {
+  const draft = { endpoint: 'http://127.0.0.1:11434/v1', model: 'm', key: '', shareAccountIds: false, shareResourceIds: false, askBeforeNewProvider: true };
+  expect(aiProblems({ ...draft, tagKeys: 'env; team,app' }).tags).toBeUndefined();
+  expect(aiProblems({ ...draft, tagKeys: 'env, cost center' }).tags).toBe('settings.ai.error.tagSpace');
+  expect(aiProblems({ ...draft, tagKeys: 'k'.repeat(129) }).tags).toBe('settings.ai.error.tagLength');
+  expect(aiProblems({ ...draft, tagKeys: 'k'.repeat(128) }).tags).toBeUndefined();
 });
