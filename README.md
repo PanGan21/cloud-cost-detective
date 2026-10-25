@@ -70,7 +70,7 @@ The program also works from the terminal. When the server runs, the commands use
 | `ccd imports` | List, show, or delete imports. |
 | `ccd summary` | Print a spend summary. |
 | `ccd compare --from P1 --to P2` | Print a period comparison with the price and volume split. |
-| `ccd analyze` | Run all rules that are on and update the findings. |
+| `ccd analyze` | Run all enabled rules and update the findings. |
 | `ccd findings` | List the findings, highest priority first. `--fail-on` gives exit code 10 for a match, for CI pipelines. |
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Acknowledge, dismiss, or resolve a finding, or undo its last review action. |
 | `ccd rules` | Show the rules, or change a rule parameter. |

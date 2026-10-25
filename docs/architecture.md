@@ -36,7 +36,7 @@ Each term below has one meaning in this document and in the code.
 | Data end date | The newest charge date of an active record. A charge that is longer than one day counts with its first day only. |
 | Settle window | The last days up to the data end date. Cloud providers often add charges to these days later. The default is 2 days. |
 | Provisional day | A day inside the settle window when the data end date is not the last day of a month. Its cost can still change. Rules do not use provisional days. |
-| Reference date | The last settled day: the data end date minus the settle window, or the data end date when it is the last day of a month. Each analysis run uses this date as "today". |
+| Reference date | The last settled day. It is the data end date minus the settle window. When the data end date is the last day of a month, it is the data end date. Each analysis run uses this date as "today". |
 | Month | 30.44 days (365.25 / 12) in all impact and savings figures. Calendar months stay calendar months in period selectors. |
 | Rule | A deterministic function that reads data and makes zero or more findings. |
 | Analysis run | One run of all enabled rules on the workspace. Each analysis run has an ID. |
@@ -265,7 +265,7 @@ Ingestion sets the comma in the proposal when these two conditions are true:
 1. A CSV file of the import has a delimiter that is not a comma, for example `;` or a tab. Only such a file can have a decimal comma without quotes.
 2. In the first 20 rows, the cost column has only numbers with a decimal comma. At least one value has a part after the comma that is not three digits. Thus `1,234` alone does not set the comma, because it can be 1234 with a thousands comma. If no column is the cost column, any column can meet this condition.
 
-The comma is part of the mapping, so a saved profile keeps it. The user can change it in the import flow. If an amount is not a number but is a number with the other decimal separator, the problem message tells the user to change the decimal separator.
+The comma is part of the mapping, so a saved profile keeps it. The user can change it in the import flow. Sometimes an amount is not a number, but it is a number with the other decimal separator. Then the problem message tells the user to change the decimal separator.
 
 #### 5.1.4 Dates and time zones
 
@@ -312,7 +312,7 @@ Validation never changes a value without a record of the change.
 | Amount is not a number | Error | Ingestion rejects the row. |
 | Date is not valid | Error | Ingestion rejects the row. |
 | Currency code is not ISO 4217 | Error | Ingestion rejects the row. |
-| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. An empty SKU, SKU price ID, usage quantity, or usage unit on a `credit`, `refund`, or `tax` row is not a warning, because these rows have no usage. |
+| Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. `credit`, `refund`, and `tax` rows have no usage. Thus an empty SKU, SKU price ID, usage quantity, or usage unit on these rows is not a warning. |
 | Charge category is missing on a negative amount | Warning | Ingestion sets `adjustment`. |
 | A `purchase` row has no effective cost | Warning | Ingestion keeps the row. Effective cost then equals billed cost, and the purchase is not spread. |
 | Charge date is after the day of the validation in the time zone of the row | Warning | Ingestion keeps the row. The message gives the day of the validation and tells the user to examine the year and the time zone. |
@@ -349,7 +349,7 @@ The row fingerprint is a SHA-256 hash of the row key, the billed cost, and the e
 If an import has conflicts, the user selects one of three options:
 
 1. **Replace.** The import replaces each source partition that has a conflict. The old active records of these partitions become superseded records. All rows of the file for these partitions become active.
-2. **Skip.** The import skips the conflicting rows and adds the new rows.
+2. **Skip.** The import skips the rows that have a conflict and adds the new rows.
 3. **Cancel.** The import stops and writes nothing.
 
 The UI names each partition in the question, for example "Replace September 2026 for account prod-main".
@@ -360,7 +360,7 @@ The UI names each partition in the question, for example "Replace September 2026
 2. Storage makes the records that this import superseded active again.
 3. Storage rebuilds the daily rollup for the affected source partitions.
 
-After the deletion, a new analysis run starts. Thus an import followed by its deletion always gives the original totals.
+After the deletion, a new analysis run starts. Thus an import and then its deletion always give the original totals.
 
 #### 5.1.8 Metrics format
 
@@ -412,7 +412,7 @@ A measure is the cost column that a result sums.
 
 | Measure | Use |
 |---|---|
-| Effective cost | Default for the UI, the reports, and detection. Commitment purchases are spread over the period that they cover. |
+| Effective cost | Default for the UI, the reports, and detection. It spreads commitment purchases over the period that they cover. |
 | Billed cost | Matches the invoice. The user selects it to compare totals with a bill. |
 | List cost | Public prices. Savings estimates can use it. Its sums do not include the records with no list cost. Each result with this measure gives the effective cost and the number of these records (`missing_list_cost`). |
 
@@ -462,7 +462,7 @@ Each function accepts the option `tag_values = as_charged | latest`. The default
    The record keeps a flag that shows the inferred value.
 6. **Month length.** Impact and savings figures use a month of 30.44 days. A "monthly spend" limit uses the 30 days that end at the reference date. If less than 30 days of data exist, analytics scales the sum to 30.44 days. The limit then has the label "scaled from N days".
 7. **Unequal periods.** A comparison of periods with different day counts shows the daily average difference next to the total difference. Rules that compare periods use the daily average. "About the same" needs a change below 2 % in the total and in the daily average. If only one of them changes by 2 % or more, the text says both.
-8. **Partial periods.** If a period has missing or provisional days, the result says so. The daily averages over the days with data (`data_day_averages`) do not include the provisional days. They divide the cost of the settled days by the number of settled days with data (`days_a` and `days_b`). Provisional days often have only part of their cost, so they would pull an average down. The UI and the reports compare these averages when a period has missing days. They say that the averages do not include the provisional days.
+8. **Partial periods.** If a period has missing or provisional days, the result says so. The daily averages over the days with data (`data_day_averages`) do not include the provisional days. They divide the cost of the settled days by the number of settled days with data (`days_a` and `days_b`). Provisional days often have only part of their cost, so they would decrease an average. The UI and the reports compare these averages when a period has missing days. They say that the averages do not include the provisional days.
 
    A recurring charge of one day that recurs once a month gets its daily share in these averages. An example is a monthly support fee on the first day of a month. The rollup does not spread such a charge (rule 3).
 
@@ -534,7 +534,7 @@ Each rule has a minimum history and a minimum amount. These limits prevent findi
 | `anomaly.sustained_growth` | continuous | Steady growth in storage, logging, networking, or compute | Theil-Sen slope of weekly cost. The weeks are 7-day weeks that end at the reference date. The rule also counts the weeks with growth. | ≥ 6 full weeks before the current week (49 days), growth ≥ 5 % each week, growth in ≥ 4 of the last 6 weeks |
 | `anomaly.period_change` | event | A large change from the previous period | `compare` and `contributors` with daily averages, for the last full month or week. A week has only one week as its baseline, so its confidence is at most `medium`. | Daily average change ≥ 10 % and ≥ 1 % of monthly spend |
 | `anomaly.usage_change` | event | Usage that differs from its baseline | Same method as `anomaly.spike`, on the daily consumed quantity of each SKU. If `anomaly.spike` finds the same event in the same run, this rule makes no finding (see below). | Same as `anomaly.spike`. Needs `ConsumedQuantity`. |
-| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window. The event starts on the first day with the new price. Its baseline is the 28 days just before that day. The event ends on the last day whose own price stays at least the minimum change above the baseline. A lower price on fewer than 7 days with usage does not end the event. One cheaper day is noise in a price that holds. A day with no usage does not count. The new price is the price of the event days that stay above the limit. Each series of passing windows starts one event. A later series of passing windows starts a new event on the day of the rise. The start uses only the days up to the first passing window, so more data never moves it. Known limit: two price rises with less than 7 days between them can make one event. | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
+| `anomaly.unit_rate_change` | event | A change in the price for each unit of a SKU | Effective cost per unit in each 7-day window against the 28 days before that window. The event starts on the first day with the new price. Its baseline is the 28 days just before that day. The event ends on the last day whose own price stays at least the minimum change above the baseline. A lower price on fewer than 7 days with usage does not end the event. One cheaper day is noise in a price that holds. A day with no usage does not count. The new price is the price of the event days that stay above the limit. Each series of windows that pass starts one event. A later series of windows that pass starts a new event on the day of the rise. The start uses only the days up to the first window that passes, so more data never moves it. Known limit: two price rises with less than 7 days between them can make one event. | Change ≥ 10 % and impact ≥ 5 currency units. Needs `ConsumedQuantity`. |
 | `anomaly.off_schedule` | continuous | Cost outside a user schedule | Cost per hour inside and outside the schedule | Needs hourly data and a user schedule. Else the status is `missing_data`. |
 
 Users can change each limit in the settings. The finding shows the limits that the rule used.
@@ -683,7 +683,11 @@ A rule must keep its key format across versions. A change to the key format need
 **Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
 
 1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
-2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state. An event can end before the lookback window of its account in the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days. The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
+2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state.
+
+   An event can end before the lookback window of its account in the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days.
+
+   The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
    - The finding records the limits that the rule used. If the run that ends a finding used other limits, the finding gets the flag `ended_by_limits`. Only the limits that both runs have count. A limit that a new rule version adds is not a change. The UI then says "Ended: no longer passes the limits you set" and not "Not detected since". The tool cannot tell if new data also changed the result, so the text names only the limits.
 3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
 4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
@@ -710,7 +714,11 @@ A finding with no impact value (for example "Savings not estimated") has a prior
 
 **Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The user can undo each review action.
 
-**Suppression.** A dismissal with the reason `expected` can make a suppression. The user selects the duration: 30 days, 90 days (default), or no expiry. The `suppression` table stores the rule ID, the scope key, the reason, and the expiry date. A new finding that matches an active suppression gets the review status `dismissed` and the note "Hidden by suppression". It stays visible in the dismissed list. The user can delete a suppression. The findings that it hid then become open. The user can undo the delete. The undo restores the suppression with its expiry date. It hides the findings that the delete opened again, except the findings that are not open now. An undo of the delete of an expired suppression thus hides its earlier findings again, but it does not hide new findings.
+**Suppression.** A dismissal with the reason `expected` can make a suppression. The user selects the duration: 30 days, 90 days (default), or no expiry. The `suppression` table stores the rule ID, the scope key, the reason, and the expiry date. A new finding that matches an active suppression gets the review status `dismissed` and the note "Hidden by suppression". It stays visible in the dismissed list.
+
+The user can delete a suppression. The findings that it hid then become open.
+
+The user can undo the delete. The undo restores the suppression with its expiry date. It hides the findings that the delete opened again, except the findings that are not open now. An undo of the delete of an expired suppression thus hides its earlier findings again, but it does not hide new findings.
 
 **Analysis runs.** Each analysis run stores the reference date, the rule IDs, the rule versions, the parameters, and the data coverage. A finding links to the analysis run that last updated it. If a rule version changes, the finding history shows the change. Thus the user can reproduce each result.
 
@@ -755,7 +763,9 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **AI text and redaction.** A redacted report keeps the pseudonyms in the AI paragraph. A report that is not redacted changes them back to the real IDs. Each format escapes AI text the same as billing text. The preview never calls the model. It says "AI explanations are made at export." The option `--ai` of `ccd report` selects AI text.
 - **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:". A number that is not in the evidence gets the note "(not in evidence)". The note comes after the full token with its unit, for example "99 % (not in evidence)". The paragraph has no evidence IDs such as "E2" or "finding F1", because a report has no evidence links. A CSV report has one row for each finding and no answers. Thus `POST /reports` with `ai` and the format `csv` returns 422. A report with AI text needs a ready assistant, else 409. A hosted endpoint needs consent, else 409 with the type `consent-required`. The field `accept_provider: true` records consent. `ccd report --ai` asks for consent in a terminal, and the option `--yes` gives it.
 - **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. The report and the UI use the words "stand-in name" for a pseudonym. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
-- **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, the quarter before a quarter. For other periods, it is the same number of days just before the period. The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
+- **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, a quarter has the quarter before it as its comparison period. For other periods, it is the same number of days just before the period.
+
+  The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
 - **Report contents in detail.** The top changes are the five largest changes by service, the same as the bridge chart on the Overview. The findings use the order of the Findings screen: by currency, then by priority. The section "Rules that did not run" also lists the rules that did not examine some data.
 - **Preview.** `POST /reports/preview` returns the start of the HTML report for the current choices. The start has the title, the answers, and "What to look at first". It also has the spend summary and the facts about the report. The preview has no export time. The preview stores nothing, also no pseudonyms. The UI shows it in a sandboxed frame.
 - **Delete and undo.** A delete marks the report as deleted. `POST /reports/{id}/restore` undoes the delete. Only the latest delete can be undone. The next delete of a report and the next server start (`ccd start`) delete the deleted reports permanently. A CLI command without a server keeps them.
@@ -765,14 +775,18 @@ The reports component makes a report from a snapshot of findings and analytics r
   - All real values in the `pseudonym` table.
 
   Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes.
-- **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters. Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
+- **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters.
+
+  Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
 - **Export time.** The report shows the export time and the time of the analysis run. It uses the reporting time zone of the settings. The list of earlier reports uses the same time zone.
 - **Number format.** Reports use the same number rules as the UI (section 10.3). They use the English number format. It has a comma between groups of thousands, a point before the decimals, and the true minus sign. Reports do not use the number format setting of the UI.
 - **Look.** The HTML report uses the light tokens of section 13.3 and a system font stack, so the file stays small. It adapts to screens down to 320 px wide. A wide table scrolls inside its own box.
-- **Output safety.** Text from billing data is not trusted. Each format applies its own protection:
+- **Output safety.** The tool does not trust text from billing data. Each format applies its own protection:
   - HTML: `html/template` escape by context, inline SVG charts, no scripts, and a strict Content-Security-Policy.
   - Markdown: escape of Markdown control characters in data strings. The escape also stops automatic links. It puts a backslash before the ":" of "://", the "." of "www.", and each "@".
-  - CSV: some text cells start with a tab, a carriage return, or a line feed. Each such cell gets a leading `'`. Some text cells have `=`, `+`, `-`, or `@` as the first character after spaces and line breaks. Each such cell also gets a leading `'`. This stops spreadsheet formulas. The byte order mark comes before the header row, so it is never in front of a data cell. Number columns stay plain decimals with no group separators, for example `77.274`.
+  - CSV: some text cells start with a tab, a carriage return, or a line feed. Each such cell gets a leading `'`. Some text cells have `=`, `+`, `-`, or `@` as the first character after spaces and line breaks. Each such cell also gets a leading `'`. This stops spreadsheet formulas.
+
+    The byte order mark comes before the header row, so it is never in front of a data cell. Number columns stay plain decimals with no group separators, for example `77.274`.
   - Download: the API sends each report file as an attachment with the headers `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`.
 
 ### 5.8 AI assistant
@@ -807,7 +821,7 @@ The assistant uses an AI provider adapter. The first adapter supports any HTTP A
 - A tag key has no space and at most 128 characters. A list item can hold more than one key. A comma or a semicolon separates them.
 - `answer_tokens` is at most half of `context_tokens`, so that the evidence fits.
 
-**Requests.** The tool sends the header `Authorization: Bearer <key>` only when a key is stored. All requests use temperature 0. Each request has a timeout of `request_timeout_seconds`. A connection has a timeout of 10 seconds. One question has a limit of 5 minutes. The input budget is `context_tokens` minus `answer_tokens`, and the tool estimates tokens as bytes divided by 4.
+**Requests.** The tool sends the header `Authorization: Bearer <key>` only when the secret store has a key. All requests use temperature 0. Each request has a timeout of `request_timeout_seconds`. A connection has a timeout of 10 seconds. One question has a limit of 5 minutes. The input budget is `context_tokens` minus `answer_tokens`, and the tool estimates tokens as bytes divided by 4.
 
 Many small local models do not support tool calls or strict JSON output. Thus the assistant runs a capability test with two fixed prompts. "Save and test model" in Settings saves the AI settings and then runs the test (`POST /ai/provider/test`). The result sets the mode:
 
@@ -881,7 +895,7 @@ Each tool result includes the percentages and differences that analytics already
 
 **Limits for each question.**
 
-- At most 6 tool calls. The assistant does not run a 7th call. If one response has more calls than the limit allows, each extra call gets the error "The limit of tool calls is reached." as its result. It asks the model for the final answer with the evidence that it has, and it sends no tools.
+- At most 6 tool calls. The assistant does not run a 7th call. If one response has more calls than the limit allows, each extra call gets the error "The limit of tool calls is reached." as its result. The assistant then asks the model for the final answer with the evidence that it has. It sends no tools.
 - At most 50 rows for each tool result. A larger result keeps 50 rows and adds `truncated: true` and `rows_total`.
 - A fixed token budget (section 5.8.1). A result that is larger than the budget returns the error "Result too large: ask for fewer rows or a shorter period." This error counts as a call. The rows of that result get no E-IDs.
 - Tool errors go to the model as tool results.
@@ -913,7 +927,7 @@ The migration `0007_ai.sql` repairs a workspace that has duplicates. It keeps th
 
 The map never goes off the computer. Deletion of the AI log does not delete the map. The map stays until the user deletes the workspace.
 
-**Consent.** Before the first question to a hosted endpoint, the UI asks for consent (section 13.5.7). The sheet shows the redacted question and the data that is not sent. In guided mode, it also shows the exact evidence bundle. In tool mode, it shows what each tool can send. After each answer, "What was sent" shows the exact requests.
+**Consent.** Before the first question to a hosted endpoint, the UI asks for consent (section 13.5.7). The sheet shows the redacted question and the data that the tool does not send. In guided mode, it also shows the exact evidence bundle. In tool mode, it shows what each tool can send. After each answer, "What was sent" shows the exact requests.
 
 Consent applies to one endpoint. The setting `ai_consent` stores each accepted endpoint with the date. A new endpoint needs consent again, but a new model on the same endpoint does not. A local endpoint needs no consent. If "Ask before each new AI provider" is off, the tool never asks. A question with no consent gets status 409 with the type `consent-required` (section 8.2).
 
@@ -922,8 +936,14 @@ Consent applies to one endpoint. The setting `ai_consent` stores each accepted e
 Tag values, resource names, and service names come from user files. They can contain text that looks like an instruction to the model. The assistant uses these controls:
 
 1. The system prompt is fixed text in the code. It has a version, and the AI log records the version.
-2. The user message is one JSON object. Its field `question` is a JSON string. Its field `evidence` is a JSON object. They never go as instruction text. Tool results go in tool messages as JSON. The system prompt marks these fields as data, not instructions. In guided mode, `evidence` has the reference date and the results of the tools of the question type. In tool mode, `evidence` has the reference date, the first date, the data end date, and the last full month. It also has the currencies and the F-ID of the finding on the screen.
-3. Redaction first deletes control characters (Unicode Cc) and format characters (Unicode Cf). An example of a format character is a zero-width space or a soft hyphen. Thus such a character cannot hide an ID. Redaction does this also for the question. An ID also matches in its clean form. Then redaction replaces the identifiers. It cuts each data string to 128 characters. Texts that the rules write are cut to 400 characters, for example finding titles, observations, labels, and next steps. Redaction replaces the identifiers first and then cuts, so that a cut never leaves a part of a real ID. The reverse map deletes the same characters from the real values. `ccd ask` deletes them from all output. Thus an escape sequence in billing data cannot change the terminal.
+2. The user message is one JSON object. Its field `question` is a JSON string. Its field `evidence` is a JSON object. They never go as instruction text. Tool results go in tool messages as JSON. The system prompt marks these fields as data, not instructions.
+
+   In guided mode, `evidence` has the reference date and the results of the tools of the question type. In tool mode, `evidence` has the reference date, the first date, the data end date, and the last full month. It also has the currencies and the F-ID of the finding on the screen.
+3. Redaction first deletes control characters (Unicode Cc) and format characters (Unicode Cf). An example of a format character is a zero-width space or a soft hyphen. Thus such a character cannot hide an ID. Redaction does this also for the question. An ID also matches in its clean form.
+
+   Then redaction replaces the identifiers. It cuts each data string to 128 characters. It cuts the texts that the rules write to 400 characters, for example finding titles, observations, labels, and next steps. Redaction replaces the identifiers first and then cuts, so that a cut never leaves a part of a real ID.
+
+   The reverse map deletes the same characters from the real values. `ccd ask` deletes them from all output. Thus an escape sequence in billing data cannot change the terminal.
 4. The model has no tools except read-only tools. Text in the data cannot make the tool change anything.
 5. The UI shows answer text as plain text. It never renders HTML or Markdown links from the model.
 6. Answer validation (section 5.8.6) catches numbers that are not in the evidence.
@@ -938,7 +958,7 @@ A conversation keeps its endpoint, its model, its mode, and its privacy settings
 
 Only one question at a time runs in a conversation. A second question gets status 409. The Ask panel shows only the latest conversation. The AI log keeps the earlier conversations.
 
-Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. The result also has `periods`: the periods of the data that the tools read, each with the period that it was compared with. The UI shows them under the question. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
+Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. The result also has `periods`: the periods of the data that the tools read, each with its comparison period. The UI shows them under the question. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
 
 The assistant does not stream the answer text. Answer validation needs the full JSON. The UI shows progress steps instead: "Getting evidence", "Waiting for the model", and "Validating the answer". These steps are the messages of the job.
 
@@ -946,13 +966,13 @@ The assistant does not stream the answer text. Answer validation needs the full 
 
 - The original question, the exact request bodies, the response bodies, and the validated answer.
 - The evidence index, the status, and the validation result.
-- In `validation_result`: the question as it was sent, the question type, and the periods of the data. Also the error of a question with no answer.
+- In `validation_result`: the question as the tool sent it, the question type, and the periods of the data. Also the error of a question with no answer.
 
-`GET /ai/log/{id}` also returns `shown_answer` and `shown_evidence`. They have the real names, the same as the Ask panel. The AI log view shows them with evidence links. The request bodies keep the stand-in names that were sent.
+`GET /ai/log/{id}` also returns `shown_answer` and `shown_evidence`. They have the real names, the same as the Ask panel. The AI log view shows them with evidence links. The request bodies keep the stand-in names that the tool sent.
 
-The request bodies are redacted, and the log never stores headers. A question that the AI provider fails writes a row with the status `failed`. A question that the user stops after the first request writes a row with the status `cancelled`. Thus the log shows what was sent. A question that the user stops before the first request writes no row.
+The request bodies contain only redacted data, and the log never stores headers. A question that the AI provider fails writes a row with the status `failed`. A question that the user stops after the first request writes a row with the status `cancelled`. Thus the log shows what the tool sent. A question that the user stops before the first request writes no row.
 
-The tool never deletes log rows automatically. "Delete AI log" deletes all conversations and the log, but not the pseudonym map (section 5.8.3). `POST /ai/log/restore` undoes the delete. Only the latest delete can be undone. The next delete of the AI log and the next server start (`ccd start`) delete the deleted rows permanently. `ccd ai delete-log` deletes the rows permanently at once.
+The tool never deletes log rows automatically. "Delete AI log" deletes all conversations and the log, but not the pseudonym map (section 5.8.3). `POST /ai/log/restore` undoes the delete. The user can undo only the latest delete. The next delete of the AI log and the next server start (`ccd start`) delete the deleted rows permanently. `ccd ai delete-log` deletes the rows permanently at once.
 
 While a question runs, "Delete AI log" gets status 409. This includes each queued or running `ai_answer` job. It also includes a job that ended its question but did not save its result yet.
 
@@ -973,18 +993,20 @@ Answer validation runs before the UI shows the answer:
 
 1. Each fact must cite at least one evidence ID. Each cited E-ID or F-ID must exist in the conversation. Answer validation removes each fact that fails. The panel then says "N statements left out: they did not cite valid evidence."
 2. Answer validation finds each number in the text (rules below). Each number must match a value in the evidence bundle. If a number does not match, the UI marks it "Not in evidence". A number that does not match never causes a retry.
-3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. The schema accepts a list item as a string or as an object with `text`. Each item needs a text that is not empty. A list with more than 8 items keeps the first 8. A possible cause keeps its known IDs and loses the unknown ones. This request includes the parse error. If the second answer is also not valid, the UI shows the error text of section 13.5.7. It also shows the evidence list with E-links.
+3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. The schema accepts a list item as a string or as an object with `text`. Each item needs a text that is not empty. A list with more than 8 items keeps the first 8. A possible cause keeps its known IDs and loses the unknown ones. This request includes the parse error.
+
+   If the second answer is also not valid, the UI shows the error text of section 13.5.7. It also shows the evidence list with E-links.
 
 **Number rules.**
 
 - Before the number scan, answer validation masks pseudonyms, E-IDs, and F-IDs. It also removes control characters from the answer.
 - The answer can quote a name of the evidence, for example a service name. A plain number inside a quoted name is part of the name, for example "Service 2.0". An amount or a percentage inside a quoted name still needs a match.
-- These tokens are numbers: amounts, percentages, and numbers with a decimal part or with 3 or more digits. Thousands separators are permitted.
+- These tokens are numbers: amounts, percentages, and numbers with a decimal part or with 3 or more digits. A number can have thousands separators.
 - These tokens are not numbers:
   - Dates, and years next to a month name.
   - Evidence IDs such as `E2` or `F1`.
   - Whole numbers up to 31 next to a time unit, such as "3 weeks".
-- A number matches when it equals an evidence value after rounding to the decimal places that the model used.
+- A number matches when it equals an evidence value. For the comparison, answer validation rounds the evidence value to the decimal places that the model used.
 - An amount with a currency code must match an evidence amount in the same currency.
 - A percentage must match a percentage in the evidence. Answer validation never calculates a percentage itself.
 - A number with no currency code and no percent sign can match any evidence value.
@@ -1014,7 +1036,7 @@ type Connector interface {
 
 The built-in connectors use the official Go clients: the AWS SDK for Go v2, `client-go` for Kubernetes, the Prometheus API client, and the Docker client.
 
-Planned built-in connectors:
+These are the planned built-in connectors:
 
 | Connector | Data | Permission |
 |---|---|---|
@@ -1143,7 +1165,7 @@ Each cloud provider can write billing data on a schedule. The user enables this 
 
 - The FOCUS export connector and the AWS Cost and Usage Report connector (section 5.9) read the files.
 - A BigQuery reader reads the Google Cloud table. It reads only the partitions that changed since the last sync, because each query has a cost.
-- In AWS, the export must usually be in the management account of the organization. Only then does it include all linked accounts.
+- In AWS, the export must usually be in the management account of the organization. Only an export in that account includes all linked accounts.
 
 #### 5.12.2 Setup helper
 
@@ -1167,7 +1189,7 @@ The sync step imports new and changed data from each source:
 
 #### 5.12.4 Quick start from cost APIs (optional)
 
-The cost APIs of the cloud providers give data with no export setup. Examples are the AWS Cost Explorer API and the Azure Cost Details API. A quick-start source can use them for a first look at a real account. It has these limits:
+The cost APIs of the cloud providers give data with no export setup. Examples are the AWS Cost Explorer API and the Azure Cost Details API. A quick-start source can use them for a first view of a real account. It has these limits:
 
 - The AWS Cost Explorer API gives totals by group, not single billing lines, and it charges for each request.
 - Each API has its own format and rate limits, so long histories are slow.
@@ -1356,13 +1378,13 @@ The API has no endpoint that changes external systems.
 - `GET /ai/settings` returns the `ai` setting with `api_key_set` (true or false) and `api_key_store` (`env`, `keychain`, or `file`). The API never returns the key.
 - `PUT /ai/key` stores the API key, and `DELETE /ai/key` removes it. The API cannot change or delete a key from the environment.
 - `POST /ai/preview` takes a question and an optional `finding_key`. It returns the redacted question, and the evidence bundle or the tool categories. The preview shows the evidence of a first question only. Its E-IDs start at E1. It does not show the earlier questions of a conversation.
-- `PUT /ai/settings` ignores the fields that it does not know. Thus a client can send back the body of `GET /ai/settings` with its read-only fields.
+- `PUT /ai/settings` ignores the fields that it does not know. Thus a client can send the body of `GET /ai/settings` again, with its read-only fields.
 - `POST /ai/conversations/{id}/ask` returns `202 Accepted` with a job of kind `ai_answer`. With no consent, it returns 409 with the type `consent-required`. The field `accept_provider: true` records consent.
 - `GET /ai/conversations/{id}` returns the questions and answers of a conversation. `GET /ai/log/{id}` returns one row of the AI log. Each row of `GET /ai/log` has the host of its AI provider and tells if the AI provider is local.
 - Errors of the AI provider use plain words, for example "Nothing answers at 127.0.0.1:11434". The technical error is only in the AI log (`validation_result.provider_error`).
 - The tools list of `POST /ai/preview` gives each tool a plain label next to its name, for example "Cost totals for a period".
 - The evidence labels use plain words and dates, for example "Compute, Sep 1 to 30, 2026, in EUR". The query reference keeps the exact selection.
-- `DELETE /ai/log` deletes the AI log and all conversations. `POST /ai/log/restore` undoes the delete. With `?permanent=true`, the delete cannot be undone.
+- `DELETE /ai/log` deletes the AI log and all conversations. `POST /ai/log/restore` undoes the delete. With `?permanent=true`, the user cannot undo the delete.
 - The result of an `ai_answer` job is the field `ai_answer` of the job. It has the answer and the evidence list with E-IDs and F-IDs. It also has the number of statements that answer validation removed.
 - An error of the AI provider gives status 502. A missing consent gives 409 with the type `consent-required`. An assistant that is not ready gives 409 with the type `ai-not-ready`. An endpoint that is not valid gives 422 with the type `ai-endpoint-invalid`.
 - A report export with an answer that is not valid gives 502 and stores nothing (section 5.7).
@@ -1380,7 +1402,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. |
 | `ccd mappings [list\|export ID FILE\|import FILE]` | Manage mapping profiles. |
 | `ccd summary [--period P] [--by DIMENSION] [--measure M]` | Print a spend summary. |
-| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. Each change is the exact difference, rounded (section 10.3). The price and volume split shows only when both periods have data on the same share of their days, the same as in the UI. It names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. A later period that is not complete gives changes of its settled days and of the same days of the earlier period, with the note of the report (section 13.5.8). A missing value has the words of the UI, for example "(no tag)" or "(no resource ID)". |
+| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. Each change is the exact difference, rounded (section 10.3). The price and volume split shows only when both periods have data on the same share of their days. This is the same as in the UI. It names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. If the later period is not complete, the changes use only its settled days and the same days of the earlier period. The command then shows the note of the report (section 13.5.8). A missing value has the words of the UI, for example "(no tag)" or "(no resource ID)". |
 | `ccd analyze` | Start an analysis run. The result gives the days of the lookback window that the rules examined and the days of data in all. |
 | `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. The impact has the label of section 5.4.4, for example "a month if it continues". |
 | `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. |
@@ -1428,9 +1450,9 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 
    **API key and endpoint.** The tool stores the endpoint with the API key. It never sends a stored key to another endpoint. Two endpoints are the same when their scheme, host, port, and path are the same. Scheme and host ignore case.
 
-   If the endpoint is another one, the test and the questions fail. The reason is "The stored API key is for <endpoint>", and the fix is "Type the API key for this AI provider". The AI status shows this reason and its fix, and the field `api_key_other_host` is true.
+   If the endpoint is different, the test and the questions fail. The reason is "The stored API key is for <endpoint>", and the fix is "Type the API key for this AI provider". The AI status shows this reason and its fix, and the field `api_key_other_host` is true.
 
-   A key from the environment variable goes to each endpoint, because the user sets it for the process. An API error never repeats a value of the request, so it never repeats a key. A save that falls back to `secrets.yaml` first deletes an older keychain item. The save fails if the keychain still gives the older key. An error about `secrets.yaml` never quotes the file.
+   A key from the environment variable goes to each endpoint, because the user sets it for the process. An API error never repeats a value of the request, so it never repeats a key. A save to `secrets.yaml` in place of the keychain first deletes an older keychain item. The save fails if the keychain still gives the older key. An error about `secrets.yaml` never quotes the file.
 
    The UI shows which store holds each secret. The API never returns a secret. Logs never contain secrets, and the AI log stores no headers. Known limit: on macOS, `go-keyring` gives the secret to `/usr/bin/security` as a command argument. A process list can thus show it for a short time.
 7. **Untrusted text.** The tool never trusts text from source files. This applies to every output: the UI (React escapes text), reports (section 5.7), and AI prompts (section 5.8.4).
@@ -1456,7 +1478,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 
 1. The backend calculates all money with `apd.Decimal`. It rounds only when it shows a value, with the round-half-even method.
 2. Shown amounts use the minor units of ISO 4217 for each currency. For example, USD has 2 decimal places, JPY has 0, and BHD has 3. Percentages have 1 decimal place.
-3. The backend calculates totals from values that are not rounded. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
+3. The backend calculates totals from the exact values, not from the rounded values. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
 4. A change is the exact difference, rounded. It can differ by one minor unit from the difference of the rounded amounts. The CLI, the reports, and the UI use this rule.
 5. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
 
@@ -1465,19 +1487,21 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 1. **Golden data sets.** The test suite includes the sample data set and small hand-made data sets with known totals. Each analytics function has tests against these totals.
 2. **Property tests.** Property tests with `rapid` show these properties:
    - A re-import never changes totals.
-   - An import followed by its deletion gives the original totals, also after a replacement.
+   - An import and then its deletion give the original totals, also after a replacement.
    - Two equal rows in one file count as two charges.
    - The sum of the price effect and the volume effect equals the total change.
-   - A redaction followed by the reverse map gives the original text.
+   - A redaction and then the reverse map give the original text.
 3. **Rule tests.** Each rule has four types of test:
    - A true finding.
    - A normal fluctuation that must not make a finding.
    - A short history that must give `not_enough_history`.
    - The same data with two different run dates must give the same findings.
 4. **Sample data tests.** The results of the sample data set must match `expected_findings.yaml`.
-5. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost, and that no sum mixes currencies.
+5. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost. They also show that no sum mixes currencies.
 6. **Time tests.** Tests use sources in UTC and in `America/Los_Angeles`, and periods across a daylight saving change.
-7. **AI tests.** The tests use a fake model server, not a live model. The fake is in `internal/ai/aitest` and is compatible with the OpenAI chat-completions format. It records each request and plays a script of responses. A script can contain text, tool calls, JSON that is not valid, a 401 answer, or a slow answer. With sharing off, a test makes sure that no recorded request contains a real account or resource ID. The Go end-to-end tests use the same fake, and the Playwright tests start a small Node fake.
+7. **AI tests.** The tests use a fake model server, not a live model. The fake is in `internal/ai/aitest` and is compatible with the OpenAI chat-completions format. It records each request and plays a script of responses. A script can contain text, tool calls, JSON that is not valid, a 401 answer, or a slow answer.
+
+   With sharing off, a test makes sure that no recorded request contains a real account or resource ID. The Go end-to-end tests use the same fake, and the Playwright tests start a small Node fake.
 8. **Security tests.** Tests send requests with a wrong `Host` header and with no token. Tests export billing data that contains formulas and HTML. Tests run each connector guard against a write operation.
 9. **UI tests.** Playwright tests run the sample-data flow from first start to report export.
 10. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows.
@@ -1570,7 +1594,7 @@ This section describes the web UI: the design direction, the design tokens, each
 
 ### 13.1 Brief
 
-**Subject.** A local tool that reads a cloud bill and explains it.
+**Subject.** The product is a local tool that reads a cloud bill and explains it.
 
 **Audience.** Developers and small teams who pay a cloud bill but have no FinOps specialist. They know Docker and Kubernetes. They do not know words like "amortized cost" or "blended rate".
 
@@ -1588,7 +1612,7 @@ After that, the user must be able to examine every number down to the billing ro
 2. **Every number is a link.** A click on any amount opens the cost records that make it, with the source file and row number.
 3. **One primary action for each screen.** The screen shows one filled button only.
 4. **Value before setup.** One click loads sample data. The user sees a full overview before they import their own file.
-5. **Sensible defaults.** The default period is the last full month, compared with the month before it. The user changes nothing to get a useful first view.
+5. **Sensible defaults.** The default period is the last full month. The default comparison period is the month before it. The user changes nothing to get a useful first view.
 6. **Undo, not "Are you sure?".** Review actions are reversible with one click. Only the deletion of an import asks for confirmation, because it changes totals.
 7. **Plain words.** The UI uses the words of the user, not the words of a billing console.
 
@@ -1596,7 +1620,7 @@ After that, the user must be able to examine every number down to the billing ro
 
 When people investigate a bank statement, they print it, take a highlighter, and mark the rows that matter. Then they write notes in the margin. Cloud Cost Detective uses this act as its visual idea.
 
-- **The statement** is the base. Calm paper, dark ink, clear rows of figures. It looks like a document that you can trust.
+- **The statement** is the base. It has calm paper, dark ink, and clear rows of figures. It looks like a document that you can trust.
 - **The highlighter** is the one bold element. It marks evidence: the rows, bars, and numbers that support a finding. Nothing else uses this color.
 - **The margin note** is the finding. It sits next to the data that proves it and points to it.
 
@@ -1660,7 +1684,7 @@ With list cost, the notes of the answer give the cost of the records with no lis
 
 #### 13.3.4 Typography
 
-One type family in two cuts, both from the Braille Institute: **Atkinson Hyperlegible Next** and **Atkinson Hyperlegible Mono**. The Braille Institute designed the family for maximum character recognition. It makes `0` and `O`, and `1`, `l`, and `I`, clearly different. In a tool that is full of resource IDs and amounts, this is a direct benefit.
+The UI uses one type family in two cuts. Both cuts come from the Braille Institute: **Atkinson Hyperlegible Next** and **Atkinson Hyperlegible Mono**. The Braille Institute designed the family for maximum character recognition. It makes `0` and `O`, and `1`, `l`, and `I`, clearly different. In a tool that is full of resource IDs and amounts, this is a direct benefit.
 
 | Role | Face | Size and line height | Weight |
 |---|---|---|---|
@@ -1680,9 +1704,9 @@ One type family in two cuts, both from the Braille Institute: **Atkinson Hyperle
 
 #### 13.3.5 Layout and space
 
-- Spacing scale: 4, 8, 12, 16, 24, 32, 48, 64 px.
-- Content width: 1200 px maximum, left-aligned. Text blocks align to the left edge of the content. Amounts align to the right in all tables.
-- Corner radius has two values: 6 px for controls (buttons, inputs), and 0 px for data surfaces (tables, charts). Data surfaces look like a printed sheet. Controls look like things you press.
+- The spacing scale is 4, 8, 12, 16, 24, 32, 48, and 64 px.
+- The content width is 1200 px or less, and the content aligns to the left. Text blocks align to the left edge of the content. Amounts align to the right in all tables.
+- Controls, such as buttons and inputs, have a corner radius of 6 px. Data surfaces, such as tables and charts, have a corner radius of 0 px. Data surfaces look like a printed sheet. Controls look like things you press.
 - Elevation: only drawers and menus have a shadow. Tables and sections use `rule` lines, not shadows.
 
 #### 13.3.6 Motion
@@ -1715,15 +1739,17 @@ Before the screen design, we compared the plan with the default look of many gen
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Overview.** Where the money goes, and what changed.
-- **Explore.** Free questions about cost, by any dimension and period.
-- **Findings.** The ranked list of things to look at.
-- **Reports.** Export a report.
-- **Data.** Imports, data coverage, and mapping profiles.
-- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional". The short text from 960 to 1339 px keeps this state, for example "Data to Oct 10 · 2 provisional". At 1340 px and wider, the line shows its full text. Below 960 px, the line is in the menu, and "Ask" stays next to "Menu". If the workspace has no data, the line says "No data yet", and a click opens the import flow.
+- **Overview.** It shows where the money goes and what changed.
+- **Explore.** It answers free questions about cost, by any dimension and period.
+- **Findings.** It shows the ranked list of things to examine.
+- **Reports.** It lets the user export a report.
+- **Data.** It shows the imports, the data coverage, and the mapping profiles.
+- **Coverage line.** It always shows the date range and the number of accounts. A click opens Data. If the data has gaps, the line says "Data: 3 days missing" in `up` color. If the newest days are provisional, the line adds "last 2 days provisional".
+
+  The short text from 960 to 1339 px keeps this state, for example "Data to Oct 10 · 2 provisional". At 1340 px and wider, the line shows its full text. Below 960 px, the line is in the menu, and "Ask" stays next to "Menu". If the workspace has no data, the line says "No data yet", and a click opens the import flow.
 - **Job progress.** While a job runs, a thin line under the top bar shows its name and progress. An example is "Importing billing-sep.csv, 40 %". A click opens the job details. The user can use the rest of the tool during the job. The line does not show `ai_answer` jobs, because the Ask panel shows their progress.
-- **Ask.** A text button with a fixed width at the end of the top bar. It opens the Ask panel. The button shows also when AI is off. The panel then explains the feature and links to Settings. The rest of the tool works the same. The first-start screen does not show the button.
-- **Settings.** A text link at the end of the navigation.
+- **Ask.** It is a text button with a fixed width at the end of the top bar. It opens the Ask panel. The button shows also when AI is off. The panel then explains the feature and links to Settings. The rest of the tool works the same. The first-start screen does not show the button.
+- **Settings.** It is a text link at the end of the navigation.
 
 #### 13.4.2 Records drawer
 
@@ -1753,7 +1779,7 @@ The drawer shows the query reference from analytics. A user can thus repeat the 
 
 A charge that is longer than one day counts only its days inside the period (section 5.3.4, rule 3). Its row shows that part next to the full amount, for example "0.50 of 15.00 USD". Thus the sum of the records is equal to the amount in the heading. The drawer shows active records only. The import detail shows superseded records.
 
-A change has two periods. The drawer shows a button for each period with the total of that period, for example "Sep 2026: 4,247.45 USD". The list and the download hold the records of the selected period, and the download button names that period. Each row of the file has the part of its cost inside the period (`period_effective_cost` and the other `period_` columns), so the sum of the rows is equal to the total of the period.
+A change has two periods. The drawer shows a button for each period with the total of that period, for example "Sep 2026: 4,247.45 USD". The list and the download hold the records of the selected period, and the download button names that period. Each row of the file has the part of its cost inside the period. This part is in `period_effective_cost` and the other `period_` columns. Thus the sum of the rows is equal to the total of the period.
 
 #### 13.4.3 Keyboard
 
@@ -1770,8 +1796,12 @@ All functions also work with a mouse or touch input. All elements have a visible
 
 #### 13.4.4 Connection problems
 
-- **Link with no access.** The server makes a new access token at each start. A link that goes to another browser has no token. If the server refuses the token, the UI shows one page with the title "No access to this app". The page says: "Open this app from the address that ccd start printed." The server page for a link with a wrong token has the same words. After the first refusal, the UI sends no more requests. The browser tab keeps the path of the link. If the user opens the address of `ccd start` in the same tab, the UI then opens that path.
-- **No answer.** If the server does not answer, one message shows under the top bar. It tells the user to start the server again. The message is one short paragraph in the page flow, so the page moves only a small distance. While the page scrolls, the message stays under the top bar. The scroll padding includes its height, so a focused control is never under it. The sections of the screen do not repeat this message. The UI removes the message when a request is successful again. A screen that did not load has a "Try again" button. If the server did not answer, the button loads the route again. Else the button loads the page again.
+- **Link with no access.** The server makes a new access token at each start. A link that goes to another browser has no token. If the server refuses the token, the UI shows one page with the title "No access to this app". The page says: "Open this app from the address that ccd start printed." The server page for a link with a wrong token has the same words.
+
+  After the first refusal, the UI sends no more requests. The browser tab keeps the path of the link. If the user opens the address of `ccd start` in the same tab, the UI then opens that path.
+- **No answer.** If the server does not answer, one message shows under the top bar. It tells the user to start the server again. The message is one short paragraph in the page flow, so the page moves only a small distance. While the page scrolls, the message stays under the top bar. The scroll padding includes its height, so a focused control is never under it. The sections of the screen do not repeat this message. The UI removes the message when a request is successful again.
+
+  A screen that did not load has a "Try again" button. If the server did not answer, the button loads the route again. Else the button loads the page again.
 
 ### 13.5 Screens
 
@@ -1800,7 +1830,7 @@ The first screen has one job: to show value with no setup.
 ```
 
 - "Try with sample data" is the primary button. It imports the sample and opens the Overview with the bridge chart animation.
-- A file dropped anywhere on the page starts the import flow.
+- A drop of a file anywhere on the page starts the import flow.
 - The link "Import a billing file" also accepts a local file or folder path.
 - The export help link opens short guides for each cloud provider.
 
@@ -1812,7 +1842,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
  1 Choose file  ──  2 Match columns  ──  3 Review problems  ──  4 Import
 ```
 
-**Step 1: Choose file.** A drop area, a file button, and a field for a local file or folder path. The example in the path field is a path in the home folder of the server, for example `/Users/ann/billing/2026-09.csv` on macOS. The server gives it as `path_example`. The tool accepts CSV, compressed CSV (`.csv.gz`), and Parquet files. A folder becomes one import. If the import fingerprint matches an earlier import, the flow stops here:
+**Step 1: Choose file.** The step has a drop area, a file button, and a field for a local file or folder path. The example in the path field is a path in the home folder of the server, for example `/Users/ann/billing/2026-09.csv` on macOS. The server gives it as `path_example`. The tool accepts CSV, compressed CSV (`.csv.gz`), and Parquet files. A folder becomes one import. If the import fingerprint matches an earlier import, the flow stops here:
 
 > This file is already imported (Oct 2, 12,402 rows). Nothing new to add.
 > [Open that import]  [Choose another file]
@@ -1837,7 +1867,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 │ Tags              [ tag:* columns   ▾ ]  env=prod, team=api                  │
 │ Charge type       [ Not in file     ▾ ]  The tool guesses from the sign.     │
 │ Cost kind         [ All actual      ▾ ]                                      │
-│ Effective cost    [ Not in file     ▾ ]  Purchases will not be spread.       │
+│ Effective cost    [ Not in file     ▾ ]  The tool will not spread purchases. │
 │ Time zone         [ UTC             ▾ ]  Daily totals use this time zone.    │
 │ ...                                                                          │
 │                                                                              │
@@ -1858,7 +1888,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - If "Continue" finds errors, the focus moves to the first field with an error. Thus a small screen shows the error.
 - "Save as profile" saves the mapping as a new profile. If the user returns to this step and continues again, the flow updates the profile that it saved. The field then shows "Updates the profile My AWS export".
 
-**Step 3: Review problems.** A short summary. Each line expands to show the rows.
+**Step 3: Review problems.** The step shows a short summary. Each line expands to show the rows.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -1869,7 +1899,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 │ 3 rows have errors and will be skipped.                         Show rows ▾  │
 │ 1,204 rows are already in the workspace and will be skipped.    Show rows ▾  │
 │ 860 rows have no resource ID. They still count in all totals.   Show rows ▾  │
-│ 2 currencies found: USD, EUR. They stay separate.                            │
+│ The file has 2 currencies: USD, EUR. They stay separate.                     │
 │                                                                              │
 │ 18 rows changed since the last import of September.             Show rows ▾  │
 │ Cloud providers sometimes restate past charges. What should happen?          │
@@ -1946,19 +1976,21 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 
 If the two periods have different day counts, the sentence adds the daily average, for example "or 31.20 USD more each day". "About the same" then needs a change below 2 % in the total and in the daily average. Otherwise the sentence says both, for example "That is about the same as August in total, but 3.80 USD more each day (+2.8 %)."
 
-If a period has days with no data, the sentence compares the daily averages over the days with data, for example "On the days with data, that is 3.20 USD less each day than September (−2.3 %)." "About the same" then also uses the daily averages. These averages do not include the provisional days. A note says so: "The averages do not include the last 2 days, which can still change."
+If a period has days with no data, the sentence compares the daily averages over the days with data. An example is "On the days with data, that is 3.20 USD less each day than September (−2.3 %)." "About the same" then also uses the daily averages. These averages do not include the provisional days. A note says so: "The averages do not include the last 2 days, which can still change."
 
 If the earlier period has no data, the sentence says "There is no data for May. Import it to compare.", and the Overview shows no bridge chart. If the current period has no data, the sentence says the same for the current period. The sentence never counts provisional days without the note "The last 2 days can still change."
 
-**Bridge chart.** A horizontal waterfall chart from the previous total to the current total. Each row is one contributor from `analytics.contributors`.
+**Bridge chart.** It is a horizontal waterfall chart from the previous total to the current total. Each row is one contributor from `analytics.contributors`.
 
 - Rows read top to bottom, like a calculation.
 - Increases use `up`, decreases use `down`, and totals use `ink`.
 - A change of zero has no row and no bar.
 - The rest row, for example "9 other services", opens the records of all other values.
 - The contributor that a finding explains carries the `marker` highlight and the evidence mark "E". A click on the mark opens that finding.
-- Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". The part without usage quantity follows with its reason. An example is "Without usage quantity: −25.00 USD. Credits have no usage quantity." A row with only new items says so. An example is "New in October: +100.80 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
-- A click on the row name opens Explore, filtered to that contributor and the two periods.
+- Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". The part without usage quantity follows with its reason. An example is "Without usage quantity: −25.00 USD. Credits have no usage quantity."
+
+  A row with only new items says so. An example is "New in October: +100.80 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
+- A click on the row name opens Explore with a filter for that contributor and the two periods.
 - Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
 - The bars always show totals. If a period has days with no data, a note above the bars says so. An example is "The bars show totals. October has data on 10 of 31 days."
 - A month that is not complete compares its settled days with the same days of the earlier month. An example is October 1 to 8 and September 1 to 8. The caption names these days. A note says why: "October is not complete, so the bars compare its first 8 days with the same days of September." The answer sentence still compares the daily averages of the whole months.
@@ -1967,15 +1999,15 @@ If the earlier period has no data, the sentence says "There is no data for May. 
 
 **What to look at next.** The top three open findings by priority. Each row opens the finding detail.
 
-**Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. With no cost in the period, the section says so and asks the user to choose another month. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
+**Where the money goes.** This section shows share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. With no cost in the period, the section says so and asks the user to choose another month. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
 
 **Daily cost.** The daily trend shows the same last 90 days as Explore. They end at the reference date. The provisional days come after them with the provisional mark from section 13.3.2, and the caption counts them.
 
 **Period.** The Overview opens on the newest month with data on all of its days up to the reference date. If no month is complete, it opens on the month of the reference date. A month in the address after the data end date also opens this month.
 
-**Multiple currencies.** The Overview shows the main currency (the one with the most cost). A line at the bottom links to the overview of each other currency.
+**Multiple currencies.** The Overview shows the main currency, which is the currency with the most cost. A line at the bottom links to the overview of each other currency.
 
-**Address.** The address can name a currency and a comparison month. A currency that the workspace does not have gives the main currency and a note. Upper case and lower case are the same. A comparison month that is not before the period gives the month before the period and a note.
+**Address.** The address can name a currency and a comparison month. A currency that the workspace does not have gives the main currency and a note. The currency in the address ignores case. A comparison month that is not before the period gives the month before the period and a note.
 
 #### 13.5.4 Explore
 
@@ -2012,15 +2044,27 @@ Explore answers any cost question. The query is a sentence with editable parts. 
   - Custom dates open with the dates of the current period or comparison.
   - Tag values (in the filter menu): "as charged" (default) or "latest for each resource".
 - **Drill-down.** A click on a row adds it as a filter. The dimension then changes to the next useful one: service, then resource, then SKU. The breadcrumb shows each step. A click on a breadcrumb returns to that step.
-- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The rows are the values with the largest cost in either period. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect". A usage or price column also adds a "New or removed" column. It shows the part of items that are in only one period. Thus the sum of the three parts is equal to the change.
-- **Unequal coverage.** The two periods can have data on a different share of their days. Then the change column shows no arrows and no colors. A note says so, for example "The previous period has data on 28 of 90 days. The table sorts by the change each day with data." The note comes after the notes of the periods. The data coverage of the workspace sets the day counts, not the filters. The table then adds the column "Change each day with data" and sorts the rows by it. The usage and price columns stay off, because they split a change of the totals. The column "Daily average" always divides by the settled days with data.
-- **Chart.** The chart shows the six values at the top of the table. "Other" in the chart holds all other values, so a large change never hides in its grey. Each currency and cost kind has its own chart, with the top values of its own table. With a comparison, the chart shows the current period only, and a note under its caption says so. The axis ends at the data end date. A wide chart has a date under the axis at the two ends. Between them, it has a date at each bucket of one fixed step. The tooltip of a bucket shows its total and each value with its color. A click on a segment opens the records of that value in that bucket. A chart with one value names the value in its caption. A light band marks the buckets with days with no data. With a filter on accounts, the days of those accounts count.
+- **Change column.** It shows the absolute change, then an arrow for changes larger than 10 %. The rows are the values with the largest cost in either period. The sort order is by absolute change when a comparison is active. The column menu adds "Daily average", "Usage effect", and "Price effect".
+
+  A usage or price column also adds a "New or removed" column. It shows the part of items that are in only one period. Thus the sum of the three parts is equal to the change.
+- **Unequal coverage.** The two periods can have data on a different share of their days. Then the change column shows no arrows and no colors. A note says so, for example "The previous period has data on 28 of 90 days. The table sorts by the change each day with data." The note comes after the notes of the periods.
+
+  The data coverage of the workspace sets the day counts, not the filters. The table then adds the column "Change each day with data" and sorts the rows by it. The usage and price columns stay off, because they split a change of the totals. The column "Daily average" always divides by the settled days with data.
+- **Chart.** The chart shows the six values at the top of the table. "Other" in the chart holds all other values, so a large change never hides in its grey. Each currency and cost kind has its own chart, with the top values of its own table. With a comparison, the chart shows the current period only, and a note under its caption says so.
+
+  The axis ends at the data end date. A wide chart has a date under the axis at the two ends. Between them, it has a date at each bucket of one fixed step. The tooltip of a bucket shows its total and each value with its color.
+
+  A click on a segment opens the records of that value in that bucket. A chart with one value names the value in its caption. A light band marks the buckets with days with no data. With a filter on accounts, the days of those accounts count.
 - **Trend column.** The trend line does not show a short or provisional bucket at either end. Such a bucket looks like a fall in cost.
 - **Other row.** Its amounts open the records of all values that have no row of their own. A filter on the same dimension limits these values. Its trend shows the same values.
 - **Download records.** The button names the period, for example "Download records for September 2026". The file has a currency column. With more than one currency, a note says that the file does not add the rows of different currencies.
 - **Rows with missing values.** The row "(no resource ID)" or "(no tag)" is always visible. The user can see how much cost the tool cannot assign.
-- **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data. A filter can leave values out, for example `filter=service!=Compute`. A period in the URL can be not valid or start after the data end date. Explore then shows the last 30 days with a note: "The address had a period that is not valid. It shows the last 30 days." Explore also ignores a dimension, a measure, a time step, a comparison, or a filter that is not valid. A note names these parts and says that Explore uses its defaults for them.
-- **Saved views.** "Save view" and the menu of saved views are next to the sentence. "Save view" opens its form in a panel over the page, as the menu does. An error, for example a name that exists, shows in the panel. A name has at most 100 characters, and a count under the field shows the length. Escape closes the form. Each view in the menu has "Rename" and "Delete". After a delete, "Undo" shows for 10 seconds. A second delete in that time replaces the "Undo" of the first delete. The first delete then stays.
+- **URL.** The full query is in the URL. A user can bookmark a view or share it with a teammate who has the same data. A filter can exclude values, for example `filter=service!=Compute`.
+
+  A period in the URL can be not valid or start after the data end date. Explore then shows the last 30 days with a note: "The address had a period that is not valid. It shows the last 30 days." Explore also ignores a dimension, a measure, a time step, a comparison, or a filter that is not valid. A note names these parts and says that Explore uses its defaults for them.
+- **Saved views.** "Save view" and the menu of saved views are next to the sentence. "Save view" opens its form in a panel over the page, as the menu does. An error, for example a name that exists, shows in the panel. A name has at most 100 characters, and a count under the field shows the length. Escape closes the form.
+
+  Each view in the menu has "Rename" and "Delete". After a delete, "Undo" shows for 10 seconds. A second delete in that time replaces the "Undo" of the first delete. The first delete then stays.
 - **Empty workspace.** A box offers "Import a billing file" and "Try the sample data", as on the other screens.
 - **Partial periods.** If a period has missing or provisional days, the chart shows them, and a note under the sentence says so.
 - **Slow views.** A tag key outside the daily rollup reads the cost records. Before the query runs, a note says "This view can be slow on large data."
@@ -2141,7 +2185,9 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 - **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The reason "Expected cost" also asks for a duration: 30 days, 90 days (default), or no expiry. The note explains the effect: "Future findings from this rule for this scope stay hidden for 90 days. You can still see them in the Dismissed list."
 - **Mark resolved** records the date. The page then shows: "Measured savings appear 37 days after this date." After that, the impact line shows the measured value in `down` color. It also shows the value for each unit of usage and the caveats. An example caveat is "Usage grew 12 % in the same period". If the tool cannot measure the result, the line says why.
 - **Undo.** Each review action shows an "Undo" message for 10 seconds. The History section can also reverse each action.
-- **Review actions stay in place.** The first action is "Acknowledge" for an open finding and "Reopen" for a reviewed finding. The review status and its date, for example "Acknowledged on Oct 12.", show one time, on their own line under the title. The note of a dismissal gives the reason and until when future findings stay hidden. This note and the actions "Dismiss" and "Mark resolved" use the same place below the first action. The place keeps the height of the actions when they hide. Thus "Acknowledge", "Mark resolved", and "Reopen" do not move the actions or the explanation. A dismissal note with more lines than the actions makes the place taller. Then the content below the place moves by those lines.
+- **Review actions stay in place.** The first action is "Acknowledge" for an open finding and "Reopen" for a reviewed finding. The review status and its date, for example "Acknowledged on Oct 12.", show one time, on their own line under the title.
+
+  The note of a dismissal gives the reason and until when future findings stay hidden. This note and the actions "Dismiss" and "Mark resolved" use the same place below the first action. The place keeps the height of the actions when they hide. Thus "Acknowledge", "Mark resolved", and "Reopen" do not move the actions or the explanation. A dismissal note with more lines than the actions makes the place taller. Then the content below the place moves by those lines.
 - **Focus.** An action can remove the control that has focus. Focus then goes to the first review action. The page does not scroll when that action is in view.
 - **Dismiss menu.** On a short screen, the open menu scrolls into view, so that its "Dismiss finding" button shows.
 - **History.** A dismissal that made a suppression says until when future findings stay hidden. If the user undid the dismissal, or the suppression no longer exists, the line does not say it. Undone review actions with the same text in a row show as one line with a count, for example "Acknowledged (3 times, each undone, last on Oct 12)".
@@ -2210,7 +2256,9 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 └──────────────────────────────────────────┘
 ```
 
-- **Four fixed sections.** "From your data", "Possible causes", "Not known", and "Next steps". They show the four lists of the answer JSON in section 5.8.6. A section with no items does not show. Facts always use normal text. Possible causes always use italic text and a "Test it" line. "Next steps" has the note "This tool does not change your infrastructure." (section 10.1). The first section is not "Measured", because that word is for measured savings. The fixed answer of a unit cost question is one line with no section heading.
+- **Four fixed sections.** The sections are "From your data", "Possible causes", "Not known", and "Next steps". They show the four lists of the answer JSON in section 5.8.6. A section with no items does not show. Facts always use normal text. Possible causes always use italic text and a "Test it" line.
+
+  "Next steps" has the note "This tool does not change your infrastructure." (section 10.1). The first section is not "Measured", because that word is for measured savings. The fixed answer of a unit cost question is one line with no section heading.
 - **Data used.** A line under each question names the periods of the evidence, for example "Data used: September 2026 compared with August 2026". The line comes from `periods` of the answer (section 5.8.5).
 - **Numbers.** Each number stays on one line with its unit. A matched amount uses the number format of the user, for example "5,447.45 USD".
 - **Copy answer.** The copied text has the question, the "Data used" line, and the sections. Each cited evidence item shows with its label.
@@ -2227,10 +2275,12 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
   - Stopped: "Stop" reads the job again at once, so that the stopped state shows without delay.
   - Not tested or not available: the panel says why and links to Settings.
   - AI off: the panel shows the first mock above.
-- **Nothing moves.** The question field stays at the bottom of the panel in all states. If the user has scrolled the panel, new content does not scroll it.
+- **Nothing moves.** The question field stays at the bottom of the panel in all states. If the user scrolled the panel, new content does not scroll it.
 - **Keyboard.** Enter sends the question, and Shift+Enter makes a new line. Focus stays in the question field. A polite live region says "Answer ready."
 - **Narrow screens.** Below 640 px, the panel covers the full screen. The question field stays above the on-screen keyboard. The back button closes the panel.
-- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. It shows one time, in the header. The panel shows only the latest conversation, and the AI log keeps the earlier ones. The note under the field says "Question 3 of 10". After 10 questions, the note says "This conversation is full." in the same place, and the place of "Send" starts a new conversation. Thus the footer keeps its height. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5). Its note shows below the suggested questions, so that a late note does not move them.
+- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. It shows one time, in the header. The panel shows only the latest conversation, and the AI log keeps the earlier ones. The note under the field says "Question 3 of 10".
+
+  After 10 questions, the note says "This conversation is full." in the same place, and the place of "Send" starts a new conversation. Thus the footer keeps its height. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5). Its note shows below the suggested questions, so that a late note does not move them.
 - **Plain text.** The panel shows answer text as plain text. It never renders links or HTML from the model.
 - **First question.** Before the first question to a new hosted endpoint, a consent sheet shows what the question sends (section 5.8.3):
 
@@ -2238,7 +2288,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
   Before you send
   This question sends the following to api.example.com:
     Question: "Why did account-1 cost more in September?"
-      account-1 stand for names that are not shared.
+      account-1 stand for names that the tool does not share.
     Aggregated costs by service for 2 weeks (14 rows)
     3 findings with their evidence
   Not sent: billing rows, account IDs (shown as account-1),
@@ -2352,7 +2402,7 @@ Settings has one page with sections and a left list of anchors.
 | Section | Contents |
 |---|---|
 | AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. What to share: "Share account IDs" (off), "Share resource IDs and names" (off), and tag keys (allowlist). "Ask before each new AI provider" (on). AI log: count, size, "View", and "Delete AI log". "View" opens `/settings/ai-log`. "Delete AI log" has an undo message, not a dialog. |
-| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Turned off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If limits are not saved, the page asks before the user leaves it. |
+| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If the user did not save the limits, the page asks before the user leaves it. |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2048 MB). Each number field looks like a rule limit: a text field, its unit, and its default next to it. The default has no group separators, so the user can copy it into the field. The section has its own "Save data settings". |
 | Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
@@ -2372,7 +2422,7 @@ The key line says where the key is, for example "Key stored in a file on this co
 
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
 
-**Loading.** The sections appear at the same time, when all their data is available. Until then the page shows one loading line. Thus a late section does not push the other sections down.
+**Loading.** The sections appear at the same time, when all their data is available. Until then the page shows one loading line. Thus a late section does not move the other sections lower.
 
 ### 13.6 Words
 
@@ -2401,7 +2451,7 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 2. Error messages say what happened and how to fix it. They do not apologize.
 3. Empty screens say what will appear and give the action that makes it appear.
 4. Hedges stay. If a rule says "may be oversized", the UI says "may be oversized". The UI never makes a claim stronger than the evidence.
-5. Sentence case everywhere. No exclamation marks.
+5. The UI uses sentence case everywhere. It has no exclamation marks.
 
 ### 13.7 Responsive behavior
 
@@ -2419,13 +2469,13 @@ The page never scrolls horizontally.
 
 ### 13.8 Accessibility
 
-- WCAG 2.2 level AA for contrast, focus, and target size (24 × 24 px minimum).
+- The UI meets WCAG 2.2 level AA for contrast, focus, and target size. The minimum target size is 24 × 24 px.
 - Each chart has a "Show as table" control and a text summary for screen readers.
 - Cost kinds use patterns and text, not only color.
 - All drawers and dialogs trap focus and return focus to the trigger when they close.
 - Every menu, drawer, and dialog closes with Escape and with a press outside it.
 - Each word-control of the Explore sentence keeps the width of its longest option. Thus a new choice never moves the rest of the sentence.
-- Status messages ("Imported 12,402 rows") use an ARIA live region.
+- Status messages, for example "Imported 12,402 rows", use an ARIA live region.
 - The UI respects "reduce motion" and the system color scheme.
 - Each screen gives the browser tab a title, for example "Findings – Cloud Cost Detective".
 - After a change of screen, focus moves to the content. A screen that sets its own focus keeps it.
@@ -2459,7 +2509,7 @@ A generator makes the API client from the OpenAPI schema of the server. All UI t
 | `/settings#section` | Settings |
 | `/settings/ai-log` | AI log: the questions and the report paragraphs, with the exact requests and responses of each row |
 
-The records drawer, the Ask panel, and the job details are URL state too (`?records=<query_ref>`, `?ask=1`, `?job=<id>`). The browser back button closes them.
+The records drawer, the Ask panel, and the job details are URL state too. Their keys are `?records=<query_ref>`, `?ask=1`, and `?job=<id>`. The browser back button closes them.
 
 #### 13.9.3 Shared components
 
