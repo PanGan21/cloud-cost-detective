@@ -86,7 +86,7 @@ func viewRequest(r SavedViewRequest) (string, json.RawMessage, error) {
 	}
 	text, err := json.Marshal(query)
 	if err != nil {
-		return "", nil, NewProblem(http.StatusUnprocessableEntity, "The query cannot be stored: "+err.Error()+".", "Send the query as a JSON object.")
+		return "", nil, NewProblem(http.StatusUnprocessableEntity, "The server cannot store the query: "+err.Error()+".", "Send the query as a JSON object.")
 	}
 	return name, text, nil
 }

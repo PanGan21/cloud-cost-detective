@@ -161,7 +161,7 @@ func fixFor(status int) string {
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return "Correct the value, then try again."
 	case http.StatusNotFound:
-		return "Check the address. The item may have been deleted."
+		return "Check the address. Maybe someone deleted the item."
 	case http.StatusRequestEntityTooLarge:
 		return "Send a smaller request."
 	}
