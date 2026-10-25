@@ -127,21 +127,64 @@ func TestReportAIProviderFailureStoresNothing(t *testing.T) {
 	if reportCount(t, rs) != 0 {
 		t.Fatal("a failed export stored a report")
 	}
-	// An answer that is not valid leaves the paragraph out and says why.
+	// An answer that is not valid stops the export too, with no placeholder paragraph.
 	fake.Repeat = &aitest.Step{Content: "not json"}
-	r, err := rs.Create(ctx, reports.Options{AI: true})
-	if err != nil {
+	_, err = rs.Create(ctx, reports.Options{AI: true})
+	e, ok = domain.AsError(err)
+	if !ok || e.Kind != domain.KindUpstream || e.Fix != "Export without AI explanations, or try again." ||
+		!strings.Contains(e.Detail, "did not return a valid answer") {
+		t.Fatalf("got %v", err)
+	}
+	if reportCount(t, rs) != 0 {
+		t.Fatal("an export with an answer that is not valid stored a report")
+	}
+}
+
+// The findings of the paragraph of each currency have that currency, so the EUR paragraph never cites USD findings.
+func TestReportParagraphFindingsHaveItsCurrency(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Repeat = &aiParagraph
+	before := len(fake.Requests())
+	if _, err := w.reports().Create(ctx, reports.Options{AI: true}); err != nil {
 		t.Fatal(err)
 	}
-	var snap reports.Snapshot
-	if err := json.Unmarshal(r.Snapshot, &snap); err != nil {
-		t.Fatal(err)
+	reqs := fake.Requests()[before:]
+	if len(reqs) != 2 {
+		t.Fatalf("got %d requests, want one for each currency", len(reqs))
 	}
-	if snap.AI[0].Text != "" || !strings.Contains(snap.AI[0].LeftOut, "did not return a valid answer") {
-		t.Fatalf("got %+v", snap.AI[0])
-	}
-	if !strings.Contains(download(t, rs, r.ID), "did not return a valid answer") {
-		t.Fatal("the report does not say why it has no AI explanation")
+	for _, r := range reqs {
+		var currency string
+		results := aitest.Evidence(r.Body)["evidence"].(map[string]any)["results"].([]any)
+		for _, x := range results {
+			call := x.(map[string]any)
+			args := call["arguments"].(map[string]any)
+			if call["tool"] != "compare_periods" {
+				continue
+			}
+			currency = args["scope"].([]any)[0].(map[string]any)["values"].([]any)[0].(string)
+		}
+		found := false
+		for _, x := range results {
+			call := x.(map[string]any)
+			if call["tool"] != "list_findings" {
+				continue
+			}
+			found = true
+			if got := call["arguments"].(map[string]any)["currency"]; got != currency || currency == "" {
+				t.Fatalf("list_findings has the currency %v in the paragraph of %q", got, currency)
+			}
+			for _, f := range call["result"].(map[string]any)["findings"].([]any) {
+				if impact, _ := f.(map[string]any)["impact"].(string); impact != "" && !strings.HasSuffix(impact, currency) {
+					t.Fatalf("the paragraph of %s has a finding with the impact %s", currency, impact)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("the paragraph has no findings")
+		}
 	}
 }
 

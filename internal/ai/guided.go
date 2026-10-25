@@ -89,6 +89,16 @@ type guidedParams struct {
 	filters         []filterArg
 }
 
+// currency returns the currency of a scope with one currency, or "". The findings of the evidence then have that currency too.
+func (p guidedParams) currency() string {
+	for _, f := range p.filters {
+		if f.Dimension == "currency" && len(f.Values) == 1 {
+			return f.Values[0]
+		}
+	}
+	return ""
+}
+
 var months = []struct {
 	names []string
 	month time.Month
@@ -220,12 +230,19 @@ func plan(qtype QuestionType, p guidedParams, fid string) []plannedCall {
 		}
 		return args
 	}
-	topFindings := plannedCall{Tool: "list_findings", Arguments: map[string]any{"status": "open", "limit": 5}}
+	findings := func(limit int) plannedCall {
+		args := map[string]any{"status": "open", "limit": limit}
+		if c := p.currency(); c != "" {
+			args["currency"] = c
+		}
+		return plannedCall{Tool: "list_findings", Arguments: args}
+	}
+	topFindings := findings(5)
 	switch qtype {
 	case QuestionFinding:
 		return []plannedCall{{Tool: "get_finding", Arguments: map[string]any{"finding": fid}}}
 	case QuestionSavings:
-		return []plannedCall{{Tool: "list_findings", Arguments: map[string]any{"status": "open", "limit": 10}}}
+		return []plannedCall{findings(10)}
 	case QuestionMissingData:
 		return []plannedCall{{Tool: "get_coverage", Arguments: map[string]any{}}}
 	case QuestionIncrease:

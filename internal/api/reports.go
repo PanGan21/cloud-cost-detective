@@ -19,7 +19,7 @@ type ReportRequest struct {
 	Statuses       []domain.ReviewStatus `json:"statuses,omitempty" minItems:"1" uniqueItems:"true" doc:"The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid."`
 	Format         domain.ReportFormat   `json:"format,omitempty" default:"html" doc:"html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."`
 	Redact         bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored."`
-	AI             bool                  `json:"ai,omitempty" doc:"Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails, the answer is 502 and nothing is stored."`
+	AI             bool                  `json:"ai,omitempty" doc:"Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails or the model gives no valid answer, the answer is 502 and nothing is stored."`
 	AcceptProvider bool                  `json:"accept_provider,omitempty" doc:"With ai: the user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3)."`
 }
 
@@ -62,7 +62,7 @@ func registerReports(api huma.API, s *server) {
 	errs := []int{http.StatusConflict, http.StatusUnprocessableEntity}
 	huma.Register(api, created(operation(http.MethodPost, "/reports", "create-report", "Reports",
 		"Export a report",
-		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.", append(errs, http.StatusBadGateway))),
+		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails or the model gives no valid answer. Nothing is stored after an error.", append(errs, http.StatusBadGateway))),
 		s.createReport)
 	huma.Register(api, operation(http.MethodPost, "/reports/preview", "preview-report", "Reports",
 		"Preview a report",

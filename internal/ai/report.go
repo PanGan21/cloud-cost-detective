@@ -22,6 +22,9 @@ func (s *Service) Check(ctx context.Context, accept bool) error {
 // reportFix is the fix of a report export that the AI provider failed (section 5.7).
 const reportFix = "Export without AI explanations, or test the model in Settings."
 
+// invalidReportFix is the fix of a report export with an answer of the model that is not valid.
+const invalidReportFix = "Export without AI explanations, or try again."
+
 // Explain writes the AI paragraph of each currency of a report from the
 // evidence of a guided Increase question. The paragraph has the real names.
 // A redacted report replaces them again with the rest of the snapshot.
@@ -52,19 +55,20 @@ func (s *Service) Explain(ctx context.Context, period, compare domain.Period, cu
 			}
 			return nil, err
 		}
+		// A report never shows a placeholder for an answer that is not valid. The export stops, as for a failure of the AI provider.
+		if res.result.Status != AnswerAnswered || res.result.Answer == nil {
+			return nil, domain.Errorf(domain.KindUpstream, invalidReportFix,
+				"The model did not return a valid answer for the %s explanation, so the report was not exported.", cur)
+		}
 		out = append(out, paragraphOf(cur, label, res.result))
 	}
 	return out, nil
 }
 
-// paragraphOf writes the facts and the possible causes of an answer as plain
+// paragraphOf writes the facts and the possible causes of a valid answer as plain
 // text. A number that is not in the evidence gets the note "(not in evidence)".
 func paragraphOf(cur domain.Currency, label string, r AnswerResult) reports.AIParagraph {
 	p := reports.AIParagraph{Currency: cur, Label: label}
-	if r.Status != AnswerAnswered || r.Answer == nil {
-		p.LeftOut = "The report has no AI explanation for " + string(cur) + ", because the model did not return a valid answer."
-		return p
-	}
 	var sentences []string
 	for _, f := range r.Answer.Facts {
 		sentences = append(sentences, sentence(withoutIDs(f.Plain())))

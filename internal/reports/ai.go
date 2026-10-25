@@ -13,7 +13,7 @@ type AIParagraph struct {
 	Label string `json:"label"`
 	// Text is plain text. Each format escapes it the same as billing text.
 	Text string `json:"text,omitempty"`
-	// LeftOut says why the report has no paragraph for the currency, when the paragraph failed answer validation.
+	// LeftOut says why the report has no paragraph for the currency: no statement of the model named evidence.
 	LeftOut string `json:"left_out,omitempty"`
 }
 
