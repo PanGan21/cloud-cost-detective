@@ -60,7 +60,7 @@ export function partialNote(period: Period, label: string, coverage: Coverage, t
 }
 
 // True for a bucket with a day that has no data, up to the data end date. With a filter on accounts, the days of those
-// accounts count, so a link from the missing days of one account shows them in the chart.
+// accounts count. So a link from the missing days of one account shows them in the chart.
 export function noDataBucket(coverage: Coverage, filters: readonly QueryFilter[]): (point: TrendPoint) => boolean {
   const end = coverage.data_end_date;
   const accountFilter = filters.find((filter) => filter.dimension === 'billing_account' && filter.exclude !== true && filter.values.length > 0);

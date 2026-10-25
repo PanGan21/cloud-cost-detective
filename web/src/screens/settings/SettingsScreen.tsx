@@ -97,7 +97,7 @@ export function SettingsScreen() {
   );
 }
 
-// The parts of the page with changes that are not saved: a rule ID, "data", or "appearance".
+// The parts of the page with unsaved changes: a rule ID, "data", or "appearance".
 function useUnsaved(): [ReadonlySet<string>, MarkUnsaved] {
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const mark = useCallback<MarkUnsaved>((part, changed) => {
@@ -112,7 +112,7 @@ function useUnsaved(): [ReadonlySet<string>, MarkUnsaved] {
   return [unsaved, mark];
 }
 
-// Asks before the user leaves the page with changes that are not saved, in every section the same way.
+// Asks before the user leaves the page with unsaved changes, in every section the same way.
 // A section anchor such as "#data" stays on the page, so only a change of page asks.
 function LeaveDialog({ unsaved }: { unsaved: boolean }) {
   const t = useT();
@@ -219,7 +219,7 @@ function useSaveSettings(fallback: Settings, savedText: MessageId, [saving, setS
   const [jobId, setJobId] = useState<string>();
   // A new settle window or lookback window starts an analysis run. Its end changes the findings and the rule notes.
   useFollowJob(jobId);
-  // Gives the saved settings, or undefined when nothing was saved.
+  // Gives the saved settings, or undefined when it saved nothing.
   const save = async (patch: Partial<Settings>): Promise<Settings | undefined> => {
     if (saving) return undefined;
     setSaving(true);
@@ -413,7 +413,7 @@ function AppearanceForm({ settings, saving: savingState, onUnsaved }: FormProps)
   const changed = !sameDraft(draft, base, APPEARANCE_FIELDS);
   useUnsavedMark(onUnsaved, 'appearance', changed);
   const client = useQueryClient();
-  // The page shows a chosen theme at once. Until Save, leaving the page brings back the theme that is saved now.
+  // The page shows a chosen theme at once. Until Save, a change of page restores the saved theme.
   useEffect(() => {
     applyTheme(draft.theme);
     return () => {

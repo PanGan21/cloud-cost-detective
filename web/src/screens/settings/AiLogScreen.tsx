@@ -42,7 +42,7 @@ function EmptyLog() {
   const ask = useAskOverlay();
   const workspace = useWorkspace();
   const status = useAiStatus();
-  // The step shows once both are known, so it does not change under the pointer.
+  // The step shows once the screen knows both, so it does not change under the pointer.
   if (workspace.isPending || status.isPending) return null;
   if (workspace.data?.empty === true) {
     return (
@@ -109,7 +109,7 @@ function Entry({ entry }: { entry: AiLogSummary }) {
   );
 }
 
-// The readable answer first. What went to the AI provider and what came back stay behind a toggle.
+// The readable answer first. What went to the AI provider and what it returned stay behind a toggle.
 function EntryDetail({ id }: { id: string }) {
   const t = useT();
   const format = useFormat();
@@ -119,7 +119,7 @@ function EntryDetail({ id }: { id: string }) {
   if (entry.data === undefined) return <QueryStatus query={entry} />;
   const data = entry.data;
   const validation = data.validation_result;
-  // The readable answer has the real names, as in the Ask panel. The requests below show the stand-in names that were sent.
+  // The readable answer has the real names, as in the Ask panel. The requests below show the stand-in names that went to the provider.
   const answer = data.shown_answer ?? data.answer;
   const evidence = new Map(data.shown_evidence.map((item) => [item.id, item]));
   return (

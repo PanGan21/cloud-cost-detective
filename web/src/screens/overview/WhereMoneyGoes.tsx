@@ -54,7 +54,7 @@ function ShareRow({ state, dimension, isTag, first }: { state: OverviewState; di
     <ShareBar
       title={t('overview.byDimension', { dimension: dimensionName(dimension, t) })}
       segments={group.rows.map((row) => {
-        // "Other" is every value without a segment of its own, so its filter leaves out the shown values.
+        // "Other" is every value without a segment of its own, so its filter excludes the shown values.
         const keys = group.rows.map((item) => item.key);
         const filter =
           row.key.kind === 'other'

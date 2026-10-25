@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react';
 
 export interface MenuControls {
-  // Closes the menu and gives focus back to its link.
+  // Closes the menu and returns focus to its link.
   close: () => void;
-  // Gives focus to the link of the menu, for example when the focused item goes away.
+  // Gives focus to the link of the menu, for example when the focused item disappears.
   focusLabel: () => void;
 }
 

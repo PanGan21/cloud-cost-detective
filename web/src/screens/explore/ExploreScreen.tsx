@@ -70,7 +70,7 @@ export function ExploreScreen() {
     );
   }
   if (coverage.data.empty || (coverage.data.reference_date ?? coverage.data.data_end_date) === undefined) return <EmptyExplore />;
-  // A tag key that no record has is not valid, so it goes the way of other parts that are not valid.
+  // A tag key that no record has is not valid, so Explore treats it like the other parts that are not valid.
   const tagKey = tagKeyOf(query.by);
   const unknownTag = tagKey !== undefined && !coverage.data.tag_keys.includes(tagKey);
   const shown = unknownTag ? { ...query, by: DEFAULT_EXPLORE_QUERY.by } : query;
@@ -119,7 +119,7 @@ function bucketLabeler(grain: ExploreQuery['grain'], format: Formatters): (point
 }
 
 // A period in the address that does not parse, or that starts after the data end date, gives the default period
-// and a note, so a bad link never shows an empty or invented period without a word.
+// and a note. Thus a bad link never shows an empty or invented period without a word.
 function checkedQuery(query: ExploreQuery, rawPeriod: string | undefined, coverage: Coverage): { query: ExploreQuery; rejected: boolean } {
   const referenceDate = coverage.reference_date ?? coverage.data_end_date;
   const end = coverage.data_end_date ?? referenceDate;
@@ -240,7 +240,7 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
             />
           ) : null}
         </div>
-        {/* The workspace currencies are known before the answer, so this line never moves the page when the answer comes. */}
+        {/* The screen knows the workspace currencies before the answer, so this line never moves the page when the answer comes. */}
         {coverage.currencies.length > 1 ? (
           <p className="small-note">
             {t('overview.currencyNote', { currencies: format.list(coverage.currencies.slice(1).map((item) => item.currency)) })}
@@ -322,8 +322,8 @@ interface ExploreChartProps {
   stale: boolean;
 }
 
-// Each currency and cost kind has its own chart query with the top values of its own table, so a value that moves
-// the most never hides in the grey "Other" of the chart.
+// Each currency and cost kind has its own chart query with the top values of its own table. Thus a value that
+// moves the most never hides in the grey "Other" of the chart.
 function ExploreChart({ costGroup, dataEnd, noData, stale, ...asked }: ExploreChartProps) {
   const t = useT();
   const format = useFormat();

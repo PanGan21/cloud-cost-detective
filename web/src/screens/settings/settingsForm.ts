@@ -3,7 +3,7 @@ import type { MessageId } from '../../i18n/messages.ts';
 
 export type MarkUnsaved = (part: string, changed: boolean) => void;
 
-// Tells the screen whether a part has changes that are not saved. A part that goes away has none.
+// Tells the screen whether a part has unsaved changes. A part that disappears has none.
 export function useUnsavedMark(onUnsaved: MarkUnsaved, part: string, changed: boolean) {
   useEffect(() => {
     onUnsaved(part, changed);

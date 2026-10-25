@@ -81,7 +81,7 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
   const showDaily = comparison !== null && !comparable;
   const showUsage = comparison !== null && comparable && columns.usage;
   const showPrice = comparison !== null && comparable && columns.price;
-  // Usage and price leave out the items that exist in only one period, so that part shows next to them.
+  // Usage and price omit the items that exist in only one period, so that part shows next to them.
   const showSplit = showUsage || showPrice;
 
   return (

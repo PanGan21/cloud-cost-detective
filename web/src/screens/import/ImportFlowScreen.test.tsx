@@ -56,7 +56,7 @@ describe('ImportFlowScreen, same file again', () => {
   });
 });
 
-// The window loses the focus to another tab and gets it back.
+// The window loses the focus to another tab and gets it again.
 function regainFocus() {
   act(() => {
     focusManager.setFocused(false);

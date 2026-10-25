@@ -156,7 +156,7 @@ test('lists earlier reports and downloads one again', async () => {
   await renderReady();
   const row = within((await screen.findByText('Cost report, September 2026')).closest('tr') as HTMLElement);
   expect(row.getByText('Compared with August 2026.')).toBeDefined();
-  // The time tells apart two exports of the same day.
+  // The time distinguishes two exports of the same day.
   expect(row.getByText(/Oct 1, 9:00/)).toBeDefined();
   await userEvent.click(row.getByRole('button', { name: 'Download report-2026-09.html' }));
   expect(download).toHaveBeenCalledWith(september);

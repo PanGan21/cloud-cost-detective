@@ -52,7 +52,7 @@ export function scopeText(scope: Scope, t: Translate, format: Formatters): strin
 export type ImpactFinding = Pick<FindingSummary, 'impact' | 'impact_label' | 'event_start' | 'event_end'>;
 
 // "one-time, ended Aug 26" for an event that ended before the last day with data. An event that reaches the last day
-// can still be running, so it keeps the plain label from section 5.4.4. The date never breaks over two lines.
+// can still continue, so it keeps the plain label from section 5.4.4. The date never breaks over two lines.
 export function impactLabel(finding: ImpactFinding, t: Translate, date: (iso: string) => string, dataEnd: string | undefined): string {
   const end = finding.event_end;
   if (finding.impact_label === 'one_time' && end !== undefined && dataEnd !== undefined && end < dataEnd)
@@ -99,8 +99,8 @@ function durationOf(suppression: Suppression): SuppressionDuration {
   return days <= 60 ? '30_days' : '90_days';
 }
 
-// The request that does a review action again, for the undo of "Reopen": the same reason and note, and a suppression
-// again if the reopen deleted one. A new suppression counts its days from now.
+// The request that does a review action again, for the undo of "Reopen". It has the same reason and note, and a
+// suppression again if the reopen deleted one. A new suppression counts its days from now.
 export function repeatRequest(event: ReviewEvent, suppression: Suppression | undefined): ReviewRequest {
   if (event.action !== 'dismiss' || event.reason === undefined) return { action: event.action };
   return {
@@ -111,7 +111,7 @@ export function repeatRequest(event: ReviewEvent, suppression: Suppression | und
   };
 }
 
-// A rule whose latest run skipped it, for example for missing data or because it is turned off.
+// A rule whose latest run skipped it, for example for missing data or because it is disabled.
 export function didNotRun(rule: Rule): rule is Rule & { last_run: RuleRun } {
   return rule.last_run !== undefined && rule.last_run.status !== 'evaluated';
 }

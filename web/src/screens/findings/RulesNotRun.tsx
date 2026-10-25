@@ -24,7 +24,7 @@ function reasonOf(run: RuleRun, t: Translate, format: Formatters): string {
 }
 
 // Each rule that did not run, what data would let it run, and the action that adds the data (section 13.5.5).
-// Rules that ran but left out some data show their notes here too (section 5.4.1).
+// Rules that ran but omitted some data show their notes here too (section 5.4.1).
 export function RulesNotRun() {
   const t = useT();
   const format = useFormat();

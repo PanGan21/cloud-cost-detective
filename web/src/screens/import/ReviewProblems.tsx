@@ -25,8 +25,8 @@ function fileRows(detail: ImportDetail): number {
   return detail.rows_new + detail.rows_duplicate + detail.rows_conflict + detail.rows_rejected;
 }
 
-// A problem that is true for the whole file has no rows to show: a field that the mapping does not have,
-// or an optional field that is empty in every row.
+// A problem that is true for the whole file has no rows to show. Examples are a field that the mapping does not
+// have, or an optional field that is empty in every row.
 function fileNote(problem: ValidationProblem, detail: ImportDetail, t: Translate): string | undefined {
   if (problem.code === 'charge_category_inferred' && !(detail.mapping?.fields ?? []).some((item) => item.field === 'ChargeCategory')) {
     return t('review.chargeTypeNotInFile');
@@ -86,7 +86,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
     } catch (failure) {
       setBusy(false);
       setError(failure);
-      // The import can have changed elsewhere, so the flow loads it again. If it moved on, the flow shows
+      // The import can have changed elsewhere, so the flow loads it again. If its state changed, the flow shows
       // where it is now. If not, for example while a job works on it, this step stays with the error.
       if (failure instanceof ApiError && failure.status === 409) onStale();
     }

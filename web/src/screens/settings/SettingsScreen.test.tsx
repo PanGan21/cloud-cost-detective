@@ -127,7 +127,7 @@ test('follows the analysis that a rule change starts and fetches the results whe
   });
   renderWithApp(<SettingsScreen />);
 
-  // A saved limit gives the rule row a new key, so the row that started the run goes away.
+  // A saved limit gives the rule row a new key, so the row that started the run disappears.
   const limit = await screen.findByLabelText('Minimum rise');
   await userEvent.clear(limit);
   await userEvent.type(limit, '25');

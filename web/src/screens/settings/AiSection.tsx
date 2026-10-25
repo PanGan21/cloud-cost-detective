@@ -87,7 +87,7 @@ function isKeyForOtherHost(error: unknown, saved: AiSettingsResponse | undefined
 }
 
 // The AI assistant section, first in Settings (section 13.5.10). "Save and test model" is its one primary action.
-// The assistant can be turned on only after a test passed.
+// The user can enable the assistant only after a test passed.
 export function AiSection({ settings, onUnsaved }: { settings: AiSettingsResponse; onUnsaved: MarkUnsaved }) {
   const t = useT();
   const client = useQueryClient();

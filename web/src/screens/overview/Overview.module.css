@@ -21,8 +21,8 @@
   padding: var(--space-2) 0 var(--space-3);
 }
 
-/* The sentence and the notes keep the room of their longest text at the width of the page, counted in lines,
-   so a new answer never moves the bridge below them. A sentence with a long name or an explanation takes three
+/* The sentence and the notes keep the room of their longest text at the width of the page, counted in lines.
+   So a new answer never moves the bridge below them. A sentence with a long name or an explanation takes three
    lines also on a wide page. The media rules at the end of the file give the counts of narrower pages. */
 .answerSentence {
   min-height: 3lh;

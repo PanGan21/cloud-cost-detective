@@ -29,7 +29,7 @@ const COVERAGE: Coverage = {
   effective_cost_missing: false,
 };
 
-// Explore keeps the whole question in the URL: the sentence reads it and writes it back.
+// Explore keeps the whole question in the URL: the sentence reads it from there and writes it there.
 function ExploreUrl({ period }: { period?: Period }) {
   const query = parseExploreQuery(useRawSearch());
   const go = useGo();

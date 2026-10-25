@@ -12,7 +12,7 @@ import { impactLabel, ruleSettingsHref, type ImpactFinding } from './findingText
 import styles from './Findings.module.css';
 
 // The impact with its label. Anomaly impacts are cost increases, so they carry a "+".
-// A table shows the amount in Mono, so the digits of the rows line up (section 13.3.4).
+// A table shows the amount in Mono, so the digits of the rows align (section 13.3.4).
 export function ImpactText({ finding, stacked = false, mono = false }: { finding: ImpactFinding; stacked?: boolean; mono?: boolean }) {
   const t = useT();
   const format = useFormat();
@@ -29,7 +29,7 @@ export function ImpactText({ finding, stacked = false, mono = false }: { finding
 }
 
 // The suppression that hides a finding: the finding whose dismissal made it, its expiry, and "Delete suppression".
-// The finding is named in text, not linked, so the line has one action.
+// The line names the finding in text, with no link, so the line has one action.
 export function SuppressionNote({ suppression, deletion }: { suppression: Suppression; deletion: SuppressionDeletion }) {
   const t = useT();
   const format = useFormat();
@@ -80,7 +80,7 @@ export function EndedNote({ finding }: { finding: Pick<FindingSummary, 'detectio
   );
 }
 
-// A turned-off rule does not check its findings again, so they keep their state (section 5.6).
+// A disabled rule does not check its findings again, so they keep their state (section 5.6).
 export function RuleOffNote({ ruleId, name }: { ruleId: string; name: string }) {
   const t = useT();
   return (

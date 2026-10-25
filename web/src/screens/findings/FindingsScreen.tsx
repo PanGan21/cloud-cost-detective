@@ -57,7 +57,7 @@ export function FindingsScreen() {
   const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
   const workspace = useWorkspace();
   // A workspace with no cost data has nothing to analyze, so the list, its tabs, and its filters do not show.
-  // Until the workspace is known, the page shows only its title, so no list shows first and then goes away.
+  // Until the page knows the workspace, it shows only its title, so no list shows first and then disappears.
   if (workspace.data?.empty === true) return <NoData />;
   if (workspace.isPending) {
     return (
@@ -297,7 +297,7 @@ function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTa
 
 interface FindingRowProps {
   finding: FindingSummary;
-  // The name of the rule of the finding when the rule is turned off.
+  // The name of the rule of the finding when the rule is disabled.
   ruleOff: string | undefined;
   rank: number | undefined;
   made: Suppression | undefined;

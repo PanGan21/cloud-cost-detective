@@ -20,7 +20,7 @@ export interface AnswerSentenceProps {
   currentIsMonth: boolean;
   contributors: ContributorsGroup | undefined;
   records: { total: RecordsTarget; change: RecordsTarget };
-  // What the list cost leaves out, for example "150.00 USD of costs in September have no list cost and are left out."
+  // What the list cost omits, for example "150.00 USD of costs in September have no list cost and are not in the totals."
   listNote?: string | undefined;
 }
 
@@ -33,7 +33,7 @@ function explainingShares(contributors: ContributorsGroup | undefined, direction
     .map((item) => item.share_of_change ?? '0');
 }
 
-// A percent of a zero or negative amount, such as a period of net credits, has a misleading sign, so it is left out.
+// A percent of a zero or negative amount, such as a period of net credits, has a misleading sign, so the sentence omits it.
 // The reports follow the same rule.
 const NO_PERCENT = 'none';
 
@@ -98,7 +98,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     const dailySame = !showDaily || isAboutSame(dailyRelative);
     const dailyDirection = decimalSign(total.daily_average_change.amount);
     const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
-    // The records add up to the total change, not to a daily average, so the daily amount is plain text.
+    // The sum of the records is the total change, not a daily average, so the daily amount is plain text.
     const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude />;
     const values = {
       change,
@@ -138,7 +138,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     const values = { days: periodB.days_with_data, total: periodB.day_count };
     notes.push(currentIsMonth ? t('answer.partialMonth', values) : t('answer.partialPeriod', values));
   }
-  // The averages over the days with data leave out the provisional days, which often have only part of their cost.
+  // The averages over the days with data omit the provisional days, which often have only part of their cost.
   const leftOut = partial && group.data_day_averages !== undefined;
   if (periodB.provisional_days > 0) {
     notes.push(t(leftOut ? 'answer.provisionalLeftOut' : 'answer.provisional', { count: periodB.provisional_days }));

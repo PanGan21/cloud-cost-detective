@@ -28,7 +28,7 @@
   position: static;
 }
 
-/* Absolute at every width, so the panel covers the tabs instead of pushing them down. */
+/* Absolute at every width, so the panel covers the tabs and does not push them down. */
 .rank details > div {
   position: absolute;
   left: 0;

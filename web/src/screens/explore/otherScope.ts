@@ -3,8 +3,8 @@ import type { QueryFilter } from '../../state/exploreQuery.ts';
 import { recordsScope } from '../../state/records.ts';
 
 // The "other" row holds every value that has no row of its own, inside the filters of the question.
-// With a filter on the grouped dimension, those are its values minus the shown ones. A filter that leaves
-// values out leaves them out of "other" too. Without one,
+// With a filter on the grouped dimension, those are its values minus the shown ones. A filter that excludes
+// values also excludes them from "other". Without one,
 // they are all values except the shown ones and except the records with no value.
 export function otherScope(filters: readonly QueryFilter[], dimension: string, shown: readonly DimensionKey[], costKind: CostKind, amount: Money): Scope | undefined {
   const scope = recordsScope(

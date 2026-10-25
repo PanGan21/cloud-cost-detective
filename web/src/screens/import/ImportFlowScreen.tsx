@@ -106,7 +106,7 @@ function ChooseFile() {
   );
 }
 
-// The same file is imported, or waits in an unfinished import. The text names the step where it waits.
+// The workspace already has the same file, or the file waits in an unfinished import. The text names the step where it waits.
 const WAITING_TEXT: Partial<Record<ImportDetail['state'], MessageId>> = {
   received: 'flow.waitingMatch',
   mapped: 'flow.waitingMatch',
@@ -130,7 +130,7 @@ function DuplicateStop({ importId }: { importId: string }) {
   );
 }
 
-// The file is already imported, or waits in an unfinished import, so the flow stops and says where.
+// The workspace already has the file, or the file waits in an unfinished import, so the flow stops and says where.
 function AlreadyImported({ importId, earlier }: { importId: string; earlier: ImportDetail | undefined }) {
   const t = useT();
   const format = useFormat();
@@ -184,7 +184,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const running = job.data !== undefined && !isJobDone(job.data) ? job.data : undefined;
   // A job that this page just started has no data until its first poll, but it already runs.
   const pending = jobId !== undefined && !job.isError && (job.data === undefined || running !== undefined);
-  // Another tab can import or cancel the same import. When this window gets the focus back, it shows the real state.
+  // Another tab can import or cancel the same import. When this window gets the focus again, it shows the real state.
   const detail = useImport(importId, {
     refetchOnWindowFocus: pending ? false : 'always',
   });
@@ -210,7 +210,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   if (detail.data === undefined || step === undefined) return <p>{t('common.loading')}</p>;
   const data = detail.data;
 
-  // The server cancels the job of the import too, so nothing is written in any step.
+  // The server cancels the job of the import too, so no step writes anything.
   const cancel = async () => {
     setCancelError(null);
     try {
@@ -271,7 +271,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
           onSaved={setSavedProfile}
           onValidating={(id) => {
             setStarted({ id, kind: 'import_validate' });
-            // The address names the match step, so that the browser goes back to it from the review step.
+            // The address names the match step, so that the browser returns to it from the review step.
             if (!rematch) go(href('/import', { id: importId, step: 'match' }), { replace: true });
           }}
           onBack={() => {
@@ -324,7 +324,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
 }
 
 // When a validation job ends, the import has its summary. The flow fetches it and leaves "step=match" with a new
-// history entry, so that the browser Back button returns from the review step to the match step.
+// history entry. Then the browser Back button returns from the review step to the match step.
 function ValidationWatcher({ job, importId, rematch }: { job: Job | undefined; importId: string; rematch: boolean }) {
   const go = useGo();
   const client = useQueryClient();

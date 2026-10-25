@@ -23,7 +23,7 @@
   color: var(--graphite);
 }
 
-/* Above the main column, so an open dismiss menu covers the chart instead of going under it. */
+/* Above the main column, so an open dismiss menu covers the chart and does not go under it. */
 .margin {
   grid-area: margin;
   position: sticky;

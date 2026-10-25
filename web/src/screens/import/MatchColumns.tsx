@@ -56,7 +56,7 @@ function withFieldLabels(error: unknown, t: Translate): unknown {
   return new ApiError(error.kind, error.status, problem);
 }
 
-// A field of a saved profile whose column the file does not have. The flow leaves the field out and says why.
+// A field of a saved profile whose column the file does not have. The flow omits the field and says why.
 interface MissingColumn {
   profile: string;
   column: string;

@@ -163,7 +163,7 @@
   gap: var(--space-2) var(--space-3);
 }
 
-/* The input, the unit, and the default are columns, so the defaults line up under each other. A long unit wraps in its column. */
+/* The input, the unit, and the default are columns, so the defaults align under each other. A long unit wraps in its column. */
 @media (min-width: 640px) {
   .paramInput {
     display: grid;
@@ -175,7 +175,7 @@
   color: var(--graphite);
 }
 
-/* The note of a check box lines up with its label, not with the box. */
+/* The note of a check box aligns with its label, not with the box. */
 .checkNote {
   padding-left: calc(13px + var(--space-2));
 }
@@ -192,7 +192,7 @@
   justify-items: start;
 }
 
-/* The longest result has a reason of two lines, its fix, and the date. Its height is kept for every result, so a test
+/* The longest result has a reason of two lines, its fix, and the date. The block keeps that height for every result, so a test
    that starts or ends does not move the AI log below. */
 .testResult {
   display: grid;

@@ -358,7 +358,7 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
         {period === undefined || totals.length === 0 ? (
           t('delete.textNoTotals', { count: detail.record_count })
         ) : detail.superseded_records > 0 ? (
-          // The restored records change the totals too, and only the server can add them up.
+          // The restored records change the totals too, and only the server can calculate their sum.
           t('delete.textRestores', { count: detail.record_count, period: format.period(period) })
         ) : (
           <Msg

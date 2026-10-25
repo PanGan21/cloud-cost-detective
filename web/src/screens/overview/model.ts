@@ -43,7 +43,7 @@ export function recordsTarget(
 }
 
 // Explore with the filters, the period of the Overview, and the period before it as the comparison.
-// A filter that leaves values out keeps its dimension, so Explore lists the values that are left.
+// A filter that excludes values keeps its dimension, so Explore lists the remaining values.
 export function exploreHref(state: OverviewState, filters: QueryFilter[]): string {
   const last = filters[filters.length - 1];
   const by =
@@ -111,8 +111,8 @@ export function explainingFinding(findings: readonly FindingSummary[], filter: Q
   });
 }
 
-// When the current month is not over, the bridge compares its settled days with the same days of the earlier month,
-// so a month with 8 days of data never looks like a fall in every service. Otherwise it compares the whole months.
+// When the current month is not over, the bridge compares its settled days with the same days of the earlier month.
+// Thus a month with 8 days of data never looks like a fall in every service. Otherwise it compares the whole months.
 export function bridgePeriods(state: OverviewState): { a: Period; b: Period; sameDays: boolean } {
   const settled = state.coverage.reference_date;
   const { period, comparison } = state;

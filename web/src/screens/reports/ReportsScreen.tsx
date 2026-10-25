@@ -114,7 +114,7 @@ const LOADING_CHOICES: Choices = {
 function ExportSection() {
   const t = useT();
   const coverage = useCoverage();
-  // The AI choice adds a row to the form, so the form keeps its loading state until the AI status is known too.
+  // The AI choice adds a row to the form, so the form keeps its loading state until it also has the AI status.
   const aiLoading = useAiStatus().isPending;
   if (coverage.isError) {
     return (

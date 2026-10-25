@@ -361,7 +361,7 @@ test('keeps focus and the shown rows while a new list or filter loads', async ()
   expect(document.activeElement).toBe(confidence);
   expect(screen.getByRole('link', { name: spikeSummary.title })).toBeDefined();
   expect(screen.queryByText('Loading…')).toBeNull();
-  // The old rows are marked busy until the new list comes.
+  // The old rows stay busy until the new list comes.
   expect(screen.getByRole('table').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
 
   resolveFiltered(findingList([newCostSummary]));

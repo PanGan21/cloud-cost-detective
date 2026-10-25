@@ -45,7 +45,7 @@ export function SavedViews({ query }: { query: ExploreQuery }) {
   );
 }
 
-// A delete is undone by saving the same name and query again.
+// To undo a delete, the app saves the same name and query again.
 function useDeleteView() {
   const t = useT();
   const client = useQueryClient();
@@ -117,8 +117,8 @@ function closeOnEscape(event: KeyboardEvent, close: () => void) {
   close();
 }
 
-// "Save view" opens its form in a panel over the page, like the menu of saved views, so the form and its errors
-// never move the page.
+// "Save view" opens its form in a panel over the page, like the menu of saved views. So the form and its
+// errors never move the page.
 function SaveView({ query }: { query: ExploreQuery }) {
   const t = useT();
   const announce = useAnnounce();
@@ -210,7 +210,7 @@ function ViewList({ views, onDelete }: { views: ReturnType<typeof useViews>; onD
   const t = useT();
   const menu = useMenu();
   const [renaming, setRenaming] = useState<string | null>(null);
-  // The rename form replaces the "Rename" button of its view, so focus goes back to that button when the form closes.
+  // The rename form replaces the "Rename" button of its view, so focus returns to that button when the form closes.
   const returnFocus = useRef<string | null>(null);
   const list = views.data?.views ?? [];
   return (

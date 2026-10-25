@@ -38,7 +38,7 @@ export function queryTarget(ref: QueryRef, amount: Money | null, context: string
   };
 }
 
-// The records behind an evidence item. Only a value that its records add up to shows as the heading of the drawer.
+// The records behind an evidence item. Only a value that equals the sum of its records shows as the heading of the drawer.
 // A calculated value, such as a count or an average, gives the heading to the label and `usedForValue` to the context.
 export function evidenceTarget(item: EvidenceItem, findingTitle: string, usedForValue: string): RecordsTarget | undefined {
   if (item.query_ref === undefined) return undefined;
@@ -46,7 +46,7 @@ export function evidenceTarget(item: EvidenceItem, findingTitle: string, usedFor
   if (money === undefined) return queryTarget(item.query_ref, null, [findingTitle, usedForValue], item.label);
   const target = queryTarget(item.query_ref, money, [findingTitle, item.label]);
   const previous = item.previous?.money;
-  // With two periods, the later period adds up to the value and the earlier period to the previous value.
+  // With two periods, the sum of the later period equals the value, and the sum of the earlier period equals the previous value.
   if (target === undefined || target.periods.length < 2 || previous === undefined) return target;
   return { ...target, periodAmounts: [money, previous] };
 }

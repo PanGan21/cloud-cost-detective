@@ -274,7 +274,7 @@ test('lists active suppressions and deletes one', async () => {
     }),
   );
   expect(remove).toHaveBeenCalledWith('sup-1');
-  // The row goes away, so focus goes to "Undo". After the undo, focus goes to the heading of the section.
+  // The row disappears, so focus goes to "Undo". After the undo, focus goes to the heading of the section.
   expect(await screen.findByText(/^No active suppressions\./)).toBeDefined();
   const undo = await screen.findByRole('button', { name: 'Undo' });
   expect(screen.getByText('Deleted the suppression. 3 findings are open again.')).toBeDefined();

@@ -165,7 +165,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
   };
 
   // "Reopen" undoes the latest review, and its own undo sends that review again with the same reason, note, and suppression.
-  // The message says the status after the reopen, because the finding can go back to acknowledged instead of open.
+  // The message says the status after the reopen, because the finding can return to acknowledged instead of open.
   const reopen = async (event: ReviewEvent) => {
     if (busy) return;
     const suppression = suppressions.find((item) => item.id === event.suppression_id);
@@ -393,8 +393,8 @@ function AskAboutThis() {
   );
 }
 
-// The line under the title already says the status and its date, so the note says only the reason of a dismissal and,
-// for a dismissal that hides future findings, until when.
+// The line under the title already says the status and its date. So the note says only the reason of a dismissal
+// and, for a dismissal that hides future findings, until when.
 function ReviewNote({ finding, latest, suppressions }: { finding: FindingDetail; latest: ReviewEvent; suppressions: readonly Suppression[] }) {
   const t = useT();
   const format = useFormat();
@@ -556,7 +556,7 @@ function NextSteps({ finding }: { finding: FindingDetail }) {
       {steps.change.length === 0 ? null : (
         <>
           <h3 className={styles.subheading}>{t('finding.change')}</h3>
-          {/* The numbers go on from the investigation steps, so each step has one number on the page. */}
+          {/* The numbers continue from the investigation steps, so each step has one number on the page. */}
           <ol className={styles.steps} start={steps.investigate.length + 1}>
             {steps.change.map((step) => (
               <li key={step}>{step}</li>

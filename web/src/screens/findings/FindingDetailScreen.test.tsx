@@ -248,7 +248,7 @@ test('deleting a suppression shows an undo message, and undo restores the suppre
   await userEvent.click(undo);
   expect(restore).toHaveBeenCalledWith('sup-1');
   expect(await screen.findByText('Restored the suppression. 1 finding is hidden again.')).toBeDefined();
-  // The undo button goes away, so focus goes back to the first review action.
+  // The undo button disappears, so focus returns to the first review action.
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Acknowledge' }));
   });

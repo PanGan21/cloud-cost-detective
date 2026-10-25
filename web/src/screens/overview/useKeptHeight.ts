@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react';
 
 // The element keeps the largest height that it had at the current width. A shorter answer, or a bridge with fewer
-// rows, then leaves its room in place, so the parts below it never move when a control changes. A new width starts again.
+// rows, then leaves its room in place. So the parts below it never move when a control changes. A new width starts again.
 export function useKeptHeight(): (element: HTMLElement | null) => void {
   const observer = useRef<ResizeObserver | null>(null);
   return useCallback((element: HTMLElement | null) => {

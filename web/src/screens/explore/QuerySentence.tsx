@@ -68,7 +68,7 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
   const set = (patch: Partial<ExploreQuery>) => {
     onChange({ ...query, ...patch });
   };
-  // The removed chip takes its focused button away, so focus moves to the next chip or to "+ add filter".
+  // The removed chip removes its focused button, so focus moves to the next chip or to "+ add filter".
   const removeChip = (button: HTMLElement, patch: Partial<ExploreQuery>) => {
     const buttons = [...(line.current?.querySelectorAll<HTMLElement>('[data-chip-remove]') ?? [])];
     const next = buttons[buttons.indexOf(button) + 1] ?? line.current?.querySelector<HTMLElement>('summary');

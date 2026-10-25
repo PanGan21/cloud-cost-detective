@@ -94,8 +94,8 @@ function addressNotes(state: OverviewState, search: RawSearch, t: Translate): st
   return notes;
 }
 
-// The state of an answer on screen. While a new answer loads, the old one keeps the names of its own periods,
-// so its words do not change and move before the new answer takes its place.
+// The state of an answer on screen. While a new answer loads, the old one keeps the names of its own periods.
+// So its words do not change and move before the new answer takes its place.
 function shownState(state: OverviewState, comparison: Period, period: Period, format: Formatters): OverviewState {
   return { ...state, period, comparison, names: { current: periodName(period, comparison, format), previous: periodName(comparison, period, format) } };
 }
@@ -308,8 +308,8 @@ function sameCoverage(a: PeriodStatus, b: PeriodStatus): boolean {
 }
 
 function contributorLabel(contributor: Contributor, name: string, response: ContributorsResponse, state: OverviewState, t: Translate): string {
-  // A value with no cost in a period that has days with no data, in the workspace or in one account of the currency,
-  // can have its cost on those days, so it is not "new".
+  // A value with no cost in a period can have its cost on the days with no data, so it is not "new".
+  // Those days can be in the workspace or in one account of the currency.
   const complete = (status: PeriodStatus) =>
     status.days_with_data === status.day_count && accountGaps(state.coverage, state.currency, status.period).length === 0;
   if (contributor.status === 'new' && complete(response.period_a)) return t('bridge.new', { name });

@@ -47,7 +47,7 @@ function paramProblem(param: RuleParam, text: string, t: Translate, decimal: (va
 }
 
 // One row for each rule: on or off, its limits with the default next to each value, and "Reset to default" (section 13.5.10).
-// `onUnsaved` tells the screen which rules have limits that are not saved, so it can ask before the user leaves.
+// `onUnsaved` tells the screen which rules have unsaved limits, so it can ask before the user leaves.
 export function RulesSection({ onUnsaved }: { onUnsaved: (ruleId: string, changed: boolean) => void }) {
   const t = useT();
   const rules = useRules();
@@ -113,7 +113,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
-  // A row that goes away has no changes that are not saved.
+  // A row that disappears has no unsaved changes.
   useEffect(() => {
     onUnsaved(rule.id, changed);
     return () => {
@@ -159,7 +159,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
   return (
     <li id={ruleAnchor(rule.id)} className={styles.rule}>
       <div className={styles.ruleHead}>
-        {/* The note sits on the line of the name, so turning a rule off or on does not move the rows below. */}
+        {/* The note sits on the line of the name, so the switch of a rule does not move the rows below. */}
         <div className={styles.ruleTitle}>
           <h3 id={nameId} className={styles.ruleName}>
             {rule.name}

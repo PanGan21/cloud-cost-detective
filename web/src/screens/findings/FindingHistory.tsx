@@ -45,8 +45,8 @@ interface Row {
   undone: number;
 }
 
-// Review actions that the user undid are noise when they repeat, so undone actions in a row with the same text become
-// one line with a count, for example "Acknowledged (2 times, each undone, last on Oct 12)".
+// Review actions that the user undid are noise when they repeat. So undone actions in a row with the same text
+// become one line with a count, for example "Acknowledged (2 times, each undone, last on Oct 12)".
 function historyRows(
   history: readonly FindingHistoryEntry[],
   suppressions: readonly Suppression[],
@@ -80,7 +80,7 @@ function rowText(row: Row, t: Translate, format: Formatters): string {
   return t('finding.history.undoneRepeated', { text: row.text, count: row.undone, date });
 }
 
-// The changes of the analysis runs and the review actions, oldest first. The latest review action can be undone here.
+// The changes of the analysis runs and the review actions, oldest first. The user can undo the latest review action here.
 interface FindingHistoryProps {
   history: readonly FindingHistoryEntry[];
   suppressions: readonly Suppression[];
