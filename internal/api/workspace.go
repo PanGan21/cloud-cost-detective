@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -18,6 +20,7 @@ type Workspace struct {
 	Version          string `json:"version" doc:"The version of the executable. The UI, the CLI, and the server always have the same version."`
 	Empty            bool   `json:"empty" doc:"True when the workspace has no committed import. The UI then shows the first-start screen."`
 	LocalPathImports bool   `json:"local_path_imports" doc:"True when POST /imports/from-path is available. It is false when the server binds to an address other than 127.0.0.1."`
+	PathExample      string `json:"path_example,omitempty" doc:"An example path of a billing file in the home folder of the server, with the path separator of its system. Set when local_path_imports is true and the server knows its home folder."`
 }
 
 type workspaceOutput struct{ Body Workspace }
@@ -40,9 +43,14 @@ func (s *server) getWorkspace(ctx context.Context, _ *struct{}) (*workspaceOutpu
 		return nil, problemOf(err)
 	}
 	empty := !slices.ContainsFunc(imports, func(i storage.Import) bool { return i.State == domain.ImportCommitted })
-	return &workspaceOutput{Body: Workspace{
+	out := &workspaceOutput{Body: Workspace{
 		Name: s.Workspace, Path: s.Store.Dir(), Version: s.Version, Empty: empty, LocalPathImports: s.LocalPathImports,
-	}}, nil
+	}}
+	// Without a home folder, the UI shows an example that starts with "~", which the server also reads.
+	if home, err := os.UserHomeDir(); err == nil && s.LocalPathImports {
+		out.Body.PathExample = filepath.Join(home, "billing", "2026-09.csv")
+	}
+	return out, nil
 }
 
 func (s *server) getCoverage(ctx context.Context, _ *struct{}) (*coverageOutput, error) {

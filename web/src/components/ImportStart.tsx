@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type SyntheticEvent } from 'react';
+import { useWorkspace } from '../api/queries.ts';
 import { useT } from '../i18n/t.ts';
 import { hasFiles } from './dragFiles.ts';
 import { ACCEPTED_EXTENSIONS, type StartState } from '../state/useStartImport.ts';
@@ -56,6 +57,8 @@ export function FileDrop({ onFile }: { onFile: (file: File) => void }) {
 
 export function PathForm({ onPath }: { onPath: (path: string) => void }) {
   const t = useT();
+  // The example is a path in the home folder of the server, so that it has the form of the paths of its system.
+  const example = useWorkspace().data?.path_example;
   const inputId = useId();
   const [path, setPath] = useState('');
   const submit = (event: SyntheticEvent) => {
@@ -71,7 +74,7 @@ export function PathForm({ onPath }: { onPath: (path: string) => void }) {
           id={inputId}
           className={cx('input', 'mono', styles.pathInput)}
           value={path}
-          placeholder={t('start.pathPlaceholder')}
+          placeholder={example ?? t('start.pathPlaceholder')}
           onChange={(event) => {
             setPath(event.target.value);
           }}

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -111,4 +113,21 @@ func TestChangedRowsDownloadHasAllChangedRows(t *testing.T) {
 	}
 	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/cancel", nil, http.StatusOK, nil)
 	decodeProblem(t, s.do(t, http.MethodGet, "/api/v1/imports/"+id+"/changed.csv", "", nil), http.StatusConflict)
+}
+
+func TestWorkspaceGivesAPathExampleOnlyForLocalPaths(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home folder")
+	}
+	var ws Workspace
+	newTestServer(t, fstest.MapFS{}, true).json(t, http.MethodGet, "/api/v1/workspace", nil, http.StatusOK, &ws)
+	if ws.PathExample != filepath.Join(home, "billing", "2026-09.csv") {
+		t.Fatalf("got path example %q", ws.PathExample)
+	}
+	var remote Workspace
+	newTestServer(t, fstest.MapFS{}, false).json(t, http.MethodGet, "/api/v1/workspace", nil, http.StatusOK, &remote)
+	if remote.PathExample != "" {
+		t.Fatalf("got path example %q without local paths", remote.PathExample)
+	}
 }

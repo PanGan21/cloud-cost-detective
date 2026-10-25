@@ -1804,7 +1804,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
  1 Choose file  ──  2 Match columns  ──  3 Review problems  ──  4 Import
 ```
 
-**Step 1: Choose file.** A drop area, a file button, and a field for a local file or folder path. The tool accepts CSV, compressed CSV (`.csv.gz`), and Parquet files. A folder becomes one import. If the import fingerprint matches an earlier import, the flow stops here:
+**Step 1: Choose file.** A drop area, a file button, and a field for a local file or folder path. The example in the path field is a path in the home folder of the server, for example `/Users/ann/billing/2026-09.csv` on macOS. The server gives it as `path_example`. The tool accepts CSV, compressed CSV (`.csv.gz`), and Parquet files. A folder becomes one import. If the import fingerprint matches an earlier import, the flow stops here:
 
 > This file is already imported (Oct 2, 12,402 rows). Nothing new to add.
 > [Open that import]  [Choose another file]

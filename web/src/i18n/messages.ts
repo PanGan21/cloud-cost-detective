@@ -109,7 +109,7 @@ export const messages = {
   'start.dropAnywhere': 'Drop the file to import it',
   'start.chooseFile': 'Choose a file',
   'start.pathLabel': 'Or enter the path of a file or a folder on this computer',
-  'start.pathPlaceholder': '/home/me/billing/2026-09.csv',
+  'start.pathPlaceholder': '~/billing/2026-09.csv',
   'start.pathSubmit': 'Import from path',
   'start.uploading': 'Importing {name}, {progress} %',
   'start.reading': 'Reading {name}',

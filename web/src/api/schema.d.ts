@@ -3126,6 +3126,8 @@ export interface components {
             name: string;
             /** @description The workspace folder. */
             path: string;
+            /** @description An example path of a billing file in the home folder of the server, with the path separator of its system. Set when local_path_imports is true and the server knows its home folder. */
+            path_example?: string;
             /** @description The version of the executable. The UI, the CLI, and the server always have the same version. */
             version: string;
         };

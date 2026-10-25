@@ -289,3 +289,20 @@ describe('ImportFlowScreen, usability', () => {
     expect(await screen.findByText('Imported 3 rows. No new findings.')).toBeDefined();
   });
 });
+
+describe('ImportFlowScreen, choose file', () => {
+  test('gives a path example in the home folder of the server', async () => {
+    vi.spyOn(api, 'workspace').mockResolvedValue({
+      name: 'default',
+      path: '/Users/ann/.ccd',
+      version: 'dev',
+      empty: false,
+      local_path_imports: true,
+      path_example: '/Users/ann/billing/2026-09.csv',
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import' });
+
+    const field = await screen.findByRole('textbox', { name: 'Or enter the path of a file or a folder on this computer' });
+    expect(field.getAttribute('placeholder')).toBe('/Users/ann/billing/2026-09.csv');
+  });
+});
