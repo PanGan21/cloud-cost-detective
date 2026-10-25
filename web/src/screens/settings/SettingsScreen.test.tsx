@@ -173,7 +173,7 @@ test.each([
   const dialog = await screen.findByRole('dialog', {
     name: 'Leave without saving?',
   });
-  expect(dialog.textContent).toContain('Some changes on this page are not saved.');
+  expect(dialog.textContent).toContain('You did not save some changes on this page.');
   await userEvent.click(screen.getByRole('button', { name: 'Stay on this page' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(router.state.location.pathname).toBe('/settings');

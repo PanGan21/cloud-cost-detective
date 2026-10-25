@@ -99,7 +99,7 @@ export const messages = {
   'home.error': 'The tool cannot read the workspace.',
 
   'start.title': 'See where your cloud money goes.',
-  'start.local': 'Everything runs on this computer. Nothing is sent anywhere.',
+  'start.local': 'Everything runs on this computer. Nothing leaves it.',
   'start.trySample': 'Try with sample data',
   'start.importFile': 'Import a billing file',
   'start.sampleText':
@@ -353,7 +353,7 @@ export const messages = {
   'explore.saveViewSubmit': 'Save view',
   'explore.viewName': 'Name of the view',
   'explore.downloadRecordsFor': 'Download records for {period}',
-  'explore.downloadCurrencies': 'The file has {currencies} rows in its currency column. They are not added together.',
+  'explore.downloadCurrencies': 'The file has {currencies} rows in its currency column. The tool does not add them together.',
   'explore.downloaded': 'Downloaded {name}.',
   'explore.noData': 'No cost data yet. Import a billing file or try the sample data.',
   'explore.noData.sample': 'Try the sample data',
@@ -1084,7 +1084,7 @@ export const messages = {
   'settings.ruleOn': '{enabled, select, true {On} other {Off}}',
   'settings.ruleTurnedOff': 'Off. Its findings stay in the list.',
   'settings.unsavedTitle': 'Leave without saving?',
-  'settings.unsavedText': 'Some changes on this page are not saved. If you leave, you lose them.',
+  'settings.unsavedText': 'You did not save some changes on this page. If you leave, you lose them.',
   'settings.stay': 'Stay on this page',
   'settings.leave': 'Leave without saving',
   'settings.ruleDidNotRun': 'Did not run in the last analysis. {reason}',

@@ -1843,7 +1843,7 @@ The first screen has one job: to show value with no setup.
 │                                                                              │
 │   See where your cloud money goes.                                           │
 │                                                                              │
-│   Everything runs on this computer. Nothing is sent anywhere.                │
+│   Everything runs on this computer. Nothing leaves it.                       │
 │                                                                              │
 │   [ Try with sample data ]     Import a billing file                         │
 │                                                                              │

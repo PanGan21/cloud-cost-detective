@@ -54,5 +54,5 @@ test('keeps "Download records" in place but off when no records match', async ()
 test('names the period in the button, and says that the file does not add up rows of different currencies', async () => {
   renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords currencies={['USD', 'EUR']} />, { path: '/explore' });
   expect(await screen.findByRole('button', { name: 'Download records for September 2026' })).toBeDefined();
-  expect(screen.getByText('The file has USD and EUR rows in its currency column. They are not added together.')).toBeDefined();
+  expect(screen.getByText('The file has USD and EUR rows in its currency column. The tool does not add them together.')).toBeDefined();
 });

@@ -243,7 +243,7 @@ describe('the app', () => {
     serve({ ...FULL, 'GET /workspace': { ...workspace, empty: true } });
     renderApp('/');
     expect(await screen.findByRole('button', { name: 'Try with sample data' })).toBeDefined();
-    expect(screen.getByText('Everything runs on this computer. Nothing is sent anywhere.')).toBeDefined();
+    expect(screen.getByText('Everything runs on this computer. Nothing leaves it.')).toBeDefined();
     expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
   });
 
