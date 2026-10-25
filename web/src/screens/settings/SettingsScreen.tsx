@@ -6,7 +6,7 @@ import { keys, useAiSettings, useRules, useSettings, useSuppressions, useWorkspa
 import type { Settings, Theme } from '../../api/types.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
-import { formatDecimal } from '../../format/number.ts';
+import { formatDecimal, withUnit } from '../../format/number.ts';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
@@ -26,6 +26,9 @@ const MIB = 1_048_576;
 const MAX_SETTLE_DAYS = 14;
 const MIN_LOOKBACK_DAYS = 7;
 const MAX_LOOKBACK_DAYS = 365;
+const DEFAULT_SETTLE_DAYS = '2';
+const DEFAULT_LOOKBACK_DAYS = '90';
+const DEFAULT_UPLOAD_MIB = '2048';
 const SECTIONS = [
   { id: 'ai', label: 'settings.ai' },
   { id: 'rules', label: 'settings.rules' },
@@ -152,11 +155,12 @@ function useScrollToAnchor(loaded: boolean) {
   }, [loaded, hash]);
 }
 
+// The numbers are text as the user types them, like the rule limits, so a wrong value stays visible with its error.
 interface Draft {
-  settleWindowDays: number;
-  lookbackWindowDays: number;
+  settleWindowDays: string;
+  lookbackWindowDays: string;
   reportingTimeZone: string;
-  uploadLimitMib: number;
+  uploadLimitMib: string;
   numberFormat: string;
   theme: Theme;
 }
@@ -170,10 +174,10 @@ const APPEARANCE_FIELDS = ['numberFormat', 'theme'] as const;
 
 function draftOf(settings: Settings): Draft {
   return {
-    settleWindowDays: settings.settle_window_days,
-    lookbackWindowDays: settings.lookback_window_days,
+    settleWindowDays: String(settings.settle_window_days),
+    lookbackWindowDays: String(settings.lookback_window_days),
     reportingTimeZone: settings.reporting_time_zone,
-    uploadLimitMib: Math.floor(settings.upload_limit_bytes / MIB),
+    uploadLimitMib: String(Math.floor(settings.upload_limit_bytes / MIB)),
     numberFormat: settings.number_format,
     theme: settings.theme,
   };
@@ -186,16 +190,20 @@ interface Problems {
   upload?: MessageId;
 }
 
+// A whole number in the range, or undefined for other text.
+function wholeNumber(text: string, min: number, max = Number.MAX_SAFE_INTEGER): number | undefined {
+  const value = text.trim();
+  if (!/^\d+$/.test(value)) return undefined;
+  const number = Number.parseInt(value, 10);
+  return number >= min && number <= max ? number : undefined;
+}
+
 function problemsOf(draft: Draft): Problems {
   const problems: Problems = {};
-  if (!Number.isInteger(draft.settleWindowDays) || draft.settleWindowDays < 0 || draft.settleWindowDays > MAX_SETTLE_DAYS) {
-    problems.settle = 'settings.error.settle';
-  }
-  if (!Number.isInteger(draft.lookbackWindowDays) || draft.lookbackWindowDays < MIN_LOOKBACK_DAYS || draft.lookbackWindowDays > MAX_LOOKBACK_DAYS) {
-    problems.lookback = 'settings.error.lookback';
-  }
+  if (wholeNumber(draft.settleWindowDays, 0, MAX_SETTLE_DAYS) === undefined) problems.settle = 'settings.error.settle';
+  if (wholeNumber(draft.lookbackWindowDays, MIN_LOOKBACK_DAYS, MAX_LOOKBACK_DAYS) === undefined) problems.lookback = 'settings.error.lookback';
   if (!isTimeZone(draft.reportingTimeZone)) problems.timeZone = 'settings.error.timeZone';
-  if (!Number.isInteger(draft.uploadLimitMib) || draft.uploadLimitMib < 1) problems.upload = 'settings.error.upload';
+  if (wholeNumber(draft.uploadLimitMib, 1) === undefined) problems.upload = 'settings.error.upload';
   return problems;
 }
 
@@ -276,10 +284,10 @@ function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
       return;
     }
     void saveAndKeep({
-      settle_window_days: draft.settleWindowDays,
-      lookback_window_days: draft.lookbackWindowDays,
+      settle_window_days: Number.parseInt(draft.settleWindowDays, 10),
+      lookback_window_days: Number.parseInt(draft.lookbackWindowDays, 10),
       reporting_time_zone: draft.reportingTimeZone,
-      upload_limit_bytes: draft.uploadLimitMib * MIB,
+      upload_limit_bytes: Number.parseInt(draft.uploadLimitMib, 10) * MIB,
     });
   };
 
@@ -289,42 +297,30 @@ function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
         <h2 id="settings-data" className="section-heading">
           {t('settings.data')}
         </h2>
-        <div className={styles.field}>
-          <label htmlFor={ids.settle}>{t('settings.settle')}</label>
-          <input
-            id={ids.settle}
-            className={cx('input', styles.number)}
-            type="number"
-            min={0}
-            max={MAX_SETTLE_DAYS}
-            step={1}
-            value={Number.isNaN(draft.settleWindowDays) ? '' : draft.settleWindowDays}
-            aria-invalid={problems.settle !== undefined}
-            aria-describedby={describedBy(ids.settle, problems.settle)}
-            onChange={(event) => {
-              set({ settleWindowDays: event.target.valueAsNumber });
-            }}
-          />
-          <FieldNotes id={ids.settle} help={t('settings.settleHelp')} problem={problems.settle} />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.lookback}>{t('settings.lookback')}</label>
-          <input
-            id={ids.lookback}
-            className={cx('input', styles.number)}
-            type="number"
-            min={MIN_LOOKBACK_DAYS}
-            max={MAX_LOOKBACK_DAYS}
-            step={1}
-            value={Number.isNaN(draft.lookbackWindowDays) ? '' : draft.lookbackWindowDays}
-            aria-invalid={problems.lookback !== undefined}
-            aria-describedby={describedBy(ids.lookback, problems.lookback)}
-            onChange={(event) => {
-              set({ lookbackWindowDays: event.target.valueAsNumber });
-            }}
-          />
-          <FieldNotes id={ids.lookback} help={t('settings.lookbackHelp')} problem={problems.lookback} />
-        </div>
+        <WholeNumberField
+          id={ids.settle}
+          label={t('settings.settle')}
+          unit={t('param.unit', { unit: 'days', currency: '' })}
+          defaultValue={DEFAULT_SETTLE_DAYS}
+          value={draft.settleWindowDays}
+          help={t('settings.settleHelp')}
+          problem={problems.settle}
+          onChange={(value) => {
+            set({ settleWindowDays: value });
+          }}
+        />
+        <WholeNumberField
+          id={ids.lookback}
+          label={t('settings.lookback')}
+          unit={t('param.unit', { unit: 'days', currency: '' })}
+          defaultValue={DEFAULT_LOOKBACK_DAYS}
+          value={draft.lookbackWindowDays}
+          help={t('settings.lookbackHelp')}
+          problem={problems.lookback}
+          onChange={(value) => {
+            set({ lookbackWindowDays: value });
+          }}
+        />
         <div className={styles.field}>
           <label htmlFor={ids.timeZone}>{t('settings.timeZone')}</label>
           <select
@@ -345,23 +341,18 @@ function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
           </select>
           <FieldNotes id={ids.timeZone} help={t('settings.timeZoneHelp')} problem={problems.timeZone} />
         </div>
-        <div className={styles.field}>
-          <label htmlFor={ids.upload}>{t('settings.upload')}</label>
-          <input
-            id={ids.upload}
-            className={cx('input', styles.number)}
-            type="number"
-            min={1}
-            step={1}
-            value={Number.isNaN(draft.uploadLimitMib) ? '' : draft.uploadLimitMib}
-            aria-invalid={problems.upload !== undefined}
-            aria-describedby={describedBy(ids.upload, problems.upload)}
-            onChange={(event) => {
-              set({ uploadLimitMib: event.target.valueAsNumber });
-            }}
-          />
-          <FieldNotes id={ids.upload} help={t('settings.uploadHelp')} problem={problems.upload} />
-        </div>
+        <WholeNumberField
+          id={ids.upload}
+          label={t('settings.upload')}
+          unit={t('settings.uploadUnit')}
+          defaultValue={DEFAULT_UPLOAD_MIB}
+          value={draft.uploadLimitMib}
+          help={t('settings.uploadHelp')}
+          problem={problems.upload}
+          onChange={(value) => {
+            set({ uploadLimitMib: value });
+          }}
+        />
         {error === null ? null : <ProblemNote error={error} />}
         {/* aria-disabled, not disabled, so that a press on Save with an invalid field says what to fix. */}
         <div>
@@ -371,6 +362,45 @@ function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
         </div>
       </section>
     </form>
+  );
+}
+
+interface WholeNumberFieldProps {
+  id: string;
+  label: string;
+  unit: string;
+  defaultValue: string;
+  value: string;
+  help: string;
+  problem: MessageId | undefined;
+  onChange: (value: string) => void;
+}
+
+// A number field with the same input, unit, and default as the rule limits, so all limits on the page look alike.
+// The default has no group separators, because the field accepts only digits and the user can copy it.
+function WholeNumberField({ id, label, unit, defaultValue, value, help, problem, onChange }: WholeNumberFieldProps) {
+  const t = useT();
+  return (
+    <div className={styles.param}>
+      <label htmlFor={id}>{label}</label>
+      <div className={styles.paramInput}>
+        <input
+          id={id}
+          className={cx('input', styles.number)}
+          type="text"
+          inputMode="numeric"
+          value={value}
+          aria-invalid={problem !== undefined}
+          aria-describedby={describedBy(id, problem)}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+        />
+        <span className={styles.unit}>{unit}</span>
+        <span className="small-note">{t('param.default', { value: withUnit(defaultValue, unit) })}</span>
+      </div>
+      <FieldNotes id={id} help={help} problem={problem} />
+    </div>
   );
 }
 
@@ -429,6 +459,10 @@ function AppearanceForm({ settings, saving: savingState, onUnsaved }: FormProps)
               {t(theme.label)}
             </label>
           ))}
+          {/* The page shows a new theme at once. The note keeps its place when hidden, so nothing below moves. */}
+          <p className={cx('small-note', draft.theme === base.theme && styles.hiddenNote)} aria-hidden={draft.theme === base.theme}>
+            {t('settings.themePreview')}
+          </p>
         </fieldset>
         <div className={styles.field}>
           <label htmlFor={ids.numberFormat}>{t('settings.numberFormat')}</label>

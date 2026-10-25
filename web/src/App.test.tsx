@@ -344,7 +344,7 @@ describe('the app', () => {
   test('shows the Settings sections of this release', async () => {
     serve(FULL);
     renderApp('/settings');
-    expect(await screen.findByLabelText('Settle window (days)')).toBeDefined();
+    expect(await screen.findByLabelText('Settle window')).toBeDefined();
     expect(screen.getByText('This tool reads data only. It never changes your cloud infrastructure.')).toBeDefined();
     expect(await screen.findByText('/home/me/.cloud-cost-detective/default')).toBeDefined();
   });

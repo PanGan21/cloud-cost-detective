@@ -33,28 +33,37 @@ afterEach(() => {
 
 test('shows a field error under its field and links it to the field', async () => {
   renderWithApp(<SettingsScreen />);
-  const settle = await screen.findByLabelText('Settle window (days)');
+  const settle = await screen.findByLabelText('Settle window');
   expect(settle.getAttribute('aria-invalid')).toBe('false');
   await userEvent.clear(settle);
   await userEvent.type(settle, '30');
 
-  const error = screen.getByText('The settle window must be a whole number from 0 to 14 days.');
+  const error = screen.getByText('Enter a whole number from 0 to 14.');
   expect(settle.getAttribute('aria-invalid')).toBe('true');
   // The error takes the place of the help text.
   expect(settle.getAttribute('aria-describedby')).toBe(error.id);
-  expect(settle.parentElement?.contains(error)).toBe(true);
+  expect(settle.parentElement?.parentElement?.contains(error)).toBe(true);
+});
+
+test('the data limits look like the rule limits: a text field, its unit, and its default', async () => {
+  renderWithApp(<SettingsScreen />);
+  const lookback = await screen.findByLabelText('Lookback window');
+  expect(lookback.getAttribute('type')).toBe('text');
+  expect(lookback.getAttribute('inputmode')).toBe('numeric');
+  expect(lookback.parentElement?.textContent).toBe('daysDefault: 90\u00a0days');
+  expect(screen.getByLabelText('Minimum rise').getAttribute('type')).toBe('text');
 });
 
 test('an invalid save moves focus to the first invalid field and says why', async () => {
   const update = vi.spyOn(api, 'updateSettings');
   renderWithApp(<SettingsScreen />);
-  const lookback = await screen.findByLabelText('Lookback window (days)');
+  const lookback = await screen.findByLabelText('Lookback window');
   await userEvent.clear(lookback);
   await userEvent.type(lookback, '3');
   await userEvent.click(screen.getByRole('button', { name: 'Save data settings' }));
   expect(update).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(lookback);
-  expect(await screen.findByText('Not saved. The lookback window must be a whole number from 7 to 365 days.')).toBeDefined();
+  expect(await screen.findByText('Not saved. Enter a whole number from 7 to 365.')).toBeDefined();
 });
 
 test('shows a loading line until all sections can show, so that no section moves the others', async () => {
@@ -85,7 +94,7 @@ test('follows the analysis that a new lookback window starts and fetches the res
     </>,
   );
 
-  const lookback = await screen.findByLabelText('Lookback window (days)');
+  const lookback = await screen.findByLabelText('Lookback window');
   expect(screen.getByText(/When you change it, the analysis runs again\./)).toBeDefined();
   await userEvent.clear(lookback);
   await userEvent.type(lookback, '120');
@@ -154,7 +163,7 @@ test('one settings section saves at a time, so a save never sends old values of 
 
 test.each([
   ['limits', 'Minimum rise', '35'],
-  ['data settings', 'Settle window (days)', '5'],
+  ['data settings', 'Settle window', '5'],
 ])('asks in the page before the user leaves with %s that are not saved', async (_, label, value) => {
   const { router } = renderWithApp(<SettingsScreen />, { path: '/settings' });
   const field = await screen.findByLabelText(label);
@@ -188,8 +197,11 @@ test('a section anchor on the same page does not ask about changes that are not 
 
 test('a chosen theme shows at once, and leaving without saving brings back the saved theme', async () => {
   const { unmount } = renderWithApp(<SettingsScreen />, { path: '/settings' });
+  const preview = await screen.findByText('Preview. Save to keep it.');
+  expect(preview.getAttribute('aria-hidden')).toBe('true');
   await userEvent.click(await screen.findByRole('radio', { name: 'Dark' }));
   expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(preview.getAttribute('aria-hidden')).toBe('false');
   unmount();
   expect(document.documentElement.dataset.theme).toBeUndefined();
 });
@@ -210,7 +222,7 @@ test('Back with changes that are not saved asks, and Stay keeps the page', async
   window.history.replaceState(null, '', '/findings');
   const { router } = renderWithApp(<SettingsScreen />, { history: createBrowserHistory() });
   await router.navigate({ to: '/settings' });
-  const settle = await screen.findByLabelText('Settle window (days)');
+  const settle = await screen.findByLabelText('Settle window');
   await userEvent.clear(settle);
   await userEvent.type(settle, '5');
   router.history.back();
@@ -239,7 +251,7 @@ test('new settings from another window do not count as changes that are not save
     </>,
     { path: '/settings' },
   );
-  await screen.findByLabelText('Settle window (days)');
+  await screen.findByLabelText('Settle window');
   settings.mockResolvedValue({
     number_format: 'system',
     reporting_time_zone: 'UTC',
