@@ -2234,6 +2234,10 @@ export interface components {
             requests: unknown[];
             /** @description The exact response bodies. A response that is not JSON is a JSON string. */
             responses: unknown[];
+            /** @description The validated answer with the real names, as the Ask panel shows it. */
+            shown_answer?: components["schemas"]["Answer"];
+            /** @description The evidence with the real names, as the Ask panel shows it. */
+            shown_evidence: components["schemas"]["Evidence"][];
             source: components["schemas"]["LogSource"];
             status: components["schemas"]["AnswerStatus"];
             /** Format: int64 */

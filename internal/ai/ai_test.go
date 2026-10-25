@@ -786,6 +786,43 @@ func TestRedirectToAnotherHostIsRefused(t *testing.T) {
 	}
 }
 
+// The AI log shows the answer and the evidence with the real names, as the panel does. The requests keep the stand-in names.
+func TestLogEntryShowsRealNames(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	if _, err := w.store.Pseudonyms(ctx, storage.PseudonymAccount, []string{"prod-main"}, true); err != nil {
+		t.Fatal(err)
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Push(aitest.Text(aitest.Answer("account-1 costs the most.", "E1")))
+	res, _ := w.ask(t, AskRequest{Question: "Which account costs the most?"})
+	entry, err := w.ai.LogEntry(ctx, res.LogID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Answer == nil || entry.Answer.Facts[0].Text != "account-1 costs the most." {
+		t.Fatalf("the stored answer lost the stand-in name: %+v", entry.Answer)
+	}
+	if entry.ShownAnswer == nil || entry.ShownAnswer.Facts[0].Text != "prod-main costs the most." {
+		t.Fatalf("got shown answer %+v", entry.ShownAnswer)
+	}
+	var labels []string
+	for _, e := range entry.ShownEvidence {
+		labels = append(labels, e.Label)
+	}
+	shown := strings.Join(labels, "\n")
+	stored, _ := json.Marshal(entry.Evidence)
+	if !strings.Contains(shown, "prod-main") || strings.Contains(shown, "account-1") || !strings.Contains(string(stored), "account-1") {
+		t.Fatalf("shown evidence %q, stored %s", shown, stored)
+	}
+	for _, r := range entry.Requests {
+		if strings.Contains(string(r), "prod-main") || !strings.Contains(string(r), "account-1") {
+			t.Fatalf("a request does not keep the stand-in name: %.300s", r)
+		}
+	}
+}
+
 func TestNotePeriods(t *testing.T) {
 	arg := func(v map[string]any) json.RawMessage {
 		b, err := json.Marshal(v)

@@ -31,6 +31,7 @@ test('lists the questions and shows what was sent when one opens', async () => {
     requests: [{ model: 'llama3.1:8b', messages: [{ role: 'user', content: 'Why?' }] }],
     responses: [{ choices: [] }],
     evidence: [],
+    shown_evidence: [],
     validation_result: {
       retried: true,
       errors: ['Not JSON.'],

@@ -2930,6 +2930,17 @@
             "items": {},
             "type": "array"
           },
+          "shown_answer": {
+            "$ref": "#/components/schemas/Answer",
+            "description": "The validated answer with the real names, as the Ask panel shows it."
+          },
+          "shown_evidence": {
+            "description": "The evidence with the real names, as the Ask panel shows it.",
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "type": "array"
+          },
           "source": {
             "$ref": "#/components/schemas/LogSource"
           },
@@ -2949,6 +2960,7 @@
           "requests",
           "responses",
           "evidence",
+          "shown_evidence",
           "id",
           "source",
           "turn",

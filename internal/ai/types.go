@@ -320,6 +320,8 @@ type LogEntry struct {
 	Responses        []json.RawMessage `json:"responses" doc:"The exact response bodies. A response that is not JSON is a JSON string."`
 	Answer           *Answer           `json:"answer,omitempty" doc:"The validated answer, with the stand-in names as the model wrote them."`
 	Evidence         []Evidence        `json:"evidence" doc:"The index of each E-ID and F-ID to its query reference or finding key."`
+	ShownAnswer      *Answer           `json:"shown_answer,omitempty" doc:"The validated answer with the real names, as the Ask panel shows it."`
+	ShownEvidence    []Evidence        `json:"shown_evidence" doc:"The evidence with the real names, as the Ask panel shows it."`
 	ValidationResult *Validation       `json:"validation_result,omitempty"`
 }
 

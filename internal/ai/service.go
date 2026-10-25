@@ -589,7 +589,13 @@ func (s *Service) LogEntry(ctx context.Context, id string) (LogEntry, error) {
 	if err != nil {
 		return LogEntry{}, err
 	}
-	out := LogEntry{LogSummary: logSummary(l), Answer: row.answer, Evidence: row.evidence, ValidationResult: &row.val}
+	red, err := s.reverser(ctx)
+	if err != nil {
+		return LogEntry{}, err
+	}
+	shown := resultOf(row, "", red)
+	out := LogEntry{LogSummary: logSummary(l), Answer: row.answer, Evidence: row.evidence, ShownAnswer: shown.Answer, ShownEvidence: shown.Evidence,
+		ValidationResult: &row.val}
 	if err := errors.Join(json.Unmarshal(l.Requests, &out.Requests), json.Unmarshal(l.Responses, &out.Responses)); err != nil {
 		return LogEntry{}, fmt.Errorf("read AI log row %s: %w", id, err)
 	}
