@@ -63,9 +63,9 @@ export function useFormat(): Formatters {
       monthYear,
       period: (period) => {
         if (period.from === period.to) return dateWithYear(period.from);
-        return isWholeMonth(period)
-          ? monthYear(period.from)
-          : intl.formatMessage({ id: 'format.range' }, { from: date(period.from), to: dateWithYear(period.to) });
+        if (isWholeMonth(period)) return monthYear(period.from);
+        const from = period.from.slice(0, 4) === period.to.slice(0, 4) ? date(period.from) : dateWithYear(period.from);
+        return intl.formatMessage({ id: 'format.range' }, { from, to: dateWithYear(period.to) });
       },
       instant: instant({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
       instantDate: instant({ month: 'short', day: 'numeric', year: 'numeric' }),

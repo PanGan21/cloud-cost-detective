@@ -50,6 +50,16 @@ test('a period of one day shows one date', async () => {
   expect((await screen.findByTestId('periods')).textContent).toBe('Aug 26, 2026|Aug 26 to Aug 28, 2026');
 });
 
+function YearRanges() {
+  const format = useFormat();
+  return <p data-testid="year-ranges">{format.period({ from: '2026-09-01', to: '2027-01-05' })}</p>;
+}
+
+test('a period over two years shows the year on both ends', async () => {
+  renderWithApp(<YearRanges />);
+  expect((await screen.findByTestId('year-ranges')).textContent).toBe('Sep 1, 2026 to Jan 5, 2027');
+});
+
 function Rates() {
   const format = useFormat();
   return <p data-testid="rates">{[format.rate('0.2', 'USD'), format.rate('0.23', 'USD'), format.rate('0.03', 'USD'), format.rate('1.23456', 'CLF')].join('|')}</p>;
