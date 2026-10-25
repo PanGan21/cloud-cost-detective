@@ -290,6 +290,45 @@ describe('ImportFlowScreen, usability', () => {
   });
 });
 
+describe('ImportFlowScreen, slow network and history', () => {
+  test('says how many findings are back, once, in the page', async () => {
+    const commitJob: Job = { ...job('import_commit'), id: 'c1', status: 'succeeded', message: 'Done', progress: 100, next_job_id: 'a1' };
+    let committed = false;
+    vi.spyOn(api, 'import').mockImplementation(() =>
+      Promise.resolve(committed ? { ...validated, state: 'committed', record_count: 3 } : validated),
+    );
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'job').mockImplementation((id) =>
+      Promise.resolve(id === 'a1' ? { ...job('analysis_run'), id: 'a1', status: 'succeeded' } : commitJob),
+    );
+    vi.spyOn(api, 'commitImport').mockImplementation(() => {
+      committed = true;
+      return Promise.resolve({ job: commitJob });
+    });
+    vi.spyOn(api, 'analysisRuns').mockResolvedValue({
+      runs: [
+        {
+          id: 2,
+          job_id: 'a1',
+          started_at: '2026-10-02T10:00:06Z',
+          engine_version: 'dev',
+          coverage: { data_days: 30 },
+          rules: [],
+          new_findings: 0,
+          findings_back: 5,
+        },
+      ],
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }));
+
+    expect(await screen.findByText('Imported 3 rows. No new findings. 5 findings are back.')).toBeDefined();
+    expect(screen.getAllByText(/Imported 3 rows/)).toHaveLength(1);
+  });
+
+});
+
 describe('ImportFlowScreen, choose file', () => {
   test('gives a path example in the home folder of the server', async () => {
     vi.spyOn(api, 'workspace').mockResolvedValue({

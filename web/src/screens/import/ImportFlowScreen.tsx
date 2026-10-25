@@ -350,7 +350,14 @@ function JobProgressLines({ job }: { job: Job }) {
 }
 
 // Follows the analysis job that the commit job started and gives its count of new findings, once the run ends.
-function useNewFindings(commitJob: Job | undefined, detail: ImportDetail): { count: number | undefined; looking: boolean } {
+interface FindingCounts {
+  count: number | undefined;
+  // Findings that ended and that the run detected again.
+  back: number;
+  looking: boolean;
+}
+
+function useNewFindings(commitJob: Job | undefined, detail: ImportDetail): FindingCounts {
   const nextId = commitJob?.status === 'succeeded' ? commitJob.next_job_id : undefined;
   const analysis = useFollowJob(nextId);
   const runs = useQuery({
@@ -360,10 +367,12 @@ function useNewFindings(commitJob: Job | undefined, detail: ImportDetail): { cou
   });
   const afterReload = useRunAfterCommit(commitJob === undefined ? detail : undefined);
   if (commitJob === undefined) return afterReload;
-  const count = runs.data?.runs.find((run) => run.job_id === nextId)?.new_findings;
+  const run = runs.data?.runs.find((item) => item.job_id === nextId);
+  const count = run?.new_findings;
   const failed = runs.isError || (analysis !== undefined && isJobDone(analysis) && analysis.status !== 'succeeded');
   return {
     count,
+    back: run?.findings_back ?? 0,
     looking: nextId !== undefined && count === undefined && !failed,
   };
 }
@@ -372,10 +381,7 @@ function useNewFindings(commitJob: Job | undefined, detail: ImportDetail): { cou
 // next_job_id of that job. After a reload, the page no longer knows the job, and a run does not name its
 // import. So the fallback takes the first run that started after the commit. That is the run of the commit,
 // unless another import started a run in the same moment.
-function useRunAfterCommit(detail: ImportDetail | undefined): {
-  count: number | undefined;
-  looking: boolean;
-} {
+function useRunAfterCommit(detail: ImportDetail | undefined): FindingCounts {
   const committedAt = detail?.state === 'committed' ? detail.events.find((event) => event.to_state === 'committed')?.at : undefined;
   const runs = useQuery({
     queryKey: ['analysis-runs', 'after', committedAt ?? ''],
@@ -384,9 +390,10 @@ function useRunAfterCommit(detail: ImportDetail | undefined): {
     refetchInterval: (query) => (awaitsRun(query.state.data?.runs ?? [], committedAt) ? 2000 : false),
   });
   const run = runAfter(runs.data?.runs ?? [], committedAt);
-  if (run?.finished_at !== undefined) return { count: run.new_findings ?? 0, looking: false };
+  if (run?.finished_at !== undefined) return { count: run.new_findings ?? 0, back: run.findings_back ?? 0, looking: false };
   return {
     count: undefined,
+    back: 0,
     looking: !runs.isError && awaitsRun(runs.data?.runs ?? [], committedAt),
   };
 }
@@ -409,7 +416,6 @@ function runAfter(runs: readonly AnalysisRun[], at: string | undefined): Analysi
 function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefined }) {
   const t = useT();
   const go = useGo();
-  const announce = useAnnounce();
   const refreshData = useRefreshData();
   const committed = detail.state === 'committed';
   const rows = detail.record_count;
@@ -419,25 +425,26 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
     if (!committed) return;
     void refreshData();
   }, [committed, refreshData]);
-  useEffect(() => {
-    if (committed && job?.status === 'succeeded') announce(t('flow.imported', { count: rows }));
-  }, [committed, job?.status, announce, t, rows]);
-  useEffect(() => {
-    if (findings.count !== undefined) announce(`${t('flow.imported', { count: rows })} ${t('flow.newFindings', { count: findings.count })}`);
-  }, [findings.count, announce, t, rows]);
+
+  // The result is a live region of the page, so a screen reader reads it, and no status message repeats it.
+  const result = committed ? (
+    <p className={styles.ready}>
+      {t('flow.imported', { count: rows })}{' '}
+      {findings.count !== undefined ? (
+        <>
+          {t('flow.newFindings', { count: findings.count })}
+          {findings.back > 0 ? ` ${t('flow.findingsBack', { count: findings.back })}` : ''}
+        </>
+      ) : findings.looking ? (
+        <span className={styles.looking}>{t('flow.findingsPending')}</span>
+      ) : null}
+    </p>
+  ) : null;
 
   let content;
   if (committed) {
     content = (
       <>
-        <p className={styles.ready}>
-          {t('flow.imported', { count: rows })}{' '}
-          {findings.count !== undefined ? (
-            t('flow.newFindings', { count: findings.count })
-          ) : findings.looking ? (
-            <span className={styles.looking}>{t('flow.findingsPending')}</span>
-          ) : null}
-        </p>
         <div className="actions">
           <button
             type="button"
@@ -467,9 +474,15 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   }
   return (
     <div className={styles.step}>
-      <h2 className="section-heading" tabIndex={-1}>
-        {t('flow.step.import')}
-      </h2>
+      {/* The live region stays in the page from the start, so that a screen reader reads the result when it comes. */}
+      <div>
+        <h2 className="section-heading" tabIndex={-1}>
+          {t('flow.step.import')}
+        </h2>
+        <div role="status" className={styles.result}>
+          {result}
+        </div>
+      </div>
       {content}
     </div>
   );

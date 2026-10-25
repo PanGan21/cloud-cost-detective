@@ -1881,7 +1881,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 
 **Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress.
 
-At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings". After a reload of this step, the count of new findings comes from the first analysis run that started after the commit.
+At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings". If the analysis run detected ended findings again, the message adds "2 findings are back." The message shows one time, in the page. After a reload of this step, the count of new findings comes from the first analysis run that started after the commit.
 
 - If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before it could be cancelled."
 

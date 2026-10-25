@@ -1198,6 +1198,11 @@ export interface components {
             /** @description The version of the executable that ran the rules. */
             engine_version: string;
             /**
+             * Format: int64
+             * @description The findings that the run detected again after they ended and that are open or acknowledged now, for the text "2 findings are back" after an import.
+             */
+            findings_back?: number;
+            /**
              * Format: date-time
              * @description Absent while the run is in progress.
              */

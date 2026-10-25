@@ -161,6 +161,10 @@
   line-height: 28px;
 }
 
+.result:not(:empty) {
+  margin-top: var(--space-4);
+}
+
 .looking {
   color: var(--graphite);
 }

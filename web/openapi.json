@@ -63,6 +63,12 @@
             "description": "The version of the executable that ran the rules.",
             "type": "string"
           },
+          "findings_back": {
+            "description": "The findings that the run detected again after they ended and that are open or acknowledged now, for the text \"2 findings are back\" after an import.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "finished_at": {
             "description": "Absent while the run is in progress.",
             "format": "date-time",

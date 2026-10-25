@@ -547,6 +547,7 @@ export const messages = {
   'flow.openOverview': 'Open overview',
   'flow.seeFindings': 'See findings',
   'flow.newFindings': '{count, plural, =0 {No new findings.} one {# new finding.} other {# new findings.}}',
+  'flow.findingsBack': '{count, plural, one {# finding is back.} other {# findings are back.}}',
   'flow.findingsPending': 'Looking for new findings.',
   'flow.failed': 'The import failed. Nothing was written.',
   'flow.importing': 'Importing the rows.',

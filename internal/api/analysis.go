@@ -28,6 +28,7 @@ type AnalysisRun struct {
 	Coverage      RunCoverage    `json:"coverage"`
 	Rules         []RuleRun      `json:"rules" doc:"Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings."`
 	NewFindings   int            `json:"new_findings" required:"false" minimum:"0" doc:"The findings that the run found for the first time, for the text \"3 new findings\" after an import."`
+	FindingsBack  int            `json:"findings_back" required:"false" minimum:"0" doc:"The findings that the run detected again after they ended and that are open or acknowledged now, for the text \"2 findings are back\" after an import."`
 }
 
 // RunCoverage is the data that an analysis run read.
@@ -207,6 +208,7 @@ func analysisRunOf(r storage.AnalysisRun) AnalysisRun {
 		Coverage:      RunCoverage{FirstDate: r.Coverage.FirstDate, DataEndDate: r.Coverage.DataEndDate, DataDays: r.Coverage.DataDays},
 		Rules:         make([]RuleRun, len(r.Rules)),
 		NewFindings:   r.NewFindings,
+		FindingsBack:  r.FindingsBack,
 	}
 	if ref := r.ReferenceDate; ref != nil {
 		out.Lookback = &domain.Period{From: ref.AddDays(1 - r.LookbackDays), To: *ref}
