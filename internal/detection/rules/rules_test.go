@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,11 +54,15 @@ func TestSpike(t *testing.T) {
 	if chart := refPeriod(t, f.Observation.Chart); chart.From != base.From {
 		t.Errorf("the chart must start at the baseline %v: got %v", base, chart)
 	}
-	if !f.Evidence[0].ValueIsTotal || refPeriod(t, f.Evidence[0].QueryRef) != (domain.Period{From: *f.EventStart, To: *f.EventEnd}) {
-		t.Errorf("E1 must select the records of the event: got %+v", f.Evidence[0])
+	event := domain.Period{From: *f.EventStart, To: *f.EventEnd}
+	if a, b := comparePeriods(t, f.Evidence[0].QueryRef); f.Evidence[0].ValueIsTotal || a != base || b != event {
+		t.Errorf("E1 must compare the baseline with the event, and the usual cost is no total: got %+v", f.Evidence[0])
 	}
 	if e := f.Evidence[1]; e.ValueIsTotal || refPeriod(t, e.QueryRef) != base {
 		t.Errorf("the score must select the records of the baseline: got %+v", e)
+	}
+	if e := f.Evidence[1]; !strings.HasPrefix(e.Label, "Rise above normal ups and downs") || e.Value.Unit != "times" {
+		t.Errorf("the score must say that it measures the ups and downs, not the cost: got %+v", e)
 	}
 	checkTotals(t, e, f)
 }
@@ -115,6 +120,22 @@ func queryTotals(t *testing.T, e *analytics.Engine, ref *domain.QueryRef) (domai
 	}
 	t.Fatalf("query %s has no total", ref.Function)
 	return domain.Decimal{}, nil
+}
+
+// comparePeriods returns the earlier and the later period of a compare query.
+func comparePeriods(t *testing.T, ref *domain.QueryRef) (domain.Period, domain.Period) {
+	t.Helper()
+	var params struct {
+		PeriodA domain.Period `json:"period_a"`
+		PeriodB domain.Period `json:"period_b"`
+	}
+	if ref.Function != domain.QueryCompare {
+		t.Fatalf("got the function %s, want compare", ref.Function)
+	}
+	if err := json.Unmarshal(ref.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	return params.PeriodA, params.PeriodB
 }
 
 // refPeriod returns the period of a query reference.
@@ -580,6 +601,9 @@ func TestUnitRateChange(t *testing.T) {
 	if f.EventEnd.Compare(start.AddDays(90)) != 0 || f.Observation.BaselinePeriod.From.Compare(start.AddDays(22)) != 0 ||
 		f.Observation.BaselinePeriod.To.Compare(start.AddDays(49)) != 0 {
 		t.Fatalf("got event to %s and baseline %+v", f.EventEnd, f.Observation.BaselinePeriod)
+	}
+	if a, b := comparePeriods(t, f.Evidence[0].QueryRef); a != *f.Observation.BaselinePeriod || b != f.Observation.Period {
+		t.Errorf("E1 must compare the baseline with the new price: got %v and %v", a, b)
 	}
 }
 

@@ -292,8 +292,9 @@ func (spike) draft(g group, e event, sp spends) (draft, error) {
 		Chart: rf.trend(g.query, chart, domain.GrainDay), ChartBaseline: ptr(g.money(e.dailyUsual())),
 	}
 	dr.evidence = []domain.EvidenceItem{
+		// The usual cost is not a total of the baseline days, so the records of the two periods do not add up to the values.
 		{ID: "E1", Label: "Cost " + spanText(p), Value: moneyValue(g.money(e.value)), Previous: ptr(moneyValue(g.money(e.usual))),
-			QueryRef: rf.records(g.query, p), ValueIsTotal: true},
+			QueryRef: rf.compare(g.query, *baselinePeriod(d, e.first), p)},
 		{ID: "E2", Label: scoreLabel(e.first), Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
 		{ID: "E3", Label: "Monthly usage cost of the account before the event", Value: moneyValue(g.money(monthly)),
 			QueryRef:     rf.summary(spendScope(g), d.period(max(0, e.start-monthlyWindow), max(0, e.start-1))),
@@ -337,20 +338,19 @@ func scoreText(s stats.Score, what string) string {
 }
 
 // scoreLabel is the label of the evidence of the highest score of an event.
-// The records of the evidence are all days of the baseline period, so the
-// label names the days that the score used.
+// The score is a multiple of the normal ups and downs, not of the cost.
 func scoreLabel(c dayCheck) string {
 	if c.sameWeekday {
-		return fmt.Sprintf("Largest rise, compared with the same weekday in the %d weeks before", weekdayWeeks)
+		return fmt.Sprintf("Rise above normal ups and downs, against the same weekday in the %d weeks before", weekdayWeeks)
 	}
-	return fmt.Sprintf("Largest rise, compared with the %d days before", c.baseTo-c.baseFrom+1)
+	return fmt.Sprintf("Rise above normal ups and downs, against the %d days before", c.baseTo-c.baseFrom+1)
 }
 
 func scoreValue(s stats.Score) domain.ObservedValue {
 	if s.Unbounded {
 		return textValue("No ups and downs before")
 	}
-	return numberValue(s.Value.Round(1), "times")
+	return numberValue(roundTimes(s.Value), "times")
 }
 
 func ptr[T any](v T) *T { return &v }

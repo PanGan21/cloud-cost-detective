@@ -194,7 +194,7 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   const detailUrl = page.url();
 
   const evidence = (label: string) => page.getByRole('listitem').filter({ hasText: label });
-  await evidence('Largest rise').getByRole('link', { name: 'See records', exact: true }).click();
+  await evidence('Rise above normal ups and downs').getByRole('link', { name: 'See records', exact: true }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
   await expect(drawer).toContainText('Records used for this value');
@@ -202,9 +202,9 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await shot(page, 'drawer-not-money');
   await drawer.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // E1 compares the baseline with the event, so its records have both periods. The usual cost is no total of records.
   await evidence('Cost on Aug 26').getByRole('link', { name: 'See records', exact: true }).click();
-  await expect(page.getByRole('dialog')).not.toContainText('Records used for this value');
-  await expect(page.getByRole('dialog')).toContainText(/88\.13\sUSD/);
+  await expect(page.getByRole('dialog')).toContainText('Records used for this value');
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
   // The dismiss menu closes with Escape and with a press outside.

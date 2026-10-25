@@ -89,11 +89,14 @@ func plainWord(w string) bool {
 }
 
 // timesText shows a score in times of the usual variation: whole times from 10 up, else with 1 decimal place.
-func timesText(v domain.Decimal) string {
+func timesText(v domain.Decimal) string { return roundTimes(v).String() }
+
+// roundTimes rounds a multiple to whole numbers from 10 up, so a large score does not look exact.
+func roundTimes(v domain.Decimal) domain.Decimal {
 	if v.CmpTo(domain.DecimalOf(10)) >= 0 {
-		return v.Round(0).String()
+		return v.Round(0)
 	}
-	return v.Round(1).String()
+	return v.Round(1)
 }
 
 func plural(n int, word string) string {

@@ -224,7 +224,7 @@ func (unitRateChange) draft(g group, start, end int, before, minChange domain.De
 		ChartBaseline: ptr(g.money(sum(d.cost, baseFrom, start-1).Quo(domain.DecimalOf(rateBaseline)))),
 	}
 	dr.evidence = []domain.EvidenceItem{
-		{ID: "E1", Label: "Cost for each unit", Value: rateValue(after), Previous: ptr(rateValue(before)), QueryRef: rf.records(g.query, p)},
+		{ID: "E1", Label: "Cost for each unit", Value: rateValue(after), Previous: ptr(rateValue(before)), QueryRef: rf.compare(g.query, base, p)},
 		{ID: "E2", Label: "Usage in the last 30 days", Value: numberValue(recent, lowerUnit(unit)),
 			QueryRef: rf.records(g.query, d.period(last-impactDays+1, last))},
 		{ID: "E3", Label: "Extra cost in the last 30 days at the new price", Value: moneyValue(g.money(impact)),
