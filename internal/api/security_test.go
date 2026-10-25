@@ -16,7 +16,7 @@ func TestExpiredTokenSaysToOpenTheNewAddress(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.h.ServeHTTP(rec, req)
 	p := decodeProblem(t, rec, http.StatusUnauthorized)
-	if p.Detail != "This link has expired." || p.Fix != "Open the address that ccd start printed in the terminal." {
+	if p.Detail != "No access to this app." || p.Fix != "Open this app from the address that ccd start printed." {
 		t.Fatalf("got %q %q", p.Detail, p.Fix)
 	}
 	if text := p.Detail + p.Fix; strings.Contains(text, "server.json") || strings.Contains(text, "Bearer") {
@@ -42,11 +42,11 @@ func TestWrongTokenInURLGetsAPageForTheBrowser(t *testing.T) {
 			t.Errorf("Accept %q: got content type %q, want %s", accept, ct, wantType)
 		}
 		body := rec.Body.String()
-		if !strings.Contains(body, "This link has expired") || !strings.Contains(body, "Open the address that ccd start printed in the terminal.") {
+		if !strings.Contains(body, "No access to this app") || !strings.Contains(body, "Open this app from the address that ccd start printed.") {
 			t.Errorf("Accept %q: got body %q", accept, body)
 		}
-		if wantType == "text/html" && (!strings.Contains(body, "<h1>This link has expired</h1>") ||
-			!strings.Contains(body, "<title>This link has expired – Cloud Cost Detective</title>")) {
+		if wantType == "text/html" && (!strings.Contains(body, "<h1>No access to this app</h1>") ||
+			!strings.Contains(body, "<title>No access to this app – Cloud Cost Detective</title>")) {
 			t.Errorf("the page heading is not the short title: %q", body)
 		}
 	}

@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -42,27 +42,44 @@ afterEach(() => {
 });
 
 test('shows one page that says the link has expired when the server refuses the token', async () => {
-  answerAll(problem(401, 'This link has expired.'));
+  answerAll(problem(401, 'No access to this app.'));
   renderApp('/findings');
   expect(
     await screen.findByRole('heading', {
       level: 1,
-      name: 'This link has expired',
+      name: 'No access to this app',
     }),
   ).toBeDefined();
-  expect(screen.getAllByText('Open the address that ccd start printed, then open this link again.')).toHaveLength(1);
+  expect(screen.getAllByText('Open this app from the address that ccd start printed.')).toHaveLength(1);
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
-  expect(document.title).toBe('This link has expired – Cloud Cost Detective');
+  expect(document.title).toBe('No access to this app – Cloud Cost Detective');
+});
+
+test('a refused token stops the requests, and no query asks again', async () => {
+  answerAll(problem(401, 'No access to this app.'));
+  renderApp('/');
+  await screen.findByRole('heading', { level: 1, name: 'No access to this app' });
+  // The first request checks the token. Its 401 stops all other requests.
+  const calls = () => vi.mocked(fetch).mock.calls.map(([url]) => (url instanceof Request ? url.url : url.toString()));
+  expect(calls()).toEqual(['/api/v1/settings']);
+  // The workspace refetches when the window gets focus again.
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(calls()).toHaveLength(1);
+  focusManager.setFocused(undefined);
 });
 
 test('keeps the expired page after the failed queries leave the cache', async () => {
-  answerAll(problem(401, 'This link has expired.'));
+  answerAll(problem(401, 'No access to this app.'));
   const { queryClient } = renderApp('/');
-  await screen.findByRole('heading', { level: 1, name: 'This link has expired' });
+  await screen.findByRole('heading', { level: 1, name: 'No access to this app' });
   act(() => {
     queryClient.clear();
   });
-  expect(screen.getByRole('heading', { level: 1, name: 'This link has expired' })).toBeDefined();
+  expect(screen.getByRole('heading', { level: 1, name: 'No access to this app' })).toBeDefined();
   expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
 });
 
@@ -121,11 +138,11 @@ test('focus in the old screen moves to the content when the new screen shows, no
 });
 
 test('a link that opens with no token is opened again after the user opens the address of ccd start', async () => {
-  answerAll(problem(401, 'This link has expired.'));
+  answerAll(problem(401, 'No access to this app.'));
   renderApp('/findings?status=dismissed');
   await screen.findByRole('heading', {
     level: 1,
-    name: 'This link has expired',
+    name: 'No access to this app',
   });
   expect(sessionStorage.getItem('ccd.returnPath')).toBe('/findings?status=dismissed');
 

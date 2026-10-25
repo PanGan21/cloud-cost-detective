@@ -52,7 +52,38 @@ export function problemFromBody(status: number, body: string): ApiError {
   return new ApiError('unreadable', status);
 }
 
+// The first request checks the access token, and the other requests wait for its answer. So a refused token
+// gives one failed request, not one for each section. The token stays refused until the user opens the new
+// address, so after a refusal no request goes to the server. Any other answer of the first request, also a
+// network failure or a 500, lets the others go. A first request that hangs holds the others until it ends, but
+// the app starts with a short settings request, and a server that does not answer can serve no screen anyway.
+let tokenChecked: Promise<void> | undefined;
+let refused: ApiError | undefined;
+
+// For tests: each test starts with a token that is not checked yet.
+export function resetTokenCheck(): void {
+  tokenChecked = undefined;
+  refused = undefined;
+}
+
 async function send(method: string, path: string, body?: unknown, accept = 'application/json'): Promise<Response> {
+  let checked: (() => void) | undefined;
+  if (tokenChecked === undefined) {
+    tokenChecked = new Promise((resolve) => {
+      checked = resolve;
+    });
+  } else {
+    await tokenChecked;
+  }
+  try {
+    if (refused !== undefined) throw refused;
+    return await sendNow(method, path, body, accept);
+  } finally {
+    checked?.();
+  }
+}
+
+async function sendNow(method: string, path: string, body: unknown, accept: string): Promise<Response> {
   const headers: Record<string, string> = { ...authHeaders(), Accept: accept };
   const init: RequestInit = { method, headers, credentials: 'same-origin' };
   if (body !== undefined) {
@@ -66,7 +97,9 @@ async function send(method: string, path: string, body?: unknown, accept = 'appl
     throw new ApiError('network', 0);
   }
   if (!response.ok) {
-    throw problemFromBody(response.status, await response.text());
+    const error = problemFromBody(response.status, await response.text());
+    if (response.status === 401) refused = error;
+    throw error;
   }
   return response;
 }

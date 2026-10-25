@@ -34,9 +34,9 @@ export const messages = {
 
   'problem.network': 'The tool cannot reach its local server.',
   'problem.networkFix': 'Start it again with ccd start, then open the address that it prints.',
-  'problem.expiredTitle': 'This link has expired',
-  'problem.expired': 'This link has expired.',
-  'problem.expiredFix': 'Open the address that ccd start printed, then open this link again.',
+  'problem.expiredTitle': 'No access to this app',
+  'problem.expired': 'No access to this app.',
+  'problem.expiredFix': 'Open this app from the address that ccd start printed.',
   'problem.screen': 'This screen did not load',
   'problem.tryAgain': 'Try again',
   'problem.unreadable': 'The server answered with status {status} and gave no details.',

@@ -13,10 +13,11 @@ import (
 )
 
 // The server makes a new access token at each start, so an old link or
-// cookie stops working. The user needs the new address only.
+// cookie stops working. A link shared to another browser has no token at all.
+// The user needs the new address only. The UI uses the same words.
 const (
-	expiredDetail = "This link has expired."
-	expiredFix    = "Open the address that ccd start printed in the terminal."
+	expiredDetail = "No access to this app."
+	expiredFix    = "Open this app from the address that ccd start printed."
 )
 
 // TokenCookie is the cookie that holds the access token in the browser.
