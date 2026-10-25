@@ -272,7 +272,7 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-jobs", "get-job", "stream-job-events", "cancel-job",
 		"upload-import", "import-from-path", "import-sample", "list-imports", "get-import",
 		"set-import-mapping", "validate-import", "commit-import", "cancel-import", "delete-import",
-		"download-rejected-rows",
+		"download-rejected-rows", "download-changed-rows",
 		"list-mappings", "create-mapping", "update-mapping", "delete-mapping", "export-mapping", "import-mapping",
 		"query-summary", "query-breakdown", "query-trend", "query-compare", "query-contributors",
 		"query-records", "export-records-csv",

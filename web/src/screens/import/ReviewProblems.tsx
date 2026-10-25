@@ -103,7 +103,12 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
           <ul className={styles.problemLines}>
             <ProblemLine
               text={<span className={styles.legendText}>{t('review.changed', { count: detail.rows_conflict, months })}</span>}
-              rows={{ examples: detail.conflict_examples ?? [], total: detail.rows_conflict, valueLabel: 'review.costBefore' }}
+              rows={{
+                examples: detail.conflict_examples ?? [],
+                total: detail.rows_conflict,
+                valueLabel: 'review.costBefore',
+                changedOf: detail.id,
+              }}
             />
           </ul>
           <fieldset className={styles.choices}>

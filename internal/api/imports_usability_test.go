@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -57,4 +58,39 @@ func TestCommitOfAnImportedFileNamesTheFile(t *testing.T) {
 	if p.Detail != "sep.csv is already imported." {
 		t.Fatalf("got %+v", p)
 	}
+}
+
+func TestChangedRowsDownloadHasAllChangedRows(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	head := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n"
+	var before, after strings.Builder
+	before.WriteString(head)
+	after.WriteString(head)
+	// A credit and an amount below one cent stay plain numbers at full precision.
+	before.WriteString("2026-09-01,-5.001,USD,Compute,aws,acct-1\n")
+	after.WriteString("2026-09-01,-5.004,USD,Compute,aws,acct-1\n")
+	for day := 2; day <= 25; day++ {
+		fmt.Fprintf(&before, "2026-09-%02d,10,USD,Compute,aws,acct-1\n", day)
+		fmt.Fprintf(&after, "2026-09-%02d,12,USD,Compute,aws,acct-1\n", day)
+	}
+	importFlow(t, s, "sep.csv", []byte(before.String()))
+	body, ct := multipartBody(t, "sep-restated.csv", []byte(after.String()))
+	var received ReceiveResult
+	if rec := s.do(t, http.MethodPost, "/api/v1/imports", ct, body); json.Unmarshal(rec.Body.Bytes(), &received) != nil {
+		t.Fatalf("upload: %s", rec.Body)
+	}
+	id := received.Import.ID
+	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/mapping", SetMappingRequest{Mapping: *received.Import.Mapping}, http.StatusOK, nil)
+	var accepted JobAccepted
+	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/validate", nil, http.StatusAccepted, &accepted)
+	s.waitJob(t, accepted.Job.ID)
+
+	rec := s.do(t, http.MethodGet, "/api/v1/imports/"+id+"/changed.csv", "", nil)
+	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
+	if rec.Code != http.StatusOK || len(lines) != 26 || lines[0] != "source_row,charge_date,service,currency,cost,cost_before" ||
+		lines[1] != "2,2026-09-01,Compute,USD,-5.0040000000,-5.0010000000" || !strings.Contains(rec.Header().Get("Content-Disposition"), "sep-restated-changed.csv") {
+		t.Fatalf("got %d with %d lines: %s", rec.Code, len(lines), rec.Body)
+	}
+	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/cancel", nil, http.StatusOK, nil)
+	decodeProblem(t, s.do(t, http.MethodGet, "/api/v1/imports/"+id+"/changed.csv", "", nil), http.StatusConflict)
 }

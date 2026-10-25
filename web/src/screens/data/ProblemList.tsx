@@ -81,18 +81,29 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
       </TableFrame>
       {more > 0 ? <p className="small-note">{t('problems.more', { count: more })}</p> : null}
       {more > 0 && rows.rejectedOf !== undefined ? <DownloadRejected importId={rows.rejectedOf} /> : null}
+      {more > 0 && rows.changedOf !== undefined ? <DownloadChanged importId={rows.changedOf} /> : null}
     </div>
   );
 }
 
 export function DownloadRejected({ importId }: { importId: string }) {
   const t = useT();
+  return <DownloadButton label={t('problems.downloadRejected')} download={() => api.downloadRejectedRows(importId)} />;
+}
+
+function DownloadChanged({ importId }: { importId: string }) {
+  const t = useT();
+  return <DownloadButton label={t('problems.downloadChanged')} download={() => api.downloadChangedRows(importId)} />;
+}
+
+function DownloadButton({ label, download }: { label: string; download: () => Promise<string> }) {
+  const t = useT();
   const announce = useAnnounce();
   const [error, setError] = useState<unknown>(null);
-  const download = async () => {
+  const start = async () => {
     setError(null);
     try {
-      const name = await api.downloadRejectedRows(importId);
+      const name = await download();
       announce(t('problems.downloaded', { name }));
     } catch (failure) {
       setError(failure);
@@ -100,8 +111,8 @@ export function DownloadRejected({ importId }: { importId: string }) {
   };
   return (
     <div>
-      <button type="button" className="button" onClick={() => void download()}>
-        {t('problems.downloadRejected')}
+      <button type="button" className="button" onClick={() => void start()}>
+        {label}
       </button>
       {error === null ? null : <ProblemNote error={error} />}
     </div>

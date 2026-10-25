@@ -14,6 +14,8 @@ export interface ExampleRows {
   valueLabel?: MessageId | undefined;
   // Set for rejected rows. The rows that the list does not show are in the rejected-rows file.
   rejectedOf?: string | undefined;
+  // Set for changed rows. The rows that the list does not show are in the changed-rows file.
+  changedOf?: string | undefined;
 }
 
 // Bad amounts with and without a separator hint are separate problems of the same code and field.

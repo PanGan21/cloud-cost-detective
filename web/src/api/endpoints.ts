@@ -88,6 +88,8 @@ export const api = {
   deleteImport: (importId: string) => apiJson<JobAccepted>('DELETE', `/imports/${id(importId)}`),
   downloadRejectedRows: (importId: string) =>
     apiDownload('GET', `/imports/${id(importId)}/rejected.csv`, 'rejected-rows.csv'),
+  downloadChangedRows: (importId: string) =>
+    apiDownload('GET', `/imports/${id(importId)}/changed.csv`, 'changed-rows.csv'),
 
   mappings: () => apiJson<MappingProfileList>('GET', '/mappings'),
 

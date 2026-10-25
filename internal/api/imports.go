@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -267,6 +268,10 @@ func registerImports(api huma.API, s *server) {
 		"Download rejected rows",
 		"The rejected rows of an import with the reason for each row, as a CSV file.", notFound), "text/csv"),
 		s.downloadRejectedRows)
+	huma.Register(api, download(operation(http.MethodGet, "/imports/{id}/changed.csv", "download-changed-rows", "Imports",
+		"Download changed rows",
+		"All rows of a validated import that have the same row key as an active record but a different amount, in file order, as a CSV file. cost is the new amount and cost_before is the amount of the active record.", stateErrs), "text/csv"),
+		s.downloadChangedRows)
 }
 
 func uploadBody() *huma.RequestBody {
@@ -653,6 +658,25 @@ func (s *server) downloadRejectedRows(ctx context.Context, in *importPath) (*hum
 		hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
 		hctx.SetHeader("Content-Disposition", attachment(fileStem(imp.SourceName)+"-rejected.csv"))
 		_, _ = io.Copy(hctx.BodyWriter(), f)
+	}}, nil
+}
+
+func (s *server) downloadChangedRows(ctx context.Context, in *importPath) (*huma.StreamResponse, error) {
+	imp, err := s.Store.GetImport(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	if imp.State != domain.ImportValidated {
+		return nil, NewProblem(http.StatusConflict, "Import "+in.ID+" is "+string(imp.State)+", so it has no changed rows to review.",
+			"Download the changed rows while the import waits for review, before you import it.")
+	}
+	return &huma.StreamResponse{Body: func(hctx huma.Context) {
+		hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
+		hctx.SetHeader("Content-Disposition", attachment(fileStem(imp.SourceName)+"-changed.csv"))
+		if err := s.Store.WriteChangedRowsCSV(hctx.Context(), imp.ID, hctx.BodyWriter()); err != nil {
+			// The status line is already sent, so the error can only end the file early.
+			slog.Error("export changed rows", "import", imp.ID, "error", err)
+		}
 	}}, nil
 }
 

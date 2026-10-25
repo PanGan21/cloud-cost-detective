@@ -517,6 +517,7 @@ export const messages = {
     '{count, plural, one {# row has two tag keys that became one key, for example "Env" and "env".} other {# rows have two tag keys that became one key, for example "Env" and "env".}} The tool keeps the last value.',
   'problems.rowsSkipped': '{count, plural, one {The row is skipped.} other {The rows are skipped.}}',
   'problems.rowsCounted': '{count, plural, one {It still counts in all totals.} other {They still count in all totals.}}',
+  'problems.downloadChanged': 'Download all changed rows',
   'problems.downloadRejected': 'Download rejected rows',
   'problems.downloaded': 'Downloaded {name}.',
 

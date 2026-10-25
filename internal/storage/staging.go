@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
+	"strconv"
 	"time"
 
 	"github.com/cockroachdb/apd/v3"
@@ -272,13 +275,7 @@ func stagedPartitions(ctx context.Context, q queryer, importID string) ([]Partit
 // conflict with an active record, in file order. Cost is the amount of the
 // row and Value is the amount of the active record, both rounded to show.
 func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int) ([]ProblemExample, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT s.source_row, s.charge_date, s.service_name, s.currency,
-			CAST(s.billed_cost AS VARCHAR),
-			(SELECT CAST(ANY_VALUE(c.billed_cost) AS VARCHAR) FROM cost_record c
-			  WHERE c.superseded_by_import IS NULL AND c.row_key = s.row_key AND c.provider = s.provider
-			    AND c.billing_account_id = s.billing_account_id AND c.billing_period_start = s.billing_period_start)
-		FROM staged_row s WHERE s.import_id = ? AND s.result = 'conflict'
-		ORDER BY s.ordinal LIMIT ?`, importID, limit)
+	rows, err := s.db.QueryContext(ctx, conflictRows+" LIMIT ?", importID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read changed rows of import %s: %w", importID, err)
 	}
@@ -304,6 +301,70 @@ func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// conflictRows selects the staged rows of an import that conflict with an active record, in file order: the
+// source row, the charge date, the service, the currency, the amount of the row, and the amount of the record.
+const conflictRows = `SELECT s.source_row, s.charge_date, s.service_name, s.currency,
+		CAST(s.billed_cost AS VARCHAR),
+		(SELECT CAST(ANY_VALUE(c.billed_cost) AS VARCHAR) FROM cost_record c
+		  WHERE c.superseded_by_import IS NULL AND c.row_key = s.row_key AND c.provider = s.provider
+		    AND c.billing_account_id = s.billing_account_id AND c.billing_period_start = s.billing_period_start)
+	FROM staged_row s WHERE s.import_id = ? AND s.result = 'conflict'
+	ORDER BY s.ordinal`
+
+// WriteChangedRowsCSV writes all staged rows of an import that conflict with an active record as CSV, one row at a
+// time. The amounts are plain numbers at full precision, with the currency in its own column, so that a
+// spreadsheet reads them as numbers. Text from the source is escaped.
+func (s *Store) WriteChangedRowsCSV(ctx context.Context, importID string, out io.Writer) error {
+	rows, err := s.db.QueryContext(ctx, conflictRows, importID)
+	if err != nil {
+		return fmt.Errorf("read changed rows of import %s: %w", importID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	w := csv.NewWriter(out)
+	if err := w.Write([]string{"source_row", "charge_date", "service", "currency", "cost", "cost_before"}); err != nil {
+		return err
+	}
+	for rows.Next() {
+		var row int64
+		var date time.Time
+		var service, currency, cost string
+		var before sql.NullString
+		if err := rows.Scan(&row, &date, &service, &currency, &cost, &before); err != nil {
+			return fmt.Errorf("read changed rows of import %s: %w", importID, err)
+		}
+		amounts, err := decimalTexts(cost, before)
+		if err != nil {
+			return err
+		}
+		line := append([]string{strconv.FormatInt(row, 10), domain.DateOf(date).String(), domain.SafeCSVText(service), currency}, amounts...)
+		if err := w.Write(line); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("read changed rows of import %s: %w", importID, err)
+	}
+	w.Flush()
+	return w.Error()
+}
+
+// decimalTexts returns the amount of a row and the amount of its record in plain notation. A record that is gone
+// gives an empty amount.
+func decimalTexts(cost string, before sql.NullString) ([]string, error) {
+	now, err := domain.ParseDecimal(cost)
+	if err != nil {
+		return nil, fmt.Errorf("read amount %s: %w", cost, err)
+	}
+	if !before.Valid {
+		return []string{now.String(), ""}, nil
+	}
+	was, err := domain.ParseDecimal(before.String)
+	if err != nil {
+		return nil, fmt.Errorf("read amount %s: %w", before.String, err)
+	}
+	return []string{now.String(), was.String()}, nil
 }
 
 // moneyText is an amount rounded to the minor units of its currency, with the currency, for example "12.40 USD".

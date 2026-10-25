@@ -394,4 +394,18 @@ describe('ReviewProblems, more lines', () => {
     expect(screen.getByRole('button', { name: 'Import 5 rows' })).toBeDefined();
   });
 
+  test('offers all changed rows as a download when the list shows only some of them', async () => {
+    const download = vi.spyOn(api, 'downloadChangedRows').mockResolvedValue('billing-sep-changed.csv');
+    renderReview({
+      ...detail,
+      rows_conflict: 21,
+      conflict_examples: Array.from({ length: 20 }, (_, index) => ({ source_row: index + 2, charge_date: '2026-09-03', cost: '6.00 USD', value: '5.50 USD' })),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show rows' }));
+    expect(screen.getByText('And 1 more row.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Download all changed rows' }));
+
+    expect(download).toHaveBeenCalledWith('imp-2');
+  });
 });
