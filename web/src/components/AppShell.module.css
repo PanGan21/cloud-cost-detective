@@ -33,7 +33,7 @@
   padding: var(--space-3) var(--gutter);
   background: var(--sheet);
   border-bottom: 1px solid var(--rule);
-  box-shadow: inset 4px 0 0 var(--up);
+  box-shadow: inset 4px 0 0 var(--error);
 }
 
 .connectionDetail {

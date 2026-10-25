@@ -3,7 +3,7 @@
   gap: var(--space-1);
   max-width: var(--text-width);
   padding: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--up);
+  border-left: 4px solid var(--error);
   background: var(--sheet);
 }
 

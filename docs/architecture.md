@@ -1609,6 +1609,7 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 | `rule` | `#DCE0E6` | `#2C3440` | Table lines and borders. |
 | `marker` | `#FFE45C` | `#E3C93F` | Highlighter. Evidence marks only. Text on `marker` is always `#1C2433`. |
 | `up` | `#B23A2B` | `#F07F6E` | Cost increases. |
+| `error` | `#B23A2B` | `#F07F6E` | Errors: field errors, problem notes, and the message that the tool cannot reach its server. It has the values of `up`, but a different meaning. |
 | `down` | `#23775A` | `#5FC49C` | Cost decreases and savings. |
 | `focus` | `#2F5BD3` | `#7E9CF2` | Keyboard focus ring and text links. |
 | `series-1` to `series-6` | `#0576BD`, `#F5637D`, `#719901`, `#4918CC`, `#911470`, `#BC42F7` | `#1F98ED`, `#B74B5E`, `#8C9510`, `#684FF9`, `#FE1F9D`, `#AF33BB` | Charts with more than one series. A hash of the series value picks the slot, so any two colors can be next to each other. All pairs passed the color-blind and normal-vision separation tests and have 3:1 contrast on `sheet`, in both themes. Yellow, red, and the `down` green are not in the set, because the highlighter, cost increases, and cost decreases use them. |

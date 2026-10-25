@@ -16,7 +16,7 @@
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--up);
+  border-left: 4px solid var(--error);
   background: var(--paper);
 }
 
@@ -230,16 +230,16 @@ span.findingChip {
 }
 
 .unmatched {
-  text-decoration: underline dotted var(--up);
+  text-decoration: underline dotted var(--graphite);
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
 }
 
 .unmatchedTag {
   padding: 0 var(--space-1);
-  border: 1px solid var(--up);
+  border: 1px solid var(--graphite);
   border-radius: 2px;
-  color: var(--up);
+  color: var(--ink);
   font-size: 12px;
   line-height: 16px;
   font-style: normal;
