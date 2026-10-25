@@ -230,7 +230,7 @@ test('the switch shows the state of the rule, and a turned-off rule says that it
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const toggle = await screen.findByRole('checkbox', { name: 'Spikes Off' });
   expect(toggle.parentElement?.textContent).toBe('Off');
-  expect(screen.getByText('Turned off. Its findings stay in the list.')).toBeDefined();
+  expect(screen.getByText('Off. Its findings stay in the list.')).toBeDefined();
 });
 
 test('reset sends no limits, and the switch turns the rule off', async () => {
@@ -300,5 +300,5 @@ test('the turned-off note shows on the line of the rule name, so the rows below 
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const name = await screen.findByRole('heading', { name: 'Spikes' });
-  expect(name.parentElement?.textContent).toBe('SpikesTurned off. Its findings stay in the list.');
+  expect(name.parentElement?.textContent).toBe('SpikesOff. Its findings stay in the list.');
 });

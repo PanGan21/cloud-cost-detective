@@ -616,7 +616,7 @@ func checkFindingsCLI(t *testing.T, s *server) {
 	if st := s.call(http.MethodGet, "/findings/"+key, nil, http.StatusOK).str("detection_state"); st != "active" {
 		t.Errorf("after the new cost rule is off, its finding is %s, want active: a rule that is off checks nothing", st)
 	}
-	if out := cliOK(t, ws("analyze")...); !strings.Contains(out, "Did not run: New costs. Turned off in Settings.") {
+	if out := cliOK(t, ws("analyze")...); !strings.Contains(out, "Did not run: New costs. Off in Settings.") {
 		t.Errorf("ccd analyze does not show the rule that is off:\n%s", out)
 	}
 	cliOK(t, ws("rules", "set", "anomaly.new_cost", "enabled", "true")...)

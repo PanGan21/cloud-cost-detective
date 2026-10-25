@@ -168,8 +168,8 @@ func needsText(needs []domain.DataNeed) string {
 	return "Needs " + strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1] + "."
 }
 
-// TurnedOffText is the reason of a rule that the user turned off.
-const TurnedOffText = "Turned off in Settings."
+// TurnedOffText is the reason of a rule that the user disabled.
+const TurnedOffText = "Off in Settings."
 
 func notEnoughHistoryText(have, need int) string {
 	return fmt.Sprintf("Needs %d days of history. You have %d.", need, have)

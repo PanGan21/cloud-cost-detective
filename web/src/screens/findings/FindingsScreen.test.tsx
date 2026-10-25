@@ -290,17 +290,17 @@ test('lists a turned-off rule with a link to the rule settings', async () => {
       {
         ...spikeRule,
         enabled: false,
-        last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'turned_off', reason: 'Turned off in Settings.', needs: [], params: {}, finding_count: 0 },
+        last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'turned_off', reason: 'Off in Settings.', needs: [], params: {}, finding_count: 0 },
       },
     ],
   });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
 
   await userEvent.click(await screen.findByText('1 rule did not run.'));
-  expect(screen.getByText(/^Spikes: turned off in Settings\./)).toBeDefined();
+  expect(screen.getByText(/^Spikes: off in Settings\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Open rule settings' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
   // The row of a finding of the rule says that the rule does not check it again.
-  expect(screen.getByText(/^The Spikes rule is turned off in Settings, so this finding is not checked again\./)).toBeDefined();
+  expect(screen.getByText(/^The Spikes rule is off in Settings, so the analysis does not check this finding again\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Open the Spikes rule' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
 });
 

@@ -513,7 +513,15 @@ type Rule interface {
 }
 ```
 
-`RuleContext` gives the first date and the reference date of each account and currency, the lookback window, the parameters, an analytics client, and the list of available data needs. `Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Turned off in Settings." The UI shows rules that did not run and the reason.
+`RuleContext` gives these values:
+
+- The first date and the reference date of each account and currency.
+- The lookback window.
+- The parameters.
+- An analytics client.
+- The list of available data needs.
+
+`Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Off in Settings." The UI shows rules that did not run and the reason.
 
 An evaluated rule can also give notes about data that it did not examine. The API, the CLI, and the UI show these notes. Thus the user knows what the tool did not examine.
 
@@ -2101,7 +2109,7 @@ The Findings list answers "What should we investigate or change next?".
 - **Loading.** The page shows the list, the tabs, and the filters when it knows that the workspace has cost data. The section "Rules that did not run" shows after the list. Thus no part of the page shows and then moves or disappears.
 - **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. Its row says "Not detected since Oct 12". If the run used other limits, the row says "Ended: no longer passes the limits you set" (section 5.6). If a later run detects the condition again, the finding returns to Open.
 - **Date line.** Each row has a date line under its title. An event shows its days. A finding of a continuous rule shows "First found Oct 2, 2026".
-- **Rule turned off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule in Settings.
+- **Rule that is off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is off in Settings, so the analysis does not check this finding again." A link opens the rule in Settings.
 - **Dismissed with a suppression.** A dismissal can make a suppression. The row of that dismissal shows the expiry of the suppression. It also has the link "Manage the suppression in Settings".
 - **No cost data.** A workspace with no cost data gets only this text: "No cost data yet. Import a billing file or try the sample data." The links are "Import a billing file" and "Try the sample data". The tabs, the filters, and "How we rank these" do not show.
 - **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row names the finding whose dismissal made the suppression. It also gives the expiry date. An example is "Hidden until Jan 23, 2027 by the suppression from “Data Transfer cost in prod-main spiked on Aug 26”." The action "Delete suppression" has the color of a link. The undo message of the delete says how many findings the suppression hides again.
@@ -2191,7 +2199,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 - **Focus.** An action can remove the control that has focus. Focus then goes to the first review action. The page does not scroll when that action is in view.
 - **Dismiss menu.** On a short screen, the open menu scrolls into view, so that its "Dismiss finding" button shows.
 - **History.** A dismissal that made a suppression says until when future findings stay hidden. If the user undid the dismissal, or the suppression no longer exists, the line does not say it. Undone review actions with the same text in a row show as one line with a count, for example "Acknowledged (3 times, each undone, last on Oct 12)".
-- **Rule turned off.** The rule of the finding can be off. Then the page says "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule.
+- **Rule that is off.** The rule of the finding can be off. Then the page says "The Spikes rule is off in Settings, so the analysis does not check this finding again." A link opens the rule.
 - **No such finding.** A key can name no finding. Then the page shows the heading "This finding does not exist" and the link "Open the findings list". The API gives status 404 for each such key, also for a key with a wrong format.
 
 #### 13.5.7 Ask panel (AI assistant)

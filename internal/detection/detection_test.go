@@ -111,7 +111,7 @@ func TestRunSkipsRulesThatAreOffAndChecksTheData(t *testing.T) {
 	if len(out) != 3 || out[0].Rule.ID() != "anomaly.a" || out[1].Rule.ID() != "anomaly.b" || len(steps) != 2 {
 		t.Fatalf("got %+v", out)
 	}
-	if c := out[2]; c.Rule.ID() != "anomaly.c" || c.Result.Status != domain.RuleTurnedOff || c.Result.Reason != "Turned off in Settings." {
+	if c := out[2]; c.Rule.ID() != "anomaly.c" || c.Result.Status != domain.RuleTurnedOff || c.Result.Reason != "Off in Settings." {
 		t.Fatalf("got %+v", c)
 	}
 	a := out[0].Result

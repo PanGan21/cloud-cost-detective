@@ -49,7 +49,7 @@ func waitAnalysis(cmd *cobra.Command, c *client) error {
 func newAnalyzeCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "analyze",
-		Short: "Run all rules that are on and update the findings",
+		Short: "Run all enabled rules and update the findings",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withClient(cmd, func(c *client) error {
@@ -641,9 +641,9 @@ func newRulesCommand() *cobra.Command {
 		RunE:  listRules,
 	}, &cobra.Command{
 		Use:   "set ID PARAM VALUE",
-		Short: "Change one parameter of a rule, or turn a rule on or off with the parameter enabled",
-		Long: "Change one parameter of a rule. Use the value default to go back to the default.\n" +
-			"Use the parameter enabled with true or false to turn the rule on or off.\nThe change starts an analysis run.",
+		Short: "Change one parameter of a rule, or enable or disable a rule with the parameter enabled",
+		Long: "Change one parameter of a rule. Use the value default to return to the default.\n" +
+			"Use the parameter enabled with true or false to enable or disable the rule.\nThe change starts an analysis run.",
 		Args: cobra.ExactArgs(3),
 		RunE: setRule,
 	})

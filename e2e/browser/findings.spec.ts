@@ -413,7 +413,7 @@ test('a turned-off rule keeps its finding open', async ({ page }) => {
   await expect(page.getByRole('link', { name: GROWTH })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Finding lists' }).getByRole('link', { name: /^Ended\s*0$/ })).toBeVisible();
   await page.locator('summary', { hasText: /did not run/ }).click();
-  await expect(page.getByText(/^Sustained growth: turned off in Settings\./i)).toBeVisible();
+  await expect(page.getByText(/^Sustained growth: off in Settings\./i)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Open rule settings' })).toBeVisible();
   await shot(page, 'turned-off-1440');
 

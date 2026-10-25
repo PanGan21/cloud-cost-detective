@@ -508,7 +508,7 @@ test('a key that names no finding shows a page that says so, with a link to Find
 test('a finding of a turned-off rule says that it is not checked again, with a link to the rule', async () => {
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, enabled: false }] });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
-  expect(await screen.findByText(/The Spikes rule is turned off in Settings, so this finding is not checked again\./)).toBeDefined();
+  expect(await screen.findByText(/The Spikes rule is off in Settings, so the analysis does not check this finding again\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Open the Spikes rule' }).getAttribute('href')).toBe('/settings#rule-anomaly-spike');
 });
 

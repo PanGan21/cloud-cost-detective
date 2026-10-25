@@ -312,7 +312,7 @@ func TestRuleChangeStartsAnAnalysisRun(t *testing.T) {
 	var rules RuleList
 	s.json(t, http.MethodGet, "/api/v1/rules", nil, http.StatusOK, &rules)
 	for _, r := range rules.Rules {
-		off := r.LastRun != nil && r.LastRun.Status == domain.RuleTurnedOff && r.LastRun.Reason == "Turned off in Settings."
+		off := r.LastRun != nil && r.LastRun.Status == domain.RuleTurnedOff && r.LastRun.Reason == "Off in Settings."
 		if r.LastRun == nil || (r.ID == "anomaly.spike") != off {
 			t.Errorf("rule %s: last run %+v", r.ID, r.LastRun)
 		}
