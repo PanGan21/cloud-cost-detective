@@ -744,7 +744,10 @@ The reports component makes a report from a snapshot of findings and analytics r
   - A method appendix.
 - **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts. The bridge chart has the same shape as the bridge chart on the Overview. Sometimes the changes are small compared with the totals. The bars then do not start at zero, and a note says so.
 - **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the daily averages of the days with data. The daily averages do not include the provisional days, the same as on the Overview. The answer gives the days with data. An example is "You spent 1,384.91 USD in October 2026 so far (Oct 1 to 10).". The notes name the period that has days with no data. The report then has no largest change and no impact share. "What to look at first" says why it has no largest change. A note above the bridge chart says that the bars show totals. In Markdown, the note says that the amounts are totals. The changes then have neutral colors, because a smaller total of fewer days is not a saving.
-- **Days with no data.** The daily chart has no bar for a day with no data. The table of the day says "No data". A day before the first date or after the data end date has no data. A missing day of the workspace also has no data.
+- **Days with no data.** The daily chart has no bar for a day with no data. The table of the day says "No data". A day before the first date has no data. A missing day of the workspace also has no data. The daily table stops at the data end date, because the later days are still to come. The section then says one time where the data ends, for example "Data ends Oct 10, 2026.".
+- **Comparison period with no data.** Each value is then new. Thus the report has no top changes and no bridge chart. The section says "No top changes: May 2026 has no data to compare with.". The spend summary shows "No data" for the comparison period, not 0.00.
+- **Valid periods.** The comparison period must end before the report period starts. The API answers 422 for a comparison period that is equal to the period, overlaps it, or comes after it. The CLI stops with exit code 1.
+- **Finding texts.** The impact of a finding that continues says "a month", for example "+191.77 USD, a month if it continues". For a continuous finding, the report gives the date of the analysis that found it, for example "By the analysis on Oct 25, 2026". If the period has no findings but other findings are outside the period, the Findings section says "No findings in this period."
 - **File name.** The file name is `report-<period>.<extension>`, for example `report-2026-09.html`. A redacted report adds `-ids-hidden`, for example `report-2026-09-ids-hidden.html`.
 - **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report. The `report` table keeps the snapshot, the format, and the options. A download makes the file again from the stored snapshot in the same format. Thus the numbers in a download never change. The tool keeps each report until the user deletes it.
 - **AI text.** A report includes AI text only if the user selects "Include AI explanations". Export then makes one paragraph for each currency, after the answer of that currency. The paragraph uses the evidence of a guided Increase question (section 5.8.1) for the report period and the comparison period. It uses the AI provider and the mode of the settings. The paragraph shows the facts and the possible causes as plain text. Its label is "AI explanation (model <name>, not checked by a person)".
@@ -1361,7 +1364,8 @@ The API has no endpoint that changes external systems.
 - The evidence labels use plain words and dates, for example "Compute, Sep 1 to 30, 2026, in EUR". The query reference keeps the exact selection.
 - `DELETE /ai/log` deletes the AI log and all conversations. `POST /ai/log/restore` undoes the delete. With `?permanent=true`, the delete cannot be undone.
 - The result of an `ai_answer` job is the field `ai_answer` of the job. It has the answer and the evidence list with E-IDs and F-IDs. It also has the number of statements that answer validation removed.
-- An error of the AI provider gives status 502. A missing consent gives 409 with the type `consent-required`. An assistant that is not ready gives 409 with the type `ai-not-ready`.
+- An error of the AI provider gives status 502. A missing consent gives 409 with the type `consent-required`. An assistant that is not ready gives 409 with the type `ai-not-ready`. An endpoint that is not valid gives 422 with the type `ai-endpoint-invalid`.
+- A report export with an answer that is not valid gives 502 and stores nothing (section 5.7).
 - `PUT /settings` replaces all settings except the AI settings.
 
 ## 9. CLI
@@ -1376,10 +1380,11 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. |
 | `ccd mappings [list\|export ID FILE\|import FILE]` | Manage mapping profiles. |
 | `ccd summary [--period P] [--by DIMENSION] [--measure M]` | Print a spend summary. |
-| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. |
-| `ccd analyze` | Start an analysis run. |
-| `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. |
-| `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. |
+| `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. Each change is the exact difference, rounded (section 10.3). The price and volume split shows only when both periods have data on the same share of their days, the same as in the UI. It names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. A later period that is not complete gives changes of its settled days and of the same days of the earlier period, with the note of the report (section 13.5.8). A missing value has the words of the UI, for example "(no tag)" or "(no resource ID)". |
+| `ccd analyze` | Start an analysis run. The result gives the days of the lookback window that the rules examined and the days of data in all. |
+| `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. The impact has the label of section 5.4.4, for example "a month if it continues". |
+| `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. |
+| `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. `reopen` is the same as `undo`. A dismissal with the reason `expected` says until when future findings stay hidden. `--suppress` with another reason is a usage error. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. The AI settings are not part of this command. |
 | `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact] [--ai] [--yes]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. A `--compare` period that does not end before the period, and `--ai` with `--format csv`, are usage errors with exit code 1. |
@@ -1876,6 +1881,8 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 ```
 
 - The button label states the exact action and the count.
+- Each problem line has the same form, for example "12 rows have no resource ID." Some amounts are numbers with the other decimal separator. These amounts have a line of their own, which tells the user to change the separator.
+- The list of changed rows shows 20 rows. A download gives all changed rows as a CSV file. The file gives each amount as a number with all decimals, and the currency in a separate column.
 - The help text of "Replace" says: "The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them."
 - The question about restated charges comes first, before the other problems. The help text of each choice is on a line under the choice.
 - An optional field can be empty in every row. Then it is one note about the file, for example "Sub-account is empty in this file." The note has no rows to show.
@@ -2045,13 +2052,16 @@ The Findings list answers "What should we investigate or change next?".
 - "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
 - The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
 - The potential savings total counts each resource one time.
-- Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26".
+- Anomaly findings show a cost increase, not savings. The column has the name "Impact", because it shows monthly amounts and one-time totals. Each cell shows its unit with the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26". The date of a label stays on one line.
+- **Currencies.** Each currency has its own table. The table of the main currency comes first (section 5.6).
+- **Loading.** The page shows the list, the tabs, and the filters when it knows that the workspace has cost data. The section "Rules that did not run" shows after the list. Thus no part of the page shows and then moves or disappears.
 - **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. Its row says "Not detected since Oct 12". If the run used other limits, the row says "Ended: no longer passes the limits you set" (section 5.6). If a later run detects the condition again, the finding returns to Open.
 - **Date line.** Each row has a date line under its title. An event shows its days. A finding of a continuous rule shows "First found Oct 2, 2026".
 - **Rule turned off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is turned off in Settings, so this finding is not checked again." A link opens the rule in Settings.
 - **Dismissed with a suppression.** A dismissal can make a suppression. The row of that dismissal shows the expiry of the suppression. It also has the link "Manage the suppression in Settings".
 - **No cost data.** A workspace with no cost data gets only this text: "No cost data yet. Import a billing file or try the sample data." The links are "Import a billing file" and "Try the sample data". The tabs, the filters, and "How we rank these" do not show.
-- **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row shows the suppression and its expiry date, with the action "Delete suppression".
+- **Hidden by suppression.** The Dismissed list includes findings that a suppression hid. Each row names the finding whose dismissal made the suppression. It also gives the expiry date. An example is "Hidden until Jan 23, 2027 by the suppression from “Data Transfer cost in prod-main spiked on Aug 26”." The action "Delete suppression" has the color of a link. The undo message of the delete says how many findings the suppression hides again.
+- **New analysis runs.** A run can start in another tab or in the CLI. A visible tab asks for the latest analysis run every 15 seconds. When a new run ends, the tab gets the findings again. A tab also gets the findings again when it gets focus.
 - **Rules that did not run.** This section lists each rule with the status `turned_off`, `missing_data`, or `not_enough_history`. Each line says what data would let it run, with a direct action:
 
   > Idle compute: needs CPU and memory metrics. [Import a metrics file]
@@ -2329,8 +2339,9 @@ Data answers "What data does the tool have, and where did it come from?".
 
 - **Import that does not exist.** An address with an unknown import ID shows "This import does not exist" and a link to Data.
 
-- Coverage gaps link to Explore so the user can see their effect. Each account shows its date range and its missing days, for example "3 days missing: Sep 4 to Sep 6". The resource ID share links to the cost with no resource ID. The tag share links to the cost with no value for that tag. A line under the bars gives the first and the last date.
-- **Replaced imports.** A later import can replace the records of an import. Then the import list says so, for example "152 records replaced by billing-sep-restated.csv". The import detail links to the later import. "Skipped" counts only the rows that the commit did not write. A replace writes all rows of the replaced partitions, so they are not skipped.
+- While the coverage loads, the section shows gray bars in the form of the coverage rows. The sections "Imports" and "Mapping profiles" appear when all data of the page is available. Thus the content of the page does not move down.
+- Coverage gaps link to Explore so the user can see their effect. Each account shows its date range and its missing days, for example "3 days missing: Sep 4 to Sep 6". A date range stays on one line. The link opens Explore by day for the account. The period starts 7 days before the first missing day. It ends 7 days after the last missing day. It stays inside the dates of the account. If the workspace has more than one currency, each account shows its currencies, for example "Sep 1 to Sep 30 · EUR". The resource ID share links to the cost with no resource ID. The tag share links to the cost with no value for that tag. A line under the bars gives the first and the last date.
+- **Replaced imports.** A later import can replace the records of an import. Then the import list says so, for example "152 records replaced by billing-sep-restated.csv". The import detail links to the later import. Its list of source partitions shows "Replaced by billing-sep-restated.csv" for each partition that the later import replaced. "Skipped" counts only the rows that the commit did not write. A replace writes all rows of the replaced partitions, so they are not skipped.
 - **Earlier attempts.** Cancelled, failed, and deleted imports are under "Earlier attempts", which is closed at first.
 - **No data.** A workspace with no cost data shows "Import a billing file" and "Try the sample data". Findings and Reports show the same choices.
 
