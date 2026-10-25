@@ -2204,6 +2204,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
   Before you send
   This question sends the following to api.example.com:
     Question: "Why did account-1 cost more in September?"
+      account-1 stand for names that are not shared.
     Aggregated costs by service for 2 weeks (14 rows)
     3 findings with their evidence
   Not sent: billing rows, account IDs (shown as account-1),
@@ -2212,7 +2213,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
                                    Cancel   [ Send ]
   ```
 
-  In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists what each tool can send. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
+  In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
 
 - **Suggested questions.** "Why did spending increase this month?", "Which services explain the change?", "What should I look at first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
 - **Errors.** "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.

@@ -942,7 +942,7 @@ export const messages = {
   'ask.consent.hideFull': 'Hide full data',
   'ask.consent.later': 'After each answer, “What was sent” shows the exact requests.',
   'ask.consent.send': 'Send',
-  'ask.consent.tool': '{tool}: {sends}',
+  'ask.consent.standIns': '{names} stand for names that are not shared.',
 
   'settings.ai': 'AI assistant',
   'settings.ai.onHelp': 'The Ask panel answers questions about your costs.',

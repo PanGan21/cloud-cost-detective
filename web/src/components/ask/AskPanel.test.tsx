@@ -220,7 +220,10 @@ test('before the first question to a new hosted endpoint, the consent sheet show
     question: 'Why did account-1 cost more?',
     sends: ['Aggregated costs by service for 2 periods (14 rows)'],
     not_sent: ['Billing rows', 'Account IDs (shown as account-1)'],
-    tools: [{ name: 'get_breakdown', label: 'Costs split by one dimension', sends: 'Rows with a key and an amount' }],
+    tools: [
+      { name: 'get_breakdown', label: 'Cost split by service', sends: 'Rows with a key and an amount' },
+      { name: 'get_trend', label: 'Cost for each day', sends: 'Cost for each day, at most 50 points' },
+    ],
   });
   const { ask } = answerFlow({});
   renderPanel();
@@ -229,10 +232,13 @@ test('before the first question to a new hosted endpoint, the consent sheet show
   expect(preview).toHaveBeenCalledWith({ question: 'Why did 123456789012 cost more?' });
   expect(ask).not.toHaveBeenCalled();
   expect(within(sheet).getByText('This question sends the following to api.example.com:')).toBeDefined();
-  expect(within(sheet).getByText('Question: “Why did account-1 cost more?”')).toBeDefined();
+  expect(within(sheet).getByText('Question: “Why did account-1 cost more?”', { exact: false })).toBeDefined();
+  expect(within(sheet).getByText('account-1 stand for names that are not shared.')).toBeDefined();
   expect(within(sheet).getByText('Billing rows')).toBeDefined();
   await userEvent.click(within(sheet).getByRole('button', { name: 'Show full data' }));
-  expect(within(sheet).getByText('Costs split by one dimension: Rows with a key and an amount')).toBeDefined();
+  // Each item says what the model can ask for, once.
+  expect(within(sheet).getByText('Rows with a key and an amount')).toBeDefined();
+  expect(within(sheet).queryByText(/Cost split by service/)).toBeNull();
   await userEvent.click(within(sheet).getByRole('button', { name: 'Send' }));
   await waitFor(() => {
     expect(ask).toHaveBeenCalledWith('c1', { question: 'Why did 123456789012 cost more?', accept_provider: true });

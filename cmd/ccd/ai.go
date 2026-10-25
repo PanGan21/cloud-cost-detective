@@ -195,8 +195,11 @@ func previewLines(p api.QuestionPreview) []string {
 	for _, s := range p.Sends[1:] {
 		lines = append(lines, "  "+s)
 	}
+	if len(p.Tools) > 0 {
+		lines = append(lines, "The model can ask for this data:")
+	}
 	for _, t := range p.Tools {
-		lines = append(lines, "  Tool "+t.Name+": "+t.Sends)
+		lines = append(lines, "  "+t.Sends)
 	}
 	lines = append(lines, "Not sent: "+strings.Join(p.NotSent, ", "))
 	if p.Evidence != "" {

@@ -244,7 +244,7 @@ func (s *Service) Preview(ctx context.Context, req QuestionPreviewRequest) (Ques
 		for _, t := range tools {
 			out.Tools = append(out.Tools, ToolInfo{Name: t.name, Label: t.label, Sends: t.sends})
 		}
-		out.Sends = append(out.Sends, "The results of the tools that the model calls, at most 6 calls")
+		out.Sends = append(out.Sends, "The data that the model asks for, at most 6 times")
 		return out, nil
 	}
 	env := &toolEnv{engine: s.engine, findings: s.findings, set: st.AssistantSettings, red: red, ev: newEvidenceIndex(nil)}

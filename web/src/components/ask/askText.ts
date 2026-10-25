@@ -38,6 +38,11 @@ export function answerPlainText(answer: AiAnswer, t: Translate): string {
     .join('\n\n');
 }
 
+// The stand-in names in a text, for example "account-1" and "resource-17", each one time.
+export function standIns(text: string): string[] {
+  return [...new Set(text.match(/\b(?:account|resource)-\d+\b/g) ?? [])];
+}
+
 // True when a text of the answer has a number or a name that answer validation cannot match.
 export function hasUnmatched(answer: AiAnswer): boolean {
   const texts: AiAnswerText[] = [

@@ -141,8 +141,8 @@ var tools = []tool{
 		name: "get_breakdown", description: "Cost for each value of one dimension in a period, with the share in percent. One row holds the values below the top N.",
 		params:   map[string]any{"period": periodSchema, "dimension": dimensionSchema, "scope": scopeSchema, "top_n": intSchema(maxTopN, "Rows for each currency. Default 10.")},
 		required: []string{"period", "dimension"},
-		sends:    "Cost for each value of one dimension, for example each service, at most 20 rows",
-		label:    "Cost by one dimension, for example by service", run: runBreakdown,
+		sends:    "Cost split by service, account, region, or a shared tag, at most 20 rows",
+		label:    "Cost split by service, account, or region", run: runBreakdown,
 	},
 	{
 		name: "get_trend", description: "Cost for each day, week, or month of a period. A provisional point can still change.",

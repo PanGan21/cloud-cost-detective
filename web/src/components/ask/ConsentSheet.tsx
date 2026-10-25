@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import type { AiPreview } from '../../api/types.ts';
 import { useT } from '../../i18n/t.ts';
+import { useFormat } from '../../format/useFormat.ts';
+import { cx } from '../cx.ts';
 import { Dialog } from '../Dialog.tsx';
 import styles from './AskPanel.module.css';
+import { standIns } from './askText.ts';
 
 // The server lists the question as its first line. The sheet shows the question itself in that line, once.
 const QUESTION_LINE = 'The question';
@@ -17,7 +20,10 @@ function sendLines(preview: AiPreview, question: string): string[] {
 export function ConsentSheet({ preview, onSend, onCancel }: { preview: AiPreview; onSend: () => void; onCancel: () => void }) {
   const t = useT();
   const [full, setFull] = useState(false);
+  const format = useFormat();
   const guided = preview.evidence !== undefined && preview.evidence !== '';
+  // The question goes with stand-in names, so the sheet says what they mean.
+  const names = standIns(preview.question);
   return (
     <Dialog
       title={t('ask.consent.title')}
@@ -35,9 +41,12 @@ export function ConsentSheet({ preview, onSend, onCancel }: { preview: AiPreview
     >
       <p>{t('ask.consent.intro', { host: preview.endpoint_host })}</p>
       <ul className={styles.consentList}>
-        {sendLines(preview, t('ask.consent.question', { question: preview.question })).map((line) => (
+        {sendLines(preview, t('ask.consent.question', { question: preview.question })).map((line, index) => (
           <li key={line} className={styles.consentQuestion}>
             {line}
+            {index === 0 && names.length > 0 ? (
+              <span className={cx('small-note', styles.standIn)}>{t('ask.consent.standIns', { names: format.list(names) })}</span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -77,7 +86,7 @@ export function ConsentSheet({ preview, onSend, onCancel }: { preview: AiPreview
           <p>{t('ask.consent.tools')}</p>
           <ul className={styles.consentList}>
             {preview.tools.map((tool) => (
-              <li key={tool.name}>{t('ask.consent.tool', { tool: tool.label, sends: tool.sends })}</li>
+              <li key={tool.name}>{tool.sends}</li>
             ))}
           </ul>
         </>
