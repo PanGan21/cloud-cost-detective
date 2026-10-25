@@ -25,14 +25,17 @@ type Snapshot struct {
 	Measure       domain.Measure `json:"measure"`
 	ReferenceDate domain.Date    `json:"reference_date"`
 	// TimeZone is the reporting time zone that shows the export time. Empty means UTC.
-	TimeZone    string                        `json:"time_zone,omitempty"`
-	Coverage    Coverage                      `json:"coverage"`
-	Spend       []SpendGroup                  `json:"spend"`
-	Daily       []analytics.TrendGroup        `json:"daily"`
-	Changes     []analytics.ContributorsGroup `json:"changes"`
-	ChangesBy   domain.Dimension              `json:"changes_by"`
-	AnalysisRun *AnalysisRun                  `json:"analysis_run,omitempty"`
-	Findings    []Finding                     `json:"findings"`
+	TimeZone  string                        `json:"time_zone,omitempty"`
+	Coverage  Coverage                      `json:"coverage"`
+	Spend     []SpendGroup                  `json:"spend"`
+	Daily     []analytics.TrendGroup        `json:"daily"`
+	Changes   []analytics.ContributorsGroup `json:"changes"`
+	ChangesBy domain.Dimension              `json:"changes_by"`
+	// ChangesPeriods holds the periods of the changes, earlier first, when they are not the whole periods: the
+	// settled days of a period that is not complete and the same days of the comparison period (section 13.5.3).
+	ChangesPeriods []analytics.PeriodStatus `json:"changes_periods,omitempty"`
+	AnalysisRun    *AnalysisRun             `json:"analysis_run,omitempty"`
+	Findings       []Finding                `json:"findings"`
 	// FindingsOutside counts the findings with the selected statuses that the report does not include, because they are outside the period.
 	FindingsOutside int        `json:"findings_outside_period"`
 	RulesNotRun     []RuleNote `json:"rules_not_run"`

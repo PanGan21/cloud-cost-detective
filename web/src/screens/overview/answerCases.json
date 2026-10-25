@@ -1,0 +1,82 @@
+{
+  "about": "Shared cases of the answer sentence. The Overview test and the report test both read this file, so both say the same words. {previous} is the name of the comparison period.",
+  "cases": [
+    {
+      "name": "EUR of the sample: less in total, about the same each day, with the share of the top changes",
+      "currency": "EUR",
+      "day_count_a": 31,
+      "day_count_b": 30,
+      "total": {
+        "a": "381.1465",
+        "b": "370.5714",
+        "change": "-10.5751",
+        "relative_change": "-0.0277454994",
+        "daily_average_a": "12.2950483871",
+        "daily_average_b": "12.35238",
+        "daily_average_change": "0.0573316129",
+        "daily_average_relative_change": "0.0046629839"
+      },
+      "contributors": [
+        { "change": "-5.04", "share_of_change": "0.4765912379" },
+        { "change": "-3.9", "share_of_change": "0.3687908389" },
+        { "change": "-1.0752", "share_of_change": "0.1016727974" },
+        { "change": "-0.5599", "share_of_change": "0.0529451258" }
+      ],
+      "sentence": "That is 10.58 EUR less than {previous} (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease."
+    },
+    {
+      "name": "USD of the sample: about the same in total, but more each day",
+      "currency": "USD",
+      "day_count_a": 31,
+      "day_count_b": 30,
+      "total": {
+        "a": "4271.2458",
+        "b": "4247.4471",
+        "change": "-23.7987",
+        "relative_change": "-0.0055718404",
+        "daily_average_a": "137.7821225806",
+        "daily_average_b": "141.58157",
+        "daily_average_change": "3.7994474194",
+        "daily_average_relative_change": "0.0275757649"
+      },
+      "contributors": [],
+      "sentence": "That is about the same as {previous} in total, but 3.80 USD more each day (+2.8 %)."
+    },
+    {
+      "name": "More in total and each day",
+      "currency": "USD",
+      "day_count_a": 31,
+      "day_count_b": 30,
+      "total": {
+        "a": "3776.3",
+        "b": "4812.4",
+        "change": "1036.1",
+        "relative_change": "0.2743697",
+        "daily_average_a": "121.8161290323",
+        "daily_average_b": "160.4133333333",
+        "daily_average_change": "38.597204301",
+        "daily_average_relative_change": "0.3168482"
+      },
+      "contributors": [{ "change": "1036.1", "share_of_change": "1" }],
+      "sentence": "That is 1,036.10 USD more than {previous} (+27.4 %), or 38.60 USD more each day. One change explains all of the increase."
+    },
+    {
+      "name": "About the same, with equal day counts",
+      "currency": "USD",
+      "day_count_a": 30,
+      "day_count_b": 30,
+      "total": {
+        "a": "1000",
+        "b": "1019.9",
+        "change": "19.9",
+        "relative_change": "0.0199",
+        "daily_average_a": "33.3333333333",
+        "daily_average_b": "33.9966666667",
+        "daily_average_change": "0.6633333334",
+        "daily_average_relative_change": "0.0199"
+      },
+      "contributors": [{ "change": "19.9", "share_of_change": "1" }],
+      "sentence": "That is about the same as {previous}."
+    }
+  ]
+}

@@ -343,15 +343,24 @@ func (s *Service) addAnalytics(ctx context.Context, snap *Snapshot, cov analytic
 	if err != nil {
 		return err
 	}
+	changesA, changesB, sameDays := analytics.SameDays(snap.ComparePeriod, snap.Period, snap.ReferenceDate)
 	changes, err := s.engine.Contributors(ctx, analytics.ContributorsRequest{
-		QueryOptions: opts, PeriodA: snap.ComparePeriod, PeriodB: snap.Period, Dimension: changesBy, Limit: changeCount,
+		QueryOptions: opts, PeriodA: changesA, PeriodB: changesB, Dimension: changesBy, Limit: changeCount,
 	})
 	if err != nil {
 		return err
 	}
+	if sameDays {
+		snap.ChangesPeriods = []analytics.PeriodStatus{changes.PeriodA, changes.PeriodB}
+	}
 	snap.Coverage = coverageOf(cov, cmp)
 	snap.Spend = spendOf(sum, cmp)
 	snap.Daily, snap.Changes = trend.Groups, changes.Groups
+	// The main currency comes first, as on the Overview.
+	order := cov.CurrencyOrder()
+	slices.SortStableFunc(snap.Spend, func(a, b SpendGroup) int { return order(a.Currency, b.Currency) })
+	slices.SortStableFunc(snap.Daily, func(a, b analytics.TrendGroup) int { return order(a.Currency, b.Currency) })
+	slices.SortStableFunc(snap.Changes, func(a, b analytics.ContributorsGroup) int { return order(a.Currency, b.Currency) })
 	return nil
 }
 

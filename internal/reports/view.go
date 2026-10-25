@@ -23,14 +23,20 @@ type view struct {
 	Facts       []fact
 	Spend       []spendView
 	Daily       []dailyView
-	Changes     []changeView
-	ChangeBy    string
+	// DataEnd says where the data ends, when it ends inside the period. The daily tables stop there.
+	DataEnd  string
+	Changes  []changeView
+	ChangeBy string
+	// NoChanges says why the report has no top changes, when the comparison period has no data.
+	NoChanges string
 	// ChangeByLabel is the header of the first column of the top changes, for example "Service".
 	ChangeByLabel string
 	Findings      []findingView
-	Rules         []ruleView
-	Keys          []fact
-	Method        []string
+	// NoFindings says why the report has no findings.
+	NoFindings string
+	Rules      []ruleView
+	Keys       []fact
+	Method     []string
 	// AINote is the note of a preview with AI explanations.
 	AINote string
 }
@@ -157,13 +163,19 @@ func viewOf(s Snapshot, preview bool) view {
 		AnswerNotes: answerNotes(s), Notes: notesOf(s), Focus: focusOf(s), Facts: factsOf(s, preview), ChangeBy: string(s.ChangesBy),
 		ChangeByLabel: sentence(string(s.ChangesBy)), Method: s.Method,
 	}
+	v.NoFindings = "No findings with the selected statuses."
 	if n := s.FindingsOutside; n > 0 {
-		v.Method = append(slices.Clip(v.Method), "The report does not include "+plural(n, "finding")+" with the selected statuses, because their days are outside the period.")
+		v.NoFindings = "No findings in this period."
+		its := "their days are"
+		if n == 1 {
+			its = "its days are"
+		}
+		v.Method = append(slices.Clip(v.Method), "The report does not include "+plural(n, "finding")+" with the selected statuses, because "+its+" outside the period.")
 	}
 	// The AI paragraph of a currency follows its first answer.
 	placed := map[domain.Currency]bool{}
 	for _, g := range s.Spend {
-		a := answerOf(s, g)
+		a := answerOf(s, g, changesOf(s, g.CostGroup))
 		if i := slices.IndexFunc(s.AI, func(p AIParagraph) bool { return p.Currency == g.Currency }); i >= 0 && !placed[g.Currency] {
 			a.AI, placed[g.Currency] = &s.AI[i], true
 		}
@@ -176,8 +188,16 @@ func viewOf(s Snapshot, preview bool) view {
 	for _, g := range s.Daily {
 		v.Daily = append(v.Daily, dailyViewOf(g, s.Coverage))
 	}
-	for _, g := range s.Changes {
-		v.Changes = append(v.Changes, changeViewOf(s, g))
+	if end := s.Coverage.DataEndDate; end.Compare(s.Period.To) < 0 && end.Compare(s.Period.From) >= 0 {
+		v.DataEnd = "Data ends " + dayText(end) + "."
+	}
+	// With no data in the comparison period, each value is new, so the top changes only repeat the spend.
+	if s.Coverage.ComparePeriod.DaysWithData == 0 && len(s.Changes) > 0 {
+		v.NoChanges = "No top changes: " + periodText(s.ComparePeriod) + " has no data to compare with."
+	} else {
+		for _, g := range s.Changes {
+			v.Changes = append(v.Changes, changeViewOf(s, g))
+		}
 	}
 	for _, f := range s.Findings {
 		v.Findings = append(v.Findings, findingViewOf(s, f))
@@ -242,18 +262,41 @@ func notesOf(s Snapshot) []string {
 	return out
 }
 
+// changesOf is the top changes of a currency and cost kind, or nil.
+func changesOf(s Snapshot, g analytics.CostGroup) *analytics.ContributorsGroup {
+	for i := range s.Changes {
+		if s.Changes[i].CostGroup == g {
+			return &s.Changes[i]
+		}
+	}
+	return nil
+}
+
 // partial reports whether a period of the report has days with no data. Totals then do not compare.
 func partial(s Snapshot) bool {
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
 	return a.DaysWithData < a.DayCount || b.DaysWithData < b.DayCount
 }
 
+// changesPartial is partial for the periods of the changes, which can be the same days of both periods.
+func changesPartial(s Snapshot) bool {
+	if len(s.ChangesPeriods) != 2 {
+		return partial(s)
+	}
+	a, b := s.ChangesPeriods[0], s.ChangesPeriods[1]
+	return a.DaysWithData < a.DayCount || b.DaysWithData < b.DayCount
+}
+
 func focusOf(s Snapshot) focusView {
 	var v focusView
-	if partial(s) && len(s.Changes) > 0 {
+	switch {
+	case len(s.Changes) == 0:
+	case s.Coverage.ComparePeriod.DaysWithData == 0 || s.Coverage.Period.DaysWithData == 0:
+		v.NoDriver = "No largest change: " + noDataSubject(s) + " no data to compare."
+	case changesPartial(s):
 		v.NoDriver = "No largest change: " + partialSubject(s) + " days with no data, so the totals do not compare."
 	}
-	if !partial(s) {
+	if !changesPartial(s) {
 		for _, g := range s.Changes {
 			label := "The largest change"
 			if len(s.Changes) > 1 {
@@ -282,14 +325,23 @@ func driverText(s Snapshot, g analytics.ContributorsGroup, label string) string 
 		return ""
 	}
 	c := g.Contributors[0]
-	name, prev := c.Key.Text(), periodText(s.ComparePeriod)
+	name, prev := KeyText(c.Dimension, c.Key), periodText(s.ComparePeriod)
+	// With the same days of both periods, the amounts are of those days, so the text names them.
+	in := ""
+	if len(s.ChangesPeriods) == 2 {
+		prev, in = periodText(s.ChangesPeriods[0].Period), " in "+periodText(s.ChangesPeriods[1].Period)
+	}
 	switch c.Status {
 	case analytics.ContributorNew:
-		return label + ": " + name + " is new and adds " + moneyText(c.B) + "."
+		return label + ": " + name + " is new and adds " + moneyText(c.B) + in + "."
 	case analytics.ContributorRemoved:
-		return label + ": " + name + " has no cost now. It cost " + moneyText(c.A) + " in " + prev + "."
+		when := " now"
+		if in != "" {
+			when = in
+		}
+		return label + ": " + name + " has no cost" + when + ". It cost " + moneyText(c.A) + " in " + prev + "."
 	}
-	return label + ": " + name + " costs " + moneyText(abs(c.Change)) + " " + changeWords(c.Change) + " than in " + prev + "."
+	return label + ": " + name + " costs " + moneyText(abs(c.Change)) + " " + changeWords(c.Change) + in + " than in " + prev + "."
 }
 
 // impactShare is a monthly impact as a part of the total of a one-month period, for example "4.5 % of the September 2026 total".
@@ -313,6 +365,12 @@ func spendViewOf(s Snapshot, g SpendGroup) spendView {
 		Name:  groupText(g.CostGroup),
 		Parts: "Gross cost " + moneyText(g.Gross) + ", credits " + moneyText(g.Credits) + ", refunds " + moneyText(g.Refunds) + ".",
 	}
+	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
+	if a.DaysWithData == 0 || b.DaysWithData == 0 {
+		v.Rows = []spendRow{{"Net cost", dataText(b, kindText(moneyText(c.B), k)), dataText(a, kindText(moneyText(c.A), k)), "–", "", ""}}
+		v.Note = noDataSubject(s) + " no data, so the report does not compare the totals."
+		return v
+	}
 	if !partial(s) {
 		v.Rows = []spendRow{
 			{"Net cost", kindText(moneyText(c.B), k), kindText(moneyText(c.A), k), changeText(c.Change), relativeText(c.A, c.RelativeChange), changeClass(c.Change)},
@@ -327,8 +385,19 @@ func spendViewOf(s Snapshot, g SpendGroup) spendView {
 			relativeText(d.A, d.RelativeChange), changeClass(d.Change),
 		})
 	}
-	v.Note = partialSubject(s) + " days with no data, so the totals do not compare. The table compares the cost of each day with data."
+	v.Note = partialSubject(s) + " days with no data, so the totals do not compare."
+	if g.DataDayAverages != nil {
+		v.Note += " The table compares the cost of each day with data."
+	}
 	return v
+}
+
+// dataText is an amount of a period, or "No data" when the period has no day with data.
+func dataText(p analytics.PeriodStatus, amount string) string {
+	if p.DaysWithData == 0 {
+		return noData
+	}
+	return amount
 }
 
 func changeClass(m domain.Money) string {
@@ -379,7 +448,9 @@ func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	if len(withData) == 0 {
 		v.Extremes = "No data in this period."
 		for _, p := range points {
-			v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+			if p.Start.Compare(cov.DataEndDate) <= 0 {
+				v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+			}
 		}
 		return v
 	}
@@ -407,7 +478,10 @@ func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	band := float64(dailyWidth) / float64(len(points))
 	for i, p := range points {
 		if !hasData(cov, p.Start) {
-			v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+			// The days after the data end date are still to come, so the table leaves them out. The section says where the data ends.
+			if p.Start.Compare(cov.DataEndDate) <= 0 {
+				v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
+			}
 			continue
 		}
 		f := toFloat(p.Amount.Amount)
@@ -446,6 +520,10 @@ const zoomBelow = 0.5
 func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
 	v := changeView{Name: groupText(g.CostGroup)}
+	if len(s.ChangesPeriods) == 2 {
+		prev, cur = periodText(s.ChangesPeriods[0].Period), periodText(s.ChangesPeriods[1].Period)
+		v.Note = SameDaysNote(s.ComparePeriod, s.Period, s.ChangesPeriods[1].DayCount)
+	}
 	type span struct{ from, to float64 }
 	var spans []span
 	a, b := toFloat(g.TotalA.Amount), toFloat(g.TotalB.Amount)
@@ -500,7 +578,7 @@ func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 			v.Steps[i].Out = num(at(sp.to))
 		}
 	}
-	if partial(s) {
+	if changesPartial(s) {
 		// The totals do not compare, so a lower total is not a saving: the changes have no up or down color.
 		v.Note = partialNotes(s)
 		for i := range v.Steps {

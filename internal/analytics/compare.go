@@ -463,3 +463,16 @@ func decimalOf(n int) domain.Decimal {
 	d.SetInt64(int64(n))
 	return d
 }
+
+// SameDays returns the periods of the changes between the earlier period a and
+// the later period b (section 13.5.3). When b ends after the reference date,
+// the changes compare the settled days of b with the same number of days from
+// the start of a. Thus a month that is not complete does not look like a fall
+// in each value. The UI uses the same rule.
+func SameDays(a, b domain.Period, reference domain.Date) (domain.Period, domain.Period, bool) {
+	if reference.Compare(b.From) < 0 || reference.Compare(b.To) >= 0 {
+		return a, b, false
+	}
+	end := minDate(a.From.AddDays(b.From.DaysUntil(reference)), a.To)
+	return domain.Period{From: a.From, To: end}, domain.Period{From: b.From, To: reference}, true
+}

@@ -730,7 +730,7 @@ The reports component makes a report from a snapshot of findings and analytics r
   - JSON: the full snapshot.
 - **Contents.** A report contains these sections, in this sequence:
   - The title, the comparison period, and the days with data of the period. For example, "Data: Oct 1 to Oct 10, 2026, 2 accounts." If the comparison period has no data, the line says so.
-  - One answer for each currency, with the same words as the Overview. For example, "You spent 4,247.45 USD in September 2026. That is about the same as August 2026."
+  - One answer for each currency, with the same rules and words as the Overview. For example, "You spent 370.57 EUR in September 2026. That is 10.58 EUR less than August 2026 (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease." The main currency comes first, the same as on the Overview.
   - "What to look at first": the largest change of each currency. A short table then shows the top five findings with their impact, confidence, and status.
   - Spend summary for each currency.
   - The facts about the report: scope, measure, reference date, statuses, and the analysis run.
@@ -2247,6 +2247,7 @@ Reports has one form and one preview.
 - If another window deleted a report, a download or a delete of it loads the list again. The message says: "This report was deleted in another window."
 - "Earlier reports" lists the stored reports, the newest first. "Download" makes the file again from the stored snapshot. "Delete" removes the report, and an undo message follows. The empty list says: "Reports that you export appear here."
 - If the workspace has no cost data, the screen says: "No cost data yet. Import a billing file or try the sample data." The form does not show.
+- The top changes of a report use the rule of the Overview bridge (section 13.5.3). A period that is not complete compares its settled days with the same days of the comparison period. A note says so, for example "October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026."
 
 #### 13.5.9 Data
 

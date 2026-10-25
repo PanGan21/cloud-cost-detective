@@ -38,3 +38,20 @@ func TestRankByChangeBreaksTiesByValue(t *testing.T) {
 		t.Fatalf("got top %+v and rest %+v", top, rest)
 	}
 }
+
+func TestSameDaysOfAMonthThatIsNotComplete(t *testing.T) {
+	sep := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	oct := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	a, b, same := SameDays(sep, oct, domain.MustDate("2026-10-08"))
+	if !same || a.To.String() != "2026-09-08" || b.To.String() != "2026-10-08" {
+		t.Fatalf("got %v %v %v", a, b, same)
+	}
+	feb := domain.Period{From: domain.MustDate("2026-02-01"), To: domain.MustDate("2026-02-28")}
+	mar := domain.Period{From: domain.MustDate("2026-03-01"), To: domain.MustDate("2026-03-31")}
+	if a, _, _ := SameDays(feb, mar, domain.MustDate("2026-03-30")); a.To.String() != "2026-02-28" {
+		t.Fatalf("got %v", a)
+	}
+	if _, _, same := SameDays(sep, oct, domain.MustDate("2026-10-31")); same {
+		t.Fatal("a complete month compares the whole months")
+	}
+}

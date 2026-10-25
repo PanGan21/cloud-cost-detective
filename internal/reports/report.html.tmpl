@@ -83,6 +83,9 @@
 {{- else}}
 
 <h2>Daily cost</h2>
+{{- if .DataEnd}}
+<p class="note">{{.DataEnd}}</p>
+{{- end}}
 <svg width="0" height="0" aria-hidden="true"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#ffffff"></rect><line x1="0" y1="0" x2="0" y2="6" stroke="#1c2433" stroke-width="2"></line></pattern></defs></svg>
 {{- range .Daily}}
 <h3>{{.Name}}</h3>
@@ -128,7 +131,7 @@
 </tbody>
 </table></div>
 {{- else}}
-<p>No cost to compare.</p>
+<p>{{if $.NoChanges}}{{$.NoChanges}}{{else}}No cost to compare.{{end}}</p>
 {{- end}}
 
 <h2>Findings</h2>
@@ -177,7 +180,7 @@
 </div>
 </section>
 {{- else}}
-<p>No findings with the selected statuses.</p>
+<p>{{$.NoFindings}}</p>
 {{- end}}
 
 <h2>Rules that did not run</h2>

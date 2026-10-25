@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	stdhtml "html"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -139,10 +140,12 @@ func TestSnapshotOfTheSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Spend) != 2 || s.Spend[0].Currency != "EUR" || s.Spend[1].Currency != "USD" {
+	// The main currency comes first, as on the Overview.
+	if len(s.Spend) != 2 || s.Spend[0].Currency != "USD" || s.Spend[1].Currency != "EUR" {
 		t.Fatalf("got spend %+v", s.Spend)
 	}
-	for i, g := range sum.Groups {
+	for _, g := range sum.Groups {
+		i := slices.IndexFunc(s.Spend, func(sg SpendGroup) bool { return sg.CostGroup == g.CostGroup })
 		if s.Spend[i].Net != g.Net || s.Spend[i].Compare.B != g.Net || s.Spend[i].Gross != g.Gross {
 			t.Errorf("spend %s: got %+v, want net %s", g.Currency, s.Spend[i], g.Net)
 		}
@@ -166,9 +169,9 @@ func TestSnapshotOfTheSample(t *testing.T) {
 			t.Errorf("changes %s do not add up: %s, want %s", g.Currency, total, g.TotalB)
 		}
 	}
-	vector := slices.IndexFunc(s.Changes[1].Contributors, func(c analytics.Contributor) bool { return c.Key.Value == "Vector DB" })
-	if s.Changes[1].Currency != "USD" || vector < 0 || s.Changes[1].Contributors[vector].Status != analytics.ContributorNew {
-		t.Fatalf("got USD changes %+v", s.Changes[1].Contributors)
+	vector := slices.IndexFunc(s.Changes[0].Contributors, func(c analytics.Contributor) bool { return c.Key.Value == "Vector DB" })
+	if s.Changes[0].Currency != "USD" || vector < 0 || s.Changes[0].Contributors[vector].Status != analytics.ContributorNew {
+		t.Fatalf("got USD changes %+v", s.Changes[0].Contributors)
 	}
 
 	list, err := w.findings.List(ctx, findings.Filter{Tab: domain.TabOpen})
@@ -190,7 +193,7 @@ func TestSnapshotOfTheSample(t *testing.T) {
 			t.Errorf("finding %d: got %+v, want key %s", i, f, want[i].Key)
 		}
 	}
-	if m := viewOf(s, false).Method; m[len(m)-1] != "The report does not include 1 finding with the selected statuses, because their days are outside the period." {
+	if m := viewOf(s, false).Method; m[len(m)-1] != "The report does not include 1 finding with the selected statuses, because its days are outside the period." {
 		t.Errorf("got method %q", m[len(m)-1])
 	}
 	if !slices.ContainsFunc(s.RulesNotRun, func(n RuleNote) bool {
@@ -360,7 +363,7 @@ func TestStoredSnapshotDoesNotChangeAfterImport(t *testing.T) {
 		t.Fatal("a later import changed the download of a stored report")
 	}
 	newer := snapshotOf(t, w.create(t, Options{Format: domain.ReportJSON}))
-	if newer.Spend[1].Net == snapshotOf(t, r).Spend[1].Net {
+	if newer.Spend[0].Net == snapshotOf(t, r).Spend[0].Net {
 		t.Fatal("a new report does not show the new import")
 	}
 }
@@ -442,6 +445,65 @@ func TestComparisonPeriodMustEndBeforeThePeriod(t *testing.T) {
 	}
 	if list, _ := w.reports.List(ctx); len(list) != 0 {
 		t.Fatalf("got %d stored reports, want none", len(list))
+	}
+}
+
+func TestComparisonWithAnEmptyPeriodLeavesOutTheChanges(t *testing.T) {
+	w := sampleWorkspace(t)
+	// The sample starts on Jun 13, so May has no data.
+	june := domain.Period{From: domain.MustDate("2026-06-01"), To: domain.MustDate("2026-06-30")}
+	s := snapshotOf(t, w.create(t, Options{Period: &june}))
+	v := viewOf(s, false)
+	if len(v.Changes) != 0 || v.NoChanges != "No top changes: May 2026 has no data to compare with." {
+		t.Errorf("got %d changes and %q", len(v.Changes), v.NoChanges)
+	}
+	if v.Focus.NoDriver != "No largest change: May 2026 has no data to compare." {
+		t.Errorf("got %q", v.Focus.NoDriver)
+	}
+	if got := plain(v.Answers[0].Text); got != "You spent 2,407.23 USD in June 2026 (Jun 13 to 30). There is no data for May 2026. Import it to compare." {
+		t.Errorf("got answer %q", got)
+	}
+	for _, g := range v.Spend {
+		if len(g.Rows) != 1 || g.Rows[0].Compare != "No data" || g.Rows[0].Change != "–" || g.Note != "May 2026 has no data, so the report does not compare the totals." {
+			t.Errorf("got spend %+v", g)
+		}
+	}
+	if v.NoFindings != "No findings in this period." {
+		t.Errorf("got %q", v.NoFindings)
+	}
+	html := plain(string(render1(t, s, domain.ReportHTML)))
+	md := plain(string(render1(t, s, domain.ReportMarkdown)))
+	if !strings.Contains(html, `data-label="Compared with">No data</td>`) || !strings.Contains(md, "| Net cost | 2,407.23 USD | No data | – |") {
+		t.Error("the spend summary does not say No data for the comparison period")
+	}
+	for _, text := range []string{html, md} {
+		if strings.Contains(text, "May 2026 0.00 USD") || !strings.Contains(text, "No top changes: May 2026 has no data to compare with.") || !strings.Contains(text, "No findings in this period.") {
+			t.Errorf("the report shows a zero total, top changes, or the wrong findings note:\n%s", text)
+		}
+	}
+}
+
+func render1(t *testing.T, s Snapshot, f domain.ReportFormat) []byte {
+	t.Helper()
+	b, err := render(s, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestMissingValuesUseTheWordsOfTheUI(t *testing.T) {
+	missing := analytics.DimensionKey{Kind: analytics.KeyMissing}
+	for d, want := range map[domain.Dimension]string{
+		domain.DimensionResource: "(no resource ID)", domain.TagDimension("team"): "(no tag)", domain.DimensionService: "(no service)",
+		domain.DimensionChargeCategory: "(no value)",
+	} {
+		if got := KeyText(d, missing); got != want {
+			t.Errorf("KeyText(%s) = %q, want %q", d, got, want)
+		}
+	}
+	if got := KeyText(domain.DimensionService, analytics.DimensionKey{Kind: analytics.KeyValue, Value: "Compute"}); got != "Compute" {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -678,14 +740,14 @@ func TestNegativeNetCost(t *testing.T) {
 		CostGroup: analytics.CostGroup{Currency: "GBP", CostKind: domain.CostKindActual}, Net: gbp("-50"),
 		Compare: analytics.CompareValues{A: gbp("-26"), B: gbp("-50"), Change: gbp("-24"), RelativeChange: ratio("0.923")},
 	}
-	if got := plain(answerOf(s, g).Text); got != "You spent −50.00 GBP in September 2026. That is 24.00 GBP less than June 2026." {
+	if got := plain(answerOf(s, g, nil).Text); got != "You spent −50.00 GBP in September 2026. That is 24.00 GBP less than June 2026." {
 		t.Errorf("got %q", got)
 	}
 	if row := spendViewOf(s, g).Rows[0]; row.Percent != "" {
 		t.Errorf("got net change percent %q, want no percent of a negative amount", row.Percent)
 	}
 	g.Compare.A, g.Compare.Change = gbp("40"), gbp("-90")
-	if got := plain(answerOf(s, g).Text); !strings.HasSuffix(got, "(+92.3 %).") {
+	if got := plain(answerOf(s, g, nil).Text); !strings.HasSuffix(got, "(+92.3 %).") {
 		t.Errorf("a positive earlier amount keeps its percent: got %q", got)
 	}
 }
@@ -711,17 +773,21 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 	s := snapshotOf(t, w.create(t, Options{Statuses: all}))
 	v := viewOf(s, false)
 
-	if got := plain(v.Answers[1].Text); got != "You spent 4,247.45 USD in September 2026. That is about the same as August 2026." {
+	if got := plain(v.Answers[0].Text); got != "You spent 4,247.45 USD in September 2026. That is about the same as August 2026 in total, but 3.80 USD more each day (+2.8 %)." {
 		t.Errorf("got USD answer %q", got)
 	}
-	if got := plain(v.Focus.Drivers[1]); got != "The largest change in USD: Vector DB is new and adds 100.80 USD." {
+	// The EUR answer has the Overview words: the daily clause with the 2 % limit and the share of the change.
+	if got := plain(v.Answers[1].Text); got != "You spent 370.57 EUR in September 2026. That is 10.58 EUR less than August 2026 (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease." {
+		t.Errorf("got EUR answer %q", got)
+	}
+	if got := plain(v.Focus.Drivers[0]); got != "The largest change in USD: Vector DB is new and adds 100.80 USD." {
 		t.Errorf("got driver %q", got)
 	}
 	if len(v.Focus.Findings) != len(s.Findings) || v.Focus.Findings[0].Rank != 1 {
 		t.Errorf("got focus %+v", v.Focus.Findings)
 	}
 
-	usd := v.Changes[1]
+	usd := v.Changes[0]
 	first, last := usd.Rows[0], usd.Rows[len(usd.Rows)-1]
 	if first.Before == "" || first.After != "" || last.Before != "" || last.After == "" {
 		t.Errorf("the totals are in the wrong columns: first %+v, last %+v", first, last)
@@ -751,7 +817,7 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 		case strings.Contains(f.Title, "spiked on Aug 26"):
 			t.Error("the September report shows the spike of Aug 26")
 		case strings.Contains(f.Title, "grew"):
-			if meta["First found"] == "" || strings.HasPrefix(meta["First found"], "First found") {
+			if !strings.HasPrefix(meta["First found"], "By the analysis on ") {
 				t.Errorf("a continuous finding has no first found date, or repeats its label: %v", meta)
 			}
 		}
@@ -807,32 +873,28 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 			t.Errorf("the spend table compares totals of a partial period: %+v", g.Rows)
 		}
 	}
-	if len(v.Focus.Drivers) != 0 {
-		t.Errorf("the drivers compare totals of a partial period: %v", v.Focus.Drivers)
+	// The changes compare the same 8 settled days of both months, so the drivers compare and name those days.
+	if len(v.Focus.Drivers) == 0 || v.Focus.NoDriver != "" {
+		t.Errorf("got drivers %v and %q", v.Focus.Drivers, v.Focus.NoDriver)
+	}
+	for _, d := range v.Focus.Drivers {
+		if text := plain(d); strings.Contains(text, "September 2026") || !strings.Contains(text, "Oct 1 to Oct 8, 2026") {
+			t.Errorf("the driver does not name the days of its amounts: %q", text)
+		}
 	}
 	for _, f := range v.Focus.Findings {
 		if f.Share != "" {
 			t.Errorf("a monthly impact is compared with the total of 10 days: %q", f.Share)
 		}
 	}
+	// The changes compare the settled days of October with the same days of September, as the Overview does.
 	for _, c := range v.Changes {
-		if c.Note != "October 2026 has data on 10 of 31 days." {
+		if c.Note != "October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026." {
 			t.Errorf("got note %q", c.Note)
 		}
-		// A lower total of 10 days is not a saving, so no change has the color of one.
-		for _, st := range c.Steps {
-			if st.Class == "up" || st.Class == "down" {
-				t.Errorf("a step of a partial period has the color %q", st.Class)
-			}
+		if c.Rows[0].Label != "Sep 1 to Sep 8, 2026" || c.Rows[len(c.Rows)-1].Label != "Oct 1 to Oct 8, 2026" {
+			t.Errorf("got rows %+v", c.Rows)
 		}
-		for _, r := range c.Rows {
-			if r.Class != "" {
-				t.Errorf("a row of a partial period has the color %q", r.Class)
-			}
-		}
-	}
-	if plain(v.Focus.NoDriver) != "No largest change: October 2026 has days with no data, so the totals do not compare." {
-		t.Errorf("got %q", v.Focus.NoDriver)
 	}
 	if v.Spend[0].Note != "October 2026 has days with no data, so the totals do not compare. The table compares the cost of each day with data." {
 		t.Errorf("got %q", v.Spend[0].Note)
@@ -841,12 +903,15 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 		t.Errorf("got subtitle %q", plain(v.Subtitle))
 	}
 	for _, d := range v.Daily {
-		if len(d.Bars) != 10 || len(d.Rows) != 31 || d.Rows[10] != (fact{"Oct 11, 2026", "No data"}) {
-			t.Errorf("got %d bars and rows %v, want a bar for each of the 10 days with data", len(d.Bars), d.Rows[9:12])
+		if len(d.Bars) != 10 || len(d.Rows) != 10 {
+			t.Errorf("got %d bars and %d rows, want a bar and a row for each of the 10 days with data", len(d.Bars), len(d.Rows))
 		}
 	}
+	if v.DataEnd != "Data ends Oct 10, 2026." {
+		t.Errorf("got %q", v.DataEnd)
+	}
 	md := plain(string(renderMarkdown(s)))
-	for _, want := range []string{"The amounts are totals. October 2026 has data on 10 of 31 days.", "| Oct 11, 2026 | No data |", "\n\nThe last 2 days can still change. The daily averages do not include them.\n"} {
+	for _, want := range []string{"The amounts are totals. October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026.", "| Oct 10, 2026 | 56.22 USD provisional |\n\n", "## Daily cost\n\nData ends Oct 10, 2026.\n", "\n\nThe last 2 days can still change. The daily averages do not include them.\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("the Markdown report has no %q", want)
 		}
@@ -961,5 +1026,60 @@ func TestContinuousFindingOnlyInPeriodsOfItsDetectionSpan(t *testing.T) {
 	july := domain.Period{From: domain.MustDate("2026-07-01"), To: domain.MustDate("2026-07-31")}
 	if s := snapshotOf(t, w.create(t, Options{Period: &july})); !growth(s) {
 		t.Error("the July report does not show the growth of its detection span")
+	}
+}
+
+// answerCases are the cases of the answer sentence that the Overview test also reads, so both say the same words.
+type answerCases struct {
+	Cases []struct {
+		Name         string              `json:"name"`
+		Currency     string              `json:"currency"`
+		DayCountA    int                 `json:"day_count_a"`
+		DayCountB    int                 `json:"day_count_b"`
+		Total        map[string]string   `json:"total"`
+		Contributors []map[string]string `json:"contributors"`
+		Sentence     string              `json:"sentence"`
+	} `json:"cases"`
+}
+
+func TestAnswerSharesItsCasesWithTheOverview(t *testing.T) {
+	data, err := os.ReadFile("../../web/src/screens/overview/answerCases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shared answerCases
+	if err := json.Unmarshal(data, &shared); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range shared.Cases {
+		money := func(field string) domain.Money { return domain.MustMoney(c.Total[field], c.Currency) }
+		ratio := func(field string) *domain.Decimal { d := domain.MustDecimal(c.Total[field]); return &d }
+		compare := domain.Period{From: domain.MustDate("2026-01-01"), To: domain.MustDate("2026-01-01").AddDays(c.DayCountA - 1)}
+		period := domain.Period{From: domain.MustDate("2026-03-01"), To: domain.MustDate("2026-03-01").AddDays(c.DayCountB - 1)}
+		s := Snapshot{
+			Period: period, ComparePeriod: compare,
+			Coverage: Coverage{
+				FirstDate: compare.From, DataEndDate: period.To,
+				ComparePeriod: analytics.PeriodStatus{DayCount: c.DayCountA, DaysWithData: c.DayCountA},
+				Period:        analytics.PeriodStatus{DayCount: c.DayCountB, DaysWithData: c.DayCountB},
+			},
+		}
+		group := analytics.CostGroup{Currency: domain.Currency(c.Currency), CostKind: domain.CostKindActual}
+		g := SpendGroup{CostGroup: group, Net: money("b"), Compare: analytics.CompareValues{
+			A: money("a"), B: money("b"), Change: money("change"), RelativeChange: ratio("relative_change"),
+			DailyAverageA: money("daily_average_a"), DailyAverageB: money("daily_average_b"),
+			DailyAverageChange: money("daily_average_change"), DailyAverageRelativeChange: ratio("daily_average_relative_change"),
+		}}
+		changes := analytics.ContributorsGroup{CostGroup: group}
+		for _, k := range c.Contributors {
+			share := domain.MustDecimal(k["share_of_change"])
+			changes.Contributors = append(changes.Contributors, analytics.Contributor{
+				Change: domain.MustMoney(k["change"], c.Currency), ShareOfChange: &share,
+			})
+		}
+		want := " " + strings.ReplaceAll(c.Sentence, "{previous}", periodText(compare))
+		if got := plain(answerOf(s, g, &changes).Text); !strings.HasSuffix(got, want) {
+			t.Errorf("%s: got %q, want the end %q", c.Name, got, want)
+		}
 	}
 }

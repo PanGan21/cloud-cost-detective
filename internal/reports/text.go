@@ -219,7 +219,7 @@ func reviewText(f Finding) string {
 	return text
 }
 
-// eventText is the days of an event, or the date when the tool first found a continuous condition.
+// eventText is the days of an event, or the date when an analysis first found a continuous condition.
 func eventText(f Finding) string {
 	switch {
 	case f.EventStart != nil && f.EventEnd != nil:
@@ -227,7 +227,7 @@ func eventText(f Finding) string {
 	case f.EventStart != nil:
 		return "From " + dayText(*f.EventStart)
 	}
-	return f.FirstSeenAt.Format("Jan 2, 2006")
+	return "By the analysis on " + f.FirstSeenAt.Format("Jan 2, 2006")
 }
 
 var scopeWords = map[domain.Dimension]string{
@@ -245,7 +245,7 @@ func scopeText(s domain.Scope) string {
 		}
 		values := strings.Join(f.Values, ", ")
 		if f.Missing {
-			values = strings.TrimPrefix(values+", (no value)", ", ")
+			values = strings.TrimPrefix(values+", "+MissingText(f.Dimension), ", ")
 		}
 		if f.Exclude {
 			values = "not " + values
@@ -269,15 +269,40 @@ func named(values, prefix string) bool {
 	return word != "" && strings.HasPrefix(values, word+"-")
 }
 
+var missingWords = map[domain.Dimension]string{
+	domain.DimensionProvider: "(no cloud provider)", domain.DimensionBillingAccount: "(no account)", domain.DimensionSubAccount: "(no sub-account)",
+	domain.DimensionServiceCategory: "(no service category)", domain.DimensionService: "(no service)", domain.DimensionResource: "(no resource ID)",
+	domain.DimensionRegion: "(no region)", domain.DimensionSKU: "(no SKU)",
+}
+
+// MissingText names the missing value of a dimension with the words of the UI, for example "(no tag)" or "(no resource ID)".
+func MissingText(d domain.Dimension) string {
+	if _, ok := d.TagKey(); ok {
+		return "(no tag)"
+	}
+	if w, ok := missingWords[d]; ok {
+		return w
+	}
+	return "(no value)"
+}
+
+// KeyText names a value of a dimension, with the words of the UI for a missing value.
+func KeyText(d domain.Dimension, k analytics.DimensionKey) string {
+	if k.Kind == analytics.KeyMissing {
+		return MissingText(d)
+	}
+	return k.Text()
+}
+
 // contributorLabel names a top change as on the Overview, for example "New: Vector DB".
 func contributorLabel(c analytics.Contributor) string {
 	switch c.Status {
 	case analytics.ContributorNew:
-		return "New: " + c.Key.Text()
+		return "New: " + KeyText(c.Dimension, c.Key)
 	case analytics.ContributorRemoved:
-		return "Removed: " + c.Key.Text()
+		return "Removed: " + KeyText(c.Dimension, c.Key)
 	}
-	return c.Key.Text()
+	return KeyText(c.Dimension, c.Key)
 }
 
 var restWords = map[domain.Dimension][2]string{
@@ -392,6 +417,18 @@ func spentText(s Snapshot) string {
 	return text + " (" + spanText(days) + ")"
 }
 
+// noDataSubject names the periods with no day with data, with the verb, for example "May 2026 has".
+func noDataSubject(s Snapshot) string {
+	a, b := s.Coverage.ComparePeriod.DaysWithData == 0, s.Coverage.Period.DaysWithData == 0
+	switch {
+	case a && b:
+		return periodText(s.ComparePeriod) + " and " + periodText(s.Period) + " have"
+	case a:
+		return periodText(s.ComparePeriod) + " has"
+	}
+	return periodText(s.Period) + " has"
+}
+
 // partialSubject names the periods that have days with no data, with the verb, for example "October 2026 has".
 func partialSubject(s Snapshot) string {
 	var names []string
@@ -412,55 +449,139 @@ func partialSubject(s Snapshot) string {
 // sameLimit is the relative change below which the answer says "about the same", as on the Overview.
 var sameLimit = domain.MustDecimal("0.02")
 
-// answerOf is the answer for one currency and cost kind, worded like the
-// Overview. A period with missing days compares only the cost of each day with data.
-func answerOf(s Snapshot, g SpendGroup) answerView {
+// explainingChanges is the most changes that the answer names in its share sentence, as on the Overview.
+const explainingChanges = 3
+
+// answerOf is the answer for one currency and cost kind, with the rules and
+// the words of the Overview. A period with missing days compares only the cost
+// of each day with data. changes are the top changes of the group, or nil.
+func answerOf(s Snapshot, g SpendGroup, changes *analytics.ContributorsGroup) answerView {
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
-	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
+	prev := periodText(s.ComparePeriod)
 	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + spentText(s) + "."
-	c := g.Compare
+	direction, same, sentence := sign(g.Compare.Change.Amount), false, ""
 	switch {
 	case a.DaysWithData == 0:
-		text += " There is no data for " + prev + "."
+		sentence = "There is no data for " + prev + ". Import it to compare."
 	case b.DaysWithData == 0:
-		text += " There is no data for " + cur + "."
+		sentence = "There is no data for " + periodText(s.Period) + ". Import it to compare."
 	case partial(s):
 		if d := g.DataDayAverages; d != nil {
-			text += " " + comparison(d.A, d.Change, d.RelativeChange, "On the days with data, that is ", " each day than "+prev,
-				"On the days with data, that is about the same each day as "+prev+".", prev)
+			direction, same = sign(d.Change.Amount), aboutSame(d.RelativeChange)
+			sentence = dataDaysComparison(d, g.CostKind, prev)
 		}
 	default:
-		same := "That is about the same as " + prev + "."
-		sentence := comparison(c.A, c.Change, c.RelativeChange, "That is ", " than "+prev, same, prev)
-		// Periods with different day counts can change in opposite directions in total and each day.
-		if daily := sign(c.DailyAverageChange.Rounded()); a.DayCount != b.DayCount && sentence != same && daily != 0 && c.RelativeChange != nil {
-			join := ", or "
-			if daily != sign(c.Change.Rounded()) {
-				join = ", but "
-			}
-			sentence = strings.TrimSuffix(sentence, ".") + join + moneyText(abs(c.DailyAverageChange)) + " " + changeWords(c.DailyAverageChange) + " each day."
-		}
+		same, sentence = totalComparison(g.Compare, g.CostKind, prev, a.DayCount != b.DayCount)
+	}
+	if sentence != "" {
 		text += " " + sentence
+	}
+	// The top changes explain the change of the totals, so they say nothing when the totals do not compare.
+	if !partial(s) && !same && direction != 0 && changes != nil {
+		if e := explanation(*changes, direction); e != "" {
+			text += " " + e
+		}
 	}
 	return answerView{Text: text}
 }
 
-// comparison is one sentence about a change, for example "That is 120.00 USD more than August 2026 (+2.6 %)."
-func comparison(earlier, change domain.Money, ratio *domain.Decimal, start, end, same, prev string) string {
-	if ratio == nil {
-		if sign(change.Rounded()) == 0 {
-			return same
+func aboutSame(ratio *domain.Decimal) bool {
+	return ratio != nil && ratio.AbsValue().CmpTo(sameLimit) < 0
+}
+
+// moreOrLess is "more" for a positive direction and "less" for the others.
+func moreOrLess(direction int) string {
+	if direction > 0 {
+		return "more"
+	}
+	return "less"
+}
+
+// inBrackets is " (+2.6 %)", or "" for no text.
+func inBrackets(text string) string {
+	if text == "" {
+		return ""
+	}
+	return " (" + text + ")"
+}
+
+// dataDaysComparison compares the averages of the days with data, for example
+// "On the days with data, that is 12.00 USD more each day than September 2026 (+8.1 %)."
+func dataDaysComparison(d *analytics.DataDayAverages, k domain.CostKind, prev string) string {
+	direction := sign(d.Change.Amount)
+	switch {
+	case d.RelativeChange == nil:
+		if direction == 0 {
+			return ""
 		}
 		return "There was no cost in " + prev + "."
+	case aboutSame(d.RelativeChange):
+		return "On the days with data, that is about the same each day as " + prev + "."
 	}
-	if ratio.AbsValue().CmpTo(sameLimit) < 0 {
-		return same
+	return "On the days with data, that is " + kindText(moneyText(abs(d.Change)), k) + " " + moreOrLess(direction) +
+		" each day than " + prev + inBrackets(relativeText(d.A, d.RelativeChange)) + "."
+}
+
+// totalComparison compares the totals. With different day counts, the total and the
+// daily average can change in different directions, so the sentence tells both.
+// It also tells whether the totals are about the same.
+func totalComparison(c analytics.CompareValues, k domain.CostKind, prev string, showDaily bool) (bool, string) {
+	direction, dailyDirection := sign(c.Change.Amount), sign(c.DailyAverageChange.Amount)
+	same := aboutSame(c.RelativeChange)
+	dailySame := !showDaily || aboutSame(c.DailyAverageRelativeChange)
+	daily := kindText(moneyText(abs(c.DailyAverageChange)), k)
+	switch {
+	case c.RelativeChange == nil:
+		if direction == 0 {
+			return false, ""
+		}
+		return false, "There was no cost in " + prev + "."
+	case same && dailySame:
+		return true, "That is about the same as " + prev + "."
+	case same:
+		return true, "That is about the same as " + prev + " in total, but " + daily + " " + moreOrLess(dailyDirection) + " each day" +
+			inBrackets(relativeText(c.DailyAverageA, c.DailyAverageRelativeChange)) + "."
 	}
-	text := start + moneyText(abs(change)) + " " + changeWords(change) + end
-	if r := relativeText(earlier, ratio); r != "" {
-		text += " (" + r + ")"
+	text := "That is " + kindText(moneyText(abs(c.Change)), k) + " " + moreOrLess(direction) + " than " + prev + inBrackets(relativeText(c.A, c.RelativeChange))
+	switch {
+	case !showDaily:
+	case dailySame:
+		text += ", but about the same each day"
+	case dailyDirection == 0:
+	case dailyDirection == direction:
+		text += ", or " + daily + " " + moreOrLess(dailyDirection) + " each day"
+	default:
+		text += ", but " + daily + " " + moreOrLess(dailyDirection) + " each day"
 	}
-	return text + "."
+	return false, text + "."
+}
+
+var changeCountWords = [...]string{"", "One change explains", "Two changes explain", "Three changes explain"}
+
+// explanation is the share of the change that the largest changes in its direction explain,
+// for example "Three changes explain 94.7 % of the decrease.". It is "" when no change has a share.
+func explanation(g analytics.ContributorsGroup, direction int) string {
+	explained, n := domain.DecimalOf(0), 0
+	for _, c := range g.Contributors {
+		if n == explainingChanges {
+			break
+		}
+		if c.ShareOfChange == nil || sign(c.Change.Amount) != direction {
+			continue
+		}
+		explained, n = explained.Add(*c.ShareOfChange), n+1
+	}
+	if n == 0 {
+		return ""
+	}
+	what := " of the increase."
+	if direction < 0 {
+		what = " of the decrease."
+	}
+	if explained.CmpTo(domain.DecimalOf(1)) >= 0 {
+		return changeCountWords[n] + " all" + what
+	}
+	return changeCountWords[n] + " " + strings.TrimPrefix(percentText(&explained), "+") + what
 }
 
 // answerNotes says which period has days with no data or days that can still change. The notes are the same for each currency.
@@ -488,6 +609,16 @@ func answerNotes(s Snapshot) []string {
 		out = append(out, periodText(s.ComparePeriod)+" has data on "+strconv.Itoa(a.DaysWithData)+" of "+strconv.Itoa(a.DayCount)+" days.")
 	}
 	return out
+}
+
+// SameDaysNote says that the changes compare the first days of a period that
+// is not complete with the same days of the earlier period, in the words of the UI.
+func SameDaysNote(earlier, later domain.Period, days int) string {
+	first := "day"
+	if days != 1 {
+		first = strconv.Itoa(days) + " days"
+	}
+	return periodText(later) + " is not complete, so the changes compare its first " + first + " with the same days of " + periodText(earlier) + "."
 }
 
 // partialNotes says which periods have days with no data, for the notes under the totals.

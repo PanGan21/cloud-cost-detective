@@ -117,6 +117,9 @@ func renderMarkdown(s Snapshot) []byte {
 		line("- **%s:** %s", md(f.Label), md(f.Value))
 	}
 	line("\n## Daily cost")
+	if v.DataEnd != "" {
+		line("\n%s", md(v.DataEnd))
+	}
 	for _, d := range v.Daily {
 		line("\n### %s\n\n| Day | Cost |\n|---|---:|", md(d.Name))
 		for _, r := range d.Rows {
@@ -124,6 +127,9 @@ func renderMarkdown(s Snapshot) []byte {
 		}
 	}
 	line("\n## Top changes by %s", md(v.ChangeBy))
+	if v.NoChanges != "" {
+		line("\n%s", md(v.NoChanges))
+	}
 	for _, c := range v.Changes {
 		line("\n### %s", md(c.Name))
 		if c.Note != "" {
@@ -136,7 +142,7 @@ func renderMarkdown(s Snapshot) []byte {
 	}
 	line("\n## Findings")
 	if len(v.Findings) == 0 {
-		line("\nNo findings with the selected statuses.")
+		line("\n%s", md(v.NoFindings))
 	}
 	for _, f := range v.Findings {
 		writeFindingMarkdown(line, f)
