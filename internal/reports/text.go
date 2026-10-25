@@ -13,9 +13,11 @@ import (
 )
 
 // The texts of this file follow the number rules of the app (section 10.3):
-// amounts in the minor units of their currency with the round-half-even
-// method, a comma between groups of thousands, the currency code after the
-// number, the true minus sign, and percentages with 1 decimal place.
+//   - amounts in the minor units of their currency with the round-half-even method
+//   - a comma between groups of thousands
+//   - the currency code after the number
+//   - the true minus sign
+//   - percentages with 1 decimal place
 
 const minus = "−"
 
@@ -151,9 +153,9 @@ func withUnit(text, unit string) string {
 
 var rateUnit = regexp.MustCompile(`^([A-Z]{3}) per `)
 
-// numberText shows a number that is not money as the app does: a cost for
-// each unit with 4 decimal places, or the minor units of its currency if more,
-// and other numbers with up to 4 decimal places.
+// numberText shows a number that is not money as the app does. A cost for
+// each unit has 4 decimal places, or the minor units of its currency if more.
+// Other numbers have up to 4 decimal places.
 func numberText(d domain.Decimal, unit string) string {
 	if m := rateUnit.FindStringSubmatch(unit); m != nil {
 		return domain.Grouped(d.Round(max(4, domain.Currency(m[1]).MinorUnits())).String(), minus)
@@ -236,7 +238,7 @@ var scopeWords = map[domain.Dimension]string{
 }
 
 // scopeText shows a finding scope in plain words, for example "Account prod-main · Data Transfer".
-// The cloud provider is left out, because the account names it.
+// It omits the cloud provider, because the account names it.
 func scopeText(s domain.Scope) string {
 	parts := make([]string, 0, len(s.Filters))
 	for _, f := range s.Filters {
@@ -263,7 +265,7 @@ func scopeText(s domain.Scope) string {
 }
 
 // named reports whether values already start with the word of their label,
-// for example the stand-in name "account-2" after "Account ", so that the label is not repeated.
+// for example the stand-in name "account-2" after "Account ". Then the text does not repeat the label.
 func named(values, prefix string) bool {
 	word := strings.ToLower(strings.TrimSpace(prefix))
 	return word != "" && strings.HasPrefix(values, word+"-")
@@ -323,7 +325,7 @@ func restLabel(d domain.Dimension, n int) string {
 }
 
 // splitText is the price and volume split of a change, or why it is not available.
-// The parts that it names add up to the change.
+// The sum of the parts that it names is equal to the change.
 func splitText(s analytics.PriceVolumeSplit) string {
 	if !s.Available {
 		if s.Reason == analytics.SplitUnitMismatch {
@@ -612,7 +614,7 @@ func answerNotes(s Snapshot) []string {
 }
 
 // SameDaysNote says that the changes compare the first days of a period that
-// is not complete with the same days of the earlier period, in the words of the UI.
+// is not complete with the same days of the earlier period. It uses the words of the UI.
 func SameDaysNote(earlier, later domain.Period, days int) string {
 	first := "day"
 	if days != 1 {
@@ -636,7 +638,7 @@ func partialNotes(s Snapshot) string {
 }
 
 // relativeText is a relative change, or "" when the earlier amount is zero or
-// negative, because a percent of a negative amount has the wrong sign.
+// negative. A percent of a negative amount has the wrong sign.
 func relativeText(earlier domain.Money, ratio *domain.Decimal) string {
 	if ratio == nil || sign(earlier.Amount) <= 0 {
 		return ""

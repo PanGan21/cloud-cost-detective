@@ -31,8 +31,8 @@ type Snapshot struct {
 	Daily     []analytics.TrendGroup        `json:"daily"`
 	Changes   []analytics.ContributorsGroup `json:"changes"`
 	ChangesBy domain.Dimension              `json:"changes_by"`
-	// ChangesPeriods holds the periods of the changes, earlier first, when they are not the whole periods: the
-	// settled days of a period that is not complete and the same days of the comparison period (section 13.5.3).
+	// ChangesPeriods holds the periods of the changes, earlier first, when they are not the whole periods. They are
+	// then the settled days of a period that is not complete and the same days of the comparison period (section 13.5.3).
 	ChangesPeriods []analytics.PeriodStatus `json:"changes_periods,omitempty"`
 	AnalysisRun    *AnalysisRun             `json:"analysis_run,omitempty"`
 	Findings       []Finding                `json:"findings"`
@@ -132,7 +132,7 @@ type Review struct {
 	At   time.Time `json:"at"`
 }
 
-// RuleNote is a rule that did not run, or that left out some data, with the reasons.
+// RuleNote is a rule that did not run, or that omitted some data, with the reasons.
 type RuleNote struct {
 	RuleID string `json:"rule_id"`
 	Name   string `json:"name"`

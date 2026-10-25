@@ -181,7 +181,7 @@ func (v *validator) text(s string, val *Validation) AnswerText {
 	}
 	for _, n := range findNumbers(maskCommon(s)) {
 		// A plain number inside a quoted name is part of the name, for example "Service 2.0".
-		// An amount or a percentage inside a name is still checked, so that a name cannot add a value.
+		// Answer validation still checks an amount or a percentage inside a name, so that a name cannot add a value.
 		if n.kind == plainNumber && inside(quoted, n.start, n.end) {
 			continue
 		}

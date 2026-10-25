@@ -139,7 +139,7 @@ func TestModelInputIsNotEvidence(t *testing.T) {
 	}
 }
 
-// A stored API key goes only to the host that it was stored for.
+// A stored API key goes only to the host that the user stored it for.
 func TestKeyIsBoundToItsHost(t *testing.T) {
 	w := sampleWorkspace(t)
 	ctx := context.Background()
@@ -182,7 +182,7 @@ func TestKeyIsBoundToItsHost(t *testing.T) {
 	if st, _ := w.ai.Status(ctx); st.APIKeyOtherHost {
 		t.Fatal("a key for this host is marked as for another host")
 	}
-	// A change of the path alone also binds the key out.
+	// A change of the path alone also blocks the key.
 	set.Endpoint = strings.TrimSuffix(set.Endpoint, "/v1") + "/tenant-b/v1"
 	if _, err := w.ai.UpdateSettings(ctx, set.AssistantSettings); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestEvidenceOfUnsharedTagsIsHidden(t *testing.T) {
 	}
 }
 
-// A question that the user stops after a request went out leaves a log row with the status cancelled.
+// A question that the user stops after a request went to the AI provider leaves a log row with the status cancelled.
 func TestStoppedQuestionIsLogged(t *testing.T) {
 	w := sampleWorkspace(t)
 	fake := aitest.New(t)

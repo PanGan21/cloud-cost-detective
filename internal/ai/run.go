@@ -181,7 +181,7 @@ func (r *runner) failed(ctx context.Context, err error) (outcome, error) {
 		return out, asUpstream(err)
 	case errors.Is(err, context.Canceled) && len(r.requests) > 0:
 		r.val.Error = cancelledText
-		// The context of the job is cancelled, but the log row must still record what was sent.
+		// The context of the job is cancelled, but the log row must still record the requests that went to the AI provider.
 		if _, ferr := r.finish(context.WithoutCancel(ctx), AnswerCancelled, nil); ferr != nil {
 			return outcome{}, errors.Join(err, ferr)
 		}

@@ -50,7 +50,7 @@ type answerView struct {
 	AI *AIParagraph
 }
 
-// focusView is "What to look at first": the largest change and the top findings.
+// focusView is "What to check next": the largest change and the top findings.
 type focusView struct {
 	Drivers []string
 	// NoDriver says why there is no largest change.
@@ -145,18 +145,18 @@ type ruleView struct{ Name, Text string }
 // noData is the value of a day with no data in any account.
 const noData = "No data"
 
-// focusCount is the number of findings in "What to look at first".
+// focusCount is the number of findings in "What to check next".
 const focusCount = 5
 
 // The size of the daily chart in SVG user units. The chart scales to the
-// width of the page with the same factor on both axes, so that the hatch of
+// width of the page with the same factor on both axes. Thus the hatch of
 // estimated cost keeps its angle.
 const (
 	dailyWidth  = 720
 	dailyHeight = 132
 )
 
-// viewOf makes the view of a snapshot. A preview has no export time, because nothing is exported yet.
+// viewOf makes the view of a snapshot. A preview has no export time, because the export did not happen yet.
 func viewOf(s Snapshot, preview bool) view {
 	v := view{
 		Title: s.Title, Subtitle: compareText(s) + " " + coverageText(s),
@@ -478,7 +478,7 @@ func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	band := float64(dailyWidth) / float64(len(points))
 	for i, p := range points {
 		if !hasData(cov, p.Start) {
-			// The days after the data end date are still to come, so the table leaves them out. The section says where the data ends.
+			// The days after the data end date are still to come, so the table omits them. The section says where the data ends.
 			if p.Start.Compare(cov.DataEndDate) <= 0 {
 				v.Rows = append(v.Rows, fact{dayText(p.Start), noData})
 			}
@@ -510,13 +510,13 @@ func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	return v
 }
 
-// zoomBelow is the limit of the waterfall zoom, as on the Overview: when all
+// zoomBelow is the limit of the waterfall zoom, as on the Overview. When all
 // running totals are positive and differ by less than half of the largest, the
-// scale starts near the lowest one, so that the changes do not become slivers.
+// scale starts near the lowest one. Thus the changes do not become slivers.
 const zoomBelow = 0.5
 
 // changeViewOf makes the waterfall from the total of the comparison period to the
-// total of the period, and its table: each top change, the rest, and the two totals.
+// total of the period. It also makes its table: each top change, the rest, and the two totals.
 func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
 	v := changeView{Name: groupText(g.CostGroup)}

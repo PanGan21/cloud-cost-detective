@@ -81,8 +81,8 @@ func sampleWorkspace(t *testing.T) *workspace {
 	return w
 }
 
-// configure points the assistant at the fake, runs the capability test with
-// the script of test, and turns the assistant on when the test passed.
+// configure sets the endpoint of the assistant to the fake and runs the capability
+// test with the script of test. It enables the assistant when the test passed.
 func (w *workspace) configure(t *testing.T, fake *aitest.Server, test []aitest.Step, change func(*AssistantSettings)) ModelTest {
 	t.Helper()
 	ctx := context.Background()
@@ -375,7 +375,7 @@ func TestPriorityQuestionGetsFindings(t *testing.T) {
 	}
 }
 
-// After a 401 with a stored key, the fix points at the key. With no key, the fix asks for one.
+// After a 401 with a stored key, the fix names the key. With no key, the fix asks for one.
 func TestRefusedKeyFix(t *testing.T) {
 	w := newWorkspace(t)
 	ctx := context.Background()
@@ -597,7 +597,7 @@ func TestResultTooLargeForBudget(t *testing.T) {
 	if got := msgs[len(msgs)-1].Content; !strings.Contains(got, tooLargeText) {
 		t.Fatalf("got tool result %q", got)
 	}
-	// The rows of the result that was too large have no IDs, so the fact that cites E1 is left out.
+	// The rows of the result that was too large have no IDs, so the answer omits the fact that cites E1.
 	if res.LeftOut != 1 || len(res.Evidence) != 0 {
 		t.Fatalf("got %+v", res)
 	}

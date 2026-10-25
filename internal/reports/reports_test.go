@@ -178,7 +178,7 @@ func TestSnapshotOfTheSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The spike of Aug 26 is outside September, so the report leaves it out and keeps the order of the Findings screen.
+	// The spike of Aug 26 is outside September, so the report omits it and keeps the order of the Findings screen.
 	var want []storage.Finding
 	for _, f := range list.Findings {
 		if !strings.Contains(f.Title, "spiked on Aug 26") {
@@ -388,7 +388,7 @@ func TestDeleteAndRestore(t *testing.T) {
 	if err != nil || got.ID != a.ID || got.FindingCount != a.FindingCount {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	// Only the latest delete can be undone.
+	// You can undo only the latest delete.
 	if err := w.reports.Delete(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -699,7 +699,7 @@ func TestCSPAllowsExactlyTheStyleOfTheReport(t *testing.T) {
 	}
 	sum := sha256.Sum256(m[1])
 	hash := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
-	// The template escapes the attribute, for example "+" as "&#43;", and the browser reads it back.
+	// The template escapes the attribute, for example "+" as "&#43;", and the browser reads the original text.
 	if !strings.Contains(stdhtml.UnescapeString(string(html)), "style-src "+hash) {
 		t.Fatalf("the Content-Security-Policy does not allow the style element, want %s", hash)
 	}

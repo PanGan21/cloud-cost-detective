@@ -1,7 +1,7 @@
 // Package redact replaces account IDs, resource IDs, and resource names with
-// pseudonyms, for example account-1, and changes pseudonyms back to the real
-// values (sections 5.7 and 5.8.3). Reports and the AI assistant use it with
-// the same pseudonym table, so one ID has the same pseudonym everywhere.
+// pseudonyms, for example account-1. It also changes pseudonyms to the real
+// values again (sections 5.7 and 5.8.3). Reports and the AI assistant use it
+// with the same pseudonym table, so one ID has the same pseudonym everywhere.
 package redact
 
 import (
@@ -158,7 +158,7 @@ func (r *Redactor) scan(s string, fold bool) string {
 
 // Assign gives each identifier that Scan found its pseudonym from the
 // pseudonym table. An identifier with no pseudonym gets the next free
-// number. With save false, new pseudonyms are not stored. The first call also
+// number. With save false, it does not store new pseudonyms. The first call also
 // reads the whole table for Reverse. Later calls add only their new pseudonyms.
 func (r *Redactor) Assign(ctx context.Context, store *storage.Store, save bool) error {
 	for _, kind := range []storage.PseudonymKind{storage.PseudonymAccount, storage.PseudonymResource} {
@@ -248,8 +248,8 @@ func (r *Redactor) Real(pseudonym string) (string, bool) {
 	return v, ok
 }
 
-// Reverse returns s with each known pseudonym at word boundaries changed back
-// to its real value. Call Assign first. Unknown pseudonyms stay.
+// Reverse returns s with each known pseudonym at word boundaries changed to
+// its real value. Call Assign first. Unknown pseudonyms stay.
 func (r *Redactor) Reverse(s string) string {
 	var b strings.Builder
 	last := 0
@@ -271,7 +271,7 @@ func (r *Redactor) Reverse(s string) string {
 }
 
 // Clean deletes the control characters (Unicode Cc) and the format characters
-// (Unicode Cf) of a text, for example ESC, a zero-width space, and a soft
+// (Unicode Cf) of a text. Examples are ESC, a zero-width space, and a soft
 // hyphen. A format character can hide an ID from the match, and a control
 // character can change the output of a terminal.
 func Clean(s string) string {

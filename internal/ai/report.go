@@ -9,8 +9,8 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 )
 
-// Check fails when a report with AI text cannot be made: the assistant is
-// not ready, or the endpoint needs consent. With accept, it records the consent.
+// Check fails when the tool cannot make a report with AI text: the assistant
+// is not ready, or the endpoint needs consent. With accept, it records the consent.
 func (s *Service) Check(ctx context.Context, accept bool) error {
 	st, err := s.ready(ctx)
 	if err != nil {

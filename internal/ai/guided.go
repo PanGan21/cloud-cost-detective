@@ -193,8 +193,8 @@ func params(q string, ref domain.Date, services, billingAccounts []string, set A
 	return p
 }
 
-// monthIn returns the month that a question names: in the year that it names,
-// or else the latest such month that starts on or before the reference date.
+// monthIn returns the month that a question names, in the year that the question names.
+// Without a year, it returns the latest such month that starts on or before the reference date.
 func monthIn(lower string, words []string, ref domain.Date) (domain.Period, bool) {
 	for _, m := range months {
 		if !slices.ContainsFunc(m.names, func(n string) bool { return hasMonthName(lower, words, n) }) {

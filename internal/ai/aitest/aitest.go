@@ -100,7 +100,7 @@ func NewTLS(t testing.TB, steps ...Step) *Server {
 	return s
 }
 
-// Endpoint is the base URL to put in the AI settings.
+// Endpoint is the base URL for the AI settings.
 func (s *Server) Endpoint() string { return s.URL + "/v1" }
 
 // Push adds steps to the end of the script.

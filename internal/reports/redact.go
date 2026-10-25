@@ -12,7 +12,7 @@ import (
 
 // redact replaces the account IDs, resource IDs, and resource names of all
 // cost records in each text of the snapshot (section 5.8.3). With save false,
-// new pseudonyms are not stored.
+// it stores no new pseudonyms.
 func (s *Service) redact(ctx context.Context, snap *Snapshot, save bool) error {
 	ids, err := s.store.Identifiers(ctx)
 	if err != nil {
@@ -26,7 +26,7 @@ func (s *Service) redact(ctx context.Context, snap *Snapshot, save bool) error {
 		return err
 	}
 	for i := range snap.Findings {
-		// The key is a hash of the real scope, so a guess of the IDs could be checked against it.
+		// The key is a hash of the real scope, so a person could check a guess of the IDs against it.
 		snap.Findings[i].Key = ""
 	}
 	return walkText(snap, r.Replace)

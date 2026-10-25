@@ -149,7 +149,7 @@ func TestSharingOnSendsRealIDs(t *testing.T) {
 
 // TestPromptInjectionStaysData imports a service name and a resource name
 // with instructions to the model. They reach the model only as JSON string
-// values in the evidence, never in the system prompt, and the tools that the
+// values in the evidence, never in the system prompt. The tools that the
 // model can call cannot change anything.
 func TestPromptInjectionStaysData(t *testing.T) {
 	w := newWorkspace(t)

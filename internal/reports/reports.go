@@ -1,5 +1,5 @@
 // Package reports makes reports from a snapshot of the findings and the
-// analytics results, stores the snapshots, and renders them as HTML,
+// analytics results, and stores the snapshots. It renders them as HTML,
 // Markdown, CSV, or JSON with the protections of each format (section 5.7).
 package reports
 
@@ -186,7 +186,7 @@ func formatOf(f domain.ReportFormat) domain.ReportFormat {
 	return f
 }
 
-// build makes the snapshot of a report. With redaction, save tells whether new pseudonyms are stored.
+// build makes the snapshot of a report. With redaction, save tells whether it stores new pseudonyms.
 func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, error) {
 	if !formatOf(o.Format).Valid() {
 		return Snapshot{}, domain.Errorf(domain.KindInvalid, "Use html, md, csv, or json.", "%q is not a report format.", o.Format)
@@ -307,7 +307,7 @@ func MonthOf(d domain.Date) domain.Period {
 	return domain.Period{From: domain.NewDate(t.Year(), t.Month(), 1), To: domain.NewDate(t.Year(), t.Month()+1, 0)}
 }
 
-// wholeMonths is the number of calendar months in p, or 0 when p does not
+// wholeMonths is the number of calendar months in p. It is 0 when p does not
 // start on the first day of a month and end on the last day of a month.
 func wholeMonths(p domain.Period) int {
 	if MonthOf(p.From).From.Compare(p.From) != 0 || MonthOf(p.To).To.Compare(p.To) != 0 {
@@ -320,7 +320,7 @@ func wholeMonths(p domain.Period) int {
 func wholeMonth(p domain.Period) bool { return wholeMonths(p) == 1 }
 
 // PeriodBefore is the same number of whole months just before a period of
-// whole months, and else the same number of days just before the period.
+// whole months. For other periods, it is the same number of days just before the period.
 func PeriodBefore(p domain.Period) domain.Period {
 	if n := wholeMonths(p); n > 0 {
 		t := p.From.Time()
@@ -436,10 +436,10 @@ func (s *Service) addFindings(ctx context.Context, snap *Snapshot) error {
 	return nil
 }
 
-// inPeriod reports whether a finding belongs in the report of a period: its
-// event days overlap the period, or, for a continuous finding with no event
-// days, its detection span overlaps the period. The detection span starts at
-// the lookback window of the run that first found the finding, and ends at
+// inPeriod reports whether a finding belongs in the report of a period. Its
+// event days must overlap the period. For a continuous finding with no event
+// days, its detection span must overlap the period. The detection span starts
+// at the lookback window of the run that first found the finding. It ends at
 // the reference date of the run that last found it.
 func inPeriod(p domain.Period, f storage.Finding, runs map[int64]storage.AnalysisRun) bool {
 	if f.EventStart != nil {
@@ -476,7 +476,7 @@ func reviewOf(reviews []storage.ReviewEvent) *Review {
 }
 
 // ruleNote returns the note of a rule that is off, did not run in the latest
-// run, or left out some data. A rule that no run examined yet has no note.
+// run, or omitted some data. A rule that no run examined yet has no note.
 func ruleNote(r findings.RuleInfo) (RuleNote, bool) {
 	note := RuleNote{RuleID: r.Rule.ID(), Name: r.Rule.Name()}
 	switch {

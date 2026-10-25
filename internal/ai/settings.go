@@ -42,8 +42,8 @@ func DefaultSettings() AssistantSettings {
 	}
 }
 
-// stored is the JSON value of the setting "ai": the settings, the result of
-// the capability test, and the host that the stored API key is for.
+// stored is the JSON value of the setting "ai". It holds the settings, the result
+// of the capability test, and the host that the stored API key is for.
 type stored struct {
 	AssistantSettings
 	Test *ModelTest `json:"test,omitempty"`
@@ -148,7 +148,7 @@ func parseEndpoint(endpoint string) (*url.URL, error) {
 		return nil, endpointError("Use a URL such as http://127.0.0.1:11434/v1 or https://api.example.com/v1.", "The address is not an http or https URL.")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		// The settings are stored in the database, which must never hold a secret.
+		// The database stores the settings, and it must never hold a secret.
 		return nil, endpointError("Remove the user name, password, and anything after ? or # from the address. Type the API key in its own field.",
 			"The address has a user name, a password, or text after ? or #.")
 	}

@@ -66,14 +66,14 @@ func (ix *evidenceIndex) finding(key, title string) string {
 	return id
 }
 
-// clone returns a copy, so that a tool call that fails can give back its IDs.
+// clone returns a copy, so that a tool call that fails can return its IDs.
 func (ix *evidenceIndex) clone() evidenceIndex {
 	c := *ix
 	c.fids, c.known, c.items = maps.Clone(ix.fids), maps.Clone(ix.known), slices.Clone(ix.items)
 	return c
 }
 
-// restore puts back a copy that clone made.
+// restore replaces the index with a copy that clone made.
 func (ix *evidenceIndex) restore(c evidenceIndex) { *ix = c }
 
 // findingKey returns the finding of an F-ID of the conversation.

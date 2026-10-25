@@ -396,7 +396,7 @@ func (r *rows) room() bool {
 
 func (r *rows) add(row map[string]any) { r.list = append(r.list, row) }
 
-// into puts the rows into the result under name, with truncated and rows_total when rows were left out.
+// into puts the rows into the result under name, with truncated and rows_total when it omits rows.
 func (r *rows) into(out map[string]any, name string) {
 	if r.list == nil {
 		r.list = []map[string]any{}
@@ -737,7 +737,7 @@ func runContributors(ctx context.Context, env *toolEnv, raw json.RawMessage) (an
 	if err != nil {
 		return nil, err
 	}
-	// Without a dimension, analytics also looks at the tag keys. The ones that are not shared are left out.
+	// Without a dimension, analytics also reads the tag keys. The tool omits the tag keys that are not shared.
 	ask := limit
 	if dim == "" {
 		ask = maxRows
@@ -796,7 +796,7 @@ func splitOut(s analytics.PriceVolumeSplit) map[string]any {
 			out[name] = fmtMoney(*m)
 		}
 	}
-	// The parts add up to the change only with the charges with no quantity, so their reason comes with them.
+	// The sum of the parts is equal to the change only with the charges with no quantity, so their reason comes with them.
 	if s.WithoutQuantity != nil {
 		out["without_quantity_reason"] = string(s.WithoutQuantityReason)
 	}
@@ -909,10 +909,10 @@ func (env *toolEnv) unsharedTag(ref *domain.QueryRef) bool {
 	}
 	tree, err := decodeTree(ref.Params)
 	if err != nil {
-		// A reference that does not read is hidden, as the safe choice.
+		// The tool hides a reference that it cannot read, as the safe choice.
 		return true
 	}
-	// A contributors query with no dimension looks at all dimensions, also the tag keys
+	// A contributors query with no dimension reads all dimensions, also the tag keys
 	// that are not shared. Rules of older versions stored such queries, so they stay hidden.
 	params, _ := tree.(map[string]any)
 	if dim, _ := params["dimension"].(string); ref.Function == domain.QueryContributors && dim == "" {
@@ -1019,7 +1019,7 @@ func runCoverage(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, e
 	return out, nil
 }
 
-// rulesNotRun lists the rules that are off, or that did not run or left out data in the latest run.
+// rulesNotRun lists the rules that are off, or that did not run or omitted data in the latest run.
 func (env *toolEnv) rulesNotRun(ctx context.Context) ([]map[string]any, error) {
 	infos, err := env.findings.Rules(ctx)
 	if err != nil {

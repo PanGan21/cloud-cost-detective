@@ -96,7 +96,7 @@ func otherHost(st stored, store secrets.KeyStore) bool {
 }
 
 // apiKey returns the API key for the endpoint of the settings. A stored key
-// goes only to the host that it was stored for (section 10.1).
+// goes only to the host that the user stored it for (section 10.1).
 func (s *Service) apiKey(st stored) (string, error) {
 	key, store, err := s.secrets.Get(secrets.AIKey)
 	if err != nil {
@@ -603,9 +603,9 @@ func (s *Service) LogEntry(ctx context.Context, id string) (LogEntry, error) {
 }
 
 // DeleteLog deletes the AI log and all conversations. RestoreLog undoes it
-// until the next delete or the next server start. With permanent, the rows go
-// for good at once. The pseudonym map stays. The lock stays held during the
-// delete, so that no question starts in the meantime.
+// until the next delete or the next server start. With permanent, it deletes
+// the rows permanently at once. The pseudonym map stays. The delete holds the
+// lock, so that no question starts during the delete.
 func (s *Service) DeleteLog(ctx context.Context, permanent bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -72,9 +72,9 @@ func renderHTML(s Snapshot, preview bool) ([]byte, error) {
 }
 
 // mdEscaper puts a backslash before each character that Markdown can read as
-// markup, and changes line breaks into spaces, so that a data string stays one
-// line of text. It also escapes the ":" of "://", the "." of "www.", and "@",
-// so that GitHub does not make a link of an address or an email address.
+// markup. It changes line breaks into spaces, so that a data string stays one
+// line of text. It also escapes the ":" of "://", the "." of "www.", and "@".
+// Thus GitHub does not make a link of an address or an email address.
 var mdEscaper = strings.NewReplacer(
 	`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "[", `\[`, "]", `\]`, "<", `\<`, ">", `\>`,
 	"&", `\&`, "|", `\|`, "~", `\~`, "#", `\#`, "!", `\!`, "\r\n", " ", "\n", " ", "\r", " ",
@@ -274,9 +274,9 @@ func renderCSV(s Snapshot) ([]byte, error) {
 	return b.Bytes(), w.Error()
 }
 
-// cell guards a text cell against formula injection: a cell that starts with
-// a tab or a line break, or whose first character after spaces and line breaks
-// is "=", "+", "-", or "@".
+// cell guards a text cell against formula injection. It guards a cell that starts
+// with a tab or a line break. It also guards a cell whose first character after
+// spaces and line breaks is "=", "+", "-", or "@".
 // It also changes the no-break spaces of the amounts into spaces.
 func cell(s string) string {
 	s = strings.ReplaceAll(s, nbsp, " ")

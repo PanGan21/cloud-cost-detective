@@ -7,8 +7,8 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
-// The tool result names the part without usage quantity and its reason, so
-// the parts that the model reads add up to the change.
+// The tool result names the part without usage quantity and its reason. Thus
+// the sum of the parts that the model reads is equal to the change.
 func TestSplitOutHasThePartWithoutUsageQuantity(t *testing.T) {
 	usd := func(s string) *domain.Money { return &domain.Money{Amount: domain.MustDecimal(s), Currency: "USD"} }
 	out := splitOut(analytics.PriceVolumeSplit{

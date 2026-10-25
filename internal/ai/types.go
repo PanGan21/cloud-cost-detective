@@ -19,7 +19,7 @@ const (
 	ModeGuided AssistantMode = "guided"
 	// ModeNotAvailable: the model cannot give answers in the required format.
 	ModeNotAvailable AssistantMode = "not_available"
-	// ModeNotTested: no capability test result is stored for the endpoint, the model, and the key.
+	// ModeNotTested: the tool has no capability test result for the endpoint, the model, and the key.
 	ModeNotTested AssistantMode = "not_tested"
 )
 
@@ -313,7 +313,7 @@ type LogList struct {
 	SizeBytes int64        `json:"size_bytes" minimum:"0" doc:"The size of the stored requests, responses, and answers."`
 }
 
-// LogEntry is one AI log row: exactly what went to the AI provider and what came back.
+// LogEntry is one AI log row: exactly what went to the AI provider and what the AI provider returned.
 type LogEntry struct {
 	LogSummary
 	Requests         []json.RawMessage `json:"requests" doc:"The exact request bodies, after redaction. The log never stores headers."`

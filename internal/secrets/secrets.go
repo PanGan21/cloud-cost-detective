@@ -61,7 +61,7 @@ const keychainTimeout = 5 * time.Second
 
 type osKeychain struct{}
 
-// timed runs a keychain call with keychainTimeout. A call that does not end in time keeps running, but the tool continues.
+// timed runs a keychain call with keychainTimeout. A call that does not end in time continues, but the tool does not wait for it.
 func timed(fn func() (string, error)) (string, error) {
 	type result struct {
 		v   string
