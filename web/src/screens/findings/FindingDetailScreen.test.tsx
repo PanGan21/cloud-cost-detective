@@ -70,7 +70,7 @@ test('explains the finding with evidence, impact, confidence, risk, next steps, 
   expect(screen.getByText('Scope: cloud provider is aws, account is prod-main, service is Object Storage, currency is USD')).toBeDefined();
   expect(screen.getByText('A spike that repeats adds about 64 USD each time.')).toBeDefined();
   expect(
-    await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === '+64.00 USD, one-time, ended Aug 28'),
+    await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === '+64.00 USD, one-time, ended Aug\u00a028'),
   ).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Confidence: High' })).toBeDefined();
   expect(screen.getByRole('heading', { name: 'Change risk: Low' })).toBeDefined();

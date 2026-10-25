@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { useFindings, useLatestAnalysisRun, useRules, useSuppressions, useWorkspace } from '../../api/queries.ts';
+import { useFindings, useLatestAnalysisRun, useNewAnalysisRuns, useRules, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { FindingList, FindingSummary, Suppression } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
@@ -44,6 +44,7 @@ export function FindingsScreen() {
   const [paging, setPaging] = useState({ listKey, limit: PAGE_SIZE });
   const limit = paging.listKey === listKey ? paging.limit : PAGE_SIZE;
   const list = useFindings(toFindingsQuery(state, limit));
+  useNewAnalysisRuns();
   const data = list.data;
   const page = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -56,7 +57,15 @@ export function FindingsScreen() {
   const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
   const workspace = useWorkspace();
   // A workspace with no cost data has nothing to analyze, so the list, its tabs, and its filters do not show.
+  // Until the workspace is known, the page shows only its title, so no list shows first and then goes away.
   if (workspace.data?.empty === true) return <NoData />;
+  if (workspace.isPending) {
+    return (
+      <div className="page">
+        <h1 className="screen-title">{t('findings.title')}</h1>
+      </div>
+    );
+  }
   return (
     <div ref={page} className="page">
       <div className={styles.header}>
@@ -64,9 +73,10 @@ export function FindingsScreen() {
           {t('findings.title')}
         </h1>
         <div className={styles.summaryLine}>
+          {/* A space while the counts load gives the line its text baseline, so the tabs below do not move. */}
           <p className={styles.summary}>
             {data === undefined
-              ? null
+              ? '\u00a0'
               : state.currency === undefined
                 ? t('findings.summary', { count: data.counts.open })
                 : t('findings.summaryCurrency', { count: data.counts.open, currency: state.currency })}
@@ -117,7 +127,8 @@ export function FindingsScreen() {
           />
         </>
       )}
-      <RulesNotRun />
+      {/* After the list, so it does not show above the list while it loads and then move down. */}
+      {data === undefined ? null : <RulesNotRun />}
       <SuppressionUndo deletion={deletion} />
     </div>
   );
@@ -211,7 +222,7 @@ function ListFilters({ state, currencies }: { state: FindingsListState; currenci
   );
 }
 
-// The API sorts by currency, then by priority. Ranks restart in each currency, because impacts in different currencies do not compare.
+// The API sorts by currency, the main currency first, then by priority. Ranks restart in each currency, because impacts in different currencies do not compare.
 function currencyGroups(findings: readonly FindingSummary[]): { currency: string; findings: FindingSummary[] }[] {
   const groups: { currency: string; findings: FindingSummary[] }[] = [];
   for (const finding of findings) {

@@ -37,6 +37,13 @@
   max-width: 420px;
 }
 
+/* On a phone the link has a line of its own, so a longer count never pushes it to the next line. */
+@media (max-width: 479px) {
+  .rank {
+    flex-basis: 100%;
+  }
+}
+
 .rank summary::after {
   content: ' ▾';
 }
@@ -215,8 +222,9 @@
     width: 3rem;
   }
 
+  /* Wide enough for "one-time, ended Aug 26" on one line. */
   .impactCell {
-    width: 9rem;
+    width: 12rem;
   }
 
   .wordCell {
@@ -225,6 +233,11 @@
 }
 
 @media (max-width: 639px) {
+  /* A stacked table is a block, so its caption needs to be a block too, or it shrinks to its longest word. */
+  .caption.caption {
+    display: block;
+  }
+
   .table .rankCell,
   .impactCell {
     width: 100%;

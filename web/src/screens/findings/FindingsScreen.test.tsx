@@ -20,6 +20,7 @@ const run: AnalysisRun = {
 const job: Job = { id: 'job-1', kind: 'analysis_run', status: 'queued', progress: 0, message: '', created_at: '2026-10-10T09:13:00Z' };
 
 beforeEach(() => {
+  vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.2.0', empty: false, local_path_imports: false });
   vi.spyOn(api, 'coverage').mockResolvedValue(findingsCoverage);
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
   vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
@@ -43,7 +44,8 @@ test('ranks open findings with impact, confidence, and risk as words', async () 
   const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
   expect(rows.map((row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
     ['1', 'New service: Vector DB, 190 USDSep 4, 2026', '+190.00 USDa month if it continues', 'Medium', 'Medium'],
-    ['2', 'Object Storage cost increased 42 % on Aug 26Aug 26 to Aug 28, 2026', '+64.00 USDone-time, ended Aug 28', 'High', 'Low'],
+    // A no-break space keeps the date of the label on one line.
+    ['2', 'Object Storage cost increased 42 % on Aug 26Aug 26 to Aug 28, 2026', '+64.00 USDone-time, ended Aug\u00a028', 'High', 'Low'],
   ]);
   expect(
     within(screen.getByRole('table'))
@@ -400,4 +402,39 @@ test('"How we rank these" shows only when the counts are in, so it never moves',
   renderWithApp(<FindingsScreen />, { path: '/findings' });
   const rank = await screen.findByText('How we rank these');
   expect(rank.closest('span')?.className).toMatch(/rankPending/);
+});
+
+test('a run that another tab or the CLI started fetches the list again, with no focus or reload', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const runs = vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [run] });
+    const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+    renderWithApp(<FindingsScreen />, { path: '/findings' });
+    expect(await screen.findByText('1 open finding.')).toBeDefined();
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(screen.getByText('1 open finding.')).toBeDefined();
+
+    runs.mockResolvedValue({ runs: [{ ...run, id: 15 }] });
+    findings.mockResolvedValue(findingList([newCostSummary, spikeSummary]));
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await screen.findByText('2 open findings.')).toBeDefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the rules that did not run show only after the list, so they never show first and then move', async () => {
+  let answer: (list: ReturnType<typeof findingList>) => void = () => undefined;
+  vi.spyOn(api, 'findings').mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [{ ...spikeRule, last_run: { run_id: 14, rule_id: spikeRule.id, version: '1.1', status: 'turned_off', needs: [], finding_count: 0, params: {} } }] });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  await screen.findByRole('navigation', { name: 'Finding lists' });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByText(/did not run/)).toBeNull();
+  answer(findingList([spikeSummary]));
+  expect(await screen.findByText(/1 rule did not run/)).toBeDefined();
 });

@@ -10,6 +10,7 @@ import type {
   Suppression,
   SuppressionDuration,
 } from '../../api/types.ts';
+import { keepTogether } from '../../format/text.ts';
 import type { Formatters } from '../../format/useFormat.ts';
 import { dimensionName, keyLabel } from '../../i18n/labels.ts';
 import type { Translate } from '../../i18n/t.ts';
@@ -51,11 +52,11 @@ export function scopeText(scope: Scope, t: Translate, format: Formatters): strin
 export type ImpactFinding = Pick<FindingSummary, 'impact' | 'impact_label' | 'event_start' | 'event_end'>;
 
 // "one-time, ended Aug 26" for an event that ended before the last day with data. An event that reaches the last day
-// can still be running, so it keeps the plain label from section 5.4.4.
+// can still be running, so it keeps the plain label from section 5.4.4. The date never breaks over two lines.
 export function impactLabel(finding: ImpactFinding, t: Translate, date: (iso: string) => string, dataEnd: string | undefined): string {
   const end = finding.event_end;
   if (finding.impact_label === 'one_time' && end !== undefined && dataEnd !== undefined && end < dataEnd)
-    return t('impact.oneTimeEnded', { date: date(end) });
+    return t('impact.oneTimeEnded', { date: keepTogether(date(end)) });
   return t('impact.label', { label: finding.impact_label });
 }
 

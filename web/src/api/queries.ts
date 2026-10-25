@@ -1,5 +1,5 @@
 import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
 import { isJobDone, type FindingsQuery, type ReportRequest } from './types.ts';
@@ -148,12 +148,13 @@ export function useViews() {
 }
 
 // The previous answer stays on screen while a new filter loads, so the list and its tabs do not jump.
+// A focus always fetches again, also within the stale time, because another tab or the CLI can review or analyze.
 export function useFindings(query: FindingsQuery) {
   return useQuery({
     queryKey: keys.findings(query),
     queryFn: () => api.findings(query),
     placeholderData: keepPreviousData,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   });
 }
 
@@ -162,12 +163,12 @@ export function useFinding(key: string | undefined) {
     queryKey: keys.finding(key ?? ''),
     queryFn: () => api.finding(key ?? ''),
     enabled: key !== undefined,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: 'always',
   });
 }
 
 export function useRules() {
-  return useQuery({ queryKey: keys.rules, queryFn: api.rules });
+  return useQuery({ queryKey: keys.rules, queryFn: api.rules, refetchOnWindowFocus: 'always' });
 }
 
 export function useSuppressions() {
@@ -176,6 +177,33 @@ export function useSuppressions() {
 
 export function useLatestAnalysisRun() {
   return useQuery({ queryKey: keys.analysisRuns, queryFn: () => api.analysisRuns(1), select: (list) => list.runs[0] });
+}
+
+const ANALYSIS_POLL_MS = 15_000;
+
+// An analysis run that another tab or the CLI started changes the findings, and no job of this tab tells about it.
+// A visible tab asks for the latest run every 15 s. A new or newly finished run fetches the findings again.
+export function useNewAnalysisRuns(): void {
+  const client = useQueryClient();
+  const latest = useQuery({
+    queryKey: keys.analysisRuns,
+    queryFn: () => api.analysisRuns(1),
+    select: (list) => {
+      const run = list.runs[0];
+      return run === undefined ? '' : `${String(run.id)}:${run.finished_at ?? ''}`;
+    },
+    refetchInterval: ANALYSIS_POLL_MS,
+  }).data;
+  const seen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (latest === undefined) return;
+    const known = seen.current;
+    seen.current = latest;
+    if (known === undefined || known === latest) return;
+    void client.invalidateQueries({ queryKey: keys.allFindings });
+    void client.invalidateQueries({ queryKey: keys.rules });
+    void client.invalidateQueries({ queryKey: keys.suppressions });
+  }, [latest, client]);
 }
 
 export function useReports() {

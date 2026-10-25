@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useRef, useState, type Ref } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import { keys, useFinding, useRules, useSuppressions } from '../../api/queries.ts';
+import { keys, useFinding, useNewAnalysisRuns, useRules, useSuppressions } from '../../api/queries.ts';
 import type { EvidenceItem, FindingDetail, ObservedValue, ReviewEvent, ReviewRequest, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -40,6 +40,7 @@ export function FindingDetailScreen() {
   const match = DETAIL_PATH.exec(usePathname());
   const key = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
   const finding = useFinding(key);
+  useNewAnalysisRuns();
   if (finding.error instanceof ApiError && finding.error.status === 404) return <FindingNotFound />;
   return (
     <div className="page">
