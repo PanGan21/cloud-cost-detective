@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
@@ -18,6 +20,8 @@ import (
 const (
 	ProblemConsentRequired = "consent-required"
 	ProblemNotReady        = "ai-not-ready"
+	// ProblemEndpoint is an endpoint that is not valid. The UI shows it at the address field.
+	ProblemEndpoint = "ai-endpoint-invalid"
 )
 
 // Setting keys in the setting table (section 6).
@@ -92,9 +96,12 @@ func normalize(in AssistantSettings) AssistantSettings {
 	in.Endpoint = strings.TrimRight(strings.TrimSpace(in.Endpoint), "/")
 	in.Model = strings.TrimSpace(in.Model)
 	keys := make([]string, 0, len(in.TagKeys))
-	for _, k := range in.TagKeys {
-		if k = strings.ToLower(strings.TrimSpace(k)); k != "" && !slices.Contains(keys, k) {
-			keys = append(keys, k)
+	for _, item := range in.TagKeys {
+		// A person can type several keys in one item, separated by commas or semicolons, for example "env; team".
+		for _, k := range strings.FieldsFunc(item, func(r rune) bool { return r == ',' || r == ';' }) {
+			if k = strings.ToLower(strings.TrimSpace(k)); k != "" && !slices.Contains(keys, k) {
+				keys = append(keys, k)
+			}
 		}
 	}
 	in.TagKeys = keys
@@ -115,31 +122,47 @@ func validate(in AssistantSettings) error {
 			"answer_tokens (%d) must be at most half of context_tokens (%d), so that the evidence fits.", in.AnswerTokens, in.ContextTokens)
 	}
 	for _, k := range in.TagKeys {
+		if strings.ContainsFunc(k, unicode.IsSpace) {
+			return invalid(tagKeyFix, "A tag key has a space. Separate the keys with commas.")
+		}
+		if utf8.RuneCountInString(k) > maxTagKeyLength {
+			return invalid(tagKeyFix, "A tag key is longer than %d characters.", maxTagKeyLength)
+		}
 		if err := domain.TagDimension(k).Validate(); err != nil {
-			return invalid("Use tag keys such as env or team.", "%s", err.Error())
+			return invalid(tagKeyFix, "%s", err.Error())
 		}
 	}
 	return nil
 }
 
+// maxTagKeyLength is the longest tag key in the AI settings.
+const maxTagKeyLength = 128
+
+const tagKeyFix = "Use tag keys such as env or team, separated by commas."
+
 // parseEndpoint reads the base URL of an AI provider. An endpoint that is not local must use https (section 10.1).
+// No error repeats the endpoint, because it can hold a secret in any part.
 func parseEndpoint(endpoint string) (*url.URL, error) {
-	fix := "Use a URL such as http://127.0.0.1:11434/v1 or https://api.example.com/v1."
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, invalid(fix, "%q is not an http or https URL.", endpoint)
+		return nil, endpointError("Use a URL such as http://127.0.0.1:11434/v1 or https://api.example.com/v1.", "The address is not an http or https URL.")
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		// The settings are stored in the database, which must never hold a secret.
-		// The message does not repeat the endpoint, because it can hold a password.
-		return nil, invalid("Remove the user name, the password, the query, and the fragment. Type the API key in its own field.",
-			"The endpoint has a user name, a password, a query, or a fragment.")
+		return nil, endpointError("Remove the user name, password, and anything after ? or # from the address. Type the API key in its own field.",
+			"The address has a user name, a password, or text after ? or #.")
 	}
 	if u.Scheme == "http" && !isLocal(u.Hostname()) {
-		return nil, invalid("Use an https endpoint, or use an SSH tunnel to localhost.",
-			"The endpoint %s is not on this computer, so it must use https.", endpoint)
+		return nil, endpointError("Use an https endpoint, or use an SSH tunnel to localhost.",
+			"The address is not on this computer, so it must use https.")
 	}
 	return u, nil
+}
+
+func endpointError(fix, format string, args ...any) error {
+	e := domain.Errorf(domain.KindInvalid, fix, format, args...)
+	e.Type = ProblemEndpoint
+	return e
 }
 
 // isLocal reports whether a host is localhost or a loopback address (section 1, "Local endpoint").

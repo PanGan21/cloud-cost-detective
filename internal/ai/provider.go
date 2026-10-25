@@ -196,7 +196,7 @@ func (p *provider) chat(ctx context.Context, req chatRequest) (chatResponse, exc
 		return chatResponse{}, ex, &providerError{Status: resp.StatusCode, Detail: "The AI provider sent a response larger than 8 MB.", Fix: "Lower answer_tokens in the AI settings."}
 	}
 	if resp.StatusCode >= 300 {
-		return chatResponse{}, ex, statusError(resp.StatusCode, p.endpoint)
+		return chatResponse{}, ex, statusError(resp.StatusCode, p.endpoint, p.key != "")
 	}
 	var out chatResponse
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -250,21 +250,31 @@ func (p *provider) connectionError(ctx context.Context, err error) error {
 	return out
 }
 
-func statusError(status int, endpoint string) error {
+// statusError says in plain words what an error status of the AI provider means. keySent tells whether the request had an API key.
+func statusError(status int, endpoint string, keySent bool) error {
 	host := endpointHost(endpoint)
-	switch status {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return &providerError{Status: status, Detail: "The AI provider refused the API key.",
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		if keySent {
+			return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider refused the API key (%d).", status),
+				Fix: "Check the API key in Settings, or type it again."}
+		}
+		return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider needs an API key (%d).", status),
 			Fix: "Add the API key of this AI provider."}
-	case http.StatusNotFound:
+	case status == http.StatusNotFound:
 		return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider at %s does not know the address or the model (404).", host),
 			Fix: "Check the endpoint and the model name in the AI settings. The endpoint usually ends with /v1."}
-	case http.StatusTooManyRequests:
+	case status == http.StatusTooManyRequests:
 		return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider at %s has too many requests now (429).", host),
 			Fix: "Wait a minute and try again."}
+	case status >= 500:
+		return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider had an error (%d).", status), Fix: "Try again later."}
+	case status >= 400:
+		return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider refused the request (%d).", status),
+			Fix: "Check the model name in the AI settings, then test the model again."}
 	}
-	return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider at %s answered with the status %d.", host, status),
-		Fix: "Try again. If the problem stays, test the model in Settings."}
+	return &providerError{Status: status, Detail: fmt.Sprintf("The AI provider sent an answer that the tool cannot use (%d).", status),
+		Fix: "Check that the endpoint is the API address of the AI provider, for example https://api.example.com/v1."}
 }
 
 // stripFence removes one Markdown code fence around a JSON text.

@@ -158,7 +158,8 @@ func TestCapabilityTestSetsTheMode(t *testing.T) {
 		{"no JSON", []aitest.Step{aitest.Text("The value is 12.50 USD.")}, ModeNotAvailable, "", "required format"},
 		{"wrong value", []aitest.Step{aitest.Text(aitest.Answer("It is 13.00 USD.", "E1"))}, ModeNotAvailable, "", "12.50"},
 		{"response_format refused", append([]aitest.Step{aitest.Status(400)}, aitest.GuidedTest()...), ModeGuided, JSONPrompt, ""},
-		{"key refused", []aitest.Step{aitest.Status(401)}, ModeNotAvailable, "", "refused"},
+		{"key refused", []aitest.Step{aitest.Status(401)}, ModeNotAvailable, "", "needs an API key (401)"},
+		{"server error", []aitest.Step{aitest.Status(500)}, ModeNotAvailable, "", "The AI provider had an error (500)."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -371,6 +372,49 @@ func TestPriorityQuestionGetsFindings(t *testing.T) {
 	}
 	if len(res.Periods) != 1 || res.Periods[0].ComparedWith != nil {
 		t.Fatalf("got periods %+v", res.Periods)
+	}
+}
+
+// After a 401 with a stored key, the fix points at the key. With no key, the fix asks for one.
+func TestRefusedKeyFix(t *testing.T) {
+	w := newWorkspace(t)
+	ctx := context.Background()
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	if _, err := w.ai.SetKey(ctx, "sk-wrong"); err != nil {
+		t.Fatal(err)
+	}
+	fake.Push(aitest.Status(401))
+	got, err := w.ai.Test(ctx)
+	if err != nil || got.JSONTest.Reason != "The AI provider refused the API key (401)." || !strings.HasPrefix(got.JSONTest.Fix, "Check the API key") {
+		t.Fatalf("got %+v, %v", got.JSONTest, err)
+	}
+}
+
+func TestEndpointAndTagKeyErrors(t *testing.T) {
+	w := newWorkspace(t)
+	ctx := context.Background()
+	set := DefaultSettings()
+	for _, endpoint := range []string{"http://user:pw@127.0.0.1:11434/v1", "http://127.0.0.1:11434/v1?key=1", "http://127.0.0.1:11434/v1#x"} {
+		set.Endpoint = endpoint
+		_, err := w.ai.UpdateSettings(ctx, set)
+		e, ok := domain.AsError(err)
+		if !ok || e.Type != ProblemEndpoint || e.Fix != "Remove the user name, password, and anything after ? or # from the address. Type the API key in its own field." ||
+			strings.Contains(e.Detail, "pw") {
+			t.Fatalf("%s: got %v", endpoint, err)
+		}
+	}
+	set.Endpoint = "http://127.0.0.1:11434/v1"
+	for _, keys := range [][]string{{"cost center"}, {strings.Repeat("k", 129)}} {
+		set.TagKeys = keys
+		if _, err := w.ai.UpdateSettings(ctx, set); !isKind(err, domain.KindInvalid) {
+			t.Fatalf("%q: got %v", keys, err)
+		}
+	}
+	set.TagKeys = []string{"env; Team,app", strings.Repeat("k", 128)}
+	got, err := w.ai.UpdateSettings(ctx, set)
+	if err != nil || strings.Join(got.TagKeys, ",") != "env,team,app,"+strings.Repeat("k", 128) {
+		t.Fatalf("got %v, %v", got.TagKeys, err)
 	}
 }
 

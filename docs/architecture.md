@@ -799,7 +799,8 @@ The assistant uses an AI provider adapter. The first adapter supports any HTTP A
 **Rules of the AI settings.**
 
 - `enabled` can change from `false` to `true` only when the stored test result has the mode `tool` or `guided`. Else `PUT /ai/settings` returns 409. A change to the endpoint or the model of an assistant that is on keeps it on. But the assistant is not ready until the next test.
-- The endpoint must not contain a user name, a password, a query, or a fragment. The database never holds a secret.
+- The endpoint must not contain a user name, a password, a query, or a fragment. The database never holds a secret. The error has the type `ai-endpoint-invalid`, so that the UI shows it at the address field. The fix is "Remove the user name, password, and anything after ? or # from the address. Type the API key in its own field."
+- A tag key has no space and at most 128 characters. A list item can hold more than one key. A comma or a semicolon separates them.
 - `answer_tokens` is at most half of `context_tokens`, so that the evidence fits.
 
 **Requests.** The tool sends the header `Authorization: Bearer <key>` only when a key is stored. All requests use temperature 0. Each request has a timeout of `request_timeout_seconds`. A connection has a timeout of 10 seconds. One question has a limit of 5 minutes. The input budget is `context_tokens` minus `answer_tokens`, and the tool estimates tokens as bytes divided by 4.
@@ -817,7 +818,8 @@ Many small local models do not support tool calls or strict JSON output. Thus th
 - **JSON test.** The prompt gives one evidence item, `E1` = 12.50 USD, and asks for the answer format (section 5.8.6). The test passes if the reply is a valid answer with one fact that cites `E1` and contains 12.50.
 - **Tool test.** The prompt gives one tool, `get_test_value`. The test passes if the model calls the tool with valid JSON arguments. After the tool result (`E1` = 42.17 USD), the model must return a valid answer that cites `E1`.
 - **JSON method.** The JSON test first sends `response_format` with the value `{"type":"json_object"}`. If the AI provider answers 400, the test sends the prompt again without it. The result records the JSON method. The parser removes one Markdown code fence around the JSON.
-- **Key errors.** A 401 or 403 answer makes the test fail. The fix is "Add the API key of this AI provider."
+- **Key errors.** A 401 or 403 answer makes the test fail. With no stored key, the fix is "Add the API key of this AI provider." With a stored key, the fix is "Check the API key in Settings, or type it again."
+- **Status errors.** Each other error status of the AI provider has plain words with the status. An example is "The AI provider had an error (500)." with the fix "Try again later."
 - **Stored result.** The `ai` setting stores the mode (`tool`, `guided`, or `not_available`), the JSON method, and the test time. It also stores the reason for each failure. A change to the endpoint, the model, or the key clears the stored result. The test runs again only through "Save and test model" or `ccd ai test`.
 - **Ready.** The assistant is ready when `enabled` is true and the mode is `tool` or `guided`.
 
