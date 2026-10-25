@@ -32,7 +32,7 @@ interface TrendChartProps {
   mark?: ChartMark | undefined;
   // The usual value of one bucket. A dashed line labeled with its value shows it.
   baseline?: Money | undefined;
-  // A line under the caption that tells what the chart leaves out, for example the period of a comparison.
+  // A line under the caption that tells what the chart omits, for example the period of a comparison.
   note?: string | undefined;
   // True for a bucket with one or more days with no data. A light band marks it, so a gap never reads as a fall in cost.
   noData?: ((point: TrendPoint) => boolean) | undefined;
@@ -47,7 +47,7 @@ function isMarked(point: TrendPoint, mark: ChartMark | undefined): boolean {
   return mark !== undefined && point.start <= mark.period.to && point.end >= mark.period.from;
 }
 
-// The plot height in pixels, the same as in the CSS. The SVG draws in pixels, so its hatch patterns are never stretched.
+// The plot height in pixels, the same as in the CSS. The SVG draws in pixels, so the browser never stretches its hatch patterns.
 const HEIGHT = 180;
 // The width of each bucket before the first measure, and where the browser cannot measure, as in a test.
 const FALLBACK_SLOT = 10;
@@ -82,7 +82,7 @@ interface Mark {
   height: number;
 }
 
-// Positive values stack up from zero and negative values stack down, so credits stay visible.
+// Positive values stack upward from zero and negative values stack downward, so credits stay visible.
 function stack(series: readonly ChartSeries[], bucket: number): { marks: Mark[]; top: number; bottom: number } {
   let up = 0;
   let down = 0;
@@ -434,7 +434,7 @@ interface TooltipProps {
   total?: Money | undefined;
 }
 
-// Screen readers get the same text from the aria-label of the bucket, or from the table, so the tooltip is hidden from them.
+// Screen readers get the same text from the aria-label of the bucket, or from the table, so the chart hides the tooltip from them.
 // It opens inside the plot beside the bucket, toward the wider side, so it covers no control and no label of the scale.
 function BucketTooltip({ label, lines, showLabels, position, total }: TooltipProps) {
   const t = useT();

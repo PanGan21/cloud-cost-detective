@@ -81,7 +81,7 @@ function isTarget(value: unknown): value is RecordsTarget {
   );
 }
 
-// A link can be edited by hand, so a value that does not decode gives undefined instead of an error.
+// A user can edit a link by hand, so a value that does not decode gives undefined instead of an error.
 export function decodeRecordsTarget(text: string): RecordsTarget | undefined {
   try {
     const value: unknown = JSON.parse(fromBase64Url(text));

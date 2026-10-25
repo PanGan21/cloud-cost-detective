@@ -129,7 +129,7 @@ interface BridgeChartProps {
   reveal: boolean;
   // True when the two periods have data on a different share of their days. The changes then have no colors.
   muted?: boolean;
-  // A note between the heading and the bars, so it is read before the bars.
+  // A note between the heading and the bars, so the user reads it before the bars.
   note?: ReactNode;
   // The name of the later period, for a row with only new items, such as "New in October: +100.80 USD".
   currentName?: string;

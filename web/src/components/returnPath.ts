@@ -16,7 +16,7 @@ export function rememberReturnPath(path: string): void {
   }
 }
 
-// Runs before the router starts. The start address of ccd opens "/", so only that address goes back.
+// Runs before the router starts. The start address of ccd opens "/", so only that address returns to the first link.
 export function restoreReturnPath(): void {
   let path: string | null;
   try {

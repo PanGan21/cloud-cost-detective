@@ -15,7 +15,7 @@ export interface DeletedSuppression {
 
 export interface SuppressionDeletion {
   remove: (suppression: Suppression) => Promise<void>;
-  // Brings back the deleted suppression, so it hides the same findings again.
+  // Restores the deleted suppression, so it hides the same findings again.
   restore: () => Promise<void>;
   // Ends the undo message.
   end: () => void;

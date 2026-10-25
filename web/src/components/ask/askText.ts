@@ -34,7 +34,7 @@ const NUMBER_WITH_UNIT = /(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:[ \u00a0
 const MAX_DECIMALS = 20;
 
 // The text of an answer with each number kept on one line with its unit. With format, an amount and a percentage also
-// get the number format of the user, with the decimals that the model wrote, for example "5,447.45 USD" and "23.1 %".
+// get the number format of the user. They keep the decimals that the model wrote, for example "5,447.45 USD" and "23.1 %".
 export function keepUnits(text: string, format?: (number: string, decimals: number) => string): string {
   return text.replace(NUMBER_WITH_UNIT, (match, whole: string, fraction: string | undefined, code: string | undefined, percent: string | undefined) => {
     const unit = code ?? percent ?? '';
@@ -57,8 +57,8 @@ export function periodsText(periods: readonly AiDataPeriod[], t: Translate, form
   );
 }
 
-// The answer as plain text for the clipboard: the question, the periods of the data, the four sections, and the label
-// of each cited evidence item, so that the text makes sense outside the tool.
+// The answer as plain text for the clipboard. It has the question, the periods of the data, the four sections, and the
+// label of each cited evidence item. Thus the text makes sense outside the tool.
 export function answerPlainText(result: AiAnswerResult, answer: AiAnswer, t: Translate, format: Pick<Formatters, 'period' | 'list'>): string {
   const labels = new Map(result.evidence.map((item) => [item.id, item.label]));
   const cite = (ids: readonly string[]) =>

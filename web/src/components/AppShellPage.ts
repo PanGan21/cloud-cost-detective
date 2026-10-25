@@ -34,7 +34,7 @@ export function useScreenTitle(page: string | undefined) {
 }
 
 // Names the page in the browser tab. After a change of screen, focus moves to the content,
-// unless the new screen already put it there, so that the next Tab starts in the new screen.
+// unless the new screen already put it there. Then the next Tab starts in the new screen.
 export function usePageChange(title: string, pathname: string) {
   useEffect(() => {
     document.title = title;

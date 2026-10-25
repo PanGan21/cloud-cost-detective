@@ -12,7 +12,7 @@ import styles from './JobProgress.module.css';
 import { JobErrorNote, ProblemNote } from './ProblemNote.tsx';
 import { ProgressBar } from './ProgressBar.tsx';
 
-// The thin line on the bottom edge of the top bar while a job runs. When a job ends, all data on screen is fetched again.
+// The thin line on the bottom edge of the top bar while a job runs. When a job ends, the app fetches all data on screen again.
 export function JobLine() {
   const t = useT();
   const client = useQueryClient();
@@ -25,7 +25,7 @@ export function JobLine() {
   const jobs = useMemo(() => allJobs?.filter((item) => item.kind !== 'ai_answer'), [allJobs]);
   const list = jobs ?? [];
   const listed = list.find((item) => item.status === 'running') ?? list[0];
-  // The job itself is polled more often than the list, so the line shows its latest state and ends with it.
+  // The app polls the job itself more often than the list, so the line shows its latest state and ends with it.
   const latest = useJob(listed?.id).data;
   const job = latest !== undefined && latest.id === listed?.id ? latest : listed;
   const done = job !== undefined && isJobDone(job);

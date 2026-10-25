@@ -58,7 +58,7 @@ export function restLabel(dimension: string, count: number, t: Translate): strin
   return t('dimension.rest', { ...selector(dimension), count });
 }
 
-// "Service is Compute or Storage", or "Service is not Compute" for a filter that leaves values out.
+// "Service is Compute or Storage", or "Service is not Compute" for a filter that excludes values.
 // The short form for the breadcrumbs is "Service: Compute or Storage".
 export function filterText(
   filter: {

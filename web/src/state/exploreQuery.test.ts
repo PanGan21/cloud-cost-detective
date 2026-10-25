@@ -70,7 +70,7 @@ describe('the Explore query in the URL', () => {
         },
       ],
     });
-    // One dimension holds one kind of filter, so a later "keep" parameter on it is ignored.
+    // One dimension holds one kind of filter, so the parser ignores a later "keep" parameter on it.
     expect(parseExploreQuery(parseSearch('?filter=service!=A&filter=service=B')).filters).toEqual([
       { dimension: 'service', values: ['A'], missing: false, exclude: true },
     ]);

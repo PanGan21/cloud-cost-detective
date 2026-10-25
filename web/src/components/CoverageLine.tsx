@@ -33,7 +33,7 @@ export function CoverageLine() {
           accounts: data.accounts.length,
         });
   const provisional = data.provisional_days > 0 ? t('coverage.provisional', { count: data.provisional_days }) : '';
-  // The short text keeps the provisional days, because they change how far the numbers can be trusted.
+  // The short text keeps the provisional days, because they change how much the user can trust the numbers.
   const short =
     (gaps > 0 ? main : t('coverage.short', { to: format.date(data.data_end_date) })) +
     (data.provisional_days > 0 ? t('coverage.shortProvisional', { count: data.provisional_days }) : '');

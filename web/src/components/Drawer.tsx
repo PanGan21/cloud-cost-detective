@@ -10,7 +10,7 @@ interface DrawerProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  // A line under the title, such as where the Ask panel sends a question. Its height is kept while it loads.
+  // A line under the title, such as where the Ask panel sends a question. It keeps its height while it loads.
   meta?: ReactNode;
   className?: string | undefined;
   // False while another drawer is open above this one, so a press in that drawer does not close this one.

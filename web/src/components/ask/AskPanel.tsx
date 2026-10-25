@@ -20,7 +20,7 @@ import { useAskSession, type AskSession } from './useAskSession.ts';
 const SUGGESTIONS = ['ask.suggest.increase', 'ask.suggest.services', 'ask.suggest.first', 'ask.suggest.missing'] as const;
 const FINDING_SUGGESTIONS = ['ask.suggest.findingWhy', 'ask.suggest.findingCheck'] as const;
 const SETTINGS_HREF = '/settings#ai';
-// The field shows how many characters are left when fewer than this many are left.
+// The field shows the number of remaining characters when fewer than this many remain.
 const COUNT_FROM = 50;
 
 function findingKeyOf(pathname: string): string | undefined {
@@ -47,7 +47,7 @@ export function AskPanel() {
   if (doneJob !== undefined && live?.jobId !== doneJob.id) {
     setLive({ jobId: doneJob.id, text: t(doneJob.ai_answer?.status === 'answered' ? 'ask.answerReady' : 'ask.notAnswered') });
   }
-  // A new question empties the region, so that the same words for the next answer are a change that is read.
+  // A new question empties the region, so that the same words for the next answer are a change that screen readers announce.
   const runningId = doneJob === undefined ? session.pending?.jobId : undefined;
   if (runningId !== undefined && live !== undefined && live.jobId !== runningId) setLive(undefined);
   const isOpen = overlay.isOpen;
@@ -238,7 +238,7 @@ function AiOff() {
   );
 }
 
-// The assistant is on, but the model is not tested or cannot give answers in the required format.
+// The assistant is on, but it has no model test for the current settings, or the model cannot give answers in the required format.
 function NotReady({ status }: { status: AiStatus }) {
   const t = useT();
   const text = status.mode === 'not_available' ? t('ask.notAvailable') : t('ask.notTested');
@@ -310,7 +310,7 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
                   <p className={styles.question}>{turn.question}</p>
                   <DataUsed periods={turn.periods} />
                 </div>
-                {/* Only the latest question can be sent again, so an old failure does not offer an action that loses the place. */}
+                {/* The user can send only the latest question again, so an old failure does not offer an action that loses the place. */}
                 <TurnResult
                   result={turn}
                   actions={actions}
@@ -462,7 +462,7 @@ function TurnResult({ result, actions, onTryAgain }: { result: AiAnswerResult; a
         <div className={styles.failure} role="alert">
           <p>{result.error ?? t('ask.failed')}</p>
           {result.fix === undefined ? null : <p className="small-note">{result.fix}</p>}
-          {/* A failure of the AI provider, such as a wrong key or an address that does not answer, is fixed in Settings. */}
+          {/* The user fixes a failure of the AI provider, such as a wrong key or an address that does not answer, in Settings. */}
           <p>
             <AppLink href={SETTINGS_HREF}>{t('ask.openSettings')}</AppLink>
           </p>
@@ -523,7 +523,7 @@ function Composer({
       if (started) document.getElementById(ASK_FIELD_ID)?.focus();
     });
   };
-  // A full conversation disables the field. When a new conversation enables it again, focus goes back to it.
+  // A full conversation disables the field. When a new conversation enables it again, focus returns to it.
   const wasFull = useRef(full);
   useEffect(() => {
     if (wasFull.current && !full) document.getElementById(ASK_FIELD_ID)?.focus();

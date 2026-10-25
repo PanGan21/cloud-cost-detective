@@ -40,7 +40,7 @@ export function AppShell() {
   );
 }
 
-// The server makes a new access token at each start, so this page can only send the user back to the terminal.
+// The server makes a new access token at each start, so this page can only direct the user to the terminal.
 // The tab remembers the link, so the app opens it again after the user opens the new address.
 function ExpiredLink() {
   const t = useT();

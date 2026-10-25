@@ -27,15 +27,15 @@ function costOf(cost: Pick<CostRecord, 'billed_cost' | 'effective_cost' | 'list_
   return cost.effective_cost;
 }
 
-// A charge longer than one day counts only its days inside the period, so the records add up to the amount in the heading.
+// A charge longer than one day counts only its days inside the period, so the sum of the records equals the amount in the heading.
 function recordAmounts(record: CostRecord, measure: Measure): { part: Money | undefined; full: Money | undefined } {
   const full = costOf(record, measure);
   const part = record.period_cost === undefined ? full : costOf(record.period_cost, measure);
   return { part, full: part?.amount === full?.amount ? undefined : full };
 }
 
-// Explore with the scope of the records. A filter that leaves values out, such as the one of an "other" row,
-// also sets the dimension, so Explore lists the values that the records hold.
+// Explore with the scope of the records. A filter that excludes values, such as the one of an "other" row,
+// also sets the dimension. So Explore lists the values that the records hold.
 function exploreHref(target: RecordsTarget, period: Period): string {
   const all = target.scope.filters ?? [];
   const excluded = all.find((filter) => filter.exclude === true);

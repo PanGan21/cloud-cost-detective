@@ -7,7 +7,7 @@ import { Announcer } from '../components/Announcer.tsx';
 import { messages } from '../i18n/messages.ts';
 import { parseSearch, stringifySearch } from '../state/url.ts';
 
-// Renders a component with the providers of the app: a memory router at the given path, a query
+// Renders a component with the providers of the app. These are a memory router at the given path, a query
 // client that does not retry, and the English catalog with en-US number formats.
 // A test of the browser back button passes a browser history, because a memory history does not block it.
 export function renderWithApp(

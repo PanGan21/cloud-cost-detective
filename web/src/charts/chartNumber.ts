@@ -56,8 +56,8 @@ export const MISSING_FILL = 'repeating-linear-gradient(-45deg, var(--series-othe
 
 // The fills of the series of one chart, in the order of the ids. A single series stays quiet. Several series
 // take the validated categorical slots by a hash of their id, so the color follows the entity, not its rank.
-// Two ids with the same slot in one chart: the later id in sorted order takes the next free slot, so the order of
-// the series in the chart does not change a color. "Other" is always neutral.
+// If two ids in one chart have the same slot, the later id in sorted order takes the next free slot. Thus the
+// order of the series in the chart does not change a color. "Other" is always neutral.
 export function seriesFills(ids: readonly string[]): string[] {
   if (ids.length <= 1) return ids.map(() => 'var(--bar-quiet)');
   const taken = new Set<number>();
@@ -84,7 +84,7 @@ function fillOf(id: string, taken: Set<number>): string {
 const TICKS: Record<Grain, number> = { day: 7, week: 4, month: 6 };
 
 // The buckets that get a date under the axis: the first, the last, and buckets between them at one fixed step.
-// A middle date closer to the last date than half a step is left out, so no two dates crowd each other.
+// The axis omits a middle date closer to the last date than half a step, so no two dates crowd each other.
 export function axisTicks(count: number, grain: Grain): number[] {
   if (count === 0) return [];
   const ticks = Math.min(count, TICKS[grain]);

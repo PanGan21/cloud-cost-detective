@@ -6,8 +6,8 @@ const FOCUSABLE =
 // Open panels, the newest last. Only the newest one answers keys, so Escape closes one panel at a time.
 const openPanels: HTMLElement[] = [];
 
-// Keeps Tab inside the container, closes it with Escape, and gives focus back to the trigger when it closes.
-// The keys are read on the document, so they still work when focus leaves the panel, for example after a button becomes disabled.
+// Keeps Tab inside the container, closes it with Escape, and returns focus to the trigger when it closes.
+// The trap reads the keys on the document, so they still work when focus leaves the panel, for example after a button becomes disabled.
 export function useFocusTrap(container: RefObject<HTMLElement | null>, onClose: () => void): void {
   const closeRef = useRef(onClose);
   useEffect(() => {

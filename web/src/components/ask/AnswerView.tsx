@@ -26,7 +26,7 @@ function isFixedAnswer(result: AiAnswerResult, answer: AiAnswer): boolean {
   return result.question_type === 'unit_cost' && answer.facts.length === 0 && answer.possible_causes.length === 0 && answer.next_steps.length === 0;
 }
 
-// The four fixed sections of an answer (section 13.5.7), the statements left out, "What was sent", and "Copy answer".
+// The four fixed sections of an answer (section 13.5.7), the omitted statements, "What was sent", and "Copy answer".
 export function AnswerView({ result, answer, actions }: { result: AiAnswerResult; answer: AiAnswer; actions: EvidenceActions }) {
   const t = useT();
   const format = useFormat();
@@ -126,7 +126,7 @@ function Part({ heading, count, note, children }: { heading: MessageId; count: n
 }
 
 // Answer text is plain text. A number or a stand-in name that answer validation cannot match has a dotted underline
-// and a visible tag, so that touch and keyboard users see it too.
+// and a visible tag. Thus touch and keyboard users also see it.
 // Each number stays on one line with its unit. A matched amount gets the number format of the user. A number that is
 // not in the evidence keeps the digits of the model, so that the user sees what the model wrote.
 export function Text({ text }: { text: AiAnswerText }) {

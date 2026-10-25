@@ -15,7 +15,7 @@ export function isGone(error: unknown): boolean {
 
 export interface ReportDeletion {
   remove: (report: Report) => Promise<void>;
-  // Brings back the deleted report.
+  // Restores the deleted report.
   restore: () => Promise<void>;
   // Ends the undo message.
   end: () => void;

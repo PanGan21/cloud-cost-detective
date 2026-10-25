@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
 // Calls onOutside when the user presses anywhere outside the container, so open menus, drawers, and dialogs close.
-// A container whose closing moves the page uses 'click': the click then still reaches the element under the pointer,
+// A container whose closing moves the page uses 'click'. The click then still reaches the element under the pointer,
 // because the capture phase closes the container before the target reacts. A floating menu can use 'pointerdown'.
 export function useOutsidePress(
   container: RefObject<HTMLElement | null>,

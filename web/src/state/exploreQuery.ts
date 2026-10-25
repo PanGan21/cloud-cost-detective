@@ -54,7 +54,7 @@ function pick<T extends string>(allowed: readonly T[], value: string | undefined
 }
 
 // A filter parameter is "dimension=value". A dimension with no "=" selects the records with no value.
-// "dimension!=value" and "dimension!" leave those records out. One dimension has one kind of filter.
+// "dimension!=value" and "dimension!" exclude those records. One dimension has one kind of filter.
 function parseFilters(params: readonly string[]): QueryFilter[] {
   const filters: QueryFilter[] = [];
   for (const param of params) {
@@ -160,7 +160,7 @@ export function filterForKey(dimension: string, key: DimensionKey): QueryFilter 
   return undefined;
 }
 
-// The filter that leaves out the shown values of a dimension and the records with no value, which have a
+// The filter that excludes the shown values of a dimension and the records with no value, which have a
 // part of their own. It selects the "Other" part of a share bar or of a bridge.
 export function otherFilter(dimension: string, shown: readonly DimensionKey[], missingShown: boolean): QueryFilter {
   const values = shown.flatMap((key) => (key.kind === 'value' && key.value !== undefined ? [key.value] : []));

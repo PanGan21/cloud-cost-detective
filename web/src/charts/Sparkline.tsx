@@ -7,7 +7,7 @@ const HEIGHT = 20;
 const INSET = 2;
 
 // A small trend line in a table row. The row amounts carry the numbers, so the line is decoration.
-// It leaves out a short or provisional bucket at either end, which would look like a fall in cost.
+// It omits a short or provisional bucket at either end, which would look like a fall in cost.
 export function Sparkline({ points: all }: { points: TrendPoint[] }) {
   const complete = completeBuckets(all);
   const points = complete.length >= 2 ? complete : all;

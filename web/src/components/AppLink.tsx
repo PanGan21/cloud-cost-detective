@@ -3,7 +3,7 @@ import { useGo } from '../state/url.ts';
 
 type AppLinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'onClick'> & { href: string };
 
-// A link inside the app. A plain click changes the route without a page load; other clicks keep browser behavior.
+// A link inside the app. A plain click changes the route without a page load. Other clicks keep browser behavior.
 export function AppLink({ href, children, ...rest }: AppLinkProps) {
   const go = useGo();
   const navigate = (event: MouseEvent<HTMLAnchorElement>) => {

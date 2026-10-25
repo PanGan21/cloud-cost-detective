@@ -9,7 +9,7 @@
 
 .row {
   display: grid;
-  /* The coverage line takes the space that is left, so it never moves the links. */
+  /* The coverage line takes the remaining space, so it never moves the links. */
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   grid-template-areas: 'brand nav status ask';
   align-items: center;
@@ -269,7 +269,7 @@
 
 /* The full name does not fit next to the Ask and Menu buttons, so the bar shows the short name and keeps one line. */
 @media (max-width: 379px) {
-  /* The short name is not read aloud, because the hidden full name names the link. */
+  /* Screen readers do not read the short name aloud, because the hidden full name names the link. */
   .brand::before {
     content: attr(data-short);
     content: attr(data-short) / '';

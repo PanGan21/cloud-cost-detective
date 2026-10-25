@@ -87,7 +87,7 @@ export function useSettings() {
   return useQuery({ queryKey: keys.settings, queryFn: api.settings });
 }
 
-// Settings in another window can turn the assistant on or off, so the state refetches on focus.
+// Settings in another window can enable or disable the assistant, so the state refetches on focus.
 export function useAiStatus(enabled = true) {
   return useQuery({ queryKey: keys.aiStatus, queryFn: api.aiStatus, enabled, refetchOnWindowFocus: true });
 }

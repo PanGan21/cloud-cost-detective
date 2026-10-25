@@ -16,7 +16,7 @@
   bottom: calc(121px + var(--space-3));
 }
 
-/* The status message covers the bottom of the page, like the undo message, so the page keeps the same room to scroll the last rows above it. */
+/* The status message covers the bottom of the page, like the undo message. So the page keeps the same room to scroll the last rows above it. */
 :global(body):has(.toast) :global(.page) {
   padding-bottom: calc(var(--space-8) + 64px);
 }

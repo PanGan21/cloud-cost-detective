@@ -125,7 +125,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
   );
 }
 
-// Opens the Ask panel. It shows also when the AI assistant is off, and the panel then explains how to set it up.
+// Opens the Ask panel. It shows also when the AI assistant is off, and the panel then explains how to configure it.
 function AskButton() {
   const t = useT();
   const ask = useAskOverlay();
@@ -154,7 +154,7 @@ function AskButton() {
 // A larger count shows as "99+", so the count keeps a fixed width.
 const MAX_SHOWN_COUNT = 99;
 
-// The open count next to Findings. Its space is kept while it loads, so the links after it do not move.
+// The open count next to Findings. It keeps its space while it loads, so the links after it do not move.
 function OpenCount() {
   const t = useT();
   const format = useFormat();

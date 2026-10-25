@@ -187,7 +187,7 @@
   vertical-align: baseline;
 }
 
-/* The evidence of an answer is not the evidence of a finding, so its marks are outlined chips with a highlighter
+/* The evidence of an answer is not the evidence of a finding. So its marks are outline chips with a highlighter
    edge, not the solid marks of a finding page. */
 .evidenceChip,
 .findingChip {
@@ -380,7 +380,7 @@ span.findingChip {
   gap: var(--space-1);
 }
 
-/* Under a question, the line lines up with the text of the question. */
+/* Under a question, the line aligns with the text of the question. */
 .questionHead .dataUsed {
   padding-left: calc(var(--space-3) + 2px);
 }

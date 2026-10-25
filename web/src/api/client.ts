@@ -22,7 +22,7 @@ export class ApiError extends Error {
 let accessToken: string | undefined;
 
 // The server opens the UI with the access token in the URL. The UI keeps it in memory
-// for the Authorization header and removes it from the address bar, so that it is not bookmarked or shared.
+// for the Authorization header. It removes the token from the address bar, so that the user does not bookmark or share it.
 export function takeAccessTokenFromUrl(): void {
   const url = new URL(window.location.href);
   const token = url.searchParams.get('token');
@@ -47,7 +47,7 @@ export function problemFromBody(status: number, body: string): ApiError {
     const parsed: unknown = JSON.parse(body);
     if (isProblem(parsed)) return new ApiError('problem', status, parsed);
   } catch {
-    // A body that is not JSON is reported as unreadable below.
+    // The code below reports a body that is not JSON as unreadable.
   }
   return new ApiError('unreadable', status);
 }
@@ -55,12 +55,13 @@ export function problemFromBody(status: number, body: string): ApiError {
 // The first request checks the access token, and the other requests wait for its answer. So a refused token
 // gives one failed request, not one for each section. The token stays refused until the user opens the new
 // address, so after a refusal no request goes to the server. Any other answer of the first request, also a
-// network failure or a 500, lets the others go. A first request that hangs holds the others until it ends, but
-// the app starts with a short settings request, and a server that does not answer can serve no screen anyway.
+// network failure or a 500, lets the others go. A first request that hangs holds the others until it ends.
+// This is acceptable because the app starts with a short settings request. Also, a server that does not answer
+// can serve no screen.
 let tokenChecked: Promise<void> | undefined;
 let refused: ApiError | undefined;
 
-// For tests: each test starts with a token that is not checked yet.
+// For tests: each test starts with an unchecked token.
 export function resetTokenCheck(): void {
   tokenChecked = undefined;
   refused = undefined;

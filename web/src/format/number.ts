@@ -1,7 +1,7 @@
 import { decimalLiteral, ratioToPercent } from './decimal.ts';
 
 // The ISO 4217 currencies whose minor units are not 2. It matches internal/domain/iso4217.go.
-// Intl is not used here because CLDR differs from ISO 4217 for some currencies, for example IQD and RSD.
+// This code does not use Intl because CLDR differs from ISO 4217 for some currencies, for example IQD and RSD.
 const MINOR_UNITS: Readonly<Record<string, number>> = {
   BHD: 3, BIF: 0, CLF: 4, CLP: 0, DJF: 0, GNF: 0, IQD: 3, ISK: 0, JOD: 3, JPY: 0, KMF: 0, KRW: 0, KWD: 3,
   LYD: 3, OMR: 3, PYG: 0, RWF: 0, TND: 3, UGX: 0, UYI: 0, UYW: 4, VND: 0, VUV: 0, XAF: 0, XOF: 0, XPF: 0,

@@ -74,14 +74,14 @@ export function useGo(): (target: string, options?: { replace?: boolean }) => vo
   );
 }
 
-// An overlay entry keeps the scroll key of the page under it, so that opening or closing the overlay does not scroll the page.
+// An overlay entry keeps the scroll key of the page under it. Thus the page does not scroll when the overlay opens or closes.
 export function scrollKey(location: { href: string; state: object }): string {
   const state = location.state as { scrollKey?: unknown; __TSR_key?: unknown };
   if (typeof state.scrollKey === 'string') return state.scrollKey;
   return typeof state.__TSR_key === 'string' ? state.__TSR_key : location.href;
 }
 
-// Opens or closes an overlay that lives in the URL, such as ?records= or ?job=. Opening adds a
+// Opens or closes an overlay that lives in the URL, such as ?records= or ?job=. Each open adds a
 // history entry, so the browser back button closes the overlay.
 export function useOverlayParam(key: string): {
   value: string | undefined;
