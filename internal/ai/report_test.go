@@ -51,7 +51,7 @@ func TestReportWithAIText(t *testing.T) {
 	rs := w.reports()
 	before := len(fake.Requests())
 	_, html, err := rs.Preview(ctx, reports.Options{AI: true})
-	if err != nil || !strings.Contains(string(html), "AI explanations are made at export.") || len(fake.Requests()) != before {
+	if err != nil || !strings.Contains(string(html), "The model writes the AI explanations at export.") || len(fake.Requests()) != before {
 		t.Fatalf("the preview called the model or has no note: %v", err)
 	}
 	r, err := rs.Create(ctx, reports.Options{AI: true, Format: domain.ReportHTML})

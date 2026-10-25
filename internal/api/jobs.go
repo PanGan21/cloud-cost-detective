@@ -109,7 +109,7 @@ func jobOf(j storage.Job) Job {
 	if j.Kind == domain.JobAIAnswer && len(j.Result) > 0 {
 		var answer AnswerResult
 		if err := json.Unmarshal(j.Result, &answer); err != nil {
-			out.Error = &JobError{Title: "Result not readable", Detail: "The answer of the job cannot be read: " + err.Error() + ".", Fix: "Ask the question again."}
+			out.Error = &JobError{Title: "Result not readable", Detail: "The server cannot read the answer of the job: " + err.Error() + ".", Fix: "Ask the question again."}
 			return out
 		}
 		out.AIAnswer = &answer

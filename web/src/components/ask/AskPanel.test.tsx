@@ -56,7 +56,7 @@ function answerFlow(done: Partial<Job>) {
 test('when AI is off, explains the feature and links to Settings', async () => {
   vi.spyOn(api, 'aiStatus').mockResolvedValue(AI_OFF);
   renderPanel();
-  const link = await screen.findByRole('link', { name: 'Set up AI in Settings' });
+  const link = await screen.findByRole('link', { name: 'Configure AI in Settings' });
   expect(link.getAttribute('href')).toBe('/settings#ai');
   expect(screen.getByText('Everything else works without it.')).toBeDefined();
   expect(screen.getByText('AI is off')).toBeDefined();
@@ -78,8 +78,8 @@ test('the empty panel shows where questions go, the guided note, and the suggest
   vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus({ local: false, endpoint_host: 'api.example.com', mode: 'guided' }));
   renderPanel();
   expect(await screen.findByText('Hosted: api.example.com')).toBeDefined();
-  expect(screen.getByText('This model cannot look up data itself. The tool gives it the data for each type of question.')).toBeDefined();
-  for (const question of ['Why did spending change last month?', 'Which services explain the change?', 'What should I look at first?', 'What data is missing?']) {
+  expect(screen.getByText('This model cannot get data itself. The tool gives it the data for each type of question.')).toBeDefined();
+  for (const question of ['Why did spending change last month?', 'Which services explain the change?', 'What should I check first?', 'What data is missing?']) {
     expect(screen.getByRole('button', { name: question })).toBeDefined();
   }
   await waitFor(() => {
@@ -143,7 +143,7 @@ test('shows the three steps while the answer runs, and Stop cancels the job', as
   expect(screen.getByText('Why did spending increase?')).toBeDefined();
   await userEvent.click(within(progress).getByRole('button', { name: 'Stop' }));
   expect(cancel).toHaveBeenCalledWith('job-1');
-  expect(await screen.findByText('Stopped. No answer was made.')).toBeDefined();
+  expect(await screen.findByText('Stopped. There is no answer.')).toBeDefined();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
 });
 
@@ -168,7 +168,7 @@ test('the answer replaces the progress block with the four sections, marks, and 
   const tag = screen.getByText('not in evidence');
   expect(tag.parentElement?.textContent).toBe('+18\u00a0% not in evidence');
   expect(screen.getByText(/A number marked “not in evidence” does not match/)).toBeDefined();
-  expect(screen.getByText('1 statement left out: it did not cite valid evidence.')).toBeDefined();
+  expect(screen.getByText('The tool removed 1 statement. It did not cite valid evidence.')).toBeDefined();
   expect(screen.getByText('Log volume may be growing.').closest('li')?.textContent).toContain('Test it: compare stored bytes by week.');
   expect(within(screen.getByRole('dialog', { name: 'Ask' })).getByRole('status').textContent).toBe('Answer ready.');
   expect(screen.getByRole('button', { name: 'Open finding F1: Object Storage grew 42 % in 3 weeks' })).toBeDefined();
@@ -238,7 +238,7 @@ test('before the first question to a new hosted endpoint, the consent sheet show
   expect(ask).not.toHaveBeenCalled();
   expect(within(sheet).getByText('This question sends the following to api.example.com:')).toBeDefined();
   expect(within(sheet).getByText('Question: “Why did account-1 cost more?”', { exact: false })).toBeDefined();
-  expect(within(sheet).getByText('account-1 stand for names that are not shared.')).toBeDefined();
+  expect(within(sheet).getByText('account-1 stand for names that the tool does not share.')).toBeDefined();
   expect(within(sheet).getByText('Billing rows')).toBeDefined();
   await userEvent.click(within(sheet).getByRole('button', { name: 'Show full data' }));
   // Each item says what the model can ask for, once.
@@ -439,7 +439,7 @@ test('a question stopped after its first request says that part of it was sent',
   await userEvent.type(await field(), 'Why?{Enter}');
   await screen.findByRole('group', { name: 'Working on the answer' });
   finish();
-  expect(await screen.findByText('Stopped. Part of the question was already sent.', {}, { timeout: 3000 })).toBeDefined();
+  expect(await screen.findByText('Stopped. The tool already sent part of the question.', {}, { timeout: 3000 })).toBeDefined();
   expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
 });
 
@@ -479,9 +479,9 @@ test('a stopped question shows once, after the conversation lists it as a turn',
   delete stopped.answer;
   vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 1, turns: [stopped] }));
   finish();
-  expect(await screen.findByText('Stopped. Part of the question was already sent.', {}, { timeout: 3000 })).toBeDefined();
+  expect(await screen.findByText('Stopped. The tool already sent part of the question.', {}, { timeout: 3000 })).toBeDefined();
   await waitFor(() => {
-    expect(screen.queryByText('Stopped. No answer was made.')).toBeNull();
+    expect(screen.queryByText('Stopped. There is no answer.')).toBeNull();
   });
   expect(screen.getAllByText('Why so much?')).toHaveLength(1);
 });

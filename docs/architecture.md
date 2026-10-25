@@ -767,9 +767,17 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **File name.** The file name is `report-<period>.<extension>`, for example `report-2026-09.html`. A redacted report adds `-ids-hidden`, for example `report-2026-09-ids-hidden.html`.
 - **Snapshot.** The report stores the numbers at the time of generation. A later import does not change an exported report. The `report` table keeps the snapshot, the format, and the options. A download makes the file again from the stored snapshot in the same format. Thus the numbers in a download never change. The tool keeps each report until the user deletes it.
 - **AI text.** A report includes AI text only if the user selects "Include AI explanations". Export then makes one paragraph for each currency, after the answer of that currency. The paragraph uses the evidence of a guided Increase question (section 5.8.1) for the report period and the comparison period. It uses the AI provider and the mode of the settings. The paragraph shows the facts and the possible causes as plain text. Its label is "AI explanation (model <name>, not checked by a person)".
-- **AI text at export.** The snapshot stores the paragraphs. Thus a download never calls the model. If the AI provider fails, the export stops with status 502 and stores nothing. The fix is "Export without AI explanations, or test the model in Settings." Sometimes the model does not return a valid answer, also after the retry. Then the export stops in the same way. The fix is then "Export without AI explanations, or try again." A report never shows a placeholder for a paragraph. `ccd report --ai` stops with exit code 4 in both cases. The AI log records each paragraph (section 5.8.5).
-- **AI text and redaction.** A redacted report keeps the pseudonyms in the AI paragraph. A report that is not redacted changes them back to the real IDs. Each format escapes AI text the same as billing text. The preview never calls the model. It says "AI explanations are made at export." The option `--ai` of `ccd report` selects AI text.
-- **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:". A number that is not in the evidence gets the note "(not in evidence)". The note comes after the full token with its unit, for example "99 % (not in evidence)". The paragraph has no evidence IDs such as "E2" or "finding F1", because a report has no evidence links. A CSV report has one row for each finding and no answers. Thus `POST /reports` with `ai` and the format `csv` returns 422. A report with AI text needs a ready assistant, else 409. A hosted endpoint needs consent, else 409 with the type `consent-required`. The field `accept_provider: true` records consent. `ccd report --ai` asks for consent in a terminal, and the option `--yes` gives it.
+- **AI text at export.** The snapshot stores the paragraphs. Thus a download never calls the model. If the AI provider fails, the export stops with status 502 and stores nothing. The fix is "Export without AI explanations, or test the model in Settings."
+
+  Sometimes the model does not return a valid answer, also after the retry. Then the export stops in the same way. The fix is then "Export without AI explanations, or try again." A report never shows a placeholder for a paragraph. `ccd report --ai` stops with exit code 4 in both cases. The AI log records each paragraph (section 5.8.5).
+- **AI text and redaction.** A redacted report keeps the pseudonyms in the AI paragraph. A report that is not redacted changes them back to the real IDs. Each format escapes AI text the same as billing text.
+
+  The preview never calls the model. It says "The model writes the AI explanations at export." The option `--ai` of `ccd report` selects AI text.
+- **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:".
+
+  A number that is not in the evidence gets the note "(not in evidence)". The note comes after the full token with its unit, for example "99 % (not in evidence)". The paragraph has no evidence IDs such as "E2" or "finding F1", because a report has no evidence links.
+
+  A CSV report has one row for each finding and no answers. Thus `POST /reports` with `ai` and the format `csv` returns 422. A report with AI text needs a ready assistant, else 409. A hosted endpoint needs consent, else 409 with the type `consent-required`. The field `accept_provider: true` records consent. `ccd report --ai` asks for consent in a terminal, and the option `--yes` gives it.
 - **Redaction.** The user can export a report with pseudonyms for account IDs and resource IDs. The report and the UI use the words "stand-in name" for a pseudonym. Reports and the AI assistant use the same `pseudonym` table (section 5.8.3). Thus one ID has the same pseudonym in all reports. The tool applies the pseudonyms before it stores the snapshot. Thus a redacted report never stores the real IDs, and a later download shows the same pseudonyms.
 - **Defaults.** The default period is the last full month. If the reference date is the last day of its month, that month is the last full month. Else it is the month before. For a period of whole months, the default comparison period is the same number of whole months just before it. For example, a quarter has the quarter before it as its comparison period. For other periods, it is the same number of days just before the period.
 
@@ -999,7 +1007,7 @@ Each list has at most 8 items. Each text has at most 400 characters, and the too
 
 Answer validation runs before the UI shows the answer:
 
-1. Each fact must cite at least one evidence ID. Each cited E-ID or F-ID must exist in the conversation. Answer validation removes each fact that fails. The panel then says "N statements left out: they did not cite valid evidence."
+1. Each fact must cite at least one evidence ID. Each cited E-ID or F-ID must exist in the conversation. Answer validation removes each fact that fails. The panel then says "The tool removed N statements. They did not cite valid evidence."
 2. Answer validation finds each number in the text (rules below). Each number must match a value in the evidence bundle. If a number does not match, the UI marks it "Not in evidence". A number that does not match never causes a retry.
 3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. The schema accepts a list item as a string or as an object with `text`. Each item needs a text that is not empty. A list with more than 8 items keeps the first 8. A possible cause keeps its known IDs and loses the unknown ones. This request includes the parse error.
 
@@ -2221,7 +2229,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 │ one on this computer (for example        │
 │ Ollama) or a hosted provider.            │
 │                                          │
-│ [ Set up AI in Settings ]                │
+│ [ Configure AI in Settings ]             │
 │                                          │
 │ Everything else works without it.        │
 └──────────────────────────────────────────┘
@@ -2272,7 +2280,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 - **Copy answer.** The copied text has the question, the "Data used" line, and the sections. Each cited evidence item shows with its label.
 - **Evidence chips.** `[E1]` opens the evidence in the records drawer, above the Ask panel. `[F1]` opens the finding. Escape closes the records drawer and puts focus on the chip again. The URL state is then `?ask=1&records=<query_ref>`. The chips are buttons in the tab order.
 - **Number validation.** A number that answer validation cannot match to the evidence has a dotted underline and the note "Not in evidence". An unknown pseudonym gets the same note.
-- **Removed statements.** If answer validation removed facts, the panel says "N statements left out: they did not cite valid evidence."
+- **Removed statements.** If answer validation removed facts, the panel says "The tool removed N statements. They did not cite valid evidence."
 - **AI provider line.** The header always shows where the question goes, for example "Local model: on" or "Hosted: api.example.com".
 - **Mode.** In guided mode, the panel shows the note: "This model cannot select data itself. The tool selects the data for each type of question."
 - **States.**
@@ -2307,8 +2315,8 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 
   In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
 
-- **Suggested questions.** "Why did spending change last month?", "Which services explain the change?", "What should I look at first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
-- **Errors.** "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.
+- **Suggested questions.** The suggested questions are "Why did spending change last month?", "Which services explain the change?", "What should I check first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
+- **Errors.** The error text is "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.
 
 #### 13.5.8 Reports
 
@@ -2339,7 +2347,9 @@ Reports has one form and one preview.
 
 - The form starts with the defaults of section 5.7. The user changes nothing to get a useful report.
 - The preview shows the start of the report with the current choices. It changes when a choice changes, and it keeps its size while it loads.
-- "Include AI explanations" shows only when the AI assistant is ready (milestone M4). It is disabled until the endpoint has consent, if the endpoint needs consent (section 5.8.3). AI paragraphs in the report have the label "AI explanation (model <name>, not checked by a person)". The preview never calls the model. It says "AI explanations are made at export." An export with a failure of the AI provider stores nothing. An export with no valid answer of the model also stores nothing. The screen shows the fix of section 5.7.
+- "Include AI explanations" shows only when the AI assistant is ready (milestone M4). It is disabled until the endpoint has consent, if the endpoint needs consent (section 5.8.3). AI paragraphs in the report have the label "AI explanation (model <name>, not checked by a person)".
+
+  The preview never calls the model. It says "The model writes the AI explanations at export." An export with a failure of the AI provider stores nothing. An export with no valid answer of the model also stores nothing. The screen shows the fix of section 5.7.
 - The report uses the same tokens, cost-kind marks, and print styles. It is a calm document that a manager can read.
 - If the export takes more than 300 ms, the status line says "Exporting…". After export, the message says: "Exported report-2026-09.html.". All messages of the screen end with a full stop.
 - With no review status, the preview says that the user must choose a status. If the preview does not load, the last preview stays, dimmed. A note says why, and a "Try again" button loads the preview again.
@@ -2422,11 +2432,13 @@ Settings has one page with sections and a left list of anchors.
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
 
-**AI assistant section.** It is the first section of Settings. "Turn on" is possible only after a test passes. The section shows the store that holds the key, the mode, and the test date. "Save and test model" saves the section and runs the capability test (section 5.8.1). The field errors of this section follow the rules below.
+**AI assistant section.** It is the first section of Settings. The user can enable the assistant only after a test passes. The section shows the store that holds the key, the mode, and the test date. "Save and test model" saves the section and runs the capability test (section 5.8.1). The field errors of this section follow the rules below.
 
 The AI provider type only sets a default endpoint. "On this computer" sets `http://127.0.0.1:11434/v1`. "Hosted" sets `https://api.openai.com/v1`. The hint under the choice and the help of the address follow the choice. Both hints keep their place, so a change of the choice moves nothing.
 
-The key line says where the key is, for example "Key stored in a file on this computer." The server can reject the address, for example for a password in it. Its error then shows at the address field, in the place of the help. The field gets focus. A key for another address shows one message, at the key field. The test line then says "Add the key for this address, then test again." Tag keys can have commas or semicolons between them. A key with a space or with more than 128 characters is an error.
+The key line says where the key is, for example "A file on this computer stores the key." The server can reject the address, for example for a password in it. Its error then shows at the address field, in the place of the help. The field gets focus.
+
+A key for another address shows one message, at the key field. The test line then says "Add the key for this address, then test again." Tag keys can have commas or semicolons between them. A key with a space or with more than 128 characters is an error.
 
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
 

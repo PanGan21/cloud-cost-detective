@@ -240,7 +240,7 @@ func (s *Service) checkConsent(ctx context.Context, set AssistantSettings, accep
 	}
 	if !accept {
 		e := domain.Errorf(domain.KindConflict, "Show what the question sends and accept it.",
-			"Sending data to %s needs your consent first.", endpointHost(set.Endpoint))
+			"The tool needs your consent before it sends data to %s.", endpointHost(set.Endpoint))
 		e.Type = ProblemConsentRequired
 		return e
 	}
@@ -289,7 +289,7 @@ func notReady(reason, fix string) error {
 func notReadyReason(st stored) (string, string) {
 	switch {
 	case !st.Enabled:
-		return "The AI assistant is off.", "Turn it on in Settings, AI assistant, after a passed model test. Everything else works without it."
+		return "The AI assistant is off.", "Enable it in Settings, AI assistant, after a passed model test. Everything else works without it."
 	case st.Model == "":
 		return "The AI settings have no model name.", "Open Settings, enter the model name, and press Save and test model."
 	case st.Test == nil:

@@ -109,7 +109,7 @@ test('with AI off, the Ask panel says how to set it up, and the other screens wo
   const panel = await openAsk(page);
   await expect(panel).toContainText('AI is off');
   await expect(panel).toContainText('Everything else works without it.');
-  await expect(panel.getByRole('link', { name: 'Set up AI in Settings' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Configure AI in Settings' })).toBeVisible();
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -139,7 +139,7 @@ test('Settings tests a local model and turns on the assistant', async ({ page })
   await section.getByRole('textbox', { name: 'Model' }).fill('fake-model');
   await section.getByRole('button', { name: 'Save and test model' }).click();
   await expect(section).toContainText('Passed. The tool gives the model the data for each question.');
-  await expect(section).toContainText('Turn on the AI assistant to use the Ask panel.');
+  await expect(section).toContainText('Enable the AI assistant to use the Ask panel.');
 
   const toggle = section.getByRole('checkbox', { name: 'AI assistant Off' });
   await toggle.click();
@@ -156,7 +156,7 @@ test('a suggested question gets an answer, and its evidence opens records', asyn
   await signIn(page);
   const panel = await openAsk(page);
   await expect(panel).toContainText('On this computer: on');
-  await expect(panel).toContainText('This model cannot look up data itself.');
+  await expect(panel).toContainText('This model cannot get data itself.');
   await panel.getByRole('button', { name: 'Why did spending change last month?' }).click();
 
   const conversation = panel.getByRole('list', { name: 'Conversation' });

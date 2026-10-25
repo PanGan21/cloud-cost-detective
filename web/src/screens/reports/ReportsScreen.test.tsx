@@ -420,7 +420,7 @@ test('Include AI explanations shows only when the assistant is ready, and sends 
   expect(box.disabled).toBe(false);
   const calls = preview.mock.calls.length;
   await userEvent.click(box);
-  expect(screen.getByText(/AI explanations are made at export\./)).toBeDefined();
+  expect(screen.getByText(/The model writes the AI explanations at export\./)).toBeDefined();
   // The preview never calls the model, so the choice does not load a new preview.
   expect(preview.mock.calls.length).toBe(calls);
   expect(preview.mock.calls.every(([request]) => !('ai' in request))).toBe(true);

@@ -58,7 +58,7 @@ func (s *Service) Explain(ctx context.Context, period, compare domain.Period, cu
 		// A report never shows a placeholder for an answer that is not valid. The export stops, as for a failure of the AI provider.
 		if res.result.Status != AnswerAnswered || res.result.Answer == nil {
 			return nil, domain.Errorf(domain.KindUpstream, invalidReportFix,
-				"The model did not return a valid answer for the %s explanation, so the report was not exported.", cur)
+				"The model did not return a valid answer for the %s explanation, so the tool did not export the report.", cur)
 		}
 		out = append(out, paragraphOf(cur, label, res.result))
 	}

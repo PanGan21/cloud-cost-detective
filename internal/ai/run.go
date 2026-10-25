@@ -31,7 +31,7 @@ const (
 	// invalidAnswerText says only what happened. The fix says what to do, and the UI shows the evidence with its own words.
 	invalidAnswerText = "The model did not return a valid answer."
 	invalidAnswerFix  = "Try again, or rephrase the question. If it happens often, test the model in Settings."
-	cancelledText     = "The question was stopped."
+	cancelledText     = "You stopped the question."
 	tooLargeText      = "Result too large: ask for fewer rows or a shorter period."
 	reportQuestion    = "Why did the cost change between the two periods?"
 )

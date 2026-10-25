@@ -51,7 +51,7 @@ func TestAskAndAICommands(t *testing.T) {
 	}
 	// An attempt to enable the assistant before a test gives the CLI step only, with exit code 4.
 	if _, err := run(t, ctx, "ai", "set", "enabled", "true", "--workspace", ws); exitCode(err) != exitAI ||
-		err.Error() != `The assistant can be turned on only after the model test passed. Run "ccd ai test" first` {
+		err.Error() != `You can enable the assistant only after the model test passes. Run "ccd ai test" first` {
 		t.Fatalf("got %v (exit %d)", err, exitCode(err))
 	}
 	// An endpoint error never repeats the address, which can hold a key.

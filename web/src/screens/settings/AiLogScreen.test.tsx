@@ -120,8 +120,8 @@ test('an empty log with AI off offers to set up AI', async () => {
   vi.spyOn(api, 'workspace').mockResolvedValue(WORKSPACE);
   vi.spyOn(api, 'aiStatus').mockResolvedValue(AI_OFF);
   renderWithApp(<AiLogScreen />, { path: '/settings/ai-log' });
-  expect(await screen.findByText('The AI log is empty. Set up AI first. Then questions that you ask in the Ask panel appear here.')).toBeDefined();
-  expect(screen.getByRole('link', { name: 'Set up AI' }).getAttribute('href')).toBe('/settings#ai');
+  expect(await screen.findByText('The AI log is empty. Configure AI first. Then questions that you ask in the Ask panel appear here.')).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Configure AI' }).getAttribute('href')).toBe('/settings#ai');
   expect(screen.queryByRole('button', { name: 'Ask a question' })).toBeNull();
 });
 
@@ -129,5 +129,5 @@ test('a stopped question says that part of it was sent', async () => {
   vi.spyOn(api, 'aiLog').mockResolvedValue({ entries: [{ ...SUMMARY, status: 'cancelled' }], count: 1, size_bytes: 2048 });
   renderWithApp(<AiLogScreen />, { path: '/settings/ai-log' });
   const question = await screen.findByText('Why did spending increase?');
-  expect(question.parentElement?.textContent).toContain('Question, on this computer, stopped, part of the question was already sent, Oct 24');
+  expect(question.parentElement?.textContent).toContain('Question, on this computer, stopped, the tool already sent part of the question, Oct 24');
 });

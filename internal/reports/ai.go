@@ -28,4 +28,4 @@ type Explainer interface {
 }
 
 // aiPreviewNote is the note of the preview of a report with AI text. The preview never calls the model.
-const aiPreviewNote = "AI explanations are made at export."
+const aiPreviewNote = "The model writes the AI explanations at export."

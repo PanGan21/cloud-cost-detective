@@ -148,7 +148,7 @@ func (s *Service) UpdateSettings(ctx context.Context, in AssistantSettings) (Ass
 	}
 	if in.Enabled && !old.Enabled && !next.mode().ready() {
 		return AssistantSettingsResponse{}, domain.Errorf(domain.KindConflict, "Open Settings and press Save and test model first.",
-			"The assistant can be turned on only after the model test passed.")
+			"You can enable the assistant only after the model test passes.")
 	}
 	if err := s.save(ctx, next); err != nil {
 		return AssistantSettingsResponse{}, err
@@ -425,7 +425,7 @@ func (s *Service) Conversation(ctx context.Context, id string) (Conversation, er
 	return out, nil
 }
 
-var errNoConversation = domain.Errorf(domain.KindNotFound, "Start a new conversation.", "This conversation does not exist. The AI log may have been deleted.")
+var errNoConversation = domain.Errorf(domain.KindNotFound, "Start a new conversation.", "This conversation does not exist. Maybe someone deleted the AI log.")
 
 func (s *Service) conversation(ctx context.Context, id string) (storage.Conversation, error) {
 	c, err := s.store.GetConversation(ctx, id)

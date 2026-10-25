@@ -139,7 +139,7 @@ var cliHints = []struct{ reason, hint string }{
 	{"The stored API key is for", ` Run "ccd ai set-key" to store the key for this AI provider`},
 	{"The AI settings have no model name", ` Run "ccd ai set model NAME", then "ccd ai test"`},
 	{"The model is not tested", ` Run "ccd ai test"`},
-	{"The assistant can be turned on only after", ` Run "ccd ai test" first`},
+	{"You can enable the assistant only after", ` Run "ccd ai test" first`},
 }
 
 // offReason starts the reason of an assistant that is off. Its CLI step depends on the state of the settings.
@@ -270,9 +270,9 @@ func printAnswer(out io.Writer, r api.AnswerResult) {
 		}
 		if r.LeftOut > 0 {
 			if r.LeftOut == 1 {
-				fmt.Fprintln(w, "\n1 statement left out: it did not cite valid evidence.")
+				fmt.Fprintln(w, "\nThe tool removed 1 statement. It did not cite valid evidence.")
 			} else {
-				fmt.Fprintf(w, "\n%d statements left out: they did not cite valid evidence.\n", r.LeftOut)
+				fmt.Fprintf(w, "\nThe tool removed %d statements. They did not cite valid evidence.\n", r.LeftOut)
 			}
 		}
 	}
@@ -339,7 +339,7 @@ func newAICommand() *cobra.Command {
 	}, &cobra.Command{
 		Use: "log", Short: "List the AI log, newest first", Args: cobra.NoArgs, RunE: aiLog,
 	}, &cobra.Command{
-		Use: "delete-log", Short: "Delete the AI log and all conversations for good. The stand-in names stay", Args: cobra.NoArgs,
+		Use: "delete-log", Short: "Delete the AI log and all conversations permanently. The stand-in names stay", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withClient(cmd, func(c *client) error {
 				if err := c.do(cmd.Context(), http.MethodDelete, "/ai/log?permanent=true", nil, nil); err != nil {

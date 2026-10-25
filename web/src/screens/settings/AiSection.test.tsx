@@ -66,7 +66,7 @@ test('Turn on is possible only after a test passed', async () => {
   const ai = await section();
   const toggle = ai.getByRole<HTMLInputElement>('checkbox', { name: 'AI assistant Off' });
   expect(toggle.getAttribute('aria-disabled')).toBe('true');
-  expect(ai.getByText('Test the model first. Then you can turn on the AI assistant.')).toBeDefined();
+  expect(ai.getByText('Test the model first. Then you can enable the AI assistant.')).toBeDefined();
   await userEvent.click(toggle);
   expect(update).not.toHaveBeenCalled();
   expect(toggle.checked).toBe(false);
@@ -78,7 +78,7 @@ test('after a passed test, the switch turns the assistant on at once', async () 
     Promise.resolve(aiSettings({ ...settings, test: TOOL_TEST })),
   );
   const ai = await section();
-  expect(ai.getByText('The model can look up data itself.')).toBeDefined();
+  expect(ai.getByText('The model can get data itself.')).toBeDefined();
   await userEvent.click(ai.getByRole('checkbox', { name: 'AI assistant Off' }));
   expect(update).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, model: 'llama3.1:8b' }));
   expect(await ai.findByRole('checkbox', { name: 'AI assistant On' })).toBeDefined();
@@ -125,7 +125,7 @@ test('Save and test model saves the settings and the key, runs the test, and sho
   expect(await ai.findByText('The tool gives the model the data for each question.')).toBeDefined();
   // The key is write-only: the field empties, and the section says where the key is.
   expect(keyField.value).toBe('');
-  expect(ai.getByText('Key stored in the system keychain.')).toBeDefined();
+  expect(ai.getByText('The system keychain stores the key.')).toBeDefined();
   expect(ai.getByRole('checkbox', { name: 'AI assistant Off' }).getAttribute('aria-disabled')).toBe('false');
 });
 
@@ -133,7 +133,7 @@ test('a stored key can be removed, and a key from the environment has no field',
   vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings({ api_key_set: true, api_key_store: 'file' }));
   const remove = vi.spyOn(api, 'deleteAiKey').mockResolvedValue(aiSettings());
   const ai = await section();
-  expect(ai.getByText('Key stored in a file on this computer.')).toBeDefined();
+  expect(ai.getByText('A file on this computer stores the key.')).toBeDefined();
   await userEvent.click(ai.getByRole('button', { name: 'Remove key' }));
   expect(remove).toHaveBeenCalled();
   expect(await ai.findByText('Most models on this computer need no key.')).toBeDefined();
@@ -142,7 +142,7 @@ test('a stored key can be removed, and a key from the environment has no field',
 
   vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings({ api_key_set: true, api_key_store: 'env' }));
   const env = await section();
-  expect(env.getByText('Key set by the environment variable CCD_SECRET_AI_API_KEY. Change it there.')).toBeDefined();
+  expect(env.getByText('The environment variable CCD_SECRET_AI_API_KEY sets the key. Change it there.')).toBeDefined();
   expect(env.queryByLabelText('API key')).toBeNull();
   expect(env.queryByRole('button', { name: 'Remove key' })).toBeNull();
 });
@@ -251,7 +251,7 @@ test('a key for another address shows one message in the place of the key help, 
   expect(key.placeholder).toBe('Type the key for this AI provider');
   expect(key.getAttribute('aria-describedby')).toBe(message[0]?.id);
   // The help text keeps its place, hidden, so the form does not move.
-  expect(ai.getByText('Key stored in a file on this computer.').className).toMatch(/hidden/);
+  expect(ai.getByText('A file on this computer stores the key.').className).toMatch(/hidden/);
   await userEvent.type(key, 'sk-new');
   expect(message[0]?.getAttribute('aria-hidden')).toBe('true');
   expect(key.getAttribute('aria-invalid')).toBe('false');

@@ -62,7 +62,7 @@ func (s *Service) Test(ctx context.Context) (ModelTest, error) {
 		return ModelTest{}, err
 	}
 	if now.Endpoint != st.Endpoint || now.Model != st.Model {
-		return ModelTest{}, domain.Errorf(domain.KindConflict, "Test the model again.", "The AI settings changed during the test, so the result is not stored.")
+		return ModelTest{}, domain.Errorf(domain.KindConflict, "Test the model again.", "The AI settings changed during the test, so the tool did not store the result.")
 	}
 	now.Test = &result
 	if err := s.save(ctx, now); err != nil {
