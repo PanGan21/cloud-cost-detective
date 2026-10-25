@@ -301,7 +301,9 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
                 <td className="number" data-label={t('importDetail.partition.conflict')}>
                   {format.count(partition.rows_conflict)}
                 </td>
-                <td data-label={t('importDetail.partition.replaced')}>{partition.replaced ? t('common.yes') : '–'}</td>
+                <td data-label={t('importDetail.partition.replaced')}>
+                  <ReplacedCell partition={partition} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -309,6 +311,21 @@ function Partitions({ partitions }: { partitions: SourcePartition[] }) {
       </TableFrame>
     </section>
   );
+}
+
+// "Yes" when this import replaced the partition, or the later imports that replaced it.
+function ReplacedCell({ partition }: { partition: SourcePartition }) {
+  const t = useT();
+  const later = partition.replaced_by ?? [];
+  if (later.length > 0) {
+    const names = later.map((replacement) => (
+      <AppLink key={replacement.import_id} href={`/data/imports/${encodeURIComponent(replacement.import_id)}`} className="mono">
+        {replacement.source_name}
+      </AppLink>
+    ));
+    return <Msg id="importDetail.partition.replacedBy" values={{ names: <ListOf items={names} /> }} />;
+  }
+  return partition.replaced ? t('common.yes') : '–';
 }
 
 // The only confirmation dialog in the tool, because a deletion changes totals (section 13.5.9).

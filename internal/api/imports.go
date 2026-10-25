@@ -114,14 +114,15 @@ type ProblemExample struct {
 
 // SourcePartition is the rows of one cloud provider, billing account, and billing period.
 type SourcePartition struct {
-	Provider           string      `json:"provider"`
-	BillingAccountID   string      `json:"billing_account_id"`
-	BillingPeriodStart domain.Date `json:"billing_period_start" doc:"The first day of the invoice month."`
-	RowsNew            int64       `json:"rows_new" minimum:"0"`
-	RowsDuplicate      int64       `json:"rows_duplicate" minimum:"0"`
-	RowsConflict       int64       `json:"rows_conflict" minimum:"0" doc:"Rows with the same row key as an active record but a different amount."`
-	ActiveRecords      int64       `json:"active_records" minimum:"0" doc:"Active records of other imports in this partition. A replace choice supersedes them."`
-	Replaced           bool        `json:"replaced" doc:"True when the commit replaced this partition."`
+	Provider           string              `json:"provider"`
+	BillingAccountID   string              `json:"billing_account_id"`
+	BillingPeriodStart domain.Date         `json:"billing_period_start" doc:"The first day of the invoice month."`
+	RowsNew            int64               `json:"rows_new" minimum:"0"`
+	RowsDuplicate      int64               `json:"rows_duplicate" minimum:"0"`
+	RowsConflict       int64               `json:"rows_conflict" minimum:"0" doc:"Rows with the same row key as an active record but a different amount."`
+	ActiveRecords      int64               `json:"active_records" minimum:"0" doc:"Active records of other imports in this partition. A replace choice supersedes them."`
+	Replaced           bool                `json:"replaced" doc:"True when the commit replaced this partition."`
+	ReplacedBy         []ImportReplacement `json:"replaced_by,omitempty" doc:"The later imports that replaced the records of this import in this partition, oldest first."`
 }
 
 // CostTotal is a total of one currency and one cost kind.
@@ -371,11 +372,20 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 	for i, c := range imp.Columns {
 		out.Columns[i] = SourceColumn(c)
 	}
+	replaced, err := s.Store.PartitionReplacements(ctx, imp.ID)
+	if err != nil {
+		return ImportDetail{}, err
+	}
 	for i, p := range imp.Partitions {
 		out.Partitions[i] = SourcePartition{
 			Provider: p.Provider, BillingAccountID: p.BillingAccountID, BillingPeriodStart: p.BillingPeriodStart,
 			RowsNew: p.RowsNew, RowsDuplicate: p.RowsDuplicate, RowsConflict: p.RowsConflict,
 			ActiveRecords: p.ActiveRecords, Replaced: p.Replaced,
+		}
+		for _, r := range replaced {
+			if r.Provider == p.Provider && r.BillingAccountID == p.BillingAccountID && r.BillingPeriodStart.Compare(p.BillingPeriodStart) == 0 {
+				out.Partitions[i].ReplacedBy = append(out.Partitions[i].ReplacedBy, ImportReplacement(r.Replacement))
+			}
 		}
 	}
 	for i, e := range events {

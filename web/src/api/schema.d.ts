@@ -2892,6 +2892,8 @@ export interface components {
             provider: string;
             /** @description True when the commit replaced this partition. */
             replaced: boolean;
+            /** @description The later imports that replaced the records of this import in this partition, oldest first. */
+            replaced_by?: components["schemas"]["ImportReplacement"][];
             /**
              * Format: int64
              * @description Rows with the same row key as an active record but a different amount.

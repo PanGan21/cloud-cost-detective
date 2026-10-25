@@ -330,6 +330,38 @@ func (s *Store) ReplacedBy(ctx context.Context, id string) ([]Replacement, error
 	return out, rows.Err()
 }
 
+// PartitionReplacement is the later import that replaced the records of an
+// import in one source partition.
+type PartitionReplacement struct {
+	PartitionKey
+	Replacement
+}
+
+// PartitionReplacements returns, for each source partition of an import, the
+// later imports that replaced its records, oldest first.
+func (s *Store) PartitionReplacements(ctx context.Context, id string) ([]PartitionReplacement, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.provider, r.billing_account_id, r.billing_period_start, i.id, i.source_name, count(*)
+		FROM cost_record r JOIN import i ON i.id = r.superseded_by_import
+		WHERE r.import_id = ?
+		GROUP BY r.provider, r.billing_account_id, r.billing_period_start, i.id, i.source_name
+		ORDER BY min(i.created_at), i.id`, id)
+	if err != nil {
+		return nil, fmt.Errorf("find the replaced partitions of import %s: %w", id, err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []PartitionReplacement{}
+	for rows.Next() {
+		var r PartitionReplacement
+		var start time.Time
+		if err := rows.Scan(&r.Provider, &r.BillingAccountID, &start, &r.ImportID, &r.SourceName, &r.Records); err != nil {
+			return nil, fmt.Errorf("find the replaced partitions of import %s: %w", id, err)
+		}
+		r.BillingPeriodStart = domain.DateOf(start)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ImportTotals returns the effective cost of the active records of an import
 // for each currency and cost kind.
 func (s *Store) ImportTotals(ctx context.Context, id string) ([]ImportTotal, error) {

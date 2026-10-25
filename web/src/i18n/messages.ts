@@ -458,6 +458,7 @@ export const messages = {
   'importDetail.partition.duplicate': 'Already imported',
   'importDetail.partition.conflict': 'Changed',
   'importDetail.partition.replaced': 'Replaced',
+  'importDetail.partition.replacedBy': 'Replaced by {names}',
   'importDetail.superseded': 'Replaced records',
   'importDetail.replacedBy': 'Replaced by a later import',
   'importDetail.replacedByText':

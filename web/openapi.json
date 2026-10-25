@@ -4697,6 +4697,13 @@
             "description": "True when the commit replaced this partition.",
             "type": "boolean"
           },
+          "replaced_by": {
+            "description": "The later imports that replaced the records of this import in this partition, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/ImportReplacement"
+            },
+            "type": "array"
+          },
           "rows_conflict": {
             "description": "Rows with the same row key as an active record but a different amount.",
             "format": "int64",

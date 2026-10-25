@@ -174,3 +174,36 @@ describe('ImportDetailScreen, replaced import', () => {
     );
   });
 });
+
+describe('ImportDetailScreen, partitions', () => {
+  test('names the later import that replaced a partition', async () => {
+    const partition = {
+      provider: 'aws',
+      billing_account_id: 'prod-main',
+      rows_new: 10,
+      rows_duplicate: 0,
+      rows_conflict: 0,
+      active_records: 0,
+      replaced: false,
+    };
+    renderDetail(
+      anImport({
+        rows_new: 20,
+        partitions: [
+          { ...partition, billing_period_start: '2026-08-01' },
+          {
+            ...partition,
+            billing_period_start: '2026-09-01',
+            replaced_by: [{ import_id: 'imp-9', source_name: 'sep-restated.csv', records: 10 }],
+          },
+        ],
+      }),
+    );
+
+    const rows = await screen.findAllByRole('row');
+    expect(rows.find((row) => row.textContent.includes('August 2026'))?.textContent).toContain('–');
+    const link = await screen.findByRole('link', { name: 'sep-restated.csv' });
+    expect(link.getAttribute('href')).toBe('/data/imports/imp-9');
+    expect(link.closest('td')?.textContent).toBe('Replaced by sep-restated.csv');
+  });
+});

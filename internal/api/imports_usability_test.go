@@ -60,6 +60,24 @@ func TestCommitOfAnImportedFileNamesTheFile(t *testing.T) {
 	}
 }
 
+func TestReplacedPartitionNamesTheLaterImport(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	head := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n"
+	first := importFlow(t, s, "aug-sep.csv", []byte(head+"2026-08-01,7,USD,Compute,aws,acct-1\n2026-09-01,10,USD,Compute,aws,acct-1\n"))
+	restated := replaceFlow(t, s, "sep-restated.csv", []byte(head+"2026-09-01,11,USD,Compute,aws,acct-1\n"))
+
+	var detail ImportDetail
+	s.json(t, http.MethodGet, "/api/v1/imports/"+first.ID, nil, http.StatusOK, &detail)
+	byMonth := map[string][]ImportReplacement{}
+	for _, p := range detail.Partitions {
+		byMonth[p.BillingPeriodStart.String()] = p.ReplacedBy
+	}
+	want := ImportReplacement{ImportID: restated, SourceName: "sep-restated.csv", Records: 1}
+	if len(byMonth["2026-08-01"]) != 0 || len(byMonth["2026-09-01"]) != 1 || byMonth["2026-09-01"][0] != want {
+		t.Fatalf("got partitions %+v", detail.Partitions)
+	}
+}
+
 func TestChangedRowsDownloadHasAllChangedRows(t *testing.T) {
 	s := newTestServer(t, fstest.MapFS{}, true)
 	head := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n"
