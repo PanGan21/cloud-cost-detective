@@ -68,6 +68,30 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 	}
 }
 
+func TestCompareShowsTheExactChangeRoundedAsTheUIDoes(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	if _, err := run(t, ctx, "sample", "--workspace", ws); err != nil {
+		t.Fatal(err)
+	}
+	// The daily averages are 12.2950 and 12.3524 EUR. They show as 12.30 and 12.35, but the exact change 0.0573 shows as 0.06.
+	out, err := run(t, ctx, "compare", "--workspace", ws, "--from", "2026-08", "--to", "2026-09")
+	if err != nil || !strings.Contains(out, "Each day: 12.30 EUR, then 12.35 EUR. Change 0.06 EUR.") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	// October is not complete, so the changes compare its settled days with the same days of September, as the UI does.
+	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-09", "--to", "2026-10", "--by", "service")
+	if err != nil || !strings.Contains(out, "October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026.") ||
+		!strings.Contains(out, "Usage ") || strings.Contains(out, "No usage and price split") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	// With data on different shares of their days, the change is a change of totals, so it has no usage and price split.
+	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-06", "--to", "2026-07", "--by", "service")
+	if err != nil || strings.Contains(out, "Usage ") || !strings.Contains(out, "No usage and price split: the periods have data on different shares of their days.") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+}
+
 func TestImportCommand(t *testing.T) {
 	ws := t.TempDir()
 	ctx := context.Background()

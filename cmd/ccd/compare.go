@@ -41,7 +41,7 @@ func newCompareCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return compare(cmd, c, a, b, domain.Dimension(by), m)
+				return compare(cmd, c, a, b, ref, domain.Dimension(by), m)
 			})
 		},
 	}
@@ -54,15 +54,17 @@ func newCompareCommand() *cobra.Command {
 	return cmd
 }
 
-func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimension, m domain.Measure) error {
+func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date, by domain.Dimension, m domain.Measure) error {
 	opts := analytics.QueryOptions{Measure: m}
 	var res comparison
 	if err := c.do(cmd.Context(), http.MethodPost, "/query/compare",
 		analytics.CompareRequest{QueryOptions: opts, PeriodA: a, PeriodB: b, Dimension: by}, &res.Compare); err != nil {
 		return err
 	}
+	// A later period that is not complete compares its settled days with the same days of the earlier period, as the UI does.
+	changesA, changesB, sameDays := analytics.SameDays(a, b, ref)
 	if err := c.do(cmd.Context(), http.MethodPost, "/query/contributors",
-		analytics.ContributorsRequest{QueryOptions: opts, PeriodA: a, PeriodB: b, Dimension: by, Limit: 10}, &res.Contributors); err != nil {
+		analytics.ContributorsRequest{QueryOptions: opts, PeriodA: changesA, PeriodB: changesB, Dimension: by, Limit: 10}, &res.Contributors); err != nil {
 		return err
 	}
 	if flagJSON(cmd) {
@@ -77,13 +79,20 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimens
 	pa, pb := res.Compare.PeriodA, res.Compare.PeriodB
 	// With missing days the totals do not compare, so the daily averages use the days with data only, as the UI does.
 	partial := pa.DaysWithData < pa.DayCount || pb.DaysWithData < pb.DayCount
+	// The usage and price split splits a change of the totals, so it shows only when both periods of the changes have
+	// data on the same share of their days, as in the UI.
+	ca, cb := res.Contributors.PeriodA, res.Contributors.PeriodB
+	comparable := ca.DaysWithData*cb.DayCount == cb.DaysWithData*ca.DayCount
+	if sameDays {
+		fmt.Fprintln(out, reports.SameDaysNote(a, b, cb.DayCount))
+	}
 	for _, g := range res.Compare.Groups {
 		v := g.Total
-		fmt.Fprintf(out, "\n%s, %s: %s, then %s. Change %s%s.\n", g.Currency, g.CostKind, money(v.A), money(v.B), money(shownChange(v.A, v.B)), changeRatio(v.A, v.RelativeChange))
+		fmt.Fprintf(out, "\n%s, %s: %s, then %s. Change %s%s.\n", g.Currency, g.CostKind, money(v.A), money(v.B), money(v.Change), changeRatio(v.A, v.RelativeChange))
 		switch {
 		case partial && g.DataDayAverages != nil:
 			d := g.DataDayAverages
-			fmt.Fprintf(out, "Each day with data: %s, then %s. Change %s%s.\n", money(d.A), money(d.B), money(shownChange(d.A, d.B)), changeRatio(d.A, d.RelativeChange))
+			fmt.Fprintf(out, "Each day with data: %s, then %s. Change %s%s.\n", money(d.A), money(d.B), money(d.Change), changeRatio(d.A, d.RelativeChange))
 			// The averages leave out the provisional days (section 5.3.4, rule 8).
 			switch days := pa.ProvisionalDays + pb.ProvisionalDays; {
 			case days == 1:
@@ -92,17 +101,20 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, by domain.Dimens
 				fmt.Fprintf(out, "The averages do not include the %d provisional days, which can still change.\n", days)
 			}
 		case !partial && a.Days() != b.Days():
-			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(shownChange(v.DailyAverageA, v.DailyAverageB)))
+			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(v.DailyAverageChange))
 		}
 		missingListNote(out, g.MissingListCostA, "The earlier period: ")
 		missingListNote(out, g.MissingListCostB, "The later period: ")
 		for _, cg := range res.Contributors.Groups {
 			if cg.CostGroup == g.CostGroup {
-				if err := printContributors(cmd, cg, pa.DaysWithData < pa.DayCount); err != nil {
+				if err := printContributors(cmd, cg, ca.DaysWithData < ca.DayCount, comparable); err != nil {
 					return err
 				}
 			}
 		}
+	}
+	if !comparable && len(res.Contributors.Groups) > 0 {
+		fmt.Fprintln(out, "No usage and price split: the periods have data on different shares of their days.")
 	}
 	periodNote(out, pb)
 	if pa.DaysWithData < pa.DayCount {
@@ -124,14 +136,18 @@ func changeRatio(a domain.Money, ratio *domain.Decimal) string {
 
 // printContributors prints the largest changes. A value is "new" only when the
 // earlier period has data on all its days, because a missing day can hide its cost.
-func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup, earlierPartial bool) error {
+func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup, earlierPartial, withSplit bool) error {
 	t := newTable(cmd.OutOrStdout())
 	for _, c := range g.Contributors {
-		label := c.Key.Text()
+		label := reports.KeyText(c.Dimension, c.Key)
 		if c.Status == analytics.ContributorNew && !earlierPartial {
 			label = "New: " + label
 		}
-		fmt.Fprintf(t, "  %s %s\t%s\t%s\n", c.Dimension, label, money(c.Change), splitText(c.Split))
+		split := ""
+		if withSplit {
+			split = splitText(c.Split)
+		}
+		fmt.Fprintf(t, "  %s %s\t%s\t%s\n", c.Dimension, label, money(c.Change), split)
 	}
 	if g.Rest != nil && g.Rest.Count > 0 {
 		fmt.Fprintf(t, "  %d other values\t%s\t\n", g.Rest.Count, money(g.Rest.Change))

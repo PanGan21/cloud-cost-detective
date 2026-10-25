@@ -21,15 +21,6 @@ func TestMoneyGroupsThousands(t *testing.T) {
 	}
 }
 
-func TestShownChangeAddsUpWithTheShownAmounts(t *testing.T) {
-	a := domain.MustMoney("12.2951", "USD")
-	b := domain.MustMoney("12.3549", "USD")
-	// The exact change 0.0598 would show as 0.06, but the amounts show as 12.30 and 12.35.
-	if got := money(shownChange(a, b)); got != "0.05 USD" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestChangeRatioSaysNewWithoutAnEarlierAmount(t *testing.T) {
 	ratio := domain.MustDecimal("0.2743")
 	for _, tc := range []struct {

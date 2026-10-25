@@ -13,12 +13,6 @@ func money(m domain.Money) string {
 	return domain.Grouped(m.Rounded().String(), "-") + " " + string(m.Currency)
 }
 
-// shownChange is the change between two amounts as the user reads them: the
-// difference of the rounded amounts, so that the printed values add up.
-func shownChange(a, b domain.Money) domain.Money {
-	return domain.Money{Amount: b.Rounded().Sub(a.Rounded()), Currency: b.Currency}
-}
-
 // percent shows a ratio as a percent with 1 decimal place, for example "27.0 %".
 func percent(d *domain.Decimal) string {
 	if d == nil {

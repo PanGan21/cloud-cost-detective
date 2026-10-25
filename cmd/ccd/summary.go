@@ -11,6 +11,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 )
 
 // referenceDate returns the reference date of the workspace. An empty workspace is a data error.
@@ -128,7 +129,7 @@ func breakdown(cmd *cobra.Command, c *client, req analytics.BreakdownRequest) er
 		fmt.Fprintf(out, "\n%s, %s: %s\n", g.Currency, g.CostKind, money(g.Total))
 		t := newTable(out)
 		for _, r := range g.Rows {
-			fmt.Fprintf(t, "  %s\t%s\t%s\n", r.Key.Text(), money(r.Amount), percent(r.Share))
+			fmt.Fprintf(t, "  %s\t%s\t%s\n", reports.KeyText(res.Dimension, r.Key), money(r.Amount), percent(r.Share))
 		}
 		if err := t.Flush(); err != nil {
 			return err

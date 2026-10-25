@@ -1443,7 +1443,8 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 1. The backend calculates all money with `apd.Decimal`. It rounds only when it shows a value, with the round-half-even method.
 2. Shown amounts use the minor units of ISO 4217 for each currency. For example, USD has 2 decimal places, JPY has 0, and BHD has 3. Percentages have 1 decimal place.
 3. The backend calculates totals from values that are not rounded. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
-4. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
+4. A change is the exact difference, rounded. It can differ by one minor unit from the difference of the rounded amounts. The CLI, the reports, and the UI use this rule.
+5. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
 
 ### 10.4 Correctness and testing
 
