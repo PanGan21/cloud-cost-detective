@@ -992,7 +992,7 @@ func TestReportTextsReadWell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`<th scope="col"><span class="visually-hidden">Amount</span></th>`, "replaced with stand-in names, such as account-1."} {
+	for _, want := range []string{`<th scope="col"><span class="visually-hidden">Amount</span></th>`, "resource names with stand-in names, such as account-1."} {
 		if !strings.Contains(string(html), want) {
 			t.Errorf("the HTML report has no %q", want)
 		}

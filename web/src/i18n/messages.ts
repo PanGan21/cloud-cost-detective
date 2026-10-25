@@ -404,7 +404,7 @@ export const messages = {
   'data.resourceShare': '{percent} of cost has a resource ID.',
   'data.tagShare': '{percent} has the tag "{key}".',
   'data.timeZones': 'Daily totals use dates in {count} time zones: {zones}.',
-  'data.purchasesNotSpread': 'Commitment purchases are not spread.',
+  'data.purchasesNotSpread': 'The tool does not spread commitment purchases.',
   'data.imports': 'Imports',
   'data.noImports': 'No imports yet.',
   'data.noData': 'No cost data yet. Import a billing file or try the sample data.',

@@ -242,7 +242,7 @@ func factsOf(s Snapshot, preview bool) []fact {
 func notesOf(s Snapshot) []string {
 	var out []string
 	if s.Redacted {
-		out = append(out, "Account IDs, resource IDs, and resource names are replaced with stand-in names, such as account-1. One ID has the same stand-in name in each report.")
+		out = append(out, "The report replaces account IDs, resource IDs, and resource names with stand-in names, such as account-1. One ID has the same stand-in name in each report.")
 	}
 	if len(s.Spend) > 1 {
 		out = append(out, "The report shows each currency and cost kind separately. It does not convert currencies.")
@@ -251,7 +251,7 @@ func notesOf(s Snapshot) []string {
 		out = append(out, "Your data has no effective cost. Effective cost equals billed cost.")
 	}
 	if s.Coverage.PurchasesNotSpread {
-		out = append(out, "Commitment purchases are not spread.")
+		out = append(out, "The tool does not spread commitment purchases.")
 	}
 	if len(s.Coverage.TimeZones) > 1 {
 		out = append(out, "Daily totals combine days from different time zones: "+strings.Join(s.Coverage.TimeZones, ", ")+".")

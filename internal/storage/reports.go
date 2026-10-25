@@ -135,7 +135,7 @@ func (s *Store) RestoreReport(ctx context.Context, id string) error {
 			return fmt.Errorf("restore report %s: %w", id, err)
 		}
 		if !deleted {
-			return domain.Errorf(domain.KindConflict, "Nothing to do. Only a deleted report can be restored.", "Report %s is not deleted.", id)
+			return domain.Errorf(domain.KindConflict, "Nothing to do. You can restore only a deleted report.", "Report %s is not deleted.", id)
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE report SET deleted_at = NULL WHERE id = ?", id); err != nil {
 			return fmt.Errorf("restore report %s: %w", id, err)
