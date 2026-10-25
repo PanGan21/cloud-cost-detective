@@ -42,7 +42,7 @@ func TestReferenceDateOfOpenAndClosedMonths(t *testing.T) {
 	}
 }
 
-// A monthly charge for October with data only to October 15: the data end
+// A monthly charge for October with data only to October 15. The data end
 // date stays on October 15, and only the days up to it hold parts of the charge.
 func TestMonthlyChargeEndsAtTheDataEndDate(t *testing.T) {
 	support := "2026-10-01T00:00:00Z,2026-11-01T00:00:00Z,155.00,155.00,,USD,Support,aws,acct-1,usage,recurring\n"
@@ -115,7 +115,7 @@ func TestListCostTellsWhatHasNoListCost(t *testing.T) {
 	}
 }
 
-// The daily averages over the days with data leave out the provisional days,
+// The daily averages over the days with data do not include the provisional days,
 // which have only part of their cost.
 func TestDataDayAveragesLeaveOutProvisionalDays(t *testing.T) {
 	low := "2026-10-14T00:00:00Z,2026-10-15T00:00:00Z,1.00,1.00,1.00,USD,Compute,aws,acct-1,usage,usage-based\n" +
@@ -194,7 +194,7 @@ func TestMonthlyChargeDoesNotHideMissingDays(t *testing.T) {
 }
 
 // A monthly fee of one day counts its daily share on each day with data. With
-// 8 settled days in October, it counts 8/31 of its cost, not all of it, so
+// 8 settled days in October, it counts 8/31 of its cost, not all of it. Thus
 // the daily averages of September and October stay the same.
 func TestDataDayAveragesGiveAMonthlyFeeItsDailyShare(t *testing.T) {
 	var rows strings.Builder
@@ -256,7 +256,8 @@ func TestDataDayAveragesKeepAChargeOfEachDay(t *testing.T) {
 }
 
 // A monthly fee before the start of the period has no cost in the period,
-// but its share has a row, so the averages of the rows add up to the group.
+// but its share has a row. Thus the sum of the averages of the rows is equal
+// to the average of the group.
 func TestRowsCarryTheShareOfAFeeBeforeThePeriod(t *testing.T) {
 	var rows strings.Builder
 	for d := domain.MustDate("2026-09-01"); d.Compare(domain.MustDate("2026-10-10")) <= 0; d = d.AddDays(1) {
@@ -307,7 +308,7 @@ func rowOf(rows []analytics.CompareRow, service string) *analytics.CompareRow {
 	return nil
 }
 
-// The series decides, not the month: a charge of each day that ends on the
+// The series decides, not the month. A charge of each day that ends on the
 // second day of a month still has its cost on its days in that month.
 func TestDataDayAveragesKeepAChargeOfEachDayThatEnds(t *testing.T) {
 	data := timelineHeader + rowsOf("2026-09-01", "2026-10-02", "24.00", "SavingsPlan", "recurring") +
@@ -353,8 +354,9 @@ func TestDataDayAveragesShareCases(t *testing.T) {
 	}
 }
 
-// The split reads the same days as the change, up to the data end date, so a
-// monthly charge of a month that is not over gives parts that add up.
+// The split reads the same days as the change, up to the data end date. Thus,
+// for a monthly charge of a month that is not over, the sum of the parts is
+// equal to the change.
 func TestSplitAddsUpWithAMonthlyChargeOfAnOpenMonth(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,ListCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,SkuId,ConsumedQuantity,ConsumedUnit,ChargeCategory,ChargeFrequency\n")
@@ -438,8 +440,8 @@ func TestDataDayAveragesOfAFeeThatStartsInTheMonth(t *testing.T) {
 	}
 }
 
-// A month with a fee, a refund, and a new fee has 3 days, but the fee of the
-// next month still gets its share: the day before it has no cost.
+// A month with a fee, a refund, and a new fee has 3 days. The fee of the next
+// month still gets its share, because the day before it has no cost.
 func TestDataDayAveragesAfterAMonthWithACorrection(t *testing.T) {
 	one := func(day, amount string) string { return rowsOf(day, day, amount, "Support", "recurring") }
 	data := timelineHeader + rowsOf("2026-07-01", "2026-10-10", "10.00", "Compute", "usage-based") +
@@ -466,7 +468,7 @@ func TestDataDayAveragesOfFeesOnTheLastAndFirstDay(t *testing.T) {
 	}
 }
 
-// Data that starts in the middle of a month: a monthly fee gets its share, and
+// The data starts in the middle of a month. A monthly fee gets its share, and
 // a charge of each day that starts 2 days before the end of the month keeps its days.
 func TestDataDayAveragesWhenTheDataStartsInAMonth(t *testing.T) {
 	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}

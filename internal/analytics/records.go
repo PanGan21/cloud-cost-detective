@@ -29,7 +29,7 @@ func recordsFrom(tagValues domain.TagValues) source {
 
 // untilDataEnd cuts p at the data end date, as the other functions do. The
 // parts of a long charge after that date count only when data for those days
-// arrives (section 5.3.4, rule 3). It reports false when no day of p is left.
+// arrives (section 5.3.4, rule 3). It reports false when no day of p remains.
 func (e *Engine) untilDataEnd(ctx context.Context, p domain.Period) (domain.Period, bool, error) {
 	_, end, err := e.dataDates(ctx)
 	if err != nil || end == nil {
@@ -61,7 +61,8 @@ const recordColumns = `id, import_id, source_file, source_row, charge_date, char
 
 // periodColumns are the parts of the billed, effective, and list cost of each
 // record inside the period. They add the same daily parts that the daily
-// rollup adds (section 5.3.4, rule 3), so the records of a number add up to it.
+// rollup adds (section 5.3.4, rule 3). Thus the sum of the records of a number
+// is equal to the number.
 var periodColumns = `, CAST(` + periodPart("billed_cost") + ` AS VARCHAR), CAST(` + periodPart("effective_cost") +
 	` AS VARCHAR), CAST(` + periodPart("list_cost") + ` AS VARCHAR)`
 
@@ -313,7 +314,7 @@ var csvHeader = []string{
 
 // WriteRecordsCSV writes all active cost records in the scope and the period
 // as CSV. The period columns hold the cost of each record inside the period,
-// so they add up to the number. Text that a spreadsheet could run as a formula is escaped.
+// so their sum is equal to the number. It escapes text that a spreadsheet could run as a formula.
 func (e *Engine) WriteRecordsCSV(ctx context.Context, req RecordsCSVRequest, out io.Writer) error {
 	req.TagValues = defaultTagValues(req.TagValues)
 	if err := validateScope(req.Scope); err != nil {

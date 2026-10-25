@@ -108,7 +108,7 @@ func (e *Engine) rollupKeys(ctx context.Context) ([]string, error) {
 
 // source picks the rollup if it has every dimension of the query, and the
 // cost records otherwise (section 5.3.3, rule 7). It ends at the data end
-// date, so the parts of a long charge after that date are not read yet
+// date. Thus it does not read the parts of a long charge after that date yet
 // (section 5.3.4, rule 3).
 func (e *Engine) source(ctx context.Context, tagValues domain.TagValues, scope domain.Scope, dims ...domain.Dimension) (source, error) {
 	keys, err := e.rollupKeys(ctx)
@@ -298,7 +298,7 @@ func (e *Engine) settleWindow(ctx context.Context) (int, error) {
 
 // dataDates returns the first and the last charge date of the active
 // records, or nil when there are none. A charge longer than one day counts
-// with its first day only, so a monthly charge does not move the data end
+// with its first day only. Thus a monthly charge does not move the data end
 // date into the future (section 5.3.4, rule 3).
 func (e *Engine) dataDates(ctx context.Context) (*domain.Date, *domain.Date, error) {
 	var first, end sql.NullTime

@@ -50,7 +50,7 @@ func (e *Engine) Coverage(ctx context.Context) (Coverage, error) {
 
 // coverageDays finds the days with no data in any account, and counts the
 // provisional days with data. The days with data are the charge dates of the
-// records, so the parts of a monthly charge do not hide a day with no usage.
+// records. Thus the parts of a monthly charge do not hide a day with no usage.
 func coverageDays(c *Coverage, tl timeline, accounts []AccountDates) {
 	var days []domain.Date
 	for _, a := range accounts {
@@ -66,7 +66,7 @@ func coverageDays(c *Coverage, tl timeline, accounts []AccountDates) {
 	}
 }
 
-// missingDays returns the dates from first to last that are not in days. Days must be sorted.
+// missingDays returns the dates from first to last that are not in days. days must be in date order.
 func missingDays(days []domain.Date, first, last domain.Date) []domain.Date {
 	out := []domain.Date{}
 	i := 0
@@ -238,10 +238,10 @@ type AccountDates struct {
 	Days []domain.Date
 }
 
-// AccountDates returns the dates of each account and currency with the rules
-// of the workspace (section 5.3.4): the data end date is the newest charge
-// date of a record, where a long charge counts with its first day, and the
-// reference date follows the closed-month rule. Sorted by account and currency.
+// AccountDates returns the dates of each account and currency, sorted by
+// account and currency. It uses the rules of the workspace (section 5.3.4).
+// The data end date is the newest charge date of a record, where a long charge
+// counts with its first day. The reference date follows the closed-month rule.
 // Coverage and detection both use it, so they agree on the days with data.
 func (e *Engine) AccountDates(ctx context.Context) ([]AccountDates, error) {
 	settle, err := e.settleWindow(ctx)

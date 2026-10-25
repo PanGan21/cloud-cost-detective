@@ -96,8 +96,8 @@ const (
 	ProblemChargeDateFuture   ProblemCode = "charge_date_future"
 	ProblemChargePeriodSpread ProblemCode = "charge_period_spread"
 	// ProblemChargePeriodSplit is a charge of 24 hours or less that covers
-	// two dates in its time zone, for example a day in UTC read in
-	// America/Los_Angeles.
+	// two dates in its time zone. An example is a day in UTC that the tool
+	// reads in America/Los_Angeles.
 	ProblemChargePeriodSplit  ProblemCode = "charge_period_split"
 	ProblemMultipleCurrencies ProblemCode = "multiple_currencies"
 	ProblemTagKeysMerged      ProblemCode = "tag_keys_merged"

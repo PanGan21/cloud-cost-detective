@@ -122,9 +122,9 @@ func betterMain(g, best *SummaryGroup) bool {
 
 func (g CostGroup) key() groupKey { return groupKey{g.Currency, g.CostKind} }
 
-// missingListCost returns, for the measure list only, the effective cost and
-// the number of the records in p that have no list cost, for each group. The
-// list cost sums leave these records out, so the UI says so.
+// missingListCost returns the effective cost and the number of the records in
+// p that have no list cost, for each group. It is only for the measure list.
+// The list cost sums do not include these records, so the UI tells the user.
 func (e *Engine) missingListCost(ctx context.Context, o QueryOptions, p domain.Period) (map[groupKey]*MissingListCost, error) {
 	if o.Measure != domain.MeasureList {
 		return nil, nil

@@ -100,7 +100,7 @@ func (e *Engine) candidateDimensions(ctx context.Context, d domain.Dimension) ([
 
 // candidates returns the changes of each dimension value for each group.
 // Across all dimensions, a dimension with one value in a group only repeats
-// the group total, so it is left out.
+// the group total, so the function omits it.
 func (e *Engine) candidates(ctx context.Context, req ContributorsRequest, dims []domain.Dimension) (map[groupKey][]candidate, error) {
 	out := map[groupKey][]candidate{}
 	for order, d := range dims {
@@ -192,8 +192,8 @@ func keyOfDimensionKey(k DimensionKey) dimKey {
 
 // skuStat is the cost and the quantity of one SKU of one contributor in both
 // periods. The rows of a SKU with a consumed quantity and the rows without one
-// are separate stats, so that credits with no quantity do not hide the split
-// of the usage.
+// are separate stats. Thus credits with no quantity do not hide the split of
+// the usage.
 type skuStat struct {
 	costA, costB           domain.Decimal
 	qtyA, qtyB             domain.Decimal
@@ -232,7 +232,7 @@ func (e *Engine) addSplits(ctx context.Context, req ContributorsRequest, groups 
 // skuStats reads the cost records, because the rollup sums quantities and
 // cannot tell when a record has no quantity.
 func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain.Dimension, keys []dimKey) (map[groupKey]map[dimKey][]skuStat, error) {
-	// The parts end at the data end date, as the change does, so the parts of the split add up to it.
+	// The parts end at the data end date, as the change does, so the sum of the parts of the split is equal to it.
 	src, err := e.untilEnd(ctx, partsSource(req.TagValues))
 	if err != nil {
 		return nil, err
@@ -315,9 +315,10 @@ func keyFilter(expr string, keys []dimKey) (string, []any) {
 // split separates the change of a contributor into volume, price, new or
 // removed SKUs, and the rows with no consumed quantity (section 5.3.5). A SKU
 // with no row in one period is new or removed, also with no quantity. The
-// volume effect is rounded once, and the price effect is the rest of the
-// change of the SKU, so the parts add up to the change exactly. The split is
-// not available when no row has a quantity, or when a unit differs.
+// function rounds the volume effect once, and the price effect is the rest of
+// the change of the SKU. Thus the sum of the parts is exactly equal to the
+// change. The split is not available when no row has a quantity, or when a
+// unit differs.
 func split(g groupKey, skus []skuStat) PriceVolumeSplit {
 	volume, price, newOrRemoved, withoutQuantity := zero(), zero(), zero(), zero()
 	var reason SplitUnavailableReason

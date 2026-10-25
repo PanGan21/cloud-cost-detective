@@ -32,7 +32,7 @@ const (
 	JobImportDelete   JobKind = "import_delete"
 	JobSampleImport   JobKind = "sample_import"
 	JobAnalysisRun    JobKind = "analysis_run"
-	// JobAIAnswer is one question to the AI assistant. It writes no data, but it waits in the
+	// JobAIAnswer is one question to the AI assistant. It writes no data. But it waits in the
 	// same queue as the write jobs, so that all evidence of the question is from one data state.
 	JobAIAnswer JobKind = "ai_answer"
 )
@@ -64,9 +64,10 @@ func (ImportState) Values() []ImportState {
 }
 func (s ImportState) Valid() bool { return slices.Contains(s.Values(), s) }
 
-// importMoves lists the allowed state changes. Besides the diagram in section
-// 5.1.2, a mapped or validated import can get a new mapping (section 5.1.6),
-// and a cancelled commit job writes nothing and cancels the import (section 5.10).
+// importMoves lists the allowed state changes. It also has two changes that
+// the diagram in section 5.1.2 does not show. A mapped or validated import can
+// get a new mapping (section 5.1.6). A cancelled commit job writes nothing and
+// cancels the import (section 5.10).
 var importMoves = map[ImportState][]ImportState{
 	ImportReceived:   {ImportMapped, ImportCancelled},
 	ImportMapped:     {ImportMapped, ImportValidated, ImportCancelled},

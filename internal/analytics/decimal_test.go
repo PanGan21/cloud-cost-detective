@@ -129,8 +129,8 @@ func TestSplitKeepsTheRowsWithNoQuantityApart(t *testing.T) {
 	}
 }
 
-// A SKU with a quantity in one period and rows with no quantity in the other
-// is in both periods, so it is not new or removed.
+// A SKU has a quantity in one period and rows with no quantity in the other.
+// It is in both periods, so it is not new or removed.
 func TestSplitOfASKUThatLosesItsQuantity(t *testing.T) {
 	g := groupKey{currency: "USD", kind: domain.CostKindActual}
 	withQty := skuStat{sku: dimKey{value: "vm"}, costA: domain.MustDecimal("10"), qtyA: domain.MustDecimal("5"), rowsA: 1, qtyRowsA: 1,

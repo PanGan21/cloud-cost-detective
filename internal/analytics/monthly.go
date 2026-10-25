@@ -19,13 +19,13 @@ type MonthlySpend struct {
 	Amount domain.Money
 	// DaysOfData is the number of days from the first date with data, at most 30, that end at the reference date.
 	DaysOfData int
-	// Scaled is true when the amount is scaled from DaysOfData days to 30.44 days.
+	// Scaled is true when the function scales the amount from DaysOfData days to 30.44 days.
 	Scaled bool
 }
 
 // MonthlySpends returns the spend of the 30 days that end at the reference
-// date, for each currency and cost kind. With less than 30 days of data, the
-// sum is scaled to 30.44 days (section 5.3.4, rule 6).
+// date, for each currency and cost kind. With less than 30 days of data, it
+// scales the sum to 30.44 days (section 5.3.4, rule 6).
 func (e *Engine) MonthlySpends(ctx context.Context, scope domain.Scope, m domain.Measure) ([]MonthlySpend, error) {
 	m = defaultMeasure(m)
 	if err := validateScope(scope); err != nil {

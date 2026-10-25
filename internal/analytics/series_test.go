@@ -52,7 +52,7 @@ func TestGoldenSeriesWithQuantity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Records with no SKU or no quantity are left out: DNS, Vector, credits, tax, and the shared cost.
+	// The series omit the records with no SKU or no quantity: DNS, Vector, credits, tax, and the shared cost.
 	if len(list) != 3 {
 		t.Fatalf("got %d series: %+v", len(list), list)
 	}

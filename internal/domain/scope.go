@@ -78,7 +78,7 @@ func (QueryFunction) Values() []QueryFunction {
 func (f QueryFunction) Valid() bool { return slices.Contains(f.Values(), f) }
 
 // QueryRef is the function name and its parameters. Params is the request
-// body of that function with all defaults filled in, so the same request to
+// body of that function with a value for each default, so the same request to
 // POST /query/<function> repeats the query.
 type QueryRef struct {
 	Function QueryFunction   `json:"function" doc:"The analytics function."`

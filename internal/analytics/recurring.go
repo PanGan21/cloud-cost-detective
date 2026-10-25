@@ -24,10 +24,12 @@ var (
 )
 
 // IsRecurring reports whether a series of one account, service, and SKU is a
-// recurring charge (section 5.3.4, rule 5): cost on 2 or fewer days in each
-// calendar month, the same day of the month plus or minus one day for 3 or
-// more months, and amounts inside plus or minus 10 % of their median. The
-// days must be sorted by date.
+// recurring charge (section 5.3.4, rule 5). A recurring charge has:
+//   - cost on 2 or fewer days in each calendar month
+//   - the same day of the month plus or minus one day for 3 or more months
+//   - amounts inside plus or minus 10 % of their median
+//
+// The days must be in date order.
 func IsRecurring(days []ChargeDay) bool {
 	perMonth := map[[2]int]int{}
 	dayOfMonth := make([]int, len(days))

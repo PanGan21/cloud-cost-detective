@@ -180,8 +180,8 @@ func (e *Engine) dailyAmounts(ctx context.Context, src source, req TrendRequest)
 }
 
 // topSeries keeps the n series with the largest totals, or the series of
-// the chosen values in their order, then one "other" series for the rest,
-// then the series with no value.
+// the chosen values in their order. Then it adds one "other" series for the
+// rest, and then the series with no value.
 func topSeries(list []*series, n int, chosen []string) []*series {
 	items := make([]keyAmount, len(list))
 	byKey := map[dimKey]*series{}

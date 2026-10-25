@@ -47,8 +47,8 @@ func deviations(values []domain.Decimal, center domain.Decimal) []domain.Decimal
 }
 
 // Score is a modified z-score. When all baseline values are equal, the
-// score of a different value has no bound: Unbounded is true and Value is
-// +1 or -1 for its direction.
+// score of a different value has no bound. Then Unbounded is true and Value
+// is +1 or -1 for its direction.
 type Score struct {
 	Value     domain.Decimal
 	Unbounded bool

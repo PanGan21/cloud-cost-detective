@@ -112,7 +112,7 @@ func compareValues(g groupKey, a, b domain.Decimal, daysA, daysB int, groupChang
 		r := quotient(change, a)
 		v.RelativeChange = &r
 	}
-	// A tiny amount can have a daily average that rounds to zero, so the average itself is checked.
+	// A tiny amount can have a daily average that rounds to zero, so the function checks the average itself.
 	if !avgA.IsZero() {
 		d := quotient(sub(avgB, avgA), avgA)
 		v.DailyAverageRelativeChange = &d
@@ -132,8 +132,8 @@ type settledAmounts struct {
 }
 
 // settledPairs sums both periods without their provisional days. Provisional
-// days often have only part of their cost, so they would pull a daily
-// average down (section 5.3.4, rule 8). With no provisional day it reuses all.
+// days often have only part of their cost, so they would make a daily
+// average too low (section 5.3.4, rule 8). With no provisional day it reuses all.
 func (e *Engine) settledPairs(ctx context.Context, src source, req CompareRequest, tl timeline, all map[groupKey][]pair) (settledAmounts, error) {
 	pa, pb := tl.settled(req.PeriodA), tl.settled(req.PeriodB)
 	statusA, err := e.periodStatus(ctx, src, req.Scope, pa, tl)
@@ -174,9 +174,9 @@ type recurringDelta struct {
 // same key as the inference of recurring charges (section 5.3.4, rule 5). A
 // month of a series is monthly when the series has cost on 2 or fewer days in
 // it. A month of a charge of each day can also have few days, when the charge
-// starts or ends near the edge of the month. Such a month is not monthly: the
-// day before its first day, or the day after its last day, has cost in a month
-// of the series with more than 2 days.
+// starts or ends near the edge of the month. Such a month is not monthly. Its
+// sign is cost on the day before its first day or the day after its last day.
+// That day is in a month of the series with more than 2 days.
 var monthlyChargesSQL = `WITH d AS (
 		SELECT DISTINCT provider, billing_account_id, service_name, COALESCE(sku_id, '') AS sku, charge_date
 		FROM cost_record WHERE superseded_by_import IS NULL AND spread IS NULL AND charge_frequency = 'recurring'),
@@ -203,11 +203,12 @@ type recurringCharge struct {
 }
 
 // recurringShares returns the changes that give each monthly charge of one
-// day its daily share in the settled period p: its cost, divided by the days
-// of its calendar month, for each day with data in that month and in p. The
-// daily rollup does not spread such a charge, so a monthly fee on the first
-// day would otherwise count in full in a month with few days of data, and
-// not at all in a period that starts after that day (section 5.3.4, rule 8).
+// day its daily share in the settled period p. The share is its cost, divided
+// by the days of its calendar month, for each day with data in that month and
+// in p. The daily rollup does not spread such a charge. Without the shares, a
+// monthly fee on the first day would count in full in a month with few days of
+// data. It would not count at all in a period that starts after that day
+// (section 5.3.4, rule 8).
 func (e *Engine) recurringShares(ctx context.Context, src source, req CompareRequest, p domain.Period) ([]recurringDelta, error) {
 	if p.From.Compare(p.To) > 0 {
 		return nil, nil
@@ -373,8 +374,8 @@ func rankByChange(items []pair, n int) (top, rest []pair, missing *pair) {
 }
 
 func compareRows(g groupKey, items, settled []pair, n, daysA, daysB, settledDaysA, settledDaysB int, groupChange domain.Decimal) []CompareRow {
-	// A key with only a share of a monthly fee from before the period has no total, but its row carries the share,
-	// so the averages of the rows add up to the averages of the group.
+	// A key with only a share of a monthly fee from before the period has no total, but its row carries the share.
+	// Thus the sum of the averages of the rows is equal to the averages of the group.
 	items = slices.Clone(items)
 	for _, p := range settled {
 		if !slices.ContainsFunc(items, func(q pair) bool { return q.key == p.key }) {
@@ -466,8 +467,8 @@ func decimalOf(n int) domain.Decimal {
 
 // SameDays returns the periods of the changes between the earlier period a and
 // the later period b (section 13.5.3). When b ends after the reference date,
-// the changes compare the settled days of b with the same number of days from
-// the start of a. Thus a month that is not complete does not look like a fall
+// the changes use only the settled days of b. They compare these days with the
+// same number of days from the start of a. Thus a month that is not complete does not look like a fall
 // in each value. The UI uses the same rule.
 func SameDays(a, b domain.Period, reference domain.Date) (domain.Period, domain.Period, bool) {
 	if reference.Compare(b.From) < 0 || reference.Compare(b.To) >= 0 {

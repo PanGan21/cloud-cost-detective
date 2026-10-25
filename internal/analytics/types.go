@@ -204,8 +204,8 @@ type CompareGroup struct {
 }
 
 // DataDayAverages compares the daily averages over the settled days with data
-// of each period. Days with no data and provisional days are left out of the
-// sums and of the day counts.
+// of each period. The sums and the day counts do not include days with no
+// data and provisional days.
 type DataDayAverages struct {
 	DaysA          int             `json:"days_a" minimum:"1" doc:"The settled days with data of period A. The averages of A divide by this number."`
 	DaysB          int             `json:"days_b" minimum:"1" doc:"The settled days with data of period B. The averages of B divide by this number."`

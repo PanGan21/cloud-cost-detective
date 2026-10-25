@@ -14,8 +14,8 @@ import (
 type SeriesRequest struct {
 	Scope  domain.Scope
 	Period domain.Period
-	// Dimensions are the dimensions of each series. Records with no value
-	// for one of them are left out.
+	// Dimensions are the dimensions of each series. Series omits the records
+	// with no value for one of them.
 	Dimensions []domain.Dimension
 	// Quantity keeps only records with a consumed quantity and makes one
 	// series for each consumed unit.

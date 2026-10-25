@@ -3,7 +3,7 @@ package domain
 import "strings"
 
 // Grouped puts a comma between groups of three digits in the integer part of
-// a plain decimal, and writes minus in place of a leading "-".
+// a plain decimal. It writes minus in place of a leading "-".
 func Grouped(plain, minus string) string {
 	sign, digits := "", plain
 	if rest, ok := strings.CutPrefix(plain, "-"); ok {

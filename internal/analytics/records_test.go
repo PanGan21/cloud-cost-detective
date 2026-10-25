@@ -8,7 +8,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
-// A monthly charge spreads over its days, so the records of one day add up to the trend of that day.
+// A monthly charge spreads over its days, so the sum of the records of one day is equal to the trend of that day.
 func TestRecordsOfOneDayAddUpToTheTrend(t *testing.T) {
 	data := []byte("ChargePeriodStart,ChargePeriodEnd,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,ChargeCategory,ChargeFrequency\n" +
 		"2026-09-01T00:00:00Z,2026-10-01T00:00:00Z,15.00,USD,DNS,aws,acct-1,usage,recurring\n" +
@@ -79,7 +79,7 @@ func TestExcludeFilterSelectsTheOtherValues(t *testing.T) {
 	}
 }
 
-// For any period, the in-period costs of the records add up to the summary of each currency and measure.
+// For any period, the sum of the in-period costs of the records is equal to the summary of each currency and measure.
 func TestRecordsInPeriodAddUpToTheSummary(t *testing.T) {
 	data := []byte("ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,ListCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,ChargeCategory,ChargeFrequency\n" +
 		"2026-09-01T00:00:00Z,2026-10-01T00:00:00Z,15.00,15.00,18.00,USD,DNS,aws,acct-1,usage,recurring\n" +
