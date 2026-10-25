@@ -8,6 +8,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 )
 
 // comparison is the JSON output of ccd compare.
@@ -138,16 +139,20 @@ func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup, earlie
 	return t.Flush()
 }
 
+// splitText names the parts of a change. They add up to the change.
 func splitText(s analytics.PriceVolumeSplit) string {
 	if !s.Available {
 		if s.Reason == analytics.SplitUnitMismatch {
 			return "No split: the unit of a SKU changed"
 		}
-		return "No split: no usage quantity in the file"
+		return "No split: " + reports.WithoutQuantityReason(s.Reason)
 	}
 	text := "Usage " + money(*s.Volume) + ", price " + money(*s.Price)
 	if !s.NewOrRemoved.Amount.IsZero() {
 		text += ", new or removed items " + money(*s.NewOrRemoved)
+	}
+	if s.WithoutQuantity != nil && !s.WithoutQuantity.Amount.IsZero() {
+		text += ", without usage quantity " + money(*s.WithoutQuantity) + " (" + reports.WithoutQuantityReason(s.WithoutQuantityReason) + ")"
 	}
 	return text
 }

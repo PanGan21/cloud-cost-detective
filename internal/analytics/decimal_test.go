@@ -46,8 +46,13 @@ func TestPropertySplitAddsUpToTheChange(t *testing.T) {
 		skus := make([]skuStat, n)
 		change := zero()
 		for i := range skus {
-			s := skuStat{costA: zero(), costB: zero(), qtyA: zero(), qtyB: zero(), unitA: "h", unitB: "h", unitCountA: 1, unitCountB: 1}
-			switch rapid.IntRange(0, 2).Draw(t, fmt.Sprintf("kind %d", i)) {
+			s := skuStat{costA: zero(), costB: zero(), qtyA: zero(), qtyB: zero(), unitA: "h", unitB: "h", unitCountA: 1, unitCountB: 1,
+				sku: dimKey{value: fmt.Sprintf("sku-%d", i)}}
+			switch rapid.IntRange(0, 3).Draw(t, fmt.Sprintf("kind %d", i)) {
+			case 3:
+				s.noQuantity = true
+				s.costA, s.rowsA = genDecimal(t, "no quantity A", -1e9, 1e12), 1
+				s.costB, s.rowsB = genDecimal(t, "no quantity B", -1e9, 1e12), 1
 			case 0:
 				s.costA, s.qtyA, s.rowsA, s.qtyRowsA = genDecimal(t, "costA", -1e9, 1e12), genDecimal(t, "qtyA", 1, 1e10), 1, 1
 				s.costB, s.qtyB, s.rowsB, s.qtyRowsB = genDecimal(t, "costB", -1e9, 1e12), genDecimal(t, "qtyB", 0, 1e10), 1, 1
@@ -61,11 +66,20 @@ func TestPropertySplitAddsUpToTheChange(t *testing.T) {
 		}
 		got := split(groupKey{currency: "USD", kind: domain.CostKindActual}, skus)
 		if !got.Available {
-			t.Fatalf("split not available: %+v", got)
+			// Only rows with no quantity have no split.
+			for _, s := range skus {
+				if !s.noQuantity {
+					t.Fatalf("split not available: %+v", got)
+				}
+			}
+			return
 		}
 		sum := add(add(got.Volume.Amount, got.Price.Amount), got.NewOrRemoved.Amount)
+		if got.WithoutQuantity != nil {
+			sum = add(sum, got.WithoutQuantity.Amount)
+		}
 		if sum.Cmp(&change.Decimal) != 0 {
-			t.Fatalf("volume %s + price %s + new %s = %s, want %s", got.Volume.Amount, got.Price.Amount, got.NewOrRemoved.Amount, sum, change)
+			t.Fatalf("volume %s + price %s + new %s + without quantity %v = %s, want %s", got.Volume.Amount, got.Price.Amount, got.NewOrRemoved.Amount, got.WithoutQuantity, sum, change)
 		}
 	})
 }
@@ -74,9 +88,12 @@ func TestSplitIsNotAvailableWithoutQuantityOrWithOtherUnits(t *testing.T) {
 	both := skuStat{costA: domain.MustDecimal("10"), costB: domain.MustDecimal("12"), qtyA: domain.MustDecimal("5"), qtyB: domain.MustDecimal("5"),
 		rowsA: 1, rowsB: 1, qtyRowsA: 1, qtyRowsB: 1, unitCountA: 1, unitCountB: 1, unitA: "h", unitB: "h"}
 	g := groupKey{currency: "USD", kind: domain.CostKindActual}
-	noQty := both
-	noQty.qtyRowsB = 0
+	noQty := skuStat{costA: domain.MustDecimal("10"), costB: domain.MustDecimal("12"), rowsA: 1, rowsB: 1, noQuantity: true}
 	if s := split(g, []skuStat{noQty}); s.Available || s.Reason != SplitNoQuantity {
+		t.Errorf("got %+v", s)
+	}
+	credits := skuStat{costA: domain.MustDecimal("-25"), costB: domain.MustDecimal("-20"), rowsA: 1, rowsB: 1, noQuantity: true, credits: true}
+	if s := split(g, []skuStat{credits}); s.Available || s.Reason != SplitCredits {
 		t.Errorf("got %+v", s)
 	}
 	units := both
@@ -87,6 +104,59 @@ func TestSplitIsNotAvailableWithoutQuantityOrWithOtherUnits(t *testing.T) {
 	s := split(g, []skuStat{both})
 	if !s.Available || s.Price.Amount.String() != "2.0000000000" || !s.Volume.Amount.IsZero() {
 		t.Errorf("got %+v", s)
+	}
+}
+
+// Credits have no quantity. They take their own part, so the usage rows of
+// the same service still have a split.
+func TestSplitKeepsTheRowsWithNoQuantityApart(t *testing.T) {
+	usage := skuStat{costA: domain.MustDecimal("10"), costB: domain.MustDecimal("12"), qtyA: domain.MustDecimal("5"), qtyB: domain.MustDecimal("5"),
+		rowsA: 1, rowsB: 1, qtyRowsA: 1, qtyRowsB: 1, unitCountA: 1, unitCountB: 1, unitA: "h", unitB: "h"}
+	credits := skuStat{costA: domain.MustDecimal("-25"), costB: domain.MustDecimal("-20"), rowsA: 1, rowsB: 1, noQuantity: true, credits: true}
+	g := groupKey{currency: "USD", kind: domain.CostKindActual}
+	s := split(g, []skuStat{usage, credits})
+	if !s.Available || s.Price.Amount.String() != "2.0000000000" || !s.Volume.Amount.IsZero() ||
+		s.WithoutQuantity == nil || s.WithoutQuantity.Amount.String() != "5.0000000000" || s.WithoutQuantityReason != SplitCredits {
+		t.Fatalf("got %+v", s)
+	}
+	other := credits
+	other.credits = false
+	if s := split(g, []skuStat{usage, other}); s.WithoutQuantityReason != SplitNoQuantity {
+		t.Fatalf("got %+v", s)
+	}
+	if s := split(g, []skuStat{usage}); s.WithoutQuantity != nil {
+		t.Fatalf("got %+v", s)
+	}
+}
+
+// A SKU with a quantity in one period and rows with no quantity in the other
+// is in both periods, so it is not new or removed.
+func TestSplitOfASKUThatLosesItsQuantity(t *testing.T) {
+	g := groupKey{currency: "USD", kind: domain.CostKindActual}
+	withQty := skuStat{sku: dimKey{value: "vm"}, costA: domain.MustDecimal("10"), qtyA: domain.MustDecimal("5"), rowsA: 1, qtyRowsA: 1,
+		unitCountA: 1, unitA: "h", costB: zero(), qtyB: zero()}
+	noQty := skuStat{sku: dimKey{value: "vm"}, costA: zero(), costB: domain.MustDecimal("12"), rowsB: 1, noQuantity: true}
+	s := split(g, []skuStat{withQty, noQty})
+	if !s.Available || !s.NewOrRemoved.Amount.IsZero() || s.WithoutQuantity == nil ||
+		s.WithoutQuantity.Amount.String() != "2.0000000000" || s.WithoutQuantityReason != SplitNoQuantity {
+		t.Fatalf("got %+v", s)
+	}
+}
+
+// A quantity of zero is a quantity. New usage is volume, and a cost with no usage in both periods is price.
+func TestSplitWithAQuantityOfZero(t *testing.T) {
+	g := groupKey{currency: "USD", kind: domain.CostKindActual}
+	base := skuStat{sku: dimKey{value: "vm"}, costA: domain.MustDecimal("1"), qtyA: zero(), rowsA: 1, rowsB: 1, qtyRowsA: 1, qtyRowsB: 1,
+		unitCountA: 1, unitCountB: 1, unitA: "h", unitB: "h"}
+	used := base
+	used.costB, used.qtyB = domain.MustDecimal("9"), domain.MustDecimal("4")
+	if s := split(g, []skuStat{used}); !s.Available || s.Volume.Amount.String() != "8.0000000000" || s.WithoutQuantity != nil {
+		t.Fatalf("got %+v", s)
+	}
+	idle := base
+	idle.costB, idle.qtyB = domain.MustDecimal("3"), zero()
+	if s := split(g, []skuStat{idle}); !s.Available || s.Price.Amount.String() != "2.0000000000" || s.WithoutQuantity != nil {
+		t.Fatalf("got %+v", s)
 	}
 }
 

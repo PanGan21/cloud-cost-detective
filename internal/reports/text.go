@@ -298,18 +298,30 @@ func restLabel(d domain.Dimension, n int) string {
 }
 
 // splitText is the price and volume split of a change, or why it is not available.
+// The parts that it names add up to the change.
 func splitText(s analytics.PriceVolumeSplit) string {
 	if !s.Available {
 		if s.Reason == analytics.SplitUnitMismatch {
 			return "Not available: a SKU has different units in the two periods."
 		}
-		return "Not available: a SKU has no consumed quantity in a period."
+		return "Not available: " + WithoutQuantityReason(s.Reason) + "."
 	}
 	parts := []string{"Usage " + changeText(*s.Volume), "price " + changeText(*s.Price)}
 	if s.NewOrRemoved != nil && !s.NewOrRemoved.Amount.IsZero() {
 		parts = append(parts, "new or removed items "+changeText(*s.NewOrRemoved))
 	}
+	if s.WithoutQuantity != nil && !s.WithoutQuantity.Amount.IsZero() {
+		parts = append(parts, "without usage quantity "+changeText(*s.WithoutQuantity)+" ("+WithoutQuantityReason(s.WithoutQuantityReason)+")")
+	}
 	return strings.Join(parts, ", ")
+}
+
+// WithoutQuantityReason says why some charges have no usage and price split, in the words of the UI.
+func WithoutQuantityReason(r analytics.SplitUnavailableReason) string {
+	if r == analytics.SplitCredits {
+		return "credits have no usage quantity"
+	}
+	return "no usage quantity in the file"
 }
 
 // groupText names a currency and cost kind group, for example "USD" or "USD, estimated".

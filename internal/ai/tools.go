@@ -752,10 +752,14 @@ func splitOut(s analytics.PriceVolumeSplit) map[string]any {
 		return map[string]any{"available": false, "reason": string(s.Reason)}
 	}
 	out := map[string]any{"available": true}
-	for name, m := range map[string]*domain.Money{"volume": s.Volume, "price": s.Price, "new_or_removed": s.NewOrRemoved} {
+	for name, m := range map[string]*domain.Money{"volume": s.Volume, "price": s.Price, "new_or_removed": s.NewOrRemoved, "without_quantity": s.WithoutQuantity} {
 		if m != nil {
 			out[name] = fmtMoney(*m)
 		}
+	}
+	// The parts add up to the change only with the charges with no quantity, so their reason comes with them.
+	if s.WithoutQuantity != nil {
+		out["without_quantity_reason"] = string(s.WithoutQuantityReason)
 	}
 	return out
 }

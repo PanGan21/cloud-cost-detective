@@ -475,7 +475,11 @@ price_effect  = (rate_b − rate_a) × quantity_b
 volume_effect + price_effect = cost_b − cost_a   (exact)
 ```
 
-For a service, analytics adds the effects of its SKUs. SKUs that exist in only one period make a third part: "new or removed items". If the unit differs or the quantity is missing, the split is "not available". The UI then says why.
+For a service, analytics adds the effects of its SKUs. SKUs that exist in only one period make a third part: "new or removed items". The rows of a SKU with no consumed quantity, for example credits, make a fourth part: "without usage quantity" (`without_quantity`). Its reason is `credits` when all these rows are credits or refunds, and `no_quantity` for other rows. The sum of the four parts is equal to the change.
+
+A SKU is new or removed only when it has no row in a period. A SKU with a quantity in one period and rows with no quantity in the other period goes to "without usage quantity". A quantity of zero is a quantity. With zero usage in the earlier period, new usage is a volume effect. A change of cost with zero usage in both periods is a price effect.
+
+If the unit of a SKU differs, the split is "not available". If no row has a quantity, the split is also "not available", with the reason `credits` or `no_quantity`. The UI then says why.
 
 ### 5.4 Detection
 
@@ -719,7 +723,7 @@ The reports component makes a report from a snapshot of findings and analytics r
   - Spend summary for each currency.
   - The facts about the report: scope, measure, reference date, statuses, and the analysis run.
   - Daily cost for each currency.
-  - The top changes with the price and volume split.
+  - The top changes with the price and volume split. The split names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. An example is "without usage quantity +25.00 USD (credits have no usage quantity)".
   - The sorted findings with evidence.
   - The savings estimates with formulas and assumptions, and the measured savings. This section starts in milestone M5. Before M5, a report has no savings section.
   - The rules that did not run, and the reasons.
@@ -831,7 +835,7 @@ The language model cannot read the database. It can only call a fixed set of rea
 | `get_breakdown` | `analytics.breakdown` | `period`, `dimension`, optional `scope`, `top_n` up to 20 (default 10) | Rows with key, amount, and share in percent, and one "Other" row |
 | `get_trend` | `analytics.trend` | `period`, `grain` (`day`, `week`, or `month`), optional `scope` | At most 50 points, each with an amount and a provisional flag |
 | `compare_periods` | `analytics.compare` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `top_n` up to 20 | Totals, daily averages, change, change in percent, share of change, and data-day averages |
-| `get_top_contributors` | `analytics.contributors` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `limit` up to 10 | Changes with the price and volume split |
+| `get_top_contributors` | `analytics.contributors` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `limit` up to 10 | Changes with the price and volume split, with `without_quantity` and its reason |
 | `list_findings` | `findings.list` | Optional `status` (default `open`), optional `currency`, `limit` up to 10 | F-IDs with title, rule, impact and impact label, confidence, risk, status, event dates, and redacted scope |
 | `get_finding` | `findings.get` | `finding` (an F-ID) | Observation, evidence as E-IDs, missing data, and next steps |
 | `get_coverage` | `analytics.coverage` | None | Dates, reference date, missing days, accounts, currencies, resource-ID share, and the shares of the allowed tag keys. Also the rules that did not run, with their reasons. |

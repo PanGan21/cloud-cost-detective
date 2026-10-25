@@ -184,6 +184,28 @@ func TestPriceIncreaseShowsAsPriceEffect(t *testing.T) {
 	}
 }
 
+// The monthly credit of Compute has no quantity. It does not hide the price
+// increase of the Compute usage.
+func TestComputeSplitKeepsCreditsApart(t *testing.T) {
+	w := importSample(t)
+	res, err := w.an.Contributors(context.Background(), analytics.ContributorsRequest{
+		QueryOptions: analytics.QueryOptions{Scope: domain.Scope{Filters: []domain.Filter{
+			{Dimension: domain.DimensionService, Values: []string{"Compute"}},
+		}, Currencies: []domain.Currency{"USD"}}},
+		PeriodA:   period("2026-08-01", "2026-08-31"),
+		PeriodB:   period("2026-09-01", "2026-09-30"),
+		Dimension: domain.DimensionService,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Groups[0].Contributors[0].Split
+	if !s.Available || s.Price.Amount.Sign() <= 0 || s.WithoutQuantity == nil ||
+		!s.WithoutQuantity.Amount.IsZero() || s.WithoutQuantityReason != analytics.SplitCredits {
+		t.Fatalf("got split %+v", s)
+	}
+}
+
 func TestExpectedFindingsFileIsValid(t *testing.T) {
 	data, err := os.ReadFile("testdata/expected_findings.yaml")
 	if err != nil {

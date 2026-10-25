@@ -2407,10 +2407,14 @@ export interface components {
             new_or_removed?: components["schemas"]["Money"];
             /** @description The change from a different price for each unit. Only when available is true. */
             price?: components["schemas"]["Money"];
-            /** @description Why the split is not available. no_quantity: a SKU has no consumed quantity in a period. unit_mismatch: a SKU has different units in the two periods. Only when available is false. */
+            /** @description Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false. */
             reason?: components["schemas"]["SplitUnavailableReason"];
             /** @description The change from more or less usage. Only when available is true. */
             volume?: components["schemas"]["Money"];
+            /** @description The change of the charges with no consumed quantity, for example credits. The usage and price parts leave them out. Only when available is true and such charges exist. */
+            without_quantity?: components["schemas"]["Money"];
+            /** @description Why without_quantity has no split. credits: all these charges are credits or refunds. no_quantity: other charges have no consumed quantity. Only with without_quantity. */
+            without_quantity_reason?: components["schemas"]["SplitUnavailableReason"];
         };
         /** @enum {string} */
         PricingCategory: "standard" | "committed" | "dynamic" | "other";
@@ -2868,7 +2872,7 @@ export interface components {
             rows_new: number;
         };
         /** @enum {string} */
-        SplitUnavailableReason: "no_quantity" | "unit_mismatch";
+        SplitUnavailableReason: "no_quantity" | "unit_mismatch" | "credits";
         SummaryGroup: {
             cost_kind: components["schemas"]["CostKind"];
             /** @description Charges with the category credit. Usually negative. */

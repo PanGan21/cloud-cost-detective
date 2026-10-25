@@ -301,20 +301,24 @@ type SplitUnavailableReason string
 const (
 	SplitNoQuantity   SplitUnavailableReason = "no_quantity"
 	SplitUnitMismatch SplitUnavailableReason = "unit_mismatch"
+	SplitCredits      SplitUnavailableReason = "credits"
 )
 
 func (SplitUnavailableReason) Values() []SplitUnavailableReason {
-	return []SplitUnavailableReason{SplitNoQuantity, SplitUnitMismatch}
+	return []SplitUnavailableReason{SplitNoQuantity, SplitUnitMismatch, SplitCredits}
 }
 
 // PriceVolumeSplit separates a change into usage and price (section 5.3.5).
-// When it is available, volume plus price plus new_or_removed equals the change.
+// When it is available, volume plus price plus new_or_removed plus
+// without_quantity equals the change.
 type PriceVolumeSplit struct {
-	Available    bool                   `json:"available"`
-	Reason       SplitUnavailableReason `json:"reason,omitempty" doc:"Why the split is not available. no_quantity: a SKU has no consumed quantity in a period. unit_mismatch: a SKU has different units in the two periods. Only when available is false."`
-	Volume       *domain.Money          `json:"volume,omitempty" doc:"The change from more or less usage. Only when available is true."`
-	Price        *domain.Money          `json:"price,omitempty" doc:"The change from a different price for each unit. Only when available is true."`
-	NewOrRemoved *domain.Money          `json:"new_or_removed,omitempty" doc:"The change from SKUs that exist in only one period. Only when available is true."`
+	Available             bool                   `json:"available"`
+	Reason                SplitUnavailableReason `json:"reason,omitempty" doc:"Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false."`
+	Volume                *domain.Money          `json:"volume,omitempty" doc:"The change from more or less usage. Only when available is true."`
+	Price                 *domain.Money          `json:"price,omitempty" doc:"The change from a different price for each unit. Only when available is true."`
+	NewOrRemoved          *domain.Money          `json:"new_or_removed,omitempty" doc:"The change from SKUs that exist in only one period. Only when available is true."`
+	WithoutQuantity       *domain.Money          `json:"without_quantity,omitempty" doc:"The change of the charges with no consumed quantity, for example credits. The usage and price parts leave them out. Only when available is true and such charges exist."`
+	WithoutQuantityReason SplitUnavailableReason `json:"without_quantity_reason,omitempty" doc:"Why without_quantity has no split. credits: all these charges are credits or refunds. no_quantity: other charges have no consumed quantity. Only with without_quantity."`
 }
 
 // RecordsRequest is the input of records(scope, period, limit).

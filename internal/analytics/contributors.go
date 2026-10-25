@@ -190,7 +190,10 @@ func keyOfDimensionKey(k DimensionKey) dimKey {
 	return dimKey{value: k.Value, missing: k.Kind == KeyMissing}
 }
 
-// skuStat is the cost and the quantity of one SKU of one contributor in both periods.
+// skuStat is the cost and the quantity of one SKU of one contributor in both
+// periods. The rows of a SKU with a consumed quantity and the rows without one
+// are separate stats, so that credits with no quantity do not hide the split
+// of the usage.
 type skuStat struct {
 	costA, costB           domain.Decimal
 	qtyA, qtyB             domain.Decimal
@@ -198,6 +201,12 @@ type skuStat struct {
 	qtyRowsA, qtyRowsB     int64
 	unitCountA, unitCountB int64
 	unitA, unitB           string
+	// sku is the SKU of the stat. A SKU is new or removed only when none of its rows is in a period.
+	sku dimKey
+	// noQuantity is true for the rows with no consumed quantity.
+	noQuantity bool
+	// credits is true when all rows with no quantity are credits or refunds.
+	credits bool
 }
 
 // addSplits calculates the price and volume split of each contributor at SKU level.
@@ -223,7 +232,11 @@ func (e *Engine) addSplits(ctx context.Context, req ContributorsRequest, groups 
 // skuStats reads the cost records, because the rollup sums quantities and
 // cannot tell when a record has no quantity.
 func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain.Dimension, keys []dimKey) (map[groupKey]map[dimKey][]skuStat, error) {
-	src := partsSource(req.TagValues)
+	// The parts end at the data end date, as the change does, so the parts of the split add up to it.
+	src, err := e.untilEnd(ctx, partsSource(req.TagValues))
+	if err != nil {
+		return nil, err
+	}
 	expr := src.expr(d)
 	condA, argsA := periodCond("charge_date", req.PeriodA)
 	condB, argsB := periodCond("charge_date", req.PeriodB)
@@ -248,8 +261,9 @@ func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain
 	w.add("("+condA+" OR "+condB+")", append(append([]any{}, argsA...), argsB...)...)
 	keyCond, keyArgs := keyFilter(expr, keys)
 	w.add(keyCond, keyArgs...)
-	q := "SELECT currency, cost_kind, " + expr + ", sku_id, " + strings.Join(sel.conds, ", ") +
-		" FROM " + src.from + w.sql() + " GROUP BY ALL"
+	q := "SELECT currency, cost_kind, " + expr + ", sku_id, consumed_quantity IS NULL, " + strings.Join(sel.conds, ", ") +
+		", COALESCE(bool_and(charge_category IN ('credit', 'refund')), false)" +
+		" FROM " + src.from + w.sql() + " GROUP BY currency, cost_kind, " + expr + ", sku_id, consumed_quantity IS NULL"
 	rows, err := e.db.QueryContext(ctx, q, append(sel.args, w.args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("split changes into price and volume: %w", err)
@@ -261,8 +275,8 @@ func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain
 		var key, sku sql.NullString
 		var costA, costB, qtyA, qtyB string
 		var s skuStat
-		if err := rows.Scan(&currency, &kind, &key, &sku, &costA, &costB, &qtyA, &qtyB,
-			&s.rowsA, &s.rowsB, &s.qtyRowsA, &s.qtyRowsB, &s.unitCountA, &s.unitCountB, &s.unitA, &s.unitB); err != nil {
+		if err := rows.Scan(&currency, &kind, &key, &sku, &s.noQuantity, &costA, &costB, &qtyA, &qtyB,
+			&s.rowsA, &s.rowsB, &s.qtyRowsA, &s.qtyRowsB, &s.unitCountA, &s.unitCountB, &s.unitA, &s.unitB, &s.credits); err != nil {
 			return nil, fmt.Errorf("split changes into price and volume: %w", err)
 		}
 		for _, v := range []struct {
@@ -277,6 +291,7 @@ func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain
 		if out[g] == nil {
 			out[g] = map[dimKey][]skuStat{}
 		}
+		s.sku = keyOf(sku)
 		k := keyOf(key)
 		out[g][k] = append(out[g][k], s)
 	}
@@ -297,35 +312,75 @@ func keyFilter(expr string, keys []dimKey) (string, []any) {
 	return "(" + strings.Join(parts, " OR ") + ")", args
 }
 
-// split separates the change of a contributor into volume, price, and new or
-// removed SKUs (section 5.3.5). The volume effect is rounded once, and the
-// price effect is the rest of the change of the SKU, so the parts add up to
-// the change exactly.
+// split separates the change of a contributor into volume, price, new or
+// removed SKUs, and the rows with no consumed quantity (section 5.3.5). A SKU
+// with no row in one period is new or removed, also with no quantity. The
+// volume effect is rounded once, and the price effect is the rest of the
+// change of the SKU, so the parts add up to the change exactly. The split is
+// not available when no row has a quantity, or when a unit differs.
 func split(g groupKey, skus []skuStat) PriceVolumeSplit {
-	volume, price, newOrRemoved := zero(), zero(), zero()
+	volume, price, newOrRemoved, withoutQuantity := zero(), zero(), zero(), zero()
 	var reason SplitUnavailableReason
+	// splittable is false when every row is without quantity, so no part is usage or price.
+	splittable := false
+	credits := true
+	hasWithout := false
+	addWithout := func(s skuStat) {
+		withoutQuantity = add(withoutQuantity, sub(s.costB, s.costA))
+		hasWithout = true
+		credits = credits && s.noQuantity && s.credits
+	}
+	inA, inB := map[dimKey]bool{}, map[dimKey]bool{}
 	for _, s := range skus {
-		if s.rowsA == 0 || s.rowsB == 0 {
+		inA[s.sku] = inA[s.sku] || s.rowsA > 0
+		inB[s.sku] = inB[s.sku] || s.rowsB > 0
+	}
+	for _, s := range skus {
+		switch {
+		case !inA[s.sku] || !inB[s.sku]:
 			newOrRemoved = add(newOrRemoved, sub(s.costB, s.costA))
-			continue
-		}
-		if s.unitCountA > 1 || s.unitCountB > 1 || s.unitA != s.unitB {
+			splittable = true
+		case s.noQuantity:
+			addWithout(s)
+		case s.rowsA == 0 || s.rowsB == 0:
+			// The SKU is in both periods, but it has a quantity in one period only.
+			addWithout(s)
+			splittable = true
+		case s.unitCountA > 1 || s.unitCountB > 1 || s.unitA != s.unitB:
 			reason = SplitUnitMismatch
-			continue
-		}
-		if s.qtyRowsA < s.rowsA || s.qtyRowsB < s.rowsB || s.qtyA.IsZero() {
-			if reason == "" {
-				reason = SplitNoQuantity
+		case s.qtyA.IsZero():
+			// With no usage before, the rate is not known: new usage is volume, and a cost with no usage at all is price.
+			splittable = true
+			if s.qtyB.IsZero() {
+				price = add(price, sub(s.costB, s.costA))
+			} else {
+				volume = add(volume, sub(s.costB, s.costA))
 			}
-			continue
+		default:
+			splittable = true
+			v := quotient(mul(sub(s.qtyB, s.qtyA), s.costA), s.qtyA)
+			volume = add(volume, v)
+			price = add(price, sub(sub(s.costB, s.costA), v))
 		}
-		v := quotient(mul(sub(s.qtyB, s.qtyA), s.costA), s.qtyA)
-		volume = add(volume, v)
-		price = add(price, sub(sub(s.costB, s.costA), v))
 	}
 	if reason != "" {
 		return PriceVolumeSplit{Available: false, Reason: reason}
 	}
+	if !splittable {
+		if credits && hasWithout {
+			return PriceVolumeSplit{Available: false, Reason: SplitCredits}
+		}
+		return PriceVolumeSplit{Available: false, Reason: SplitNoQuantity}
+	}
 	vm, pm, nm := g.money(volume), g.money(price), g.money(newOrRemoved)
-	return PriceVolumeSplit{Available: true, Volume: &vm, Price: &pm, NewOrRemoved: &nm}
+	out := PriceVolumeSplit{Available: true, Volume: &vm, Price: &pm, NewOrRemoved: &nm}
+	if hasWithout {
+		wm := g.money(withoutQuantity)
+		out.WithoutQuantity = &wm
+		out.WithoutQuantityReason = SplitNoQuantity
+		if credits {
+			out.WithoutQuantityReason = SplitCredits
+		}
+	}
+	return out
 }

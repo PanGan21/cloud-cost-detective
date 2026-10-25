@@ -192,3 +192,34 @@ func TestMonthlyChargeDoesNotHideMissingDays(t *testing.T) {
 		t.Fatalf("got %+v", dates)
 	}
 }
+
+// The split reads the same days as the change, up to the data end date, so a
+// monthly charge of a month that is not over gives parts that add up.
+func TestSplitAddsUpWithAMonthlyChargeOfAnOpenMonth(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,ListCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,SkuId,ConsumedQuantity,ConsumedUnit,ChargeCategory,ChargeFrequency\n")
+	for d := domain.MustDate("2026-09-01"); d.Compare(domain.MustDate("2026-10-15")) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&b, "%sT00:00:00Z,%sT00:00:00Z,10.00,10.00,,USD,Compute,aws,acct-1,vm,10,Hours,usage,usage-based\n", d, d.AddDays(1))
+	}
+	b.WriteString("2026-09-01T00:00:00Z,2026-10-01T00:00:00Z,300.00,300.00,,USD,Compute,aws,acct-1,disk,300,GB-Mo,usage,recurring\n")
+	b.WriteString("2026-10-01T00:00:00Z,2026-11-01T00:00:00Z,310.00,310.00,,USD,Compute,aws,acct-1,disk,310,GB-Mo,usage,recurring\n")
+	e := engineWith(t, []byte(b.String()))
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	october := domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")}
+	res, err := e.Contributors(context.Background(), analytics.ContributorsRequest{PeriodA: september, PeriodB: october, Dimension: domain.DimensionService})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := res.Groups[0].Contributors[0]
+	s := c.Split
+	if !s.Available {
+		t.Fatalf("got split %+v", s)
+	}
+	sum := s.Volume.Amount.Add(s.Price.Amount).Add(s.NewOrRemoved.Amount)
+	if s.WithoutQuantity != nil {
+		sum = sum.Add(s.WithoutQuantity.Amount)
+	}
+	if sum.CmpTo(c.Change.Amount) != 0 {
+		t.Fatalf("parts add up to %s, want %s (%+v)", sum, c.Change.Amount, s)
+	}
+}

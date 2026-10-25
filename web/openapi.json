@@ -3428,11 +3428,19 @@
           },
           "reason": {
             "$ref": "#/components/schemas/SplitUnavailableReason",
-            "description": "Why the split is not available. no_quantity: a SKU has no consumed quantity in a period. unit_mismatch: a SKU has different units in the two periods. Only when available is false."
+            "description": "Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false."
           },
           "volume": {
             "$ref": "#/components/schemas/Money",
             "description": "The change from more or less usage. Only when available is true."
+          },
+          "without_quantity": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The change of the charges with no consumed quantity, for example credits. The usage and price parts leave them out. Only when available is true and such charges exist."
+          },
+          "without_quantity_reason": {
+            "$ref": "#/components/schemas/SplitUnavailableReason",
+            "description": "Why without_quantity has no split. credits: all these charges are credits or refunds. no_quantity: other charges have no consumed quantity. Only with without_quantity."
           }
         },
         "required": [
@@ -4683,7 +4691,8 @@
       "SplitUnavailableReason": {
         "enum": [
           "no_quantity",
-          "unit_mismatch"
+          "unit_mismatch",
+          "credits"
         ],
         "type": "string"
       },
