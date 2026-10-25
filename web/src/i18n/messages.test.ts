@@ -16,7 +16,7 @@ test('every message is valid ICU MessageFormat in sentence case', () => {
     const names = Array.from(messages[id].matchAll(/\{(\w+)/g), (match) => match[1] ?? '');
     const text = intl.formatMessage({ id }, Object.fromEntries(names.map((name) => [name, 1])));
     expect(text, id).not.toBe(id);
-    expect(text, id).not.toMatch(/\b[A-Z]{2,}\b(?<!SKU|CSV|HTML|JSON|PDF|ID|AWS|USD|EUR|UTC|MB|GB|FOCUS|S3|AI|API|SSH)/);
+    expect(text, id).not.toMatch(/\b[A-Z]{2,}\b(?<!SKU|CSV|HTML|JSON|PDF|ID|AWS|USD|EUR|UTC|MB|GB|FOCUS|S3|AI|API|SSH|CCD)/);
   }
   expect(errors).toEqual([]);
 });

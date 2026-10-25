@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useFindings, useWorkspace } from '../api/queries.ts';
+import { useFindings } from '../api/queries.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { useAskOverlay, useAskRunning } from '../state/ask.ts';
@@ -26,8 +26,6 @@ function isCurrent(pathname: string, sectionHref: string): boolean {
 export function TopBar({ minimal }: { minimal: boolean }) {
   const t = useT();
   const pathname = usePathname();
-  // An empty workspace has no findings, so Findings keeps no room for a count. An import adds the count once.
-  const noData = useWorkspace().data?.empty === true;
   // The menu remembers the page where it opened, so it closes after a navigation.
   const [menuOpenOn, setMenuOpenOn] = useState<string | null>(null);
   const menuOpen = menuOpenOn === pathname;
@@ -68,8 +66,9 @@ export function TopBar({ minimal }: { minimal: boolean }) {
       }}
     >
       <div className={styles.row}>
-        <AppLink href="/" className={styles.brand}>
-          {t('app.name')}
+        {/* The narrowest bar has room for the short name only. The full name stays the name of the link. */}
+        <AppLink href="/" className={styles.brand} data-short={t('app.shortName')}>
+          <span className={styles.brandFull}>{t('app.name')}</span>
         </AppLink>
         {minimal ? null : (
           <>
@@ -96,7 +95,8 @@ export function TopBar({ minimal }: { minimal: boolean }) {
                   <span className={styles.label} data-label={t(section.label)}>
                     {t(section.label)}
                   </span>
-                  {section.href === '/findings' && !noData ? (
+                  {/* The count keeps its room also in an empty workspace, so the first import does not move the links. */}
+                  {section.href === '/findings' ? (
                     <>
                       {' '}
                       <OpenCount />

@@ -17,8 +17,10 @@
   min-height: calc(var(--bar-height) - 1px);
 }
 
+/* The link is only as wide as its name, so the empty bar next to it is not a link to the Overview. */
 .brand {
   grid-area: brand;
+  justify-self: start;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -63,8 +65,8 @@
 
 .count {
   display: inline-block;
-  /* Fits "(9)" while the count loads, so the links after it do not move for the usual count. */
-  min-width: 2.6ch;
+  /* Fits each count up to "(99+)", so a count that loads or changes never moves the links after it. */
+  min-width: 3.9ch;
   margin-left: var(--space-1);
   font-size: 13px;
   font-weight: 400;
@@ -183,7 +185,12 @@
   }
 
   .settings {
-    margin-left: var(--space-3);
+    margin-left: var(--space-1);
+  }
+
+  /* The product name keeps clear of the first link. */
+  .brand {
+    margin-right: var(--space-5);
   }
 }
 
@@ -216,10 +223,8 @@
     display: inline-flex;
   }
 
-  /* At the narrowest widths, the product name wraps, so the Ask and Menu buttons stay on the page. */
   .brand {
     min-width: 0;
-    white-space: normal;
   }
 
   .nav {
@@ -259,5 +264,23 @@
 
   .coverage {
     white-space: normal;
+  }
+}
+
+/* The full name does not fit next to the Ask and Menu buttons, so the bar shows the short name and keeps one line. */
+@media (max-width: 379px) {
+  /* The short name is not read aloud, because the hidden full name names the link. */
+  .brand::before {
+    content: attr(data-short);
+    content: attr(data-short) / '';
+  }
+
+  .brandFull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

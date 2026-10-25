@@ -2381,6 +2381,8 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 
 Below 960 px, the top navigation becomes a menu button, and the coverage line moves into the menu. The "Ask" button stays in the bar, next to "Menu". The product name, the links, and a readable coverage line need 960 px in one row. From 960 to 1339 px, the coverage line shows only the last date, for example "Data to Oct 10". Its full text shows when the pointer is on it. At 1340 px and wider, the coverage line shows its full text.
 
+Below 380 px, the top bar shows the short name "CCD" in place of the product name. Thus the bar keeps one row. The Findings link always keeps room for its open count, up to "(99+)". Thus a new count does not move the links.
+
 The page never scrolls horizontally.
 
 ### 13.8 Accessibility

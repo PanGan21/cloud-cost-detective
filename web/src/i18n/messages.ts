@@ -1,6 +1,7 @@
 // All UI text, in ICU MessageFormat (section 10.7). English is the only catalog of this release.
 export const messages = {
   'app.name': 'Cloud Cost Detective',
+  'app.shortName': 'CCD',
   'app.skip': 'Skip to content',
   'app.title': '{page} – Cloud Cost Detective',
   'app.import': 'Import',

@@ -109,6 +109,11 @@ test('names the screen in the page title', async () => {
   await waitFor(() => {
     expect(document.title).toBe('This page does not exist – Cloud Cost Detective');
   });
+  // The first part of the path names a screen, but the route does not exist.
+  await router.navigate({ to: '/data/resources' });
+  await waitFor(() => {
+    expect(document.title).toBe('This page does not exist – Cloud Cost Detective');
+  });
 });
 
 test('moves focus to the content after a change of screen, not on the first load', async () => {
