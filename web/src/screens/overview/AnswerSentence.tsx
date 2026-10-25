@@ -1,7 +1,7 @@
 import type { CompareGroup, ContributorsGroup, PeriodStatus } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { absDecimal, addRatios, compareDecimals, decimalSign, type Sign } from '../../format/decimal.ts';
-import { useFormat } from '../../format/useFormat.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT } from '../../i18n/t.ts';
@@ -31,6 +31,14 @@ function explainingShares(contributors: ContributorsGroup | undefined, direction
     .filter((item) => decimalSign(item.change.amount) === direction && item.share_of_change !== undefined)
     .slice(0, EXPLAINING_CHANGES)
     .map((item) => item.share_of_change ?? '0');
+}
+
+// A percent of a zero or negative amount, such as a period of net credits, has a misleading sign, so it is left out.
+// The reports follow the same rule.
+const NO_PERCENT = 'none';
+
+function percentOf(earlier: string, relative: string, format: Formatters): string {
+  return decimalSign(earlier) > 0 ? format.percent(relative, true) : NO_PERCENT;
 }
 
 function isAboutSame(relative: string | undefined): boolean {
@@ -79,7 +87,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     } else {
       const daily = <Amount money={byDataDays.change} kind={group.cost_kind} magnitude />;
       const id = direction > 0 ? 'answer.dataDaysMore' : 'answer.dataDaysLess';
-      comparison = <Msg id={id} values={{ daily, previous: names.previous, percent: format.percent(relative, true) }} />;
+      comparison = <Msg id={id} values={{ daily, previous: names.previous, percent: percentOf(byDataDays.a.amount, relative, format) }} />;
     }
   } else {
     const relative = total.relative_change;
@@ -90,8 +98,15 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     const dailySame = !showDaily || isAboutSame(dailyRelative);
     const dailyDirection = decimalSign(total.daily_average_change.amount);
     const change = <Amount money={total.change} kind={group.cost_kind} magnitude records={records.change} />;
-    const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude records={records.change} />;
-    const values = { change, daily, previous: names.previous, percent: '', dailyPercent: dailyRelative === undefined ? '' : format.percent(dailyRelative, true) };
+    // The records add up to the total change, not to a daily average, so the daily amount is plain text.
+    const daily = <Amount money={total.daily_average_change} kind={group.cost_kind} magnitude />;
+    const values = {
+      change,
+      daily,
+      previous: names.previous,
+      percent: NO_PERCENT,
+      dailyPercent: dailyRelative === undefined ? NO_PERCENT : percentOf(total.daily_average_a.amount, dailyRelative, format),
+    };
     if (relative === undefined) {
       if (direction !== 0) comparison = <Msg id="answer.noEarlierCost" values={{ previous: names.previous }} />;
     } else if (aboutSame && dailySame) {
@@ -99,7 +114,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
     } else if (aboutSame) {
       comparison = <Msg id={dailyDirection > 0 ? 'answer.sameButMoreDaily' : 'answer.sameButLessDaily'} values={values} />;
     } else {
-      values.percent = format.percent(relative, true);
+      values.percent = percentOf(total.a.amount, relative, format);
       const sameDaily = direction > 0 ? 'answer.moreSameDaily' : 'answer.lessSameDaily';
       const id = showDaily && dailySame ? sameDaily : comparisonId(direction, showDaily ? dailyDirection : undefined);
       comparison = <Msg id={id} values={values} />;

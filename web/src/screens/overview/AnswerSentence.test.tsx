@@ -235,12 +235,35 @@ describe('AnswerSentence', () => {
   test('with different day counts, says when the total is about the same but the cost each day is not', async () => {
     const total = {
       ...values('4271.25', '4247.45', '-23.8', '-0.0056', '3.80'),
+      daily_average_a: usd('137.78'),
       daily_average_relative_change: '0.0276',
     };
     const text = await sentence({ periodA: AUGUST, group: group(total) });
     expect(text).toBe(
       'You spent 4,247.45 USD in September. That is about the same as August in total, but 3.80 USD more each day (+2.8 %).',
     );
+  });
+
+  test('leaves out the percent when the earlier amount is zero or negative, as the reports do', async () => {
+    const credits = await sentence({ group: group(values('-50', '100', '150', '-3')) });
+    expect(credits).toBe('You spent 100.00 USD in September. That is 150.00 USD more than August.');
+    cleanup();
+    const partial = await sentence({
+      periodB: status('2026-10-01', '2026-10-31', 31, 10),
+      group: {
+        ...group(values('-50', '100', '150', '-3')),
+        data_day_averages: { days_a: 30, days_b: 10, a: usd('-1'), b: usd('10'), change: usd('11'), relative_change: '-11' },
+      },
+    });
+    expect(partial).toContain('On the days with data, that is 11.00 USD more each day than August.');
+  });
+
+  test('links the total change to its records, but not the daily amount, which the records do not add up to', async () => {
+    const total = { ...values('3776.3', '4812.4', '1036.1', '0.2743', '38.6') };
+    await sentence({ periodA: AUGUST, group: group(total) });
+    const links = screen.getAllByRole('link').map((link) => link.textContent);
+    expect(links).toContain('1,036.10 USD');
+    expect(links).not.toContain('38.60 USD');
   });
 
   test('with different day counts, says when the total grows but the cost each day is about the same', async () => {
