@@ -1,5 +1,5 @@
-// Package findings stores the findings of the rules, gives them a stable
-// identity, follows their lifecycle, sorts them by priority, and keeps the
+// Package findings stores the findings of the rules and gives them a stable
+// identity. It follows their lifecycle, sorts them by priority, and keeps the
 // review actions and suppressions of the user (section 5.6).
 package findings
 
@@ -41,8 +41,8 @@ var ErrNoData = domain.Errorf(domain.KindConflict, "Import a billing file or the
 // HasData reports whether the workspace has cost data that an analysis run can read.
 func (s *Service) HasData(ctx context.Context) (bool, error) { return s.engine.HasData(ctx) }
 
-// Analyze runs all rules that are on and saves the run and the findings.
-// On a workspace with no cost data, no rule runs and the run ends all
+// Analyze runs all enabled rules and saves the run and the findings.
+// On a workspace with no cost data, no rule runs, and the run ends all
 // active findings. progress receives the percent done and the current step.
 func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, string)) (storage.AnalysisRun, error) {
 	started := s.now()

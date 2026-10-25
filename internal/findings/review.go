@@ -13,7 +13,7 @@ import (
 // ReviewRequest is one review action of the user (section 5.6, review).
 type ReviewRequest struct {
 	Action domain.ReviewAction
-	// Reason is required for dismiss and not allowed for other actions.
+	// Reason is necessary for dismiss. Other actions take no reason.
 	Reason domain.DismissReason
 	// Note is the reason in the words of the user, for the reason other.
 	Note string
@@ -157,8 +157,8 @@ func (s *Service) DeleteSuppression(ctx context.Context, id string) error {
 	return s.store.DeleteSuppression(ctx, id, s.now())
 }
 
-// RestoreSuppression undoes the delete of a suppression. The findings that
-// the delete opened are hidden again if they are open now.
+// RestoreSuppression undoes the delete of a suppression. It hides the findings
+// that the delete opened again, if they are open now.
 func (s *Service) RestoreSuppression(ctx context.Context, id string) (SuppressionInfo, error) {
 	s.mu.Lock()
 	err := s.store.RestoreSuppression(ctx, id)

@@ -21,8 +21,8 @@ type Setting struct {
 func SettingKey(ruleID string) string { return "rule." + ruleID }
 
 // LoadSettings reads the setting of each rule from the stored settings. A
-// rule with no stored setting is on and uses its defaults. A stored value
-// that is no longer valid, for example below a new minimum, is left out, so
+// rule with no stored setting is on and uses its defaults. LoadSettings omits
+// a stored value that is no longer valid, for example below a new minimum, so
 // that the parameter uses its default.
 func LoadSettings(rules []Rule, stored map[string]json.RawMessage) (map[string]Setting, error) {
 	out := make(map[string]Setting, len(rules))
@@ -45,7 +45,7 @@ func LoadSettings(rules []Rule, stored map[string]json.RawMessage) (map[string]S
 }
 
 // Values returns the value of each parameter of the rule: the user value or
-// the default. A stored value of a parameter that the rule no longer has is left out.
+// the default. Values omits a stored value of a parameter that the rule no longer has.
 func Values(r Rule, s Setting) Params {
 	out := Params{}
 	for _, p := range r.DefaultParams() {

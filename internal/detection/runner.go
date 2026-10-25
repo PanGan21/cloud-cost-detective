@@ -14,16 +14,16 @@ type Outcome struct {
 	Rule   Rule
 	Params Params
 	Result Result
-	// SameEvent holds the findings that the run left out, because a finding
+	// SameEvent holds the findings that the run omitted, because a finding
 	// of another rule shows the same event (section 5.4.2).
 	SameEvent []Finding
 }
 
 // Run evaluates the rules that are on, in rule ID order. A rule that is off
 // gets the status turned_off. A rule whose data is not available gets the
-// status missing_data and does not run. A finding that a finding of another
-// rule already shows is left out. progress receives the number of rules
-// done, the total, and the name of the next rule.
+// status missing_data and does not run. Run omits a finding when a finding of
+// another rule already shows it. progress receives the number of rules done,
+// the total, and the name of the next rule.
 func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc RuleContext, progress func(done, total int, name string)) ([]Outcome, error) {
 	sorted := slices.SortedFunc(slices.Values(rules), func(a, b Rule) int { return strings.Compare(a.ID(), b.ID()) })
 	total := 0
@@ -79,7 +79,7 @@ func evaluate(ctx context.Context, r Rule, rc RuleContext, params Params) (Resul
 	return res, nil
 }
 
-// dropSameEvents leaves out each event finding that shares a day with a
+// dropSameEvents omits each event finding that shares a day with a
 // finding of its SameEventAs in the run, and keeps it in SameEvent.
 func dropSameEvents(out []Outcome) error {
 	events := Events{}

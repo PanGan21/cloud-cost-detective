@@ -132,7 +132,7 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 // currencyOrder sorts currencies like the coverage of the workspace: the main
 // currency, the one with the most cost, first. A currency with no cost data
 // comes last, in alphabetical order. Findings in at most one currency need no
-// order, so the coverage is read only for more currencies.
+// order, so it reads the coverage only for more currencies.
 func (s *Service) currencyOrder(ctx context.Context, all []storage.Finding) (func(a, b domain.Currency) int, error) {
 	if len(all) == 0 || !slices.ContainsFunc(all[1:], func(f storage.Finding) bool { return f.Impact.Currency != all[0].Impact.Currency }) {
 		return cmp.Compare[domain.Currency], nil
@@ -144,10 +144,11 @@ func (s *Service) currencyOrder(ctx context.Context, all []storage.Finding) (fun
 	return cov.CurrencyOrder(), nil
 }
 
-// ranking returns the order of the findings (section 5.6): by currency, the
-// main currency first, then the findings whose cost continues before the
-// events that ended more than 30 days before the reference date of their
-// account in the latest run, then by priority and impact, highest first.
+// ranking returns the order of the findings (section 5.6):
+//  1. by currency, the main currency first
+//  2. the findings whose cost continues before the events that ended more than
+//     30 days before the reference date of their account in the latest run
+//  3. by priority and impact, highest first
 func (s *Service) ranking(ctx context.Context, byCurrency func(a, b domain.Currency) int) (func(a, b storage.Finding) int, error) {
 	runs, err := s.store.AnalysisRuns(ctx, 1)
 	if err != nil {
@@ -182,10 +183,10 @@ func byPriority(a, b storage.Finding) int {
 	return strings.Compare(a.Key, b.Key)
 }
 
-// ByStatus returns the findings with one of the review statuses, with their
-// evidence, rule names, and latest review action that is not undone, in the
-// order of the Findings screen. It waits for a
-// running save, so that it reads the findings of one analysis run.
+// ByStatus returns the findings with one of the review statuses, in the order
+// of the Findings screen. Each finding has its evidence, its rule name, and its
+// latest review action that is not undone. It waits for a running save, so
+// that it reads the findings of one analysis run.
 func (s *Service) ByStatus(ctx context.Context, statuses []domain.ReviewStatus) ([]Detail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

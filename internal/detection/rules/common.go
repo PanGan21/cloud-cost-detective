@@ -34,7 +34,7 @@ var (
 )
 
 // costFilters keep only usage rows (section 5.4.2), and with noRecurring
-// leave out the recurring charges too. A credit, a refund, or an adjustment
+// also omit the recurring charges. A credit, a refund, or an adjustment
 // falls on one day, so it would make the days around it look like a change.
 func costFilters(noRecurring bool) []domain.Filter {
 	out := []domain.Filter{{Dimension: domain.DimensionChargeCategory, Values: []string{string(domain.ChargeCategoryUsage)}}}
@@ -105,7 +105,7 @@ func sameParent(a, b group, parent []domain.Dimension) bool {
 
 // fetchGroups reads the daily series of the dimensions. The dimensions start
 // with the provider and the billing account. The days of a series go from the
-// first date to the reference date of its account and currency, so all
+// first date to the reference date of its account and currency. Thus all
 // groups of one account and currency have the same day indexes.
 func fetchGroups(ctx context.Context, rc detection.RuleContext, dims []domain.Dimension, filters []domain.Filter, quantity bool) ([]group, error) {
 	span, ok := rc.Span()
@@ -140,10 +140,10 @@ func fetchGroups(ctx context.Context, rc detection.RuleContext, dims []domain.Di
 	return out, nil
 }
 
-// oneUnit leaves out the groups of a scope that has more than one consumed
-// unit. A finding scope has no unit, so such a scope would give two findings
-// with the same key, and quantities in different units do not compare. The
-// note names the scopes that it left out, or is empty.
+// oneUnit omits the groups of a scope that has more than one consumed unit.
+// A finding scope has no unit, so such a scope would give two findings with
+// the same key. Also, quantities in different units do not compare. The note
+// names the scopes that it omitted, or is empty.
 func oneUnit(groups []group) ([]group, string, error) {
 	count := map[string]int{}
 	keys := make([]string, len(groups))
@@ -171,7 +171,7 @@ func oneUnit(groups []group) ([]group, string, error) {
 // maxNames is the number of names that a note shows.
 const maxNames = 5
 
-// leftOutNote says which SKUs a rule left out because they have more than one unit.
+// leftOutNote says which SKUs a rule omitted because they have more than one unit.
 func leftOutNote(names []string) string {
 	if len(names) == 0 {
 		return ""
@@ -284,7 +284,7 @@ func fetchSpends(ctx context.Context, rc detection.RuleContext) (spends, error) 
 const monthlyWindow = 30
 
 // before returns the monthly spend of the 30 days before day i. With fewer
-// days of data, the sum is scaled to 30.44 days. Event rules use it, so that
+// days of data, it scales the sum to 30.44 days. Event rules use it, so that
 // a day never depends on later days (section 5.4.2, "History").
 func (s spends) before(g group, i int) domain.Decimal {
 	return monthly(s[g.spendKey()], i-monthlyWindow, i-1)

@@ -6,9 +6,9 @@ import (
 )
 
 // Account names the data of one billing account in one currency. Each rule
-// reads the data of an account up to the reference date of that account, so
-// that new data of one account does not change the findings of another
-// account (section 5.3.4).
+// reads the data of an account up to the reference date of that account. Thus
+// new data of one account does not change the findings of another account
+// (section 5.3.4).
 type Account struct {
 	Provider string
 	ID       string

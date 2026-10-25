@@ -67,8 +67,8 @@ func TestSpike(t *testing.T) {
 	checkTotals(t, e, f)
 }
 
-// checkTotals runs the query of each evidence item whose records add up to
-// its value, and checks that the totals equal the value and the previous value.
+// checkTotals runs the query of each evidence item whose records have a sum equal
+// to its value. It checks that the totals equal the value and the previous value.
 func checkTotals(t *testing.T, e *analytics.Engine, f detection.Finding) {
 	t.Helper()
 	checked := 0
@@ -231,8 +231,8 @@ func TestSpikeLeavesOutRecurringCharges(t *testing.T) {
 }
 
 // usage is one SKU with 1000 hours each day at 0.10 for each hour. Another
-// SKU of the service changes its cost by up to 50 % each day, so that the
-// extra usage is not a cost spike of the service.
+// SKU of the service changes its cost by up to 50 % each day. Thus the extra
+// usage is not a cost spike of the service.
 func usage(d *data, days, spikeDay int) {
 	usageOnly(d, days, spikeDay)
 	d.daily(0, days-1, charge{service: "Compute", sku: "vm-spot"}, func(day int) int64 { return wobble(50000, day, 50) })
@@ -323,7 +323,7 @@ func secondUnit(d *data) {
 	}
 }
 
-// A SKU with two units would give two findings with the same key, so the rule leaves it out.
+// A SKU with two units would give two findings with the same key, so the rule omits it.
 func TestUsageChangeLeavesOutASKUWithTwoUnits(t *testing.T) {
 	d := &data{}
 	usage(d, 70, 50)
@@ -410,8 +410,8 @@ func TestNewCostIsTheSameOnTwoRunDates(t *testing.T) {
 	sameFindings(t, evaluated(t, evaluate(t, e, newCost{}, ref)), evaluated(t, evaluate(t, e, newCost{}, ref.AddDays(-3))))
 }
 
-// buckets adds a log bucket that grows by 8 % of its first week each week,
-// when grows is true, and a flat bucket in the same service.
+// buckets adds a log bucket and a flat bucket in the same service. When grows
+// is true, the log bucket grows by 8 % of its first week each week.
 func buckets(d *data, days int, grows bool) {
 	d.daily(0, days-1, charge{service: "Object Storage", resource: "logs"}, func(day int) int64 {
 		if grows {
@@ -471,8 +471,8 @@ func TestSustainedGrowthNeedsHistory(t *testing.T) {
 	notEnoughHistory(t, evaluate(t, d.workspace(t), sustainedGrowth{}, domain.Date{}), 49)
 }
 
-// The minimum history is the current week and 6 weeks before it, so that the
-// rule counts the growth of 6 weeks and the impact compares with 6 weeks ago.
+// The minimum history is the current week and 6 weeks before it. Thus the
+// rule counts the growth of 6 weeks, and the impact compares with 6 weeks ago.
 func TestSustainedGrowthAtTheMinimumHistory(t *testing.T) {
 	d := &data{}
 	// The last 2 days are not settled.
@@ -776,7 +776,7 @@ func TestOffScheduleNeedsHourlyDataAndASchedule(t *testing.T) {
 }
 
 // More days of data never move the start of an event or split it, also on a
-// noisy price, so that each event keeps one finding from run to run.
+// noisy price. Thus each event keeps one finding from run to run.
 func TestUnitRateChangeStartIsStableWhenDataArrives(t *testing.T) {
 	d := &data{}
 	seed := uint32(7)
@@ -808,7 +808,7 @@ func TestUnitRateChangeStartIsStableWhenDataArrives(t *testing.T) {
 }
 
 // A credit on one day makes the days around it look like a change. The
-// anomaly rules leave out credits, so flat usage gives no finding.
+// anomaly rules omit credits, so flat usage gives no finding.
 func TestCreditInTheBaselineMakesNoFinding(t *testing.T) {
 	d := &data{}
 	// Day 69 is Sunday Mar 15. The credit falls on Sunday Mar 8, in the week before the last full week.

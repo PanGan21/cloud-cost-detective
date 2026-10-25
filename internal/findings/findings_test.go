@@ -154,8 +154,8 @@ func TestPriority(t *testing.T) {
 }
 
 // A finding whose cost continues ranks above an event that ended more than 30
-// days before the reference date of its account, also when the event added
-// more. An event that ended 30 days before still ranks by its priority.
+// days before the reference date of its account. This is also true when the
+// event added more. An event that ended 30 days before still ranks by its priority.
 func TestOngoingCostRanksAboveAnOldEvent(t *testing.T) {
 	ts := newTestService(t)
 	old := eventFinding("Data Transfer", "2026-09-07", "900") // 31 days before Oct 8
@@ -591,9 +591,9 @@ func suppressTwo(t *testing.T, ts *testService, d domain.SuppressionDuration) st
 	return e.SuppressionID
 }
 
-// The restore hides again only the reopened findings that are open now. A
-// finding that the user reviewed after the delete, and a finding that a run
-// found while the suppression was deleted, stay as they are.
+// The restore hides again only the reopened findings that are open now. Two
+// findings stay as they are. One is a finding that the user reviewed after the
+// delete. The other is a finding that a run found while the suppression was deleted.
 func TestRestoreSuppressionHidesOnlyTheReopenedOpenFindings(t *testing.T) {
 	ts := newTestService(t)
 	ctx := context.Background()
@@ -756,7 +756,7 @@ func TestSameEventWithARuleThatDidNotRun(t *testing.T) {
 	}
 	ts.saveOutcomes(t, outcome(spike, domain.RuleEvaluated, eventFinding("Compute", "2026-09-01", "100")))
 
-	// The spike rule is off. Its finding stays, so the usage finding is left out.
+	// The spike rule is off. Its finding stays, so the run does not include the usage finding.
 	ts.saveOutcomes(t, outcome(spike, domain.RuleTurnedOff), outcome(usage, domain.RuleEvaluated, usageFinding))
 	if f := ts.only(t, domain.TabOpen); f.RuleID != spike.ID() {
 		t.Fatalf("got %+v", f)

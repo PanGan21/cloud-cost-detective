@@ -38,7 +38,7 @@ type stepData struct {
 }
 
 // nextSteps fills the template of the rule for the cloud provider of the group.
-// The template is parsed before the billing values go in, so that a value
+// It parses the template before it adds the billing values, so that a value
 // with a line break cannot add a heading or a step.
 func nextSteps(ruleID string, g group) (domain.NextSteps, error) {
 	text, generic, err := templateText(ruleID, providerKey(g.value(domain.DimensionProvider)))

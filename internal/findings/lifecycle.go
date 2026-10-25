@@ -129,9 +129,9 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 // limitsNote is the history note of a finding that ended in a run with other limits.
 const limitsNote = "It no longer passes the limits you set."
 
-// outsideWindow reports whether the event of a finding ends before the
-// lookback window of its account in the run, on days that the account still
-// covers. The rule did not examine those days.
+// outsideWindow reports whether the event of a finding is on days that the
+// account still covers but that the rule did not examine. Such an event ends
+// before the lookback window of its account in the run.
 func outsideWindow(run storage.AnalysisRun, f storage.Finding) bool {
 	a, ok := runAccount(run, f.Scope)
 	if f.EventStart == nil || f.EventEnd == nil || !ok {
@@ -165,7 +165,7 @@ func sameParams(a map[string]domain.Decimal, b detection.Params) bool {
 	return true
 }
 
-// leaveOutKeptEvents leaves out each finding of the run whose event an
+// leaveOutKeptEvents removes each finding of the run whose event an
 // active finding of a rule that did not run already shows. That rule keeps
 // its findings, so the event keeps one finding (section 5.4.2).
 func leaveOutKeptEvents(outcomes []detection.Outcome, current []storage.Finding, evaluated map[string]bool) ([]detection.Outcome, error) {

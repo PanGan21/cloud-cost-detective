@@ -118,7 +118,7 @@ func (d *data) workspace(t *testing.T) *analytics.Engine {
 var stores = map[*analytics.Engine]*storage.Store{}
 
 // evaluate runs the rule with its defaults, as an analysis run on the
-// reference date ref, or on the reference date of the data when ref is zero.
+// reference date ref. When ref is zero, it uses the reference date of the data.
 func evaluate(t *testing.T, e *analytics.Engine, r detection.Rule, ref domain.Date) detection.Result {
 	t.Helper()
 	return evaluateLookback(t, e, r, ref, domain.DefaultLookbackDays)

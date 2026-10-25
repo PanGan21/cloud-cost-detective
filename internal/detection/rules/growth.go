@@ -37,7 +37,7 @@ func (sustainedGrowth) DefaultParams() []detection.Param {
 }
 
 // recentWeeks is the number of last weeks in which the rule counts the weeks
-// with growth, and how many weeks ago the week of the impact is. Both need
+// with growth. It is also the age in weeks of the week of the impact. Both need
 // recentWeeks weeks before the current week, so min_history_weeks is at least this.
 const recentWeeks = 6
 
@@ -89,7 +89,7 @@ func (r sustainedGrowth) Evaluate(ctx context.Context, rc detection.RuleContext)
 			grown, fits = append(grown, g), append(fits, fit)
 		}
 	}
-	// A service with a growing resource is left out: the resource finding is more precise.
+	// The rule omits a service with a growing resource, because the resource finding is more precise.
 	for _, g := range services {
 		if fit, ok := fitGrowth(g, l); ok && !hasParent(g, grown, serviceDims) {
 			grown, fits = append(grown, g), append(fits, fit)

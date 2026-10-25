@@ -46,7 +46,7 @@ func rateText(rate domain.Decimal, currency domain.Currency, unit string) string
 }
 
 // roundRate rounds a cost for each unit to 2 more decimal places than the
-// currency has, because a price for each unit is often smaller than one cent.
+// currency has. A price for each unit is often smaller than one cent.
 func roundRate(rate domain.Decimal, currency domain.Currency) domain.Decimal {
 	return rate.Round(currency.MinorUnits() + 2)
 }

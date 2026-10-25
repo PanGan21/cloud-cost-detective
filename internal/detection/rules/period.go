@@ -40,8 +40,8 @@ type comparison struct {
 }
 
 // comparisons returns the last full month and the last full week (Monday to
-// Sunday) that end on or before the reference date, with the period before
-// each. A comparison whose earlier period starts before the first date is left out.
+// Sunday) that end on or before the reference date. It adds the period before
+// each. It omits a comparison whose earlier period starts before the first date.
 func comparisons(first, ref domain.Date) []comparison {
 	var out []comparison
 	t := ref.Time()
@@ -89,7 +89,7 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 	}
 	res := detection.Result{Status: domain.RuleEvaluated}
 	for _, weekly := range []bool{false, true} {
-		// A monthly charge falls in one week of each month, so a week comparison leaves recurring charges out.
+		// A monthly charge falls in one week of each month, so a week comparison omits recurring charges.
 		accounts, err := fetchGroups(ctx, rc, accountDims, costFilters(weekly), false)
 		if err != nil {
 			return detection.Result{}, err
@@ -105,7 +105,7 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 				changed, changes = append(changed, g), append(changes, ch)
 			}
 		}
-		// An account total is left out when one of its services explains the change.
+		// The rule omits an account total when one of its services explains the change.
 		for _, g := range accounts {
 			if ch, ok := compareGroup(g, weekly, minChange, minShare, sp); ok && !hasParent(g, changed, accountDims) {
 				changed, changes = append(changed, g), append(changes, ch)
@@ -123,7 +123,7 @@ func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 }
 
 // periodHistory reports whether an account has a period to compare. Else it
-// returns the days that the account with the most history needs: the last
+// returns the days that the account with the most history needs. The last
 // full week and the week before it need up to 20 days.
 func periodHistory(rc detection.RuleContext) (int, bool) {
 	var longest detection.AccountCoverage
@@ -237,8 +237,8 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 }
 
 // topContributor is the evidence of the largest change inside the group. Its
-// query names the dimension of the change, so that a reader of the evidence,
-// for example the AI assistant, knows which dimension the label is about.
+// query names the dimension of the change. Thus a reader of the evidence, for
+// example the AI assistant, knows which dimension the label is about.
 func topContributor(rf *refs, top analytics.ContributorsResponse, g group, a, b domain.Period) (domain.EvidenceItem, bool) {
 	for _, cg := range top.Groups {
 		if cg.Currency != g.currency() || cg.CostKind != g.series.CostKind || len(cg.Contributors) == 0 {

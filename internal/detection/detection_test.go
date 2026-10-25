@@ -146,7 +146,7 @@ func TestNotEnoughHistory(t *testing.T) {
 	}
 }
 
-// A finding is left out when its SameEventAs is in the run, whatever the order of the rules.
+// The run omits a finding when its SameEventAs is in the run, whatever the order of the rules.
 func TestDropSameEventsDoesNotDependOnTheOrder(t *testing.T) {
 	day, later := domain.MustDate("2026-09-01"), domain.MustDate("2026-09-05")
 	scope := func(service string) domain.Scope {

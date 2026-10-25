@@ -133,7 +133,7 @@ type Finding struct {
 	MissingData       []string
 	NextSteps         domain.NextSteps
 	// SameEventAs are the findings of other rules that would show the same
-	// event. The runner leaves out this finding when one of them is in the
+	// event. The runner omits this finding when one of them is in the
 	// run and shares a day with it.
 	SameEventAs []Ref
 }

@@ -145,7 +145,7 @@ func scanRates(g group, minChange, minAmount domain.Decimal) []rateCheck {
 }
 
 // changeStart returns the first day of the window of the first passing day
-// whose own rate passes the limit, so that the event starts on the day of the
+// whose own rate passes the limit. Thus the event starts on the day of the
 // new price, not on the day that the 7-day window first notices it. The start
 // depends only on the days up to the first passing day, so more data never
 // moves it.

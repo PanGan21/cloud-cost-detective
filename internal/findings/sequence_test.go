@@ -68,7 +68,7 @@ func summary(f storage.Finding) string {
 	return string(f.DetectionState) + " " + f.Title + " " + f.Impact.Amount.Round(2).String()
 }
 
-// The files of a user test, in the order that showed the problem: a file of
+// The files of a user test, in the order that showed the problem. A file of
 // one account must not find, change, or end a finding of another account.
 func TestImportOfOneAccountKeepsTheFindingsOfOtherAccounts(t *testing.T) {
 	ctx := context.Background()

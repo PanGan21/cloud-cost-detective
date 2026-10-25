@@ -69,9 +69,9 @@ type dayCheck struct {
 	gaps             int
 }
 
-// baseline returns the values that day i is compared with: the same weekday
-// of the 8 weeks before when 8 weeks of history exist, else the 28 days
-// before. Days with no data in the workspace are left out and counted.
+// baseline returns the values that the rule compares with day i. These are the
+// same weekday of the 8 weeks before when 8 weeks of history exist, else the 28
+// days before. It omits and counts the days with no data in the workspace.
 func baseline(values []domain.Decimal, d days, i int) (vals []domain.Decimal, c dayCheck) {
 	if i >= weekdayAfter {
 		c.sameWeekday, c.baseFrom, c.baseTo = true, i-weekdayAfter, i-7
@@ -181,7 +181,7 @@ func higher(a, b stats.Score) bool {
 }
 
 // spikeImpact is the excess for each month when the last 3 settled days stay
-// above the limit, else the total excess of the event (section 5.4.4).
+// above the limit. Else it is the total excess of the event (section 5.4.4).
 func spikeImpact(e event, last int) (domain.Decimal, domain.ImpactLabel) {
 	n := e.end - e.start + 1
 	if e.end == last && n >= continuesDays {
@@ -219,7 +219,7 @@ func (r spike) Evaluate(ctx context.Context, rc detection.RuleContext) (detectio
 			}
 		}
 	}
-	// An account event is left out when a service event of the account explains it.
+	// The rule omits an account event when a service event of the account explains it.
 	for _, g := range accounts {
 		for _, e := range costEvents(g, l, sp) {
 			if inLookback(rc, g, e.end) && !explained(g, e, serviceEvents) {
@@ -292,7 +292,7 @@ func (spike) draft(g group, e event, sp spends) (draft, error) {
 		Chart: rf.trend(g.query, chart, domain.GrainDay), ChartBaseline: ptr(g.money(e.dailyUsual())),
 	}
 	dr.evidence = []domain.EvidenceItem{
-		// The usual cost is not a total of the baseline days, so the records of the two periods do not add up to the values.
+		// The usual cost is not a total of the baseline days. Thus the sums of the records of the two periods are not equal to the values.
 		{ID: "E1", Label: "Cost " + spanText(p), Value: moneyValue(g.money(e.value)), Previous: ptr(moneyValue(g.money(e.usual))),
 			QueryRef: rf.compare(g.query, *baselinePeriod(d, e.first), p)},
 		{ID: "E2", Label: scoreLabel(e.first), Value: scoreValue(e.top), QueryRef: rf.records(g.query, *baselinePeriod(d, e.first))},
