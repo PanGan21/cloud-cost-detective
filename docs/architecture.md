@@ -1312,7 +1312,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 ### 8.1 Conventions
 
 1. **Money.** The API sends each amount as an object with a decimal string and a currency code, for example `{"amount": "412.2000000000", "currency": "USD"}`. It never sends money as a JSON number.
-2. **Errors.** Errors use the Problem Details format (RFC 9457). Each error has `type`, `title`, and `detail`. The extra field `fix` contains a sentence that tells the user how to fix the problem.
+2. **Errors.** Errors use the Problem Details format (RFC 9457). Each error has `type`, `title`, and `detail`. The extra field `fix` contains a sentence that tells the user how to fix the problem. A request with fields that are not valid lists each field in `errors`. Its `detail` says the problem of each field in plain words, for example "request_timeout_seconds must be 5 or more." The CLI shows this text.
 3. **Long tasks.** Endpoints that start a job return `202 Accepted` and a job ID (section 5.10).
 4. **Versions.** The UI, the CLI, and the server ship in one executable, so they always have the same version. A breaking change to the API needs a new prefix, for example `/api/v2`. Plugins and scripts can then keep the old version for one minor release.
 5. **Access.** Each request needs the access token (section 10.1).

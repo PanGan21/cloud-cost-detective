@@ -90,11 +90,16 @@ type apiError struct {
 	problem api.Problem
 }
 
+// Error says what went wrong and how to fix it. A request that is not valid names each field and its problem.
 func (e *apiError) Error() string {
-	if e.problem.Fix == "" {
-		return e.problem.Detail
+	text := e.problem.Detail
+	if len(e.problem.Errors) > 0 {
+		text = api.PlainErrors(e.problem.Errors)
 	}
-	return e.problem.Detail + " " + e.problem.Fix
+	if e.problem.Fix == "" {
+		return text
+	}
+	return text + " " + e.problem.Fix
 }
 
 // asExit gives an API error the exit code of section 9: data problems exit with 2.
