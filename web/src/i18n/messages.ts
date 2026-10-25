@@ -696,7 +696,7 @@ export const messages = {
   'suppression.deleted':
     '{count, plural, =0 {Deleted the suppression.} one {Deleted the suppression. # finding is open again.} other {Deleted the suppression. # findings are open again.}}',
   'suppression.restored':
-    '{count, plural, =0 {Restored the suppression. It hides future findings again.} one {Restored the suppression. # finding is hidden again.} other {Restored the suppression. # findings are hidden again.}}',
+    '{count, plural, =0 {Restored the suppression. It hides future findings again.} one {Restored the suppression. It hides # finding again.} other {Restored the suppression. It hides # findings again.}}',
 
   'findings.title': 'Findings',
   'findings.summary': '{count, plural, =0 {No open findings.} one {# open finding.} other {# open findings.}}',
@@ -704,7 +704,7 @@ export const messages = {
     '{count, plural, =0 {No open findings in {currency}.} one {# open finding in {currency}.} other {# open findings in {currency}.}}',
   'findings.howWeRank': 'How we rank these',
   'findings.rankText':
-    'Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk.',
+    'Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group, the tool sorts by the impact, reduced for lower confidence and higher change risk.',
   'findings.rankFormula':
     'In each group, priority = impact × confidence factor × change risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Change risk: low 1.0, medium 0.9, high 0.8.',
   'findings.rankCurrency': 'Findings in different currencies have separate ranks.',
@@ -740,7 +740,7 @@ export const messages = {
   'findings.deleteSuppression': 'Delete suppression',
   // The reason can be a note that ends with its own punctuation, so the code ends the sentence.
   'findings.dismissedReason': 'Dismissed: {reason}',
-  'findings.shown': 'Showing {shown, number} of {total, number} findings.',
+  'findings.shown': 'The list shows {shown, number} of {total, number} findings.',
   'findings.showMore': 'Show more findings',
   'findings.empty.open': 'No open findings.',
   'findings.empty.filtered': 'No findings in this list match the filters. Change or remove a filter.',
@@ -751,7 +751,7 @@ export const messages = {
   'findings.noRun': 'The analysis has not run yet.',
   'findings.run': 'Run analysis',
   'findings.runAgain': 'Run analysis again',
-  'findings.running': 'The analysis is running. The list updates when it ends.',
+  'findings.running': 'The analysis runs now. The list updates when it ends.',
   'findings.runStarted': 'Started the analysis.',
   'findings.notRun':
     '{count, plural, one {# rule did not run.} other {# rules did not run.}} Add data to run {count, plural, one {it} other {them}}.',
@@ -789,9 +789,9 @@ export const messages = {
   'finding.noCostDays':
     '{newCost, select, true {No cost in these {days, plural, one {# day} other {# days}}. This is why the cost is new.} other {No cost in these {days, plural, one {# day} other {# days}}.}}',
   'finding.reason': 'Reason: {reason}',
-  'finding.hidden': 'Future findings for this scope are hidden.',
-  'finding.hiddenUntil': 'Future findings for this scope are hidden until {date}.',
-  'finding.hiddenNoExpiry': 'Future findings for this scope are hidden. The suppression does not expire.',
+  'finding.hidden': 'The suppression hides future findings for this scope.',
+  'finding.hiddenUntil': 'The suppression hides future findings for this scope until {date}.',
+  'finding.hiddenNoExpiry': 'The suppression hides future findings for this scope. It does not expire.',
   'finding.scope': 'Scope: {scope}',
   'finding.whatWeSaw': 'What we saw',
   'finding.observed': 'Observed',

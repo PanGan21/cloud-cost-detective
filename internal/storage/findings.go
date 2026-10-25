@@ -654,7 +654,7 @@ func (s *Store) RestoreSuppression(ctx context.Context, id string) error {
 			return fmt.Errorf("suppression %s: %w", id, ErrNotFound)
 		}
 		if err == nil && !deleted {
-			return domain.Errorf(domain.KindConflict, "Nothing to do. Only a deleted suppression can be restored.",
+			return domain.Errorf(domain.KindConflict, "Nothing to do. You can restore only a deleted suppression.",
 				"Suppression %s is not deleted.", id)
 		}
 		if err != nil {

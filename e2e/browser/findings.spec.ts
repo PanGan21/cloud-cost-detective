@@ -240,7 +240,7 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await expect(status).toBeVisible();
   await expect(page.getByText(/^Dismissed on .+\.$/)).toBeVisible();
   await expect(page.getByText('Reason: expected cost.')).toBeVisible();
-  await expect(page.getByText(/^Future findings for this scope are hidden until .+\.$/).first()).toBeVisible();
+  await expect(page.getByText(/^The suppression hides future findings for this scope until .+\.$/).first()).toBeVisible();
   await expect(findingsLink).toContainText('(3)');
   await status.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
@@ -302,7 +302,7 @@ test('"How we rank these" opens over the list and closes', async ({ page }) => {
     const before = await tabs.boundingBox();
 
     await summary.click();
-    await expect(page.getByText('Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk.')).toBeVisible();
+    await expect(page.getByText('Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group, the tool sorts by the impact, reduced for lower confidence and higher change risk.')).toBeVisible();
     expect(await tabs.boundingBox(), `tabs at ${String(width)} px`).toEqual(before);
     await shot(page, `rank-open-${String(width)}`);
     await page.keyboard.press('Escape');
@@ -465,7 +465,7 @@ test('delete a suppression, then undo', async ({ page }) => {
   await expect(page.getByText(/^Hidden until .+ by the suppression from /)).toHaveCount(0);
   await shot(page, 'suppression-deleted-1440');
   await status.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText(`Restored the suppression. ${String(hiddenCount)} findings are hidden again.`)).toBeAttached();
+  await expect(page.getByText(`Restored the suppression. It hides ${String(hiddenCount)} findings again.`)).toBeAttached();
   await expect(page.getByText(/^Hidden until .+ by the suppression from /)).toHaveCount(hiddenCount);
 
   // Settings offers the same undo.

@@ -82,7 +82,7 @@ test('explains the rank formula in plain words', async () => {
   await userEvent.click(label);
   expect(
     screen.getByText(
-      /^Costs that continue, and events that ended in the last 30 days, come first\. Events that ended more than 30 days ago come after them\. In each group: the impact/,
+      /^Costs that continue, and events that ended in the last 30 days, come first\. Events that ended more than 30 days ago come after them\. In each group, the tool sorts by the impact/,
     ),
   ).toBeDefined();
   const popover = label.closest('details');
@@ -122,7 +122,7 @@ test('a dismissed finding shows its reason, and the expiry of the suppression th
     ],
   });
   renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
-  expect(await screen.findByText(/^Dismissed: expected cost\. Future findings for this scope are hidden until Jan 15, 2027\./)).toBeDefined();
+  expect(await screen.findByText(/^Dismissed: expected cost\. The suppression hides future findings for this scope until Jan 15, 2027\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Manage the suppression in Settings' }).getAttribute('href')).toBe('/settings#suppressions');
   expect(screen.getByText('Dismissed: Load test.')).toBeDefined();
 });
@@ -160,7 +160,7 @@ test('shows a suppressed finding with its expiry, deletes the suppression, and u
   const message = (await screen.findByText('Deleted the suppression. 1 finding is open again.')).parentElement ?? document.body;
   await userEvent.click(within(message).getByRole('button', { name: 'Undo' }));
   expect(restore).toHaveBeenCalledWith('sup-1');
-  expect(await screen.findByText('Restored the suppression. 1 finding is hidden again.')).toBeDefined();
+  expect(await screen.findByText('Restored the suppression. It hides 1 finding again.')).toBeDefined();
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Findings' }));
   });

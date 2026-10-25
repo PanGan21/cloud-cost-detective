@@ -354,7 +354,7 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 		return err
 	}
 	if list.Total > len(list.Findings) {
-		fmt.Fprintf(out, "Showing %d of %d findings.\n", len(list.Findings), list.Total)
+		fmt.Fprintf(out, "The list shows %d of %d findings.\n", len(list.Findings), list.Total)
 	}
 	return nil
 }

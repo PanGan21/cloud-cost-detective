@@ -2116,7 +2116,7 @@ The Findings list answers "What should we investigate or change next?".
 ```
 
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
-- "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
+- "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group, the tool sorts by the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
 - The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
 - The potential savings total counts each resource one time.
 - Anomaly findings show a cost increase, not savings. The column has the name "Impact", because it shows monthly amounts and one-time totals. Each cell shows its unit with the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26". The date of a label stays on one line.

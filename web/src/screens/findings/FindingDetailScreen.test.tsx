@@ -247,7 +247,7 @@ test('deleting a suppression shows an undo message, and undo restores the suppre
 
   await userEvent.click(undo);
   expect(restore).toHaveBeenCalledWith('sup-1');
-  expect(await screen.findByText('Restored the suppression. 1 finding is hidden again.')).toBeDefined();
+  expect(await screen.findByText('Restored the suppression. It hides 1 finding again.')).toBeDefined();
   // The undo button disappears, so focus returns to the first review action.
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Acknowledge' }));
@@ -354,9 +354,9 @@ test('a dismissed finding shows the reason and until when future findings are hi
   const actions = await screen.findByRole('complementary', { name: 'Review' });
   expect(screen.getByText('Dismissed on Oct 12, 2026.', { selector: 'header p' })).toBeDefined();
   expect(within(actions).getByText('Reason: expected cost.')).toBeDefined();
-  expect(await within(actions).findByText('Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
+  expect(await within(actions).findByText('The suppression hides future findings for this scope until Jan 15, 2027.')).toBeDefined();
   expect(within(actions).getByRole('button', { name: 'Reopen' })).toBeDefined();
-  expect(screen.getByText('Dismissed: expected cost. Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
+  expect(screen.getByText('Dismissed: expected cost. The suppression hides future findings for this scope until Jan 15, 2027.')).toBeDefined();
 });
 
 test('the review actions keep their order after acknowledge', async () => {
@@ -444,7 +444,7 @@ test('dismissing as expected cost asks for the suppression duration', async () =
   await userEvent.click(submit);
 
   expect(review).toHaveBeenCalledWith(spikeDetail.key, { action: 'dismiss', reason: 'expected', suppress: 'no_expiry' });
-  expect(await screen.findByText('Dismissed: expected cost. Future findings for this scope are hidden. The suppression does not expire.')).toBeDefined();
+  expect(await screen.findByText('Dismissed: expected cost. The suppression hides future findings for this scope. It does not expire.')).toBeDefined();
   // A dismissed finding has no review actions but "Reopen".
   expect(screen.queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Reopen' })).toBeDefined();
@@ -484,7 +484,7 @@ test('an undone dismissal does not say that future findings are hidden', async (
   vi.spyOn(api, 'finding').mockResolvedValue({ ...spikeDetail, history: [...spikeDetail.history, { at: event.at, review: event }] });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
   expect(await screen.findByText('Dismissed: expected cost (undone on Oct 13, 2026)')).toBeDefined();
-  expect(screen.queryByText(/Future findings for this scope are hidden/)).toBeNull();
+  expect(screen.queryByText(/The suppression hides future findings for this scope/)).toBeNull();
 });
 
 test('the history of a hidden finding does not repeat itself', async () => {
@@ -569,7 +569,7 @@ test('"Reopen" offers an undo that dismisses again with the same reason, note, a
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   const actions = await screen.findByRole('complementary', { name: 'Review' });
-  await within(actions).findByText('Future findings for this scope are hidden until Dec 31, 2026.');
+  await within(actions).findByText('The suppression hides future findings for this scope until Dec 31, 2026.');
   await userEvent.click(within(actions).getByRole('button', { name: 'Reopen' }));
   expect(undo).toHaveBeenCalledWith(spikeDetail.key, 'rev-1');
   const message = await screen.findByText('Reopened. Future findings for this scope show again.');

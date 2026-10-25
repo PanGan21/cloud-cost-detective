@@ -45,7 +45,7 @@ func (r ReviewRequest) validate() error {
 		return invalid("Add a note that says why.", "The reason other needs a note.")
 	}
 	if r.Reason != domain.DismissOther && r.Note != "" {
-		return invalid("Leave out the note, or use the reason other.", "Only the reason other takes a note.")
+		return invalid("Remove the note, or use the reason other.", "Only the reason other takes a note.")
 	}
 	if utf8.RuneCountInString(r.Note) > MaxNoteLength {
 		return invalid("Shorten the note.", "The note has more than %d characters.", MaxNoteLength)
@@ -57,7 +57,7 @@ func (r ReviewRequest) validate() error {
 		return invalid("Use 30_days, 90_days, or no_expiry.", "%q is not a suppression duration.", r.Suppress)
 	}
 	if r.Reason != domain.DismissExpected {
-		return invalid("Leave out the suppression, or use the reason expected.", "Only the reason expected can make a suppression.")
+		return invalid("Remove the suppression, or use the reason expected.", "Only the reason expected can make a suppression.")
 	}
 	return nil
 }
@@ -110,7 +110,7 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 // changedElsewhere is the error of an undo of a review action that another
 // window or command undid first.
 func changedElsewhere(status domain.ReviewStatus) error {
-	return domain.Errorf(domain.KindConflict, "Look at the finding again before you change it.",
+	return domain.Errorf(domain.KindConflict, "Check the finding again before you change it.",
 		"This finding changed in another window. It is now %s.", status)
 }
 
