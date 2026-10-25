@@ -52,7 +52,7 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "summary", "--workspace", ws, "--period", "2026-09", "--measure", "list")
-	if err != nil || !strings.Contains(out, "of costs have no list cost and are left out.") {
+	if err != nil || !strings.Contains(out, "of costs have no list cost and are not in the totals.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-09", "--to", "2026-10")

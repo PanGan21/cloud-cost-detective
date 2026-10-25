@@ -324,9 +324,9 @@ test('an ended finding says why it ended', async () => {
   expect(screen.getByText('Ended: no longer passes the limits you set')).toBeDefined();
 });
 
-test('lists the data that an evaluated rule left out', async () => {
+test('lists the data that an evaluated rule omitted', async () => {
   vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
-  const note = 'Left out 1 SKU with more than one unit: Requests in acct-1.';
+  const note = 'Omitted 1 SKU with more than one unit: Requests in acct-1.';
   vi.spyOn(api, 'rules').mockResolvedValue({
     rules: [
       {
@@ -339,8 +339,8 @@ test('lists the data that an evaluated rule left out', async () => {
   });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
 
-  await userEvent.click(await screen.findByText('1 rule did not run or left out some data.'));
-  expect(screen.getByText('Usage changes: left out 1 SKU with more than one unit: Requests in acct-1.')).toBeDefined();
+  await userEvent.click(await screen.findByText('1 rule did not run or omitted some data.'));
+  expect(screen.getByText('Usage changes: omitted 1 SKU with more than one unit: Requests in acct-1.')).toBeDefined();
 });
 
 test('keeps focus and the shown rows while a new list or filter loads', async () => {

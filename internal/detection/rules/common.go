@@ -181,7 +181,7 @@ func leftOutNote(names []string) string {
 	if len(names) > maxNames {
 		list += fmt.Sprintf(", and %d more", len(names)-maxNames)
 	}
-	return fmt.Sprintf("Left out %s with more than one unit: %s.", plural(len(names), "SKU"), list)
+	return fmt.Sprintf("Omitted %s with more than one unit: %s.", plural(len(names), "SKU"), list)
 }
 
 // notes returns the note as a list, or an empty list when the note is empty.

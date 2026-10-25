@@ -243,7 +243,7 @@ func TestListPutsTheMainCurrencyFirst(t *testing.T) {
 func TestRunKeepsTheNotesOfARule(t *testing.T) {
 	ts := newTestService(t)
 	ref := domain.MustDate("2026-10-08")
-	note := "Left out 1 SKU with more than one unit: vm-4 in acct-1."
+	note := "Omitted 1 SKU with more than one unit: vm-4 in acct-1."
 	_, err := ts.save(context.Background(), testRun(ref), []detection.Outcome{{
 		Rule: fakeRule{kind: domain.RuleEvent, version: "1.0"}, Params: detection.Params{},
 		Result: detection.Result{Status: domain.RuleEvaluated, Notes: []string{note}},

@@ -1689,7 +1689,7 @@ The measure (section 5.3.1) is a separate choice. A switch shows the three optio
 
 If the data has no effective cost column, the switch shows a note: "Your file has no effective cost. Effective cost equals billed cost."
 
-With list cost, the notes of the answer give the cost of the records with no list cost, for each period. An example is "150.00 USD of costs in September have no list cost and are left out." The switch keeps its size. `ccd summary` and `ccd compare` print the same sentence for `--measure list`.
+With list cost, the notes of the answer give the cost of the records with no list cost, for each period. An example is "150.00 USD of costs in September have no list cost and are not in the totals." The switch keeps its size. `ccd summary` and `ccd compare` print the same sentence for `--measure list`.
 
 #### 13.3.3 Currency rule
 
@@ -2128,7 +2128,7 @@ The Findings list answers "What should we investigate or change next?".
   > Spending outside working hours: needs hourly data and a schedule. [Set a schedule]
   > Spikes: needs 14 days of history. You have 9.
 
-- **Data that a rule did not examine.** The same section also lists evaluated rules that did not examine some data, with their notes (section 5.4.1). Its summary then says "N rules did not run or left out some data."
+- **Data that a rule did not examine.** The same section also lists evaluated rules that did not examine some data, with their notes (section 5.4.1). Its summary then says "N rules did not run or omitted some data."
 - **Empty list.** The text is "No open findings. The last analysis ran on Oct 10 at 09:12 on 120 days of data." with the action "Run analysis again".
 
 #### 13.5.6 Finding detail

@@ -184,7 +184,7 @@ test('keeps what the user types when Enter or Reset is pressed again during a sa
 });
 
 test('shows what the last run of a rule left out, and nothing when it examined all data', async () => {
-  const note = 'Left out 1 SKU with more than one unit: Requests in acct-1.';
+  const note = 'Omitted 1 SKU with more than one unit: Requests in acct-1.';
   const usageRule: Rule = {
     ...spikeRule,
     id: 'anomaly.usage_change',
@@ -200,7 +200,7 @@ test('shows what the last run of a rule left out, and nothing when it examined a
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   expect(await screen.findByText(note)).toBeDefined();
   const spikeRow = screen.getByRole('heading', { name: 'Spikes' }).closest('li');
-  expect(spikeRow?.textContent).not.toMatch(/Left out/);
+  expect(spikeRow?.textContent).not.toMatch(/Omitted/);
 });
 
 test('says what is wrong with a limit outside its range', async () => {

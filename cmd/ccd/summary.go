@@ -107,7 +107,7 @@ func summary(cmd *cobra.Command, c *client, req analytics.SummaryRequest) error 
 // missingListNote tells that the list cost sums do not include the records with no list cost.
 func missingListNote(out io.Writer, m *analytics.MissingListCost, prefix string) {
 	if m != nil {
-		fmt.Fprintf(out, "%s%s of costs have no list cost and are left out.\n", prefix, money(m.EffectiveCost))
+		fmt.Fprintf(out, "%s%s of costs have no list cost and are not in the totals.\n", prefix, money(m.EffectiveCost))
 	}
 }
 

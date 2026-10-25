@@ -139,7 +139,7 @@ export const messages = {
   'measure.billed.help': 'The amounts on your invoice.',
   'measure.list.help': 'The cost at public prices, with no discounts.',
   'measure.effectiveMissing': 'Your file has no effective cost. Effective cost equals billed cost.',
-  'measure.listMissing': '{amount} of costs in {period} have no list cost and are left out.',
+  'measure.listMissing': '{amount} of costs in {period} have no list cost and are not in the totals.',
 
   'costKind.actual': 'Actual cost',
   'costKind.estimated': 'Estimated cost',
@@ -756,7 +756,7 @@ export const messages = {
   'findings.notRun':
     '{count, plural, one {# rule did not run.} other {# rules did not run.}} Add data to run {count, plural, one {it} other {them}}.',
   'findings.notRunPlain': '{count, plural, one {# rule did not run.} other {# rules did not run.}}',
-  'findings.notRunOrSkipped': '{count, plural, one {# rule} other {# rules}} did not run or left out some data.',
+  'findings.notRunOrSkipped': '{count, plural, one {# rule} other {# rules}} did not run or omitted some data.',
   'findings.notRun.line': '{name}: {reason}',
   'findings.notRun.history': 'needs {required, plural, one {# day} other {# days}} of history. You have {have, number}.',
   'findings.notRun.needs': 'needs {needs}.',

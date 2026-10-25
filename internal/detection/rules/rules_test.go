@@ -332,7 +332,7 @@ func TestUsageChangeLeavesOutASKUWithTwoUnits(t *testing.T) {
 	if found := evaluated(t, res); len(found) != 0 {
 		t.Fatalf("got %+v", found)
 	}
-	if want := []string{"Left out 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
+	if want := []string{"Omitted 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
 		t.Fatalf("got notes %q, want %q", res.Notes, want)
 	}
 }
@@ -695,7 +695,7 @@ func TestUnitRateChangeLeavesOutASKUWithTwoUnits(t *testing.T) {
 	if found := evaluated(t, res); len(found) != 0 {
 		t.Fatalf("got %+v", found)
 	}
-	if want := []string{"Left out 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
+	if want := []string{"Omitted 1 SKU with more than one unit: vm-4 in acct-1."}; !slices.Equal(res.Notes, want) {
 		t.Fatalf("got notes %q, want %q", res.Notes, want)
 	}
 }
