@@ -29,6 +29,11 @@ func uiHandler(ui fs.FS) http.Handler {
 	files := http.FileServerFS(ui)
 	var gzipped sync.Map
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A path under /api/ is never a UI route, also when it has the wrong version, such as /api/findings.
+		if clean := path.Clean(r.URL.Path); clean == "/api" || strings.HasPrefix(clean, "/api/") {
+			apiNotFound(w, r)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

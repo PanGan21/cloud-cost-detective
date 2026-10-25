@@ -67,3 +67,26 @@ func TestUIAssetsAreCompressedAndKept(t *testing.T) {
 		}
 	}
 }
+
+func TestUnknownAPIPathIsANotFoundProblem(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{"index.html": {Data: []byte("<html>app</html>")}}, true)
+	for _, target := range []string{"/api/findings", "/api", "/api/v2/workspace", "/api/v1/nope"} {
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			req := httptest.NewRequest(method, target, nil)
+			req.Host = testHost
+			req.Header.Set("Authorization", "Bearer "+testToken)
+			rec := httptest.NewRecorder()
+			s.h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/problem+json" || strings.Contains(rec.Body.String(), "<html>") {
+				t.Errorf("%s %s: got %d %q: %s", method, target, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+			}
+		}
+	}
+	req := httptest.NewRequest(http.MethodGet, "/apis", nil)
+	req.Host = testHost
+	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html>app</html>") {
+		t.Errorf("a UI route that starts with api is not the app: got %d", rec.Code)
+	}
+}

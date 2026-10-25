@@ -1313,6 +1313,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 3. **Long tasks.** Endpoints that start a job return `202 Accepted` and a job ID (section 5.10).
 4. **Versions.** The UI, the CLI, and the server ship in one executable, so they always have the same version. A breaking change to the API needs a new prefix, for example `/api/v2`. Plugins and scripts can then keep the old version for one minor release.
 5. **Access.** Each request needs the access token (section 10.1).
+6. **Unknown paths.** A path under `/api/` with no endpoint gets 404 and a Problem. This includes a path with the wrong version, for example `/api/findings`. It never gets the page of the UI.
 
 ### 8.2 Endpoints
 
