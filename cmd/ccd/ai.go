@@ -145,8 +145,8 @@ var cliHints = []struct{ reason, hint string }{
 // offReason starts the reason of an assistant that is off. Its CLI step depends on the state of the settings.
 const offReason = "The AI assistant is off"
 
-// cliHint returns the CLI step for a reason of the API, or "". status gives the
-// state of the assistant, for the steps that depend on it.
+// cliHint returns the CLI step for a reason of the API, or an empty string.
+// status gives the state of the assistant, for the steps that depend on it.
 func cliHint(reason string, status func() (api.AssistantStatus, error)) string {
 	if strings.HasPrefix(reason, offReason) {
 		s, err := status()
@@ -163,7 +163,7 @@ func cliHint(reason string, status func() (api.AssistantStatus, error)) string {
 	return ""
 }
 
-// offHint gives the steps that turn on the assistant from its current state.
+// offHint gives the steps that enable the assistant from its current state.
 func offHint(s api.AssistantStatus) string {
 	switch {
 	case s.Model == "":

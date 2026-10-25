@@ -47,7 +47,7 @@ func TestReportCommandInDirectMode(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 
-	// An existing file is never replaced, and no report is stored.
+	// The command never replaces an existing file, and it stores no report.
 	if _, err := cli("report"); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("second report to the same file: got %v", err)
 	}
@@ -72,7 +72,7 @@ func TestReportCommandInDirectMode(t *testing.T) {
 		t.Fatalf("got %d stored reports, want 3", n)
 	}
 
-	// A period with no data and a file that cannot be written store no report and leave no file.
+	// A period with no data and a file that the command cannot write store no report and leave no file.
 	if _, err := cli("report", "--period", "2025-01"); exitCode(err) != exitData || !strings.HasPrefix(err.Error(), "No cost data in January 2025.") {
 		t.Fatalf("a period with no data: got %v", err)
 	}
@@ -155,7 +155,7 @@ func TestServerStartRemovesDeletedReports(t *testing.T) {
 	}
 	_ = store.Close()
 
-	// A command in direct mode keeps the deleted report, so that its delete can still be undone.
+	// A command in direct mode keeps the deleted report, so that the user can still undo its delete.
 	if _, err := run(t, ctx, "imports", "--workspace", ws, "--json"); err != nil {
 		t.Fatal(err)
 	}

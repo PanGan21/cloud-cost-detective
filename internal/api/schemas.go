@@ -80,7 +80,7 @@ func (dimensionSchema) Schema(r huma.Registry) *huma.Schema {
 }
 
 // registerSchemas makes the domain types appear in the OpenAPI document with
-// their JSON form. It must run before the first operation is registered.
+// their JSON form. It must run before the registration of the first operation.
 func registerSchemas(r huma.Registry) {
 	aliases := map[reflect.Type]reflect.Type{
 		reflect.TypeFor[domain.Decimal]():             reflect.TypeFor[decimalSchema](),

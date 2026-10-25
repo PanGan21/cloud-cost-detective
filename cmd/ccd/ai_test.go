@@ -49,7 +49,7 @@ func TestAskAndAICommands(t *testing.T) {
 	if _, err := run(t, ctx, "ask", "Why?", "--workspace", ws); exitCode(err) != exitAI || !strings.Contains(err.Error(), "off") || !strings.Contains(err.Error(), `Run "ccd ai set model NAME", then "ccd ai test", then "ccd ai set enabled true"`) {
 		t.Fatalf("AI off: got %v (exit %d)", err, exitCode(err))
 	}
-	// Turning on before a test gives the CLI step only, with exit code 4.
+	// An attempt to enable the assistant before a test gives the CLI step only, with exit code 4.
 	if _, err := run(t, ctx, "ai", "set", "enabled", "true", "--workspace", ws); exitCode(err) != exitAI ||
 		err.Error() != `The assistant can be turned on only after the model test passed. Run "ccd ai test" first` {
 		t.Fatalf("got %v (exit %d)", err, exitCode(err))
@@ -82,7 +82,7 @@ func TestAskAndAICommands(t *testing.T) {
 		!strings.HasPrefix(err.Error(), "request_timeout_seconds must be 5 or more.") || strings.Contains(err.Error(), "validation failed") {
 		t.Fatalf("got %v", err)
 	}
-	// A test of an assistant that is on does not tell the user to turn it on.
+	// A test of an assistant that is on does not tell the user to enable it.
 	fake.Push(aitest.GuidedTest()...)
 	if out, err := run(t, ctx, "ai", "test", "--workspace", ws); err != nil || !strings.Contains(out, "Mode: guided.") || strings.Contains(out, "set enabled true") {
 		t.Fatalf("got %v: %s", err, out)

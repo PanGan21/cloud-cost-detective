@@ -520,8 +520,8 @@ func reviewArgs(_ *cobra.Command, args []string) error {
 	return nil
 }
 
-// invalidAsUsage gives a review that the API rejects as invalid the exit code
-// of a usage error, the same as an invalid reason that the CLI finds itself.
+// invalidAsUsage gives the exit code of a usage error to a review that the API
+// rejects as invalid. An invalid reason that the CLI finds gets the same code.
 func invalidAsUsage(err error) error {
 	var e *apiError
 	if errors.As(err, &e) && e.problem.Status == http.StatusUnprocessableEntity {
@@ -586,7 +586,7 @@ func printReview(cmd *cobra.Command, c *client, res api.ReviewResult) {
 }
 
 // suppressionEnd says until when a suppression hides findings, for example "until 2027-01-23".
-// It returns false when the list of suppressions cannot be read or does not hold the suppression.
+// It returns false when it cannot read the list of suppressions or the list does not hold the suppression.
 func suppressionEnd(cmd *cobra.Command, c *client, id string) (string, bool) {
 	var list api.SuppressionList
 	if err := c.do(cmd.Context(), http.MethodGet, "/suppressions", nil, &list); err != nil {

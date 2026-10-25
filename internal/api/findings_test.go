@@ -175,7 +175,7 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 	}
 }
 
-// Deleting all imports leaves no data, so the analysis run after the last
+// A delete of all imports leaves no data, so the analysis run after the last
 // deletion ends all findings.
 func TestDeletingAllDataEndsTheFindings(t *testing.T) {
 	s := newTestServer(t, fstest.MapFS{}, true)

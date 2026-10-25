@@ -42,7 +42,7 @@ func TestReplacedImportNamesItsReplacementAndSkipsNothing(t *testing.T) {
 
 	var detail ImportDetail
 	s.json(t, http.MethodGet, "/api/v1/imports/"+restated, nil, http.StatusOK, &detail)
-	// One row is the same as before, but the replace writes it again, so nothing is skipped.
+	// One row is the same as before, but the replace writes it again, so the commit skips nothing.
 	if detail.RowsDuplicate != 1 || detail.RowsSkipped != 0 || detail.RecordCount != 2 {
 		t.Fatalf("got %+v", detail.ImportSummary)
 	}

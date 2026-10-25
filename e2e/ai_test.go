@@ -27,7 +27,7 @@ func TestAIAssistantFlow(t *testing.T) {
 	fake := aitest.New(t, aitest.GuidedTest()...)
 	settings := s.call(http.MethodGet, "/ai/settings", nil, http.StatusOK)
 	settings["endpoint"], settings["model"] = fake.Endpoint(), "fake-model"
-	// PUT ignores the read-only fields of GET, so the client sends the whole body back.
+	// PUT ignores the read-only fields of GET, so the client sends the whole body again.
 	s.call(http.MethodPut, "/ai/settings", settings, http.StatusOK)
 	test := s.call(http.MethodPost, "/ai/provider/test", nil, http.StatusOK)
 	if test.str("mode") != "guided" || !test.obj("json_test").bool("passed") {

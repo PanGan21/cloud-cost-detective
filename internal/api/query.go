@@ -10,7 +10,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 )
 
-// The analytics types are defined in package analytics, which fills them.
+// Package analytics defines and fills the analytics types.
 type (
 	KeyKind                = analytics.KeyKind
 	CostGroup              = analytics.CostGroup
@@ -135,7 +135,7 @@ func (s *server) exportRecordsCSV(_ context.Context, in *recordsCSVInput) (*huma
 		hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
 		hctx.SetHeader("Content-Disposition", attachment(name))
 		if err := s.Analytics.WriteRecordsCSV(hctx.Context(), in.Body, hctx.BodyWriter()); err != nil {
-			// The status line is already sent, so the error can only end the file early.
+			// The server already sent the status line, so the error can only end the file early.
 			slog.Error("export cost records", "error", err)
 		}
 	}}, nil

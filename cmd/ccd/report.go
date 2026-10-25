@@ -85,7 +85,7 @@ func parseStatuses(s string) ([]domain.ReviewStatus, error) {
 }
 
 // reportPeriods reads --period and --compare. Relative periods end at the reference date of the
-// workspace. The period is always set, so that the file name is known before the report is stored.
+// workspace. It always sets the period, so that the file name is known before the server stores the report.
 func reportPeriods(cmd *cobra.Command, c *client, period, compare string, req *api.ReportRequest) error {
 	ref, err := referenceDate(cmd, c)
 	if err != nil {
@@ -115,8 +115,8 @@ func reportPeriods(cmd *cobra.Command, c *client, period, compare string, req *a
 }
 
 // exportReport makes the report, downloads its file, and writes the file. It
-// makes the new, empty file first, so that a file that exists or cannot be
-// written stores no report. If the export fails, it removes the empty file.
+// makes the new, empty file first, so that a file that exists or that it
+// cannot write stores no report. If the export fails, it removes the empty file.
 func exportReport(cmd *cobra.Command, c *client, req api.ReportRequest, out string) error {
 	name := out
 	if name == "" {

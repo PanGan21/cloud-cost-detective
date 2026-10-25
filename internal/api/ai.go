@@ -10,7 +10,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 )
 
-// The AI assistant types are defined in package ai, which fills them.
+// Package ai defines and fills the AI assistant types.
 type (
 	AssistantMode             = ai.AssistantMode
 	JSONMethod                = ai.JSONMethod

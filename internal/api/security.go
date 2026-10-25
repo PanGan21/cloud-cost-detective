@@ -35,7 +35,7 @@ type Access struct {
 
 // secure checks the Host header of each request and the access token of
 // each API request. A UI request with the token in the URL gets the token
-// as an HttpOnly cookie and a redirect to the same URL without the token.
+// as an HttpOnly cookie. It also gets a redirect to the same URL without the token.
 // The server sends no CORS headers, so other web origins cannot read answers.
 func secure(next http.Handler, access Access) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

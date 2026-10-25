@@ -490,7 +490,7 @@ func TestCommitWithConflictsNeedsAChoice(t *testing.T) {
 	if detail.SupersededRecords != 2 || !detail.Partitions[0].Replaced || detail.ConflictChoice != domain.ConflictReplace {
 		t.Fatalf("got %+v", detail)
 	}
-	// Only the restated row changed: the deletion brings back 5.50 and takes 6.00 away.
+	// Only the restated row changed: the deletion restores 5.50 and removes 6.00.
 	if len(detail.DeleteChange) != 1 || detail.DeleteChange[0].Amount.Amount.String() != "-0.5000000000" {
 		t.Fatalf("got delete change %+v", detail.DeleteChange)
 	}

@@ -96,8 +96,8 @@ var (
 	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 )
 
-// checkMoney checks each money object in v: the amount is a decimal string,
-// and inside a result group the currency is the currency of the group.
+// checkMoney checks each money object in v. The amount must be a decimal
+// string. Inside a result group, the currency must be the currency of the group.
 func checkMoney(t *testing.T, where string, v any) int {
 	t.Helper()
 	return checkMoneyIn(t, where, "$", v, "")

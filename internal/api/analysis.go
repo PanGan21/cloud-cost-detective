@@ -16,7 +16,7 @@ import (
 )
 
 // AnalysisRun is one run of the rules (section 5.6). It keeps what each rule
-// used, so that each result can be reproduced.
+// used, so that each result is reproducible.
 type AnalysisRun struct {
 	ID            int64          `json:"id" minimum:"1" doc:"The run number. Runs count up from 1."`
 	JobID         string         `json:"job_id,omitempty" doc:"The job that ran the analysis."`
@@ -172,7 +172,7 @@ func (s *server) analyzeIfData(ctx context.Context) (*storage.Job, error) {
 
 // thenAnalyze runs the work of a job that changes the data, then starts an
 // analysis run (section 5.6, analysis runs). The run starts also when no data
-// is left, so that it ends the findings of the deleted data. The new job waits
+// remains, so that it ends the findings of the deleted data. The new job waits
 // in the queue before this job ends, so a client that sees this job end finds it.
 func (s *server) thenAnalyze(fn jobs.Func) jobs.Func {
 	return func(ctx context.Context, r *jobs.Run) error {

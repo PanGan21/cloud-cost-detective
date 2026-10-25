@@ -39,7 +39,7 @@ test.beforeAll(async () => {
   if (!existsSync(ccdBin)) throw new Error(`Cannot find ${ccdBin}. Run "make build" first, or set CCD_BIN.`);
   fake = await startFakeAI();
   workspace = mkdtempSync(join(tmpdir(), 'ccd-ai-'));
-  // The file store keeps the test away from the keychain of the computer.
+  // With the file store, the test does not use the keychain of the computer.
   server = spawn(ccdBin, ['start', '--workspace', workspace, '--port', '0', '--no-browser'], {
     stdio: 'inherit',
     env: { ...process.env, CCD_SECRET_STORE: 'file' },
@@ -82,7 +82,7 @@ async function waitJobs(page: Page) {
   throw new Error('The jobs did not end in 30 s');
 }
 
-// signIn gives the page the session cookie. Each test has a new browser context, so each test signs in.
+// signIn gives the page the session cookie. Each test has a new browser context, so each test calls signIn.
 async function signIn(page: Page) {
   await page.goto(`${base}/?token=${info.token}`);
   await expect(page).toHaveURL(`${base}/`);

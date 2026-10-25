@@ -79,7 +79,7 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 	pa, pb := res.Compare.PeriodA, res.Compare.PeriodB
 	// With missing days the totals do not compare, so the daily averages use the days with data only, as the UI does.
 	partial := pa.DaysWithData < pa.DayCount || pb.DaysWithData < pb.DayCount
-	// The usage and price split splits a change of the totals, so it shows only when both periods of the changes have
+	// The usage and price split divides a change of the totals. So it shows only when both periods of the changes have
 	// data on the same share of their days, as in the UI.
 	ca, cb := res.Contributors.PeriodA, res.Contributors.PeriodB
 	comparable := ca.DaysWithData*cb.DayCount == cb.DaysWithData*ca.DayCount
@@ -93,7 +93,7 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 		case partial && g.DataDayAverages != nil:
 			d := g.DataDayAverages
 			fmt.Fprintf(out, "Each day with data: %s, then %s. Change %s%s.\n", money(d.A), money(d.B), money(d.Change), changeRatio(d.A, d.RelativeChange))
-			// The averages leave out the provisional days (section 5.3.4, rule 8).
+			// The averages do not include the provisional days (section 5.3.4, rule 8).
 			switch days := pa.ProvisionalDays + pb.ProvisionalDays; {
 			case days == 1:
 				fmt.Fprintln(out, "The averages do not include the provisional day, which can still change.")
@@ -155,7 +155,7 @@ func printContributors(cmd *cobra.Command, g analytics.ContributorsGroup, earlie
 	return t.Flush()
 }
 
-// splitText names the parts of a change. They add up to the change.
+// splitText names the parts of a change. The sum of the parts is equal to the change.
 func splitText(s analytics.PriceVolumeSplit) string {
 	if !s.Available {
 		if s.Reason == analytics.SplitUnitMismatch {

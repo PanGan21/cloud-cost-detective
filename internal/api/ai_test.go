@@ -21,7 +21,7 @@ func TestAIEndpointsWhenAIIsOff(t *testing.T) {
 	}
 	var settings AssistantSettingsResponse
 	s.json(t, http.MethodGet, Prefix+"/ai/settings", nil, http.StatusOK, &settings)
-	// A read-modify-write sends the read-only fields back, and PUT ignores them.
+	// A read-modify-write also sends the read-only fields, and PUT ignores them.
 	var raw map[string]any
 	s.json(t, http.MethodGet, Prefix+"/ai/settings", nil, http.StatusOK, &raw)
 	raw["model"] = "m"

@@ -677,7 +677,7 @@ func checkDeleteEndsFindings(t *testing.T, s *server) {
 }
 
 // TestRuleNotes imports a SKU with two units. The usage and unit rate rules
-// leave it out and say so in a note.
+// do not include it and say so in a note.
 func TestRuleNotes(t *testing.T) {
 	s := startServer(t)
 	path := filepath.Join(t.TempDir(), "two-units.csv")

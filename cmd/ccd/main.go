@@ -10,7 +10,7 @@ import (
 	_ "time/tzdata"
 )
 
-// version is set at build time with -ldflags "-X main.version=<version>".
+// version gets its value at build time from -ldflags "-X main.version=<version>".
 var version = "dev"
 
 func main() {

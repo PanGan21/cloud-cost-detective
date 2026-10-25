@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export interface FakeAI {
-  // endpoint is the base URL to put in the AI settings.
+  // endpoint is the base URL for the AI settings.
   endpoint: string;
   // requests holds the body of each request, oldest first.
   requests: string[];

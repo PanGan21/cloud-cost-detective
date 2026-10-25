@@ -55,8 +55,8 @@ type server struct {
 	Deps
 }
 
-// NewHandler returns the server handler: the API under Prefix and the web UI
-// from ui for all other paths, behind the access checks of section 10.1.
+// NewHandler returns the server handler. It serves the API under Prefix, and the
+// web UI from ui for all other paths. The access checks of section 10.1 come first.
 func NewHandler(ui fs.FS, deps Deps, access Access) http.Handler {
 	mux := http.NewServeMux()
 	newAPI(mux, &server{Deps: deps})

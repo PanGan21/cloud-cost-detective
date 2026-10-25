@@ -81,8 +81,8 @@ func newImportCommand() *cobra.Command {
 
 // importPath runs the import flow of section 7.2 without questions: the
 // options give the mapping and the conflict choice. If an import that this
-// run created cannot finish, it is cancelled, so that it can start again.
-// An unfinished earlier import is left as it is.
+// run created cannot finish, importPath cancels it, so that it can start again.
+// It does not change an unfinished earlier import.
 func importPath(cmd *cobra.Command, c *client, path string, o importOptions, choice domain.ConflictChoice) error {
 	ctx := cmd.Context()
 	var received api.ReceiveResult
@@ -100,7 +100,7 @@ func importPath(cmd *cobra.Command, c *client, path string, o importOptions, cho
 				imp.ID, imp.CreatedAt.Format("2006-01-02"))
 			return nil
 		case domain.ImportReceived, domain.ImportMapped, domain.ImportValidated:
-			// An earlier import of the file was left unfinished, so finish it.
+			// An earlier import of the file did not finish, so finish it now.
 		default:
 			return dataError(fmt.Errorf("import %s of this file is in the %s state. Wait until it ends, then run the command again", imp.ID, imp.State))
 		}

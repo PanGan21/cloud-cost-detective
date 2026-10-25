@@ -132,7 +132,7 @@ test('the defaults, the preview, and an HTML export', async ({ page }) => {
 
   const frame = page.getByTitle(/^Preview of Cost report, September 2026$/);
   await expect(frame).toBeVisible();
-  // The frame is sandboxed with no scripts, so Playwright cannot look inside it. The answer of the API shows what it holds.
+  // The frame is a sandbox with no scripts, so Playwright cannot examine its content. The answer of the API shows what it holds.
   const preview = (await (await previewResponse).json()) as { html: string };
   expect(preview.html).toContain('Cost report, September 2026');
   await expect(frame).toHaveAttribute('srcdoc', preview.html);

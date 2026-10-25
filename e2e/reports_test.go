@@ -42,7 +42,7 @@ func TestReportCreationAndDownload(t *testing.T) {
 		t.Fatalf("ccd report of a period with no data: exit code %d, %s", code, stderr)
 	}
 
-	// The CLI goes through the running server.
+	// The CLI uses the running server.
 	out := filepath.Join(t.TempDir(), "redacted.md")
 	if stdout := cliOK(t, "report", "--workspace", s.dir, "--format", "md", "--redact", "--out", out); !strings.Contains(stdout, "Exported "+out) {
 		t.Fatalf("ccd report printed %q", stdout)

@@ -93,7 +93,7 @@ async function waitJobs(page: Page) {
   throw new Error('The jobs did not end in 30 s');
 }
 
-// signIn gives the page the session cookie. Each test has a new browser context, so each test signs in.
+// signIn gives the page the session cookie. Each test has a new browser context, so each test calls signIn.
 async function signIn(page: Page) {
   await page.goto(`${base}/?token=${info.token}`);
   await expect(page).toHaveURL(`${base}/`);

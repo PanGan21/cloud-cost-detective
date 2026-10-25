@@ -7,8 +7,8 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
-// money shows an amount rounded to the minor units of its currency (section 10.3),
-// with a comma between groups of thousands, as the UI does: "4,326.04 USD".
+// money shows an amount rounded to the minor units of its currency (section 10.3).
+// As in the UI, a comma separates the groups of thousands: "4,326.04 USD".
 func money(m domain.Money) string {
 	return domain.Grouped(m.Rounded().String(), "-") + " " + string(m.Currency)
 }

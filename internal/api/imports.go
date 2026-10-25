@@ -189,7 +189,7 @@ type importPath struct {
 
 // uploadImportInput keeps the request body as a stream. The handler must read
 // the multipart parts one at a time and write the file to the archive in
-// chunks, so that it never holds the full file in memory (section 5.1.1).
+// chunks. Thus it never holds the full file in memory (section 5.1.1).
 type uploadImportInput struct {
 	body        io.Reader
 	contentType string
@@ -322,8 +322,8 @@ func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSumma
 }
 
 // skippedRows counts the rows that the commit does not write. In a replaced
-// partition, the commit writes all rows. After a commit, the conflict rows
-// of the other partitions are skipped too.
+// partition, the commit writes all rows. After a commit, the commit also skips
+// the conflict rows of the other partitions.
 func skippedRows(imp storage.Import) int64 {
 	if len(imp.Partitions) == 0 {
 		return imp.RowsDuplicate
@@ -632,7 +632,7 @@ func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutpu
 		return nil, problemOf(err)
 	}
 	// A cancelled commit job has already cancelled the import. A commit that
-	// ended before the cancellation reached it keeps its rows: the answer then
+	// ended before the cancellation reached it keeps its rows. The answer then
 	// has the committed import, and the client says that the import finished.
 	if imp.State != domain.ImportCancelled && imp.State != domain.ImportCommitted {
 		if err := s.Ingest.Cancel(ctx, in.ID, "user cancelled the import"); err != nil {
@@ -684,7 +684,7 @@ func (s *server) downloadChangedRows(ctx context.Context, in *importPath) (*huma
 		hctx.SetHeader("Content-Type", "text/csv; charset=utf-8")
 		hctx.SetHeader("Content-Disposition", attachment(fileStem(imp.SourceName)+"-changed.csv"))
 		if err := s.Store.WriteChangedRowsCSV(hctx.Context(), imp.ID, hctx.BodyWriter()); err != nil {
-			// The status line is already sent, so the error can only end the file early.
+			// The server already sent the status line, so the error can only end the file early.
 			slog.Error("export changed rows", "import", imp.ID, "error", err)
 		}
 	}}, nil
