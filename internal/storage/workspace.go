@@ -19,7 +19,7 @@ const (
 	currentFile  = "current"
 )
 
-// DefaultWorkspace is the name of the workspace that ccd uses when no other is selected.
+// DefaultWorkspace is the name of the workspace that ccd uses when the user selected no other workspace.
 const DefaultWorkspace = "default"
 
 // ErrLocked is the error when another process holds the workspace lock.

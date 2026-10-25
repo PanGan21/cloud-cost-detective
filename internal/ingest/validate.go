@@ -22,9 +22,9 @@ const rejectedFile = "rejected.csv"
 // maxExamples is the number of example rows of each problem.
 const maxExamples = 20
 
-// Validate validates and normalizes all rows of a mapped import, stages
-// them, compares them with the active records, and writes the rejected rows
-// to a CSV file in the archive (section 5.1, steps 5 to 7).
+// Validate validates, normalizes, and stages all rows of a mapped import
+// (section 5.1, steps 5 to 7). It compares them with the active records and
+// writes the rejected rows to a CSV file in the archive.
 func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Progress) error {
 	imp, err := in.store.GetImport(ctx, id)
 	if err != nil {
@@ -174,7 +174,7 @@ func newProblemSet() *problemSet { return &problemSet{byKey: map[issue]*storage.
 func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	for _, is := range issues {
 		key := issue{code: is.code, field: is.field}
-		// An amount with a separator hint has its own problem, so that the hint is not lost among other bad amounts.
+		// An amount with a separator hint has its own problem, so that other bad amounts do not hide the hint.
 		if is.code == domain.ProblemAmountInvalid {
 			key.detail = is.detail
 		}

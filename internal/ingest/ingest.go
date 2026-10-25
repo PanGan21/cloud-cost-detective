@@ -120,7 +120,7 @@ func fileInput(name, p string) input {
 }
 
 // folderInputs lists the supported files of a folder and its subfolders,
-// sorted by path. Hidden files and folders are left out.
+// sorted by path. It does not include hidden files and folders.
 func folderInputs(root string) ([]input, error) {
 	var out []input
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -360,7 +360,7 @@ func (in *Ingester) SetMapping(ctx context.Context, id string, m domain.Mapping,
 
 // SetMappingAndUpdateProfile accepts a mapping like SetMapping and writes it,
 // with the name, to the saved profile. The import flow uses it when the user
-// goes back and changes the match after the flow saved that profile.
+// returns to an earlier step and changes the match after the flow saved that profile.
 func (in *Ingester) SetMappingAndUpdateProfile(ctx context.Context, id string, m domain.Mapping, profileID, name string) (storage.Import, error) {
 	if profileID == "" || strings.TrimSpace(name) == "" {
 		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Send the profile ID and the profile name, or do not ask to update a profile.",
@@ -376,8 +376,8 @@ func (in *Ingester) SetMappingAndUpdateProfile(ctx context.Context, id string, m
 	return imp, nil
 }
 
-// Cancel cancels an import before its commit. Nothing is written, and the
-// archive copy is deleted.
+// Cancel cancels an import before its commit. It writes nothing and deletes
+// the archive copy.
 func (in *Ingester) Cancel(ctx context.Context, id, note string) error {
 	if err := in.store.CancelImport(ctx, id, note); err != nil {
 		return err

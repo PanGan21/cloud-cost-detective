@@ -19,8 +19,8 @@ import (
 const defaultFrequencySQL = "CASE WHEN charge_category = 'purchase' THEN 'one_time' ELSE 'usage_based' END"
 
 // refreshDerived updates the values that depend on many records after a
-// change to the partitions: the inferred charge frequencies of the affected
-// accounts, then the daily rollup.
+// change to the partitions. These are the inferred charge frequencies of the
+// affected accounts, then the daily rollup.
 func refreshDerived(ctx context.Context, tx *sql.Tx, affected []PartitionKey) error {
 	changed, err := inferRecurring(ctx, tx, accountsOf(affected))
 	if err != nil {

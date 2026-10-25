@@ -51,7 +51,7 @@ type rowReader interface {
 	// Next returns the values of the next row and its row number in the file.
 	// It returns io.EOF after the last row.
 	Next() (values []string, row int64, err error)
-	// Done returns the part of the file that is read, from 0 to 1.
+	// Done returns the part of the file that it read, from 0 to 1.
 	Done() float64
 	Close() error
 }
@@ -95,7 +95,7 @@ type csvRecord struct {
 	line   int64
 }
 
-// headerScanRows is the number of rows near the top of a file in which the reader looks for the header row.
+// headerScanRows is the number of rows near the top of a file in which the reader searches for the header row.
 const headerScanRows = 10
 
 func openCSV(path, name string, gz bool) (*csvReader, error) {
@@ -145,7 +145,7 @@ func errNotTextCSV(name string) error {
 }
 
 // decodeText detects the encoding and the delimiter. UTF-8 is the default.
-// A byte order mark selects UTF-16. Text that is not valid UTF-8 is read as
+// A byte order mark selects UTF-16. It reads text that is not valid UTF-8 as
 // Windows-1252, which is ISO 8859-1 with "€", curly quotes, and other
 // characters in 0x80 to 0x9F. A NUL byte means binary data.
 func decodeText(br *bufio.Reader) (io.Reader, rune, error) {
@@ -174,7 +174,7 @@ func decodeText(br *bufio.Reader) (io.Reader, rune, error) {
 }
 
 // validUTF8Prefix reports whether b is valid UTF-8. When b fills the whole
-// read buffer, a rune at its end can be cut, so an incomplete last rune is allowed.
+// read buffer, the read can cut a rune at its end, so it accepts an incomplete last rune.
 func validUTF8Prefix(b []byte, full bool) bool {
 	if full {
 		for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
@@ -219,9 +219,9 @@ func delimiterOf(line string) rune {
 	return best
 }
 
-// findHeader takes the first row with two or more values whose number of
-// fields is at least 80 % of the largest number of fields near the top of the
-// file. Rows before it, for example a title, are skipped.
+// findHeader takes the first row with two or more values and enough fields.
+// Enough is at least 80 % of the largest number of fields near the top of the
+// file. It skips the rows before it, for example a title.
 func (c *csvReader) findHeader() error {
 	var rows []csvRecord
 	for len(rows) < headerScanRows {
@@ -356,7 +356,7 @@ func (u *utf16Reader) Read(p []byte) (int, error) {
 			}
 			units = append(units, unit(b0, b1, u.bigEndian))
 		}
-		// A surrogate pair must not be split between two reads.
+		// Two reads must not split a surrogate pair.
 		if n := len(units); n > 0 && utf16.IsSurrogate(rune(units[n-1])) && units[n-1] < 0xDC00 {
 			if b0, err := u.r.ReadByte(); err == nil {
 				if b1, err := u.r.ReadByte(); err == nil {

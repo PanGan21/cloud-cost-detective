@@ -193,7 +193,7 @@ func TestPropertyDeleteOfAReplacedImportKeepsTheLaterImport(t *testing.T) {
 		third := row
 		third.amount = row.amount + "9"
 		thirdID := propImport(t, in, "c.csv", csvText(propColumns, []billingRow{third}), domain.ConflictReplace)
-		// Deletion of the first import must not bring back its records.
+		// Deletion of the first import must not restore its records.
 		if err := in.Delete(context.Background(), first, noProgress); err != nil {
 			t.Fatal(err)
 		}

@@ -371,10 +371,10 @@ func (s *Store) ImportTotals(ctx context.Context, id string) ([]ImportTotal, err
 }
 
 // DeleteChange returns how the effective cost of each currency and cost kind
-// changes when DeleteImport deletes the import: its active records go, and
-// the records that it replaced come back. It follows restoreSuperseded: in a
-// partition where a later import replaced the records of this import, the
-// replaced records stay replaced, now by the later import.
+// changes when DeleteImport deletes the import. Its active records go, and
+// the records that it replaced become active again. It follows
+// restoreSuperseded. In a partition where a later import replaced the records
+// of this import, the replaced records stay replaced, now by the later import.
 func (s *Store) DeleteChange(ctx context.Context, id string) ([]ImportTotal, error) {
 	return s.importTotals(ctx, id, `SELECT currency, cost_kind,
 		CAST(SUM(CASE WHEN r.import_id = ? THEN -effective_cost ELSE effective_cost END) AS VARCHAR)
@@ -453,7 +453,7 @@ func stateFix(s domain.ImportState) string {
 }
 
 // SetImportMapping accepts a mapping. The import moves to the mapped state,
-// and an earlier validation is discarded.
+// and SetImportMapping discards an earlier validation.
 func (s *Store) SetImportMapping(ctx context.Context, id string, m domain.Mapping, profileID string) error {
 	text, err := jsonText(m)
 	if err != nil {
@@ -483,8 +483,8 @@ func (s *Store) CancelImport(ctx context.Context, id, note string) error {
 	return s.EndCommit(ctx, id, domain.ImportCancelled, note)
 }
 
-// EndCommit records that a commit did not happen: the import becomes failed
-// or cancelled, and its staged rows are deleted.
+// EndCommit records that a commit did not happen. The import becomes failed
+// or cancelled, and EndCommit deletes its staged rows.
 func (s *Store) EndCommit(ctx context.Context, id string, to domain.ImportState, note string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := moveImport(ctx, tx, id, to, note); err != nil {

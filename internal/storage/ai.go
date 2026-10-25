@@ -189,8 +189,8 @@ func (s *Store) ConversationLog(ctx context.Context, conversationID string) ([]A
 	return out, rows.Err()
 }
 
-// AILogs returns up to limit AI log rows with no bodies, newest first, the
-// number of all rows, and the size of their stored bodies in bytes.
+// AILogs returns up to limit AI log rows with no bodies, newest first. It also
+// returns the number of all rows and the size of their stored bodies in bytes.
 func (s *Store) AILogs(ctx context.Context, limit int) ([]AILog, int, int64, error) {
 	var count, size int64
 	err := s.db.QueryRowContext(ctx, `SELECT count(*), COALESCE(sum(strlen(CAST(requests AS VARCHAR)) + strlen(CAST(responses AS VARCHAR))
@@ -216,7 +216,7 @@ func (s *Store) AILogs(ctx context.Context, limit int) ([]AILog, int, int64, err
 
 var aiTables = []string{"ai_log", "ai_conversation"}
 
-// purgeDeletedAI removes the deleted AI log rows and conversations for good.
+// purgeDeletedAI removes the deleted AI log rows and conversations permanently.
 // The ai_answer jobs keep their answers in their results, so it also clears
 // each answer whose log row no longer exists. The error of a job stays.
 func purgeDeletedAI(ctx context.Context, tx *sql.Tx) error {
@@ -236,8 +236,8 @@ func purgeDeletedAI(ctx context.Context, tx *sql.Tx) error {
 }
 
 // DeleteAILog marks all AI log rows and all conversations as deleted at the
-// time. Only the latest delete can be undone, so it first removes the rows of
-// earlier deletes for good. The pseudonym table stays. The jobs do not show
+// time. The user can undo only the latest delete, so it first removes the rows
+// of earlier deletes permanently. The pseudonym table stays. The jobs do not show
 // the answers of deleted rows (see jobColumns).
 func (s *Store) DeleteAILog(ctx context.Context, at time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
@@ -271,7 +271,7 @@ func (s *Store) RestoreAILog(ctx context.Context) (bool, error) {
 	return restored, err
 }
 
-// PurgeAILog removes the deleted AI log rows and conversations for good. A
+// PurgeAILog removes the deleted AI log rows and conversations permanently. A
 // checkpoint then writes the change to the database file, so that the removed
 // text does not stay in the write-ahead log.
 func (s *Store) PurgeAILog(ctx context.Context) error {

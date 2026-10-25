@@ -71,8 +71,8 @@ func tagPrefixIn(columns []string) string {
 	return ""
 }
 
-// proposeFromHeader matches each field to a column by its name. Each column
-// is used once. The time zone is UTC, the default of the generic profile.
+// proposeFromHeader matches each field to a column by its name. It uses each
+// column once. The time zone is UTC, the default of the generic profile.
 func proposeFromHeader(columns []string) domain.Mapping {
 	prefix := tagPrefixIn(columns)
 	byName := map[string]string{}
@@ -124,8 +124,8 @@ func fitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 	return out, out.Validate() == nil
 }
 
-// propose returns the saved profile that maps the most fields of the file,
-// or a mapping from the header names if no profile fits (section 5.1, step 4).
+// propose returns the saved profile that maps the most fields of the file.
+// If no profile fits, it returns a mapping from the header names (section 5.1, step 4).
 // A user profile wins a tie over a built-in profile only if it reads the file
 // in another way. A user name for the same mapping tells the user nothing.
 func propose(profiles []storage.MappingProfile, columns []string) (domain.Mapping, string) {
@@ -203,8 +203,8 @@ func withHeaderFallback(fitted, profile domain.Mapping, columns []string) domain
 
 // commaAmounts reports whether the amounts of the preview rows use a
 // decimal comma. A column shows it when each value is a number with a
-// decimal comma, and at least one value has a part after the comma that is
-// not exactly three digits. The mapped cost column decides when the mapping
+// decimal comma. At least one value must also have a part after the comma that
+// is not exactly three digits. The mapped cost column decides when the mapping
 // has one. Else any column decides, because the header names can be in any
 // language. The caller checks only files whose delimiter is not a comma,
 // because only these can have a decimal comma without quotes.
@@ -240,7 +240,7 @@ func commaColumn(at int, preview [][]string) bool {
 	return comma
 }
 
-// utcDays reports whether each preview row is one day in UTC: its start is
+// utcDays reports whether each preview row is one day in UTC. Its start is
 // 00:00 with the offset 0, and its end, if the mapping has one, is 24 hours
 // later. A file like this counts its days in UTC, also when the profile
 // gives another time zone. Then daily totals do not split each row over two

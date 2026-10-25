@@ -19,7 +19,7 @@ type table struct {
 	files   []storage.SourceFile
 	columns []string
 	// commaFree is true when a CSV file of the table has a delimiter other
-	// than a comma, so its amounts can have a decimal comma without quotes.
+	// than a comma. Then its amounts can have a decimal comma without quotes.
 	commaFree bool
 }
 
@@ -66,7 +66,7 @@ func (t *table) open(ctx context.Context, f storage.SourceFile) (rowReader, erro
 }
 
 // each calls fn for each data row of each file, in file order. done is the
-// part of the table that is read, from 0 to 1.
+// part of the table that it read, from 0 to 1.
 func (t *table) each(ctx context.Context, fn func(r sourceRow, done float64) error) error {
 	index := make(map[string]int, len(t.columns))
 	for i, c := range t.columns {

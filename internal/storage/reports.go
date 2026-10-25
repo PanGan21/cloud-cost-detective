@@ -26,7 +26,7 @@ type Report struct {
 	AIText bool
 	// FindingCount is the length of the findings list of the snapshot. Reports and GetReport set it.
 	FindingCount int
-	// Snapshot is read only by GetReport.
+	// Snapshot is empty except in the result of GetReport.
 	Snapshot json.RawMessage
 }
 
@@ -105,11 +105,11 @@ func scanReport(r rowScanner, extra ...any) (Report, error) {
 	return out, nil
 }
 
-// purgeReportsSQL removes the deleted reports for good.
+// purgeReportsSQL removes the deleted reports permanently.
 const purgeReportsSQL = "DELETE FROM report WHERE deleted_at IS NOT NULL"
 
-// DeleteReport marks a report as deleted at the time. Only the latest delete
-// can be undone, so it first removes the reports of earlier deletes for good.
+// DeleteReport marks a report as deleted at the time. The user can undo only
+// the latest delete, so it first removes the reports of earlier deletes permanently.
 func (s *Store) DeleteReport(ctx context.Context, id string, at time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, purgeReportsSQL); err != nil {
@@ -144,7 +144,7 @@ func (s *Store) RestoreReport(ctx context.Context, id string) error {
 	})
 }
 
-// PurgeDeletedReports removes the deleted reports for good.
+// PurgeDeletedReports removes the deleted reports permanently.
 func (s *Store) PurgeDeletedReports(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, purgeReportsSQL); err != nil {
 		return fmt.Errorf("remove deleted reports: %w", err)
@@ -162,7 +162,7 @@ const (
 
 // Pseudonyms returns the pseudonym of each value, for example "account-1". A
 // value with no pseudonym gets the next free number, in the order of values.
-// With save false, the new pseudonyms are not stored.
+// With save false, it does not store the new pseudonyms.
 func (s *Store) Pseudonyms(ctx context.Context, kind PseudonymKind, values []string, save bool) (map[string]string, error) {
 	s.pseudonymMu.Lock()
 	defer s.pseudonymMu.Unlock()
@@ -243,9 +243,11 @@ type Identifiers struct {
 }
 
 // Identifiers returns the account IDs, resource IDs, and resource names that a
-// report can show. They come from all cost records, also the superseded ones,
-// from the scopes of all findings, because a reviewed finding stays after the
-// deletion of its import, and from the pseudonym map.
+// report can show. They come from these sources:
+//   - all cost records, also the superseded ones
+//   - the scopes of all findings, because a reviewed finding stays after the
+//     deletion of its import
+//   - the pseudonym map
 func (s *Store) Identifiers(ctx context.Context) (Identifiers, error) {
 	out := Identifiers{ResourceNames: map[string]string{}}
 	var err error

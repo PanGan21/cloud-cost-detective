@@ -351,7 +351,7 @@ func TestDeleteChangeMatchesTheDeletionAfterALaterReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := summary(t, store, "2026-08-01", "2026-09-30", domain.MeasureEffective)["USD/actual"]
-	// August goes back to A (11 becomes 10). September stays with C, so A's 20 stays replaced.
+	// August returns to A (11 becomes 10). September stays with C, so A's 20 stays replaced.
 	if before != "36.0000000000" || after != "35.0000000000" || len(change) != 1 || change[0].Amount.String() != "-1.0000000000" {
 		t.Fatalf("before %s, after %s, change %+v", before, after, change)
 	}

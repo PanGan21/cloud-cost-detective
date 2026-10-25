@@ -98,8 +98,8 @@ func TestDecimalCommaAmounts(t *testing.T) {
 			t.Errorf("%q: got %v, %v, want %s", in, d, ok, want)
 		}
 	}
-	// A decimal point, or a thousands separator outside strict groups of three, is not read,
-	// so that no value changes its meaning without a record.
+	// The parser does not read a decimal point, or a thousands separator outside strict groups of three.
+	// Thus no value changes its meaning without a record.
 	for _, in := range []string{"5.41", "1.23,5", "1234.567,5", "1,234,5", "abc", ""} {
 		if _, ok := n.amount(in); ok {
 			t.Errorf("%q: read as a number", in)

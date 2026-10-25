@@ -17,14 +17,14 @@ import (
 type timeValue struct {
 	// instant is the start of the value in UTC.
 	instant time.Time
-	// date is the calendar date in the source time zone. A date with no
-	// time is used as it is, with no change of time zone.
+	// date is the calendar date in the source time zone. The parser uses a
+	// date with no time as it is, with no change of time zone.
 	date     domain.Date
 	dateOnly bool
 }
 
-// Layouts of ISO 8601 date-times. A fractional second after the seconds is
-// always accepted.
+// Layouts of ISO 8601 date-times. The parser always accepts a fractional
+// second after the seconds.
 var (
 	zonedLayouts = []string{
 		"2006-01-02T15:04:05Z07:00", "2006-01-02T15:04Z07:00", "2006-01-02 15:04:05Z07:00",
@@ -174,9 +174,9 @@ func decimalCommaPart(s string) bool {
 	return ok && len(frac) != 3
 }
 
-// shares divides amount into parts in proportion to weights. Each part is
-// rounded half-even to 10 decimal places, and the last part takes the rest,
-// so the parts add up to amount exactly.
+// shares divides amount into parts in proportion to weights. It rounds each
+// part half-even to 10 decimal places, and the last part takes the rest. Thus
+// the sum of the parts is exactly amount.
 func shares(amount domain.Decimal, weights []int64) []domain.Decimal {
 	var total int64
 	for _, w := range weights {

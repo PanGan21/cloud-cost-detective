@@ -1,7 +1,7 @@
 -- Milestone 4: the AI assistant.
--- A conversation keeps its endpoint, model, mode, and privacy settings. ended_at is set when a change to one of them ends it.
+-- A conversation keeps its endpoint, model, mode, and privacy settings. A change to one of them ends it and sets ended_at.
 -- privacy is the JSON text of share_account_ids, share_resource_ids, and tag_keys.
--- deleted_at is set by "Delete AI log". The delete can be undone until the next delete or the next server start.
+-- "Delete AI log" sets deleted_at. The user can undo the delete until the next delete or the next server start.
 CREATE TABLE ai_conversation (
     id VARCHAR NOT NULL,
     created_at TIMESTAMP NOT NULL,

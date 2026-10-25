@@ -1,6 +1,6 @@
 -- Milestone 2: evidence values that are the total of their records, and
--- suppressions that a user deleted, so that the delete can be undone.
--- DuckDB cannot add a column to a table with an index, so the index is made again.
+-- suppressions that a user deleted, so that the user can undo the delete.
+-- DuckDB cannot add a column to a table with an index, so the migration makes the index again.
 DROP INDEX evidence_item_finding_idx;
 ALTER TABLE evidence_item ADD COLUMN value_is_total BOOLEAN DEFAULT false;
 CREATE INDEX evidence_item_finding_idx ON evidence_item (finding_key);

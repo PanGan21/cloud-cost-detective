@@ -81,7 +81,7 @@ type StagedRow struct {
 	SourceFile string
 	SourceRow  int64
 	Record     *Record
-	// Values and Problems are set only for a rejected row.
+	// Only a rejected row has Values and Problems.
 	Values   map[string]string
 	Problems []RowProblem
 }
@@ -220,8 +220,8 @@ func spreadValue(parts []DayPart) (driver.Value, error) {
 }
 
 // classifySQL compares each staged row with the active records of its source
-// partition (section 5.1.7): new, duplicate (same row key and fingerprint),
-// or conflict (same row key, different fingerprint).
+// partition (section 5.1.7). A row is new, a duplicate (same row key and
+// fingerprint), or a conflict (same row key, different fingerprint).
 const classifySQL = `UPDATE staged_row s
 	SET result = CASE WHEN c.row_fingerprint = s.row_fingerprint THEN 'duplicate' ELSE 'conflict' END
 	FROM cost_record c
@@ -303,8 +303,8 @@ func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int
 	return out, rows.Err()
 }
 
-// conflictRows selects the staged rows of an import that conflict with an active record, in file order: the
-// source row, the charge date, the service, the currency, the amount of the row, and the amount of the record.
+// conflictRows selects the staged rows of an import that conflict with an active record, in file order. It selects
+// the source row, the charge date, the service, the currency, the amount of the row, and the amount of the record.
 const conflictRows = `SELECT s.source_row, s.charge_date, s.service_name, s.currency,
 		CAST(s.billed_cost AS VARCHAR),
 		(SELECT CAST(ANY_VALUE(c.billed_cost) AS VARCHAR) FROM cost_record c
@@ -315,7 +315,7 @@ const conflictRows = `SELECT s.source_row, s.charge_date, s.service_name, s.curr
 
 // WriteChangedRowsCSV writes all staged rows of an import that conflict with an active record as CSV, one row at a
 // time. The amounts are plain numbers at full precision, with the currency in its own column, so that a
-// spreadsheet reads them as numbers. Text from the source is escaped.
+// spreadsheet reads them as numbers. It escapes text from the source.
 func (s *Store) WriteChangedRowsCSV(ctx context.Context, importID string, out io.Writer) error {
 	rows, err := s.db.QueryContext(ctx, conflictRows, importID)
 	if err != nil {

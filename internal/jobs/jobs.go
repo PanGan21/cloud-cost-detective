@@ -53,7 +53,7 @@ func (r *Run) SetImport(importID string) {
 	r.q.update(r.id, func(j *storage.Job) { j.ImportID = importID })
 }
 
-// persistInterval limits how often progress changes are written to the database.
+// persistInterval limits how often the queue writes progress changes to the database.
 const persistInterval = 500 * time.Millisecond
 
 type entry struct {
@@ -212,8 +212,8 @@ func (q *Queue) Wait(ctx context.Context, id string) (storage.Job, error) {
 }
 
 // Subscribe returns a channel with the current state of the job and then
-// each change. The channel closes after the job is done. Call stop when the
-// events are no longer needed.
+// each change. The channel closes after the job is done. Call stop when you
+// no longer need the events.
 func (q *Queue) Subscribe(ctx context.Context, id string) (<-chan storage.Job, func(), error) {
 	q.mu.Lock()
 	e, ok := q.live[id]
@@ -321,7 +321,7 @@ func runSafely(ctx context.Context, fn Func, r *Run) (err error) {
 }
 
 // finish sets the final status of a job, saves it, and ends its events. The
-// job stays live until it is saved, so a reader never sees an older state.
+// job stays live until the queue saves it, so a reader never sees an older state.
 func (q *Queue) finish(e *entry, err error) {
 	q.mu.Lock()
 	now := time.Now().UTC()
@@ -411,7 +411,7 @@ func sendLatest(ch chan storage.Job, j storage.Job) {
 	}
 }
 
-// saveOrLog saves a job of the worker. Nobody waits for the result, so a failure is only logged.
+// saveOrLog saves a job of the worker. Nobody waits for the result, so the queue only logs a failure.
 func (q *Queue) saveOrLog(j storage.Job) {
 	if err := q.save(context.Background(), j); err != nil {
 		q.log.Error("save job", "job", j.ID, "error", err)

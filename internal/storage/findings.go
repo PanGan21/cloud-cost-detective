@@ -96,7 +96,7 @@ type Finding struct {
 	LastSeenRun   int64
 	FirstSeenAt   time.Time
 	UpdatedAt     time.Time
-	// Evidence is read only by GetFinding.
+	// Evidence is empty except in the result of GetFinding.
 	Evidence []domain.EvidenceItem
 }
 
@@ -143,9 +143,12 @@ func (s Suppression) Active(at time.Time) bool {
 	return s.ExpiresAt == nil || s.ExpiresAt.After(at)
 }
 
-// AnalysisChanges is what one analysis run writes: the run, the findings that
-// it found or reproduced, the findings that it no longer detects, the keys of
-// the findings that a finding of another rule now shows, and the history events.
+// AnalysisChanges is what one analysis run writes:
+//   - the run
+//   - the findings that it found or reproduced
+//   - the findings that it no longer detects
+//   - the keys of the findings that a finding of another rule now shows
+//   - the history events
 type AnalysisChanges struct {
 	Run     AnalysisRun
 	Upsert  []Finding
@@ -161,7 +164,7 @@ type EndedFinding struct {
 	ByLimits bool
 }
 
-// NextRunID returns the ID of the next analysis run. Runs count up from 1.
+// NextRunID returns the ID of the next analysis run. The first run has the ID 1.
 func (s *Store) NextRunID(ctx context.Context) (int64, error) {
 	var id int64
 	if err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(id), 0) + 1 FROM analysis_run").Scan(&id); err != nil {
@@ -205,8 +208,8 @@ func (s *Store) SaveAnalysis(ctx context.Context, c AnalysisChanges) error {
 	})
 }
 
-// deleteFinding deletes a finding with its evidence and its history. Only a
-// finding with no review actions is deleted, so the caller checks that.
+// deleteFinding deletes a finding with its evidence and its history. The
+// caller must give only a finding with no review actions.
 func deleteFinding(ctx context.Context, tx *sql.Tx, key string) error {
 	for _, q := range []string{
 		`DELETE FROM finding WHERE "key" = ?`, "DELETE FROM evidence_item WHERE finding_key = ?",
@@ -510,10 +513,10 @@ func (s *Store) reviewEvents(ctx context.Context, query string, args ...any) ([]
 	return out, rows.Err()
 }
 
-// SaveReview sets the review status of a finding, removes the link to the
-// suppression that hid it, and writes the review event and the suppression
-// that the action made, in one transaction. The review event keeps the old
-// link, so that an undo can restore it.
+// SaveReview sets the review status of a finding and removes the link to the
+// suppression that hid it. It also writes the review event and the suppression
+// that the action made. It does this in one transaction. The review event
+// keeps the old link, so that an undo can restore it.
 func (s *Store) SaveReview(ctx context.Context, e ReviewEvent, status domain.ReviewStatus, sup *Suppression) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO review_event VALUES (?, ?, ?, ?, ?, ?, ?, ?,
@@ -553,10 +556,10 @@ func insertSuppression(ctx context.Context, tx *sql.Tx, sup Suppression) error {
 	return nil
 }
 
-// UndoReview marks a review event as undone and gives the finding its
-// earlier review status and suppression link back. If that suppression no
-// longer exists, the finding returns to open, as if the suppression was
-// deleted. If the action made a suppression, it deletes the suppression,
+// UndoReview marks a review event as undone and restores the earlier review
+// status and suppression link of the finding. If that suppression no longer
+// exists, the finding returns to open, as after a delete of the suppression.
+// If the action made a suppression, it deletes the suppression,
 // and the findings that it hid return to open.
 func (s *Store) UndoReview(ctx context.Context, e ReviewEvent, at time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
@@ -639,8 +642,8 @@ func hiddenKeys(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
 	return keys, rows.Err()
 }
 
-// RestoreSuppression undoes DeleteSuppression. The findings that the delete
-// opened are hidden again if they are open now.
+// RestoreSuppression undoes DeleteSuppression. It hides the findings that the
+// delete opened again, if they are open now.
 func (s *Store) RestoreSuppression(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var reopened sql.NullString

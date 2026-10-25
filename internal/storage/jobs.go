@@ -144,8 +144,8 @@ func (s *Store) ListJobs(ctx context.Context, statuses []domain.JobStatus, limit
 	return out, rows.Err()
 }
 
-// FailInterruptedJobs marks the jobs that were queued or running when the
-// process stopped as failed (section 5.10, rule 7).
+// FailInterruptedJobs marks as failed the jobs that were queued or running
+// when the process stopped (section 5.10, rule 7).
 func (s *Store) FailInterruptedJobs(ctx context.Context) error {
 	result, err := jsonText(jobResult{Error: &JobError{
 		Title:  "Interrupted",

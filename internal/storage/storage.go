@@ -107,7 +107,7 @@ func NewID() string {
 	return hex.EncodeToString(b)
 }
 
-// inTx runs fn in one transaction. It commits if fn returns no error and rolls back otherwise.
+// inTx runs fn in one transaction. It commits if fn returns no error. Otherwise it does a rollback.
 func (s *Store) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

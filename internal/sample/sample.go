@@ -236,9 +236,10 @@ func (g *generator) compute(d domain.Date) {
 	}
 }
 
-// monthly adds the charges of the first day of a month: the support fee
-// with no charge frequency, so that analytics infers it, a credit, and the
-// DNS zone fee for the whole month of each finished month.
+// monthly adds the charges of the first day of a month:
+//   - the support fee with no charge frequency, so that analytics infers it
+//   - a credit
+//   - the DNS zone fee for the whole month of each finished month
 func (g *generator) monthly(d domain.Date) {
 	t := d.Time()
 	if t.Day() == 15 {

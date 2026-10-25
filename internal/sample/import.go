@@ -18,7 +18,7 @@ type Reporter interface {
 
 // Import imports the sample data set with the sample mapping profile: the
 // billing file, then the restated September file with the choice replace.
-// A file that is already imported is skipped.
+// It skips a file that is already imported.
 func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Reporter) error {
 	profile, err := store.GetProfile(ctx, mappings.IDSample)
 	if err != nil {

@@ -85,7 +85,7 @@ func containsPartition(keys []PartitionKey, k PartitionKey) bool {
 	return false
 }
 
-// supersede makes the active records of other imports in the replaced partitions superseded by import id.
+// supersede marks the active records of other imports in the replaced partitions as superseded by import id.
 func supersede(ctx context.Context, tx *sql.Tx, id string, replaced []PartitionKey) error {
 	if len(replaced) == 0 {
 		return nil
@@ -139,9 +139,9 @@ func saveCommit(ctx context.Context, tx *sql.Tx, imp Import, parts []Partition, 
 	return nil
 }
 
-// DeleteImport deletes the records of a committed import, makes the records
-// that it superseded active again, and rebuilds the daily rollup of the
-// affected partitions, in one transaction (section 5.1.7).
+// DeleteImport deletes the records of a committed import and makes the
+// records that it superseded active again. It also rebuilds the daily rollup
+// of the affected partitions. It does this in one transaction (section 5.1.7).
 func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := moveImport(ctx, tx, id, domain.ImportDeleted, "user deleted the import"); err != nil {
@@ -165,7 +165,7 @@ func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) 
 	})
 }
 
-// restoreSuperseded gives the records that import id superseded back to the
+// restoreSuperseded returns the records that import id superseded to their
 // state before import id. In a partition where a later import superseded
 // the records of import id, that later import now supersedes them.
 // Elsewhere they become active again.

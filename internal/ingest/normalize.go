@@ -23,7 +23,7 @@ type issue struct {
 	detail string
 }
 
-// normalizer turns source rows into records with one mapping.
+// normalizer changes source rows into records with one mapping.
 type normalizer struct {
 	columns     map[domain.BillingField][]int
 	constants   map[domain.BillingField]string
@@ -155,8 +155,8 @@ func (r *rowState) rejected() bool {
 	return false
 }
 
-// text returns a field value. An empty optional field is recorded in
-// missing_fields, and as a warning when the mapping has the field. The
+// text returns a field value. It records an empty optional field in
+// missing_fields, and also as a warning when the mapping has the field. The
 // charge category and the effective cost have their own warnings. Empty
 // tags are normal for untagged resources, so they are no warning. The
 // fields of the source partition are required.
@@ -456,7 +456,8 @@ func (r *rowState) billingPeriod() {
 }
 
 // spread divides a charge that is longer than one charge date into daily
-// parts by the hours of each day in the source time zone (section 5.3.4, rule 3).
+// parts. The parts follow the hours of each day in the source time zone
+// (section 5.3.4, rule 3).
 // A purchase with no effective cost stays on its charge date (rule 4).
 func (r *rowState) spread() {
 	c := r.rec
