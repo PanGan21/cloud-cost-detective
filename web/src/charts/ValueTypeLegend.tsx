@@ -15,12 +15,14 @@ interface LegendProps {
   // The grain of the chart when some buckets are partial or provisional.
   partial: Grain | undefined;
   series: { label: string; fill: string }[];
+  // True when the chart marks buckets with days that have no data.
+  noData?: boolean;
 }
 
 // Shown when a chart has more than one value type or more than one series (section 13.3.2).
-export function ValueTypeLegend({ costKind, partial, series }: LegendProps) {
+export function ValueTypeLegend({ costKind, partial, series, noData = false }: LegendProps) {
   const t = useT();
-  if (partial === undefined && series.length === 0 && costKind === 'actual') return null;
+  if (partial === undefined && series.length === 0 && costKind === 'actual' && !noData) return null;
   return (
     <ul className={styles.legend} aria-label={t('legend.label')}>
       {series.map((item) => (
@@ -41,6 +43,12 @@ export function ValueTypeLegend({ costKind, partial, series }: LegendProps) {
           {partial === 'day' ? t('legend.provisional') : t('legend.partial', { grain: partial })}
         </li>
       )}
+      {noData ? (
+        <li>
+          <span className={cx(styles.swatch, styles.noData)} />
+          {t('legend.noData')}
+        </li>
+      ) : null}
     </ul>
   );
 }

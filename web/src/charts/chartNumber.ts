@@ -1,4 +1,5 @@
-import type { Grain } from '../api/types.ts';
+import type { Grain, TrendPoint } from '../api/types.ts';
+import { dayCount, monthOf } from '../format/dates.ts';
 import { decimalLiteral } from '../format/decimal.ts';
 
 // The only conversion of an amount to a floating-point number. Charts use it to place marks.
@@ -55,33 +56,67 @@ export const MISSING_FILL = 'repeating-linear-gradient(-45deg, var(--series-othe
 
 // The fills of the series of one chart, in the order of the ids. A single series stays quiet. Several series
 // take the validated categorical slots by a hash of their id, so the color follows the entity, not its rank.
-// Two ids with the same slot in one chart: the later one takes the next free slot. "Other" is always neutral.
+// Two ids with the same slot in one chart: the later id in sorted order takes the next free slot, so the order of
+// the series in the chart does not change a color. "Other" is always neutral.
 export function seriesFills(ids: readonly string[]): string[] {
   if (ids.length <= 1) return ids.map(() => 'var(--bar-quiet)');
   const taken = new Set<number>();
-  return ids.map((id) => {
-    if (id.startsWith('other:')) return 'var(--series-other)';
-    if (id.startsWith('missing:')) return MISSING_FILL;
-    const start = slotOf(id);
-    for (let step = 0; step < SERIES_SLOTS; step += 1) {
-      const slot = (start + step) % SERIES_SLOTS;
-      if (!taken.has(slot)) {
-        taken.add(slot);
-        return `var(--series-${String(slot + 1)})`;
-      }
+  const fills = new Map<string, string>();
+  for (const id of [...ids].sort()) fills.set(id, fillOf(id, taken));
+  return ids.map((id) => fills.get(id) ?? 'var(--series-other)');
+}
+
+function fillOf(id: string, taken: Set<number>): string {
+  if (id.startsWith('other:')) return 'var(--series-other)';
+  if (id.startsWith('missing:')) return MISSING_FILL;
+  const start = slotOf(id);
+  for (let step = 0; step < SERIES_SLOTS; step += 1) {
+    const slot = (start + step) % SERIES_SLOTS;
+    if (!taken.has(slot)) {
+      taken.add(slot);
+      return `var(--series-${String(slot + 1)})`;
     }
-    return 'var(--series-other)';
-  });
+  }
+  return 'var(--series-other)';
 }
 
 // The longest label of each grain fits this many times across a wide chart. Narrow screens show only the two ends.
 const TICKS: Record<Grain, number> = { day: 7, week: 4, month: 6 };
 
-// The buckets that get a date under the axis: the first, the last, and evenly spaced ones between them.
+// The buckets that get a date under the axis: the first, the last, and buckets between them at one fixed step.
+// A middle date closer to the last date than half a step is left out, so no two dates crowd each other.
 export function axisTicks(count: number, grain: Grain): number[] {
   if (count === 0) return [];
   const ticks = Math.min(count, TICKS[grain]);
   if (ticks === 1) return [0];
-  const indexes = Array.from({ length: ticks }, (_, step) => Math.round((step * (count - 1)) / (ticks - 1)));
-  return [...new Set(indexes)];
+  const last = count - 1;
+  const step = Math.ceil(last / (ticks - 1));
+  const indexes: number[] = [];
+  for (let index = 0; index < last && last - index >= step / 2; index += step) indexes.push(index);
+  return [...indexes, last];
+}
+
+// The points do not carry their grain, so the longest bucket tells it: a week has at most 7 days.
+export function grainOf(points: readonly TrendPoint[]): Grain {
+  const longest = Math.max(0, ...points.map((point) => point.day_count));
+  if (longest > 7) return 'month';
+  return longest > 1 ? 'week' : 'day';
+}
+
+export function fullDays(point: TrendPoint, grain: Grain): number {
+  if (grain === 'month') return dayCount(monthOf(point.start));
+  return grain === 'week' ? 7 : 1;
+}
+
+// A bucket is partial when it has fewer days than its week or month, or when some of its days can still change.
+export function isPartial(point: TrendPoint, grain: Grain): boolean {
+  return point.provisional || point.day_count < fullDays(point, grain);
+}
+
+// The buckets between the first and the last complete bucket. A partial bucket at an end would look like a fall in cost.
+export function completeBuckets(points: readonly TrendPoint[]): TrendPoint[] {
+  const grain = grainOf(points);
+  const complete = points.map((point) => !isPartial(point, grain));
+  const first = complete.indexOf(true);
+  return first < 0 ? [] : points.slice(first, complete.lastIndexOf(true) + 1);
 }

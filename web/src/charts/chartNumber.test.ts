@@ -14,6 +14,15 @@ describe('seriesFills', () => {
     expect(seriesFills(['value:Compute'])).toEqual(['var(--bar-quiet)']);
   });
 
+  test('two series with the same slot keep their colors when their order in the chart changes', () => {
+    // "Compute" and "Storage" have the same hash slot.
+    const byRank = seriesFills(['value:Storage', 'value:Compute', 'other:']);
+    const byName = seriesFills(['value:Compute', 'value:Storage', 'other:']);
+    expect(byRank[0]).toBe(byName[1]);
+    expect(byRank[1]).toBe(byName[0]);
+    expect(byRank[0]).not.toBe(byRank[1]);
+  });
+
   test('gives each series of one chart its own slot', () => {
     const ids = ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => `value:${name}`);
     const fills = seriesFills(ids);

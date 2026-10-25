@@ -1,8 +1,8 @@
 .sparkline {
   display: block;
   width: 80px;
+  flex: none;
   height: 20px;
-  overflow: visible;
 }
 
 .sparkline path {

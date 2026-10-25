@@ -12,6 +12,10 @@
   border: 1px solid var(--rule);
 }
 
+.note {
+  min-height: 1lh;
+}
+
 .svg {
   display: block;
   width: 100%;
@@ -29,6 +33,11 @@
 
 .wash {
   fill: var(--hover-wash);
+}
+
+/* Days with no data: a light band behind the bars. */
+.noDataBand {
+  fill: color-mix(in srgb, var(--rule) 70%, transparent);
 }
 
 .markBand {
@@ -140,6 +149,30 @@ a.bucket:focus-visible {
 
 .tooltipLabel {
   font-weight: 600;
+}
+
+.tooltipTotal {
+  padding-bottom: var(--space-1);
+  margin-bottom: var(--space-1);
+  border-bottom: 1px solid var(--rule);
+}
+
+.tooltipLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tooltipSwatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+/* Each segment of a stacked bucket opens its records. */
+.segments {
+  cursor: pointer;
 }
 
 .provisionalEdge {

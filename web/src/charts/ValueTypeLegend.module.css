@@ -42,3 +42,8 @@
   opacity: 0.45;
   border-top: 2px dashed var(--ink);
 }
+
+.noData {
+  background: color-mix(in srgb, var(--rule) 70%, transparent);
+  border: 1px solid var(--rule);
+}

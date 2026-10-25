@@ -1615,7 +1615,7 @@ This idea has a function. The highlighter tells the user "this is the evidence" 
 | `series-1` to `series-6` | `#0576BD`, `#F5637D`, `#719901`, `#4918CC`, `#911470`, `#BC42F7` | `#1F98ED`, `#B74B5E`, `#8C9510`, `#684FF9`, `#FE1F9D`, `#AF33BB` | Charts with more than one series. A hash of the series value picks the slot, so any two colors can be next to each other. All pairs passed the color-blind and normal-vision separation tests and have 3:1 contrast on `sheet`, in both themes. Yellow, red, and the `down` green are not in the set, because the highlighter, cost increases, and cost decreases use them. |
 | `series-other` | `#B4BAC4` | `#4A5363` | The "Other" series. A hatch in this color marks cost with no value, for example "(no resource ID)". |
 
-A series keeps its color in every view, because the color follows the series value, not its rank. Each chart with more than one series has a legend.
+A series keeps its color in every view, because the color follows the series value, not its rank. Two series of a chart can have the same slot, so a color can change when the set of series in the chart changes. Each chart with more than one series has a legend.
 
 Color never carries meaning alone. Each increase has a "+" sign and the word "more". Each decrease has a "−" sign and the word "less". Each evidence mark also has an evidence number, for example "E2".
 
