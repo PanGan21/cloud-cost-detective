@@ -157,6 +157,14 @@
   color: var(--graphite);
 }
 
+/* The doubled class wins over the graphite color of ".link-button" in base.css. */
+.action.action {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--focus);
+  text-decoration-color: currentColor;
+}
+
 .impactCell {
   width: 12rem;
 }

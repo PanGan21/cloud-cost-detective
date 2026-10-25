@@ -688,7 +688,8 @@ export const messages = {
   'param.default': 'Default: {value}',
   'suppression.deleted':
     '{count, plural, =0 {Deleted the suppression.} one {Deleted the suppression. # finding is open again.} other {Deleted the suppression. # findings are open again.}}',
-  'suppression.restored': 'Restored the suppression. Its findings are hidden again.',
+  'suppression.restored':
+    '{count, plural, =0 {Restored the suppression. It hides future findings again.} one {Restored the suppression. # finding is hidden again.} other {Restored the suppression. # findings are hidden again.}}',
 
   'findings.title': 'Findings',
   'findings.summary': '{count, plural, =0 {No open findings.} one {# open finding.} other {# open findings.}}',
@@ -727,8 +728,8 @@ export const messages = {
   'findings.noData': 'No cost data yet. Import a billing file or try the sample data.',
   'findings.noData.import': 'Import a billing file',
   'findings.noData.sample': 'Try the sample data',
-  'findings.hiddenUntil': 'Hidden by suppression until {date}',
-  'findings.hiddenNoExpiry': 'Hidden by suppression with no expiry',
+  'findings.hiddenUntil': 'Hidden until {date} by the suppression from “{source}”.',
+  'findings.hiddenNoExpiry': 'Hidden by the suppression from “{source}”, with no expiry.',
   'findings.deleteSuppression': 'Delete suppression',
   // The reason can be a note that ends with its own punctuation, so the code ends the sentence.
   'findings.dismissedReason': 'Dismissed: {reason}',

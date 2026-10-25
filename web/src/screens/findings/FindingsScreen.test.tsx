@@ -152,13 +152,15 @@ test('shows a suppressed finding with its expiry, deletes the suppression, and u
   const restore = vi.spyOn(api, 'restoreSuppression').mockResolvedValue(suppression);
   renderWithApp(<FindingsScreen />, { path: '/findings?status=dismissed' });
 
-  expect(await screen.findByText(/Hidden by suppression until Dec 31, 2026/)).toBeDefined();
+  expect(await screen.findByText(`Hidden until Dec 31, 2026 by the suppression from “${spikeSummary.title}”.`, { exact: false })).toBeDefined();
+  // The delete is an action in the link color, not muted text.
+  expect(screen.getByRole('button', { name: 'Delete suppression' }).className).toMatch(/action/);
   await userEvent.click(screen.getByRole('button', { name: 'Delete suppression' }));
   expect(remove).toHaveBeenCalledWith('sup-1');
   const message = (await screen.findByText('Deleted the suppression. 1 finding is open again.')).parentElement ?? document.body;
   await userEvent.click(within(message).getByRole('button', { name: 'Undo' }));
   expect(restore).toHaveBeenCalledWith('sup-1');
-  expect(await screen.findByText('Restored the suppression. Its findings are hidden again.')).toBeDefined();
+  expect(await screen.findByText('Restored the suppression. 1 finding is hidden again.')).toBeDefined();
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Findings' }));
   });

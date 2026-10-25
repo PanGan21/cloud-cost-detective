@@ -453,7 +453,7 @@ test('delete a suppression, then undo', async ({ page }) => {
   await page.goto(`${base}/findings?status=dismissed`);
   const tabs = page.getByRole('navigation', { name: 'Finding lists' });
   await tabs.getByRole('link', { name: /^Dismissed/ }).click();
-  const hidden = page.getByText(/^Hidden by suppression until /);
+  const hidden = page.getByText(/^Hidden until .+ by the suppression from /);
   await expect(hidden.first()).toBeVisible();
   const hiddenCount = await hidden.count();
   expect(hiddenCount).toBeGreaterThan(1);
@@ -462,11 +462,11 @@ test('delete a suppression, then undo', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete suppression' }).first().click();
   const status = page.getByRole('status').filter({ hasText: 'Deleted the suppression.' });
   await expect(status).toContainText(`Deleted the suppression. ${String(hiddenCount)} findings are open again.`);
-  await expect(page.getByText(/^Hidden by suppression until /)).toHaveCount(0);
+  await expect(page.getByText(/^Hidden until .+ by the suppression from /)).toHaveCount(0);
   await shot(page, 'suppression-deleted-1440');
   await status.getByRole('button', { name: 'Undo' }).click();
-  await expect(page.getByText('Restored the suppression. Its findings are hidden again.')).toBeAttached();
-  await expect(page.getByText(/^Hidden by suppression until /)).toHaveCount(hiddenCount);
+  await expect(page.getByText(`Restored the suppression. ${String(hiddenCount)} findings are hidden again.`)).toBeAttached();
+  await expect(page.getByText(/^Hidden until .+ by the suppression from /)).toHaveCount(hiddenCount);
 
   // Settings offers the same undo.
   await page.goto(`${base}/settings`);

@@ -221,7 +221,7 @@ test('a finding that a suppression hides shows the suppression and can delete it
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   const actions = await screen.findByRole('complementary', { name: 'Review' });
-  expect(within(actions).getByText(/Hidden by suppression with no expiry/)).toBeDefined();
+  expect(within(actions).getByText(`Hidden by the suppression from “${spikeDetail.title}”, with no expiry.`, { exact: false })).toBeDefined();
   expect(within(actions).queryByRole('button', { name: 'Acknowledge' })).toBeNull();
   const calls = finding.mock.calls.length;
   await userEvent.click(within(actions).getByRole('button', { name: 'Delete suppression' }));
@@ -247,7 +247,7 @@ test('deleting a suppression shows an undo message, and undo restores the suppre
 
   await userEvent.click(undo);
   expect(restore).toHaveBeenCalledWith('sup-1');
-  expect(await screen.findByText('Restored the suppression. Its findings are hidden again.')).toBeDefined();
+  expect(await screen.findByText('Restored the suppression. 1 finding is hidden again.')).toBeDefined();
   // The undo button goes away, so focus goes back to the first review action.
   await waitFor(() => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Acknowledge' }));

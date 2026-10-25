@@ -2,6 +2,7 @@ import { useCoverage } from '../../api/queries.ts';
 import type { FindingSummary, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
 import { UndoMessage } from '../../components/UndoMessage.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { Msg } from '../../i18n/Msg.tsx';
@@ -27,16 +28,24 @@ export function ImpactText({ finding, stacked = false, mono = false }: { finding
   );
 }
 
-// The expiry of the suppression that hides a finding, and "Delete suppression".
+// The suppression that hides a finding: the finding whose dismissal made it, its expiry, and "Delete suppression".
+// The finding is named in text, not linked, so the line has one action.
 export function SuppressionNote({ suppression, deletion }: { suppression: Suppression; deletion: SuppressionDeletion }) {
   const t = useT();
   const format = useFormat();
+  const source = suppression.source_finding_title;
   return (
     <span className={styles.secondary}>
       {suppression.expires_at === undefined
-        ? t('findings.hiddenNoExpiry')
-        : t('findings.hiddenUntil', { date: format.instantDate(suppression.expires_at) })}{' '}
-      <button type="button" className="link-button" onClick={() => void deletion.remove(suppression)} aria-disabled={deletion.deleting !== undefined}>
+        ? t('findings.hiddenNoExpiry', { source })
+        : t('findings.hiddenUntil', { source, date: format.instantDate(suppression.expires_at) })}{' '}
+      {/* An action, not a note: it shows in the link color, so it does not read as muted text. */}
+      <button
+        type="button"
+        className={cx('link-button', styles.action)}
+        onClick={() => void deletion.remove(suppression)}
+        aria-disabled={deletion.deleting !== undefined}
+      >
         {t('findings.deleteSuppression')}
       </button>
     </span>

@@ -68,10 +68,10 @@ export function useDeleteSuppression(focusTarget: () => HTMLElement | null | und
     setDeleting(deleted.id);
     setError(null);
     try {
-      await api.restoreSuppression(deleted.id);
+      const restored = await api.restoreSuppression(deleted.id);
       await refresh();
       end();
-      announce(t('suppression.restored'));
+      announce(t('suppression.restored', { count: restored.hidden_count }));
     } catch (failure) {
       // The undo message stays, so the user can try again.
       setError(failure);
