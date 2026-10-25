@@ -61,7 +61,7 @@ func cancelJob(cmd *cobra.Command, args []string) error {
 		if flagJSON(cmd) {
 			return printJSON(cmd, j)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Asked job %s to stop. Nothing that it did is written.\n", j.ID)
+		fmt.Fprintf(cmd.OutOrStdout(), "Asked job %s to stop. A cancelled job writes nothing.\n", j.ID)
 		return nil
 	})
 }

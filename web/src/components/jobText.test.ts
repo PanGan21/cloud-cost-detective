@@ -23,6 +23,6 @@ describe('jobText', () => {
   });
 
   test('gives only the message of a finished job', () => {
-    expect(jobText({ ...job, status: 'cancelled', message: 'Cancelled. Nothing was written.' }, t)).toBe('Cancelled. Nothing was written.');
+    expect(jobText({ ...job, status: 'cancelled', message: 'Cancelled. The tool wrote nothing.' }, t)).toBe('Cancelled. The tool wrote nothing.');
   });
 });

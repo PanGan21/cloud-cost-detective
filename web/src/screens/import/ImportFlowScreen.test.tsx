@@ -106,7 +106,7 @@ describe('ImportFlowScreen, import steps', () => {
     await screen.findByText('Checking rows of big.csv, 40 %');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel import' }));
 
-    expect(await screen.findByText('This import was cancelled. Nothing was written.')).toBeDefined();
+    expect(await screen.findByText('This import was cancelled. The tool wrote nothing.')).toBeDefined();
     expect(cancelImport).toHaveBeenCalledWith('imp-1');
     expect(cancelJob).not.toHaveBeenCalled();
   });
@@ -155,8 +155,8 @@ describe('ImportFlowScreen, import steps', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
 
     expect(cancelImport).toHaveBeenCalledWith('imp-1');
-    expect(await screen.findByText('The import finished before it could be cancelled.', { selector: 'p' })).toBeDefined();
-    expect(screen.queryByText(/Nothing was written/)).toBeNull();
+    expect(await screen.findByText('The import finished before the tool could cancel it.', { selector: 'p' })).toBeDefined();
+    expect(screen.queryByText(/The tool wrote nothing/)).toBeNull();
   });
 });
 

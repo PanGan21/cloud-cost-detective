@@ -107,7 +107,7 @@ describe('ImportDetailScreen', () => {
       }),
     );
 
-    expect(await screen.findByText('Cancelled. Nothing was written.')).toBeDefined();
+    expect(await screen.findByText('Cancelled. The tool wrote nothing.')).toBeDefined();
     expect(screen.queryByText(/400,000 new/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open in Explore' })).toBeNull();
   });

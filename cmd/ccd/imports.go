@@ -218,7 +218,7 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 	out := cmd.OutOrStdout()
 	switch d.State {
 	case domain.ImportCancelled:
-		fmt.Fprintln(out, "Cancelled. Nothing was written.")
+		fmt.Fprintln(out, "Cancelled. The tool wrote nothing.")
 		return
 	case domain.ImportCommitted:
 		fmt.Fprintf(out, "Imported %s: %d new rows, %d already in the workspace, %d changed, %d rejected.\n",

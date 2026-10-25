@@ -330,7 +330,7 @@ func (q *Queue) finish(e *entry, err error) {
 	case err == nil:
 		e.job.Status, e.job.Progress, e.job.Message = domain.JobSucceeded, 100, "Done"
 	case e.cancelled || errors.Is(err, context.Canceled):
-		e.job.Status, e.job.Message = domain.JobCancelled, "Cancelled. Nothing was written."
+		e.job.Status, e.job.Message = domain.JobCancelled, "Cancelled. The tool wrote nothing."
 	default:
 		e.job.Status, e.job.Message = domain.JobFailed, "Failed"
 		e.job.Error = jobError(err)

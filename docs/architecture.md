@@ -1940,7 +1940,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 
 At the end, a message says "Imported 12,402 rows. 3 new findings." with the actions "Open overview" and "See findings". If the analysis run detected ended findings again, the message adds "2 findings are back." The message shows one time, in the page. After a reload of this step, the count of new findings comes from the first analysis run that started after the commit.
 
-- If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before it could be cancelled."
+- If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before the tool could cancel it."
 
 **Browser history.** The browser Back button goes to the previous step. When the user continues from step 2, the address of step 2 gets `step=match`. When the check of the rows ends, the flow adds a new address for step 3. Thus Back from step 3 opens step 2, and Forward opens step 3 again.
 
