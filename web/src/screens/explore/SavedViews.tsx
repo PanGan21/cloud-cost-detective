@@ -6,6 +6,8 @@ import type { SavedView } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { UndoMessage } from '../../components/UndoMessage.tsx';
+import { useOutsidePress } from '../../components/useOutsidePress.ts';
+import { cx } from '../../components/cx.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { exploreSearch, savedQuerySearch, type ExploreQuery } from '../../state/exploreQuery.ts';
@@ -115,23 +117,29 @@ function closeOnEscape(event: KeyboardEvent, close: () => void) {
   close();
 }
 
+// "Save view" opens its form in a panel over the page, like the menu of saved views, so the form and its errors
+// never move the page.
 function SaveView({ query }: { query: ExploreQuery }) {
   const t = useT();
   const announce = useAnnounce();
   const client = useQueryClient();
   const nameId = useId();
+  const panelId = useId();
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  // The form replaces the "Save view" button, so focus goes back to the button when the form closes.
-  const returnFocus = useRef(false);
-  const closeForm = () => {
-    returnFocus.current = true;
+  const container = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const closeForm = (focus = true) => {
     setSaving(false);
     setName('');
     setError(null);
+    if (focus) button.current?.focus();
   };
+  useOutsidePress(container, () => {
+    closeForm(false);
+  }, saving);
 
   const save = async (event: SyntheticEvent) => {
     event.preventDefault();
@@ -151,43 +159,50 @@ function SaveView({ query }: { query: ExploreQuery }) {
     }
   };
 
-  if (!saving) {
-    return (
+  return (
+    <div ref={container} className={cx(styles.filterMenu, styles.menuEnd)}>
       <button
-        ref={(button) => {
-          if (button !== null && returnFocus.current) {
-            returnFocus.current = false;
-            button.focus();
-          }
-        }}
+        ref={button}
         type="button"
         className="link-button"
+        aria-expanded={saving}
+        aria-controls={saving ? panelId : undefined}
         onClick={() => {
-          setSaving(true);
+          if (saving) closeForm();
+          else setSaving(true);
         }}
       >
         {t('explore.saveView')}
       </button>
-    );
-  }
-  return (
-    <form
-      className={styles.saveForm}
-      onSubmit={(event) => void save(event)}
-      onKeyDown={(event) => {
-        closeOnEscape(event, closeForm);
-      }}
-    >
-      <NameField id={nameId} label={t('explore.viewName')} value={name} onChange={setName} />
-      {/* aria-disabled keeps focus on the buttons while they are busy, where disabled would drop it to the body. */}
-      <button type="submit" className="button" aria-disabled={busy || name.trim() === ''}>
-        {t('explore.saveViewSubmit')}
-      </button>
-      <button type="button" className="link-button" onClick={closeForm}>
-        {t('common.cancel')}
-      </button>
-      {error === null ? null : <ProblemNote error={error} />}
-    </form>
+      {saving ? (
+        <form
+          id={panelId}
+          className={cx(styles.filterPanel, styles.panelEnd, styles.saveForm)}
+          onSubmit={(event) => void save(event)}
+          onKeyDown={(event) => {
+            closeOnEscape(event, closeForm);
+          }}
+        >
+          <NameField id={nameId} label={t('explore.viewName')} value={name} onChange={setName} />
+          <span className={styles.viewButtons}>
+            {/* aria-disabled keeps focus on the buttons while they are busy, where disabled would drop it to the body. */}
+            <button type="submit" className="button" aria-disabled={busy || name.trim() === ''}>
+              {t('explore.saveViewSubmit')}
+            </button>
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                closeForm();
+              }}
+            >
+              {t('common.cancel')}
+            </button>
+          </span>
+          {error === null ? null : <ProblemNote error={error} />}
+        </form>
+      ) : null}
+    </div>
   );
 }
 

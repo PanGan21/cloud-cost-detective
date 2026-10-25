@@ -139,3 +139,20 @@ test('saves the current question, counts the characters of the name, and Escape 
   expect(await screen.findByText('Saved the view Mine.')).toBeDefined();
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Save view' }));
 });
+
+test('the save form opens over the page, and an error stays inside it', async () => {
+  vi.mocked(globalThis.fetch).mockImplementation((_input, init) =>
+    Promise.resolve(
+      init?.method === 'POST'
+        ? json({ type: 'about:blank', title: 'Conflict', status: 409, detail: 'A view with this name exists. Choose another name.' }, 409)
+        : json({ views }),
+    ),
+  );
+  render();
+  const button = await screen.findByRole('button', { name: 'Save view' });
+  await userEvent.click(button);
+  expect(button.getAttribute('aria-expanded')).toBe('true');
+  await userEvent.keyboard('Storage by resource{Enter}');
+  const error = await screen.findByText(/A view with this name exists/);
+  expect(screen.getByLabelText('Name of the view').closest('form')?.contains(error)).toBe(true);
+});

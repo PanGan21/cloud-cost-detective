@@ -135,3 +135,14 @@ test('closes the filter menu after the user adds a filter', async () => {
   expect((summary.closest('details') as HTMLDetailsElement).open).toBe(false);
   expect(document.activeElement).toBe(summary);
 });
+
+test('custom dates open with the dates of the current period and comparison', async () => {
+  renderWithApp(<ExploreUrl period={{ from: '2026-09-09', to: '2026-10-08' }} />, { path: '/explore?period=last-30-days&compare=previous' });
+  await userEvent.selectOptions(await screen.findByLabelText('for'), 'custom dates');
+  expect(screen.getByLabelText<HTMLInputElement>('From').value).toBe('2026-09-09');
+  expect(screen.getByLabelText<HTMLInputElement>('To').value).toBe('2026-10-08');
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await userEvent.selectOptions(screen.getByLabelText('compared with'), 'custom dates');
+  expect(screen.getByLabelText<HTMLInputElement>('From').value).toBe('2026-08-10');
+  expect(screen.getByLabelText<HTMLInputElement>('To').value).toBe('2026-09-08');
+});

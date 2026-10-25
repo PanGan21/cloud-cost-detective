@@ -37,16 +37,22 @@ test('names the download after what it holds, and says the same verb when it is 
     },
   );
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords />, { path: '/explore' });
-  await userEvent.click(await screen.findByRole('button', { name: 'Download records' }));
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords currencies={['USD']} />, { path: '/explore' });
+  await userEvent.click(await screen.findByRole('button', { name: /^Download records for Sep/ }));
   expect(await screen.findByText('Downloaded cost-records.csv.')).toBeDefined();
 });
 
 test('keeps "Download records" in place but off when no records match', async () => {
   const fetch = vi.mocked(globalThis.fetch);
-  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords={false} />, { path: '/explore' });
-  const button = await screen.findByRole('button', { name: 'Download records' });
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords={false} currencies={[]} />, { path: '/explore' });
+  const button = await screen.findByRole('button', { name: /^Download records for Sep/ });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(button);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test('names the period in the button, and says that the file does not add up rows of different currencies', async () => {
+  renderWithApp(<ExploreActions query={DEFAULT_EXPLORE_QUERY} period={PERIOD} hasRecords currencies={['USD', 'EUR']} />, { path: '/explore' });
+  expect(await screen.findByRole('button', { name: 'Download records for September 2026' })).toBeDefined();
+  expect(screen.getByText('The file has USD and EUR rows in its currency column. They are not added together.')).toBeDefined();
 });

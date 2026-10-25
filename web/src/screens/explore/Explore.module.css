@@ -321,16 +321,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: var(--space-3);
 }
 
+/* The save form is a panel like the menus. Its fields stack, and an error stays inside the panel. */
 .saveForm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-2);
 }
+
 
 .viewList {
   display: grid;
@@ -380,6 +379,20 @@
   .filterPanel {
     position: static;
     max-width: 100%;
+  }
+
+  /* The full width of the page, so the save form below can take that width. */
+  .views {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  /* The save form opens over the page, so it does not push the chart and the table down. */
+  .saveForm {
+    position: absolute;
+    left: 0;
+    right: 0;
+    width: auto;
   }
 }
 

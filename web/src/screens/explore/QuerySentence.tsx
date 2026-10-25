@@ -8,7 +8,7 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { FIXED_DIMENSIONS, MAIN_DIMENSIONS, tagDimension } from '../../state/dimensions.ts';
 import { GRAINS, type ExploreQuery, type QueryFilter } from '../../state/exploreQuery.ts';
-import { COMPARISONS, isComparison, isPeriodPreset, monthToken, parseRange, PERIOD_PRESETS, rangeToken } from '../../state/periods.ts';
+import { COMPARISONS, isComparison, isPeriodPreset, monthToken, parseRange, PERIOD_PRESETS, rangeToken, resolveComparison } from '../../state/periods.ts';
 import { SENTENCE_START_ID, takeSentenceFocusRequest } from '../../state/shortcuts.ts';
 import { AddFilter } from './AddFilter.tsx';
 import styles from './Explore.module.css';
@@ -212,6 +212,8 @@ export function QuerySentence({ query, coverage, period, onChange }: QuerySenten
       {customFor === null ? null : (
         <CustomRange
           label={customFor === 'period' ? t('explore.customPeriod') : t('explore.customCompare')}
+          // The fields open with the dates on screen, so a small change needs no typing of the whole range.
+          initial={customFor === 'period' ? period : period === undefined ? undefined : (resolveComparison(query.compare, period) ?? undefined)}
           onCancel={() => {
             setCustomFor(null);
           }}
@@ -262,12 +264,19 @@ function Chip({ text, onRemove }: { text: string; onRemove: (button: HTMLElement
   );
 }
 
-function CustomRange({ label, onApply, onCancel }: { label: string; onApply: (token: string) => void; onCancel: () => void }) {
+interface CustomRangeProps {
+  label: string;
+  initial: Period | undefined;
+  onApply: (token: string) => void;
+  onCancel: () => void;
+}
+
+function CustomRange({ label, initial, onApply, onCancel }: CustomRangeProps) {
   const t = useT();
   const fromId = useId();
   const toId = useId();
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [from, setFrom] = useState(initial?.from ?? '');
+  const [to, setTo] = useState(initial?.to ?? '');
   const valid = from !== '' && to !== '' && from <= to;
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();

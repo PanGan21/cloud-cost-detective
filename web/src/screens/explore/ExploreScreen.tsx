@@ -215,6 +215,7 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
     (compareRequest === undefined ? breakdown.data?.groups : compare.data?.groups) ?? [],
     coverage,
   );
+  const currencies = [...new Set(groups.map((group) => group.currency))];
   const noData = noDataBucket(coverage, query.filters);
 
   return (
@@ -295,7 +296,7 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
             );
           })}
       {/* It comes with the first answer, so it never moves down when the table arrives. */}
-      {period === undefined || table.data === undefined ? null : <ExploreActions query={query} period={period} hasRecords={groups.length > 0 && !stale} />}
+      {period === undefined || table.data === undefined ? null : <ExploreActions query={query} period={period} hasRecords={groups.length > 0 && !stale} currencies={currencies} />}
     </div>
   );
 }
