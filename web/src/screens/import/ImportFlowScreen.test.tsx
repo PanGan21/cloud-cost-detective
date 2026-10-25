@@ -3,7 +3,7 @@ import { act, cleanup, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
-import type { ImportDetail, Job } from '../../api/types.ts';
+import type { ImportDetail, Job, Mapping } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ImportFlowScreen } from './ImportFlowScreen.tsx';
 
@@ -291,6 +291,36 @@ describe('ImportFlowScreen, usability', () => {
 });
 
 describe('ImportFlowScreen, slow network and history', () => {
+  test('stays at the import step after the commit job ends, until the committed import arrives', async () => {
+    let calls = 0;
+    let arrive: (detail: ImportDetail) => void = () => undefined;
+    vi.spyOn(api, 'import').mockImplementation(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve(validated);
+      return new Promise((resolve) => {
+        arrive = resolve;
+      });
+    });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    const done: Job = { ...job('import_commit'), status: 'succeeded', progress: 100 };
+    vi.spyOn(api, 'job').mockResolvedValue(done);
+    vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [] });
+    vi.spyOn(api, 'commitImport').mockResolvedValue({ job: done });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Import 3 rows' }));
+    await vi.waitFor(() => {
+      expect(calls).toBeGreaterThan(1);
+    });
+
+    expect(screen.queryByRole('button', { name: 'Import 3 rows' })).toBeNull();
+    expect(screen.getByRole('listitem', { current: 'step' }).textContent).toContain('Import');
+    act(() => {
+      arrive({ ...validated, state: 'committed', record_count: 3 });
+    });
+    expect(await screen.findByText(/^Imported 3 rows\./)).toBeDefined();
+  });
+
   test('says how many findings are back, once, in the page', async () => {
     const commitJob: Job = { ...job('import_commit'), id: 'c1', status: 'succeeded', message: 'Done', progress: 100, next_job_id: 'a1' };
     let committed = false;
@@ -327,6 +357,49 @@ describe('ImportFlowScreen, slow network and history', () => {
     expect(screen.getAllByText(/Imported 3 rows/)).toHaveLength(1);
   });
 
+  test('goes back from the review step to the match step with the browser Back button', async () => {
+    let state: ImportDetail['state'] = 'received';
+    const proposal: Mapping = {
+      source_time_zone: 'UTC',
+      fields: [
+        { field: 'ChargePeriodStart', columns: ['ChargePeriodStart'] },
+        { field: 'BilledCost', columns: ['BilledCost'] },
+        { field: 'BillingCurrency', columns: ['BillingCurrency'] },
+        { field: 'ServiceName', columns: ['ServiceName'] },
+      ],
+    };
+    const received: ImportDetail = {
+      ...earlierImport('received', 0),
+      columns: [
+        { name: 'ChargePeriodStart', samples: ['2026-09-01'] },
+        { name: 'BilledCost', samples: ['1'] },
+        { name: 'BillingCurrency', samples: ['USD'] },
+        { name: 'ServiceName', samples: ['Compute'] },
+      ],
+      mapping: proposal,
+    };
+    vi.spyOn(api, 'import').mockImplementation(() => Promise.resolve(state === 'validated' ? { ...validated, mapping: proposal } : received));
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'setMapping').mockResolvedValue({ ...received, state: 'mapped' });
+    const check: Job = { ...job('import_validate'), status: 'succeeded', progress: 100 };
+    vi.spyOn(api, 'validateImport').mockImplementation(() => {
+      state = 'validated';
+      return Promise.resolve({ job: check });
+    });
+    vi.spyOn(api, 'job').mockResolvedValue(check);
+    const { router } = renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: 'Import 3 rows' })).toBeDefined();
+
+    act(() => {
+      router.history.back();
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Match columns' })).toBeDefined();
+    expect(router.state.location.searchStr).toContain('step=match');
+  });
 });
 
 describe('ImportFlowScreen, choose file', () => {

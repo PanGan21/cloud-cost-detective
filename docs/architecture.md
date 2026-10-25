@@ -1885,6 +1885,8 @@ At the end, a message says "Imported 12,402 rows. 3 new findings." with the acti
 
 - If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before it could be cancelled."
 
+**Browser history.** The browser Back button goes to the previous step. When the user continues from step 2, the address of step 2 gets `step=match`. When the check of the rows ends, the flow adds a new address for step 3. Thus Back from step 3 opens step 2, and Forward opens step 3 again.
+
 #### 13.5.3 Overview
 
 The Overview answers "Where is our money going?" and "What caused the change?". The bridge chart is the memorable element of the tool.

@@ -191,7 +191,8 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   // The state in which this page first saw the import. A commit that this page did not start happened elsewhere.
   const [firstState, setFirstState] = useState<ImportDetail['state']>();
   if (firstState === undefined && detail.data !== undefined) setFirstState(detail.data.state);
-  const committing = pending && jobKind === 'import_commit';
+  // A commit job can end before the page has the committed import. The page stays at the import step meanwhile.
+  const committing = jobKind === 'import_commit' && (pending || job.data?.status === 'succeeded');
   const step = detail.data === undefined ? undefined : stepOf(detail.data, rematch, committing);
   const focusAfterChange = useFocusAfterChange(step);
   // After each step change, focus moves to the new step heading if the old step took the focus with it.
@@ -270,6 +271,8 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
           onSaved={setSavedProfile}
           onValidating={(id) => {
             setStarted({ id, kind: 'import_validate' });
+            // The address names the match step, so that the browser goes back to it from the review step.
+            if (!rematch) go(href('/import', { id: importId, step: 'match' }), { replace: true });
           }}
           onBack={() => {
             go('/import');
@@ -320,21 +323,23 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   );
 }
 
-// When a validation job ends, the import has its summary. The flow fetches it and leaves "step=match".
+// When a validation job ends, the import has its summary. The flow fetches it and leaves "step=match" with a new
+// history entry, so that the browser Back button returns from the review step to the match step.
 function ValidationWatcher({ job, importId, rematch }: { job: Job | undefined; importId: string; rematch: boolean }) {
   const go = useGo();
   const client = useQueryClient();
   const done = job !== undefined && isJobDone(job) ? job : undefined;
   const doneId = done?.id;
   const doneKind = done?.kind;
+  const doneStatus = done?.status;
   // Each job ends once. A later "Back" to the match step must not count the same job again.
   const handled = useRef<string>(undefined);
   useEffect(() => {
     if (doneId === undefined || handled.current === doneId) return;
     handled.current = doneId;
     void client.invalidateQueries({ queryKey: keys.import(importId) });
-    if (doneKind === 'import_validate' && rematch) go(href('/import', { id: importId }), { replace: true });
-  }, [doneId, doneKind, importId, rematch, client, go]);
+    if (doneKind === 'import_validate' && doneStatus === 'succeeded' && rematch) go(href('/import', { id: importId }));
+  }, [doneId, doneKind, doneStatus, importId, rematch, client, go]);
   return null;
 }
 
