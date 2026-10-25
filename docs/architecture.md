@@ -315,6 +315,7 @@ Validation never changes a value without a record of the change.
 | Optional field is empty | Warning | Ingestion keeps the row. It adds the field name to `missing_fields`. An empty `Tags` field is not a warning, because many rows have no tags. An empty SKU, SKU price ID, usage quantity, or usage unit on a `credit`, `refund`, or `tax` row is not a warning, because these rows have no usage. |
 | Charge category is missing on a negative amount | Warning | Ingestion sets `adjustment`. |
 | A `purchase` row has no effective cost | Warning | Ingestion keeps the row. Effective cost then equals billed cost, and the purchase is not spread. |
+| Charge date is after the day of the validation in the time zone of the row | Warning | Ingestion keeps the row. The message gives the day of the validation and tells the user to examine the year and the time zone. |
 | Charge period is longer than one day | Information | Ingestion keeps the row. The daily rollup spreads it (section 5.3.4). |
 | Charge period of 24 hours or less covers two dates in the source time zone | Information | Ingestion keeps the row. The daily rollup splits it over the two dates (section 5.1.4). |
 | File contains more than one currency | Information | Ingestion keeps all rows. The UI shows the currencies separately. |

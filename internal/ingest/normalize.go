@@ -36,6 +36,9 @@ type normalizer struct {
 	occurrences map[[sha256.Size]byte]int
 	// decimalComma reads "5,41" as 5.41.
 	decimalComma bool
+	// checkedAt is the time of the validation. A charge date after its day in the time zone of the row gets a
+	// warning. The zero time checks nothing.
+	checkedAt time.Time
 }
 
 type tagColumn struct {
@@ -125,6 +128,7 @@ func (n *normalizer) row(values []string) (*storage.Record, []issue) {
 	if r.rejected() {
 		return nil, r.issues
 	}
+	r.futureDate()
 	n.setKeys(r.rec)
 	return r.rec, r.issues
 }
@@ -226,6 +230,17 @@ func (r *rowState) dropUsageWarnings() {
 	r.issues = slices.DeleteFunc(r.issues, func(is issue) bool {
 		return is.code == domain.ProblemOptionalFieldEmpty && slices.Contains(usageFields, is.field)
 	})
+}
+
+// futureDate warns about a charge date after the day of the check in the time zone of the row.
+func (r *rowState) futureDate() {
+	if r.n.checkedAt.IsZero() {
+		return
+	}
+	checked := domain.DateOf(r.n.checkedAt.In(r.loc))
+	if r.rec.ChargeDate.Compare(checked) > 0 {
+		r.issues = append(r.issues, issue{code: domain.ProblemChargeDateFuture, field: domain.FieldChargePeriodStart, detail: checked.String()})
+	}
 }
 
 func (r *rowState) timeZone() {

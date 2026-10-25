@@ -86,6 +86,10 @@ type Problem struct {
 	Message  string              `json:"message"`
 	RowCount int64               `json:"row_count"`
 	Examples []ProblemExample    `json:"examples"`
+	// DecimalHint is the decimal separator that the bad amounts seem to use, if any.
+	DecimalHint string `json:"decimal_hint,omitempty"`
+	// CheckDate is the day of the validation of a charge_date_future problem, as YYYY-MM-DD.
+	CheckDate string `json:"check_date,omitempty"`
 }
 
 // ProblemExample is one source row with a problem.

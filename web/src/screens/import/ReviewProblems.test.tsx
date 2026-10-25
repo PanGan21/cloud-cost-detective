@@ -174,7 +174,11 @@ describe('ReviewProblems, errors', () => {
       },
     });
     expect(await screen.findByText('3 rows have errors and will be skipped.')).toBeDefined();
-    expect(screen.getByText('3 rows: Tags is not a JSON object. The rows are skipped.')).toBeDefined();
+    expect(
+      screen.getByText(
+        '3 rows have tags that the tool cannot read. Use key=value text, for example team=api;env=prod, or a JSON object. The rows are skipped.',
+      ),
+    ).toBeDefined();
   });
 });
 
@@ -221,8 +225,8 @@ describe('ReviewProblems, wording', () => {
         ],
       },
     });
-    expect(await screen.findByText('1 row: Charge date is not a valid date. The row is skipped.')).toBeDefined();
-    expect(screen.getByText('2 rows: Region is empty. They still count in all totals.')).toBeDefined();
+    expect(await screen.findByText('1 row has no valid charge date. The row is skipped.')).toBeDefined();
+    expect(screen.getByText('2 rows have no region. They still count in all totals.')).toBeDefined();
   });
 });
 
@@ -331,4 +335,63 @@ describe('ReviewProblems, usability', () => {
     });
     expect(await screen.findByText('2 rows cover two dates in America/Los_Angeles. Daily totals split them.')).toBeDefined();
   });
+});
+
+describe('ReviewProblems, more lines', () => {
+  test('keeps the decimal comma hint on its own line of bad amounts', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      rows_rejected: 2,
+      partitions: [],
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          { code: 'amount_invalid', level: 'error', field: 'BilledCost', message: 'Cost is not a number.', row_count: 1, examples: [] },
+          {
+            code: 'amount_invalid',
+            level: 'error',
+            field: 'BilledCost',
+            message: 'Cost is not a number. The file seems to write amounts with a decimal comma.',
+            row_count: 1,
+            examples: [],
+            decimal_hint: 'comma',
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText('1 row has no valid cost. The value is not a number. The row is skipped.')).toBeDefined();
+    expect(
+      screen.getByText(
+        '1 row has no valid cost. The value is not a number. The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator to comma. The row is skipped.',
+      ),
+    ).toBeDefined();
+  });
+
+  test('warns about charge dates after the day of the check, and keeps the rows', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      partitions: [],
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          {
+            code: 'charge_date_future',
+            level: 'warning',
+            field: 'ChargePeriodStart',
+            message: 'Charge dates are after the day of the check, 2026-10-25. Check the year or the time zone.',
+            row_count: 12,
+            check_date: '2026-10-25',
+            examples: [],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText('12 rows have charge dates after the day of the check, Oct 25. Check the year or the time zone.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Import 5 rows' })).toBeDefined();
+  });
+
 });

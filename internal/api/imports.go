@@ -92,12 +92,14 @@ type ValidationSummary struct {
 
 // ValidationProblem is one kind of problem and the rows that have it.
 type ValidationProblem struct {
-	Code     domain.ProblemCode  `json:"code"`
-	Level    domain.ProblemLevel `json:"level" doc:"error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept."`
-	Field    domain.BillingField `json:"field,omitempty" doc:"The field with the problem, if the problem is about one field."`
-	Message  string              `json:"message" doc:"What happened, in plain words."`
-	RowCount int64               `json:"row_count" minimum:"1"`
-	Examples []ProblemExample    `json:"examples" doc:"Up to 20 rows with the problem."`
+	Code        domain.ProblemCode  `json:"code"`
+	Level       domain.ProblemLevel `json:"level" doc:"error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept."`
+	Field       domain.BillingField `json:"field,omitempty" doc:"The field with the problem, if the problem is about one field."`
+	Message     string              `json:"message" doc:"What happened, in plain words."`
+	RowCount    int64               `json:"row_count" minimum:"1"`
+	Examples    []ProblemExample    `json:"examples" doc:"Up to 20 rows with the problem."`
+	DecimalHint string              `json:"decimal_hint,omitempty" enum:"comma,point" doc:"Only for amount_invalid: the decimal separator that these amounts seem to use. The mapping uses the other one. Amounts with another hint, or with none, are a separate problem."`
+	CheckDate   string              `json:"check_date,omitempty" format:"date" doc:"Only for charge_date_future: the day of the check in the time zone of the first row with the problem. The rows have later charge dates."`
 }
 
 // ProblemExample is one source row with a problem.
@@ -402,7 +404,7 @@ func validationOf(v storage.Validation) *ValidationSummary {
 	out := &ValidationSummary{RowsReady: v.RowsReady, Currencies: v.Currencies, Problems: make([]ValidationProblem, len(v.Problems))}
 	for i, p := range v.Problems {
 		vp := ValidationProblem{Code: p.Code, Level: p.Level, Field: p.Field, Message: p.Message, RowCount: p.RowCount,
-			Examples: make([]ProblemExample, len(p.Examples))}
+			Examples: make([]ProblemExample, len(p.Examples)), DecimalHint: p.DecimalHint, CheckDate: p.CheckDate}
 		for j, e := range p.Examples {
 			vp.Examples[j] = ProblemExample(e)
 		}

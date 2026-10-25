@@ -1,13 +1,14 @@
 import { useId, useState, type ReactNode } from 'react';
 import { api } from '../../api/endpoints.ts';
 import type { BillingField, ValidationProblem } from '../../api/types.ts';
+import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { fieldSpec } from '../import/mappingFields.ts';
 import styles from './ProblemList.module.css';
-import { problemRows, problemSentence, type ExampleRows } from './problemRows.ts';
+import { problemKey, problemRows, problemSentence, type ExampleRows } from './problemRows.ts';
 import { TableFrame } from '../../components/TableFrame.tsx';
 
 // The columns of an example row show these fields, so the value column repeats none of them.
@@ -69,7 +70,7 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
             {rows.examples.map((example) => (
               <tr key={example.source_row}>
                 <td className="number">{format.count(example.source_row)}</td>
-                <td className="mono">{example.charge_date ?? '–'}</td>
+                <td className={cx('mono', styles.date)}>{example.charge_date ?? '–'}</td>
                 <td>{example.service ?? '–'}</td>
                 <td className="number mono">{example.cost ?? '–'}</td>
                 {showValue ? <td className="mono">{example.value ?? ''}</td> : null}
@@ -110,14 +111,15 @@ export function DownloadRejected({ importId }: { importId: string }) {
 // The rejected rows of an import, with the reason for each kind of problem.
 export function ProblemList({ importId, problems, rejected }: { importId: string; problems: ValidationProblem[]; rejected: number }) {
   const t = useT();
+  const format = useFormat();
   return (
     <>
       <ul className={styles.list}>
         {problems.map((problem) => (
           <ProblemLine
-            key={`${problem.code}:${problem.field ?? ''}`}
+            key={problemKey(problem)}
             rows={problemRows(problem, importId)}
-            text={problemSentence(problem, t)}
+            text={problemSentence(problem, t, { formatDate: format.date })}
           />
         ))}
       </ul>

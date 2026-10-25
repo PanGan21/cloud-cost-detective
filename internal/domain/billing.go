@@ -91,7 +91,10 @@ const (
 	ProblemOptionalFieldEmpty     ProblemCode = "optional_field_empty"
 	ProblemChargeCategoryInferred ProblemCode = "charge_category_inferred"
 	ProblemPurchaseNotSpread      ProblemCode = "purchase_not_spread"
-	ProblemChargePeriodSpread     ProblemCode = "charge_period_spread"
+	// ProblemChargeDateFuture is a charge date after the day of the
+	// validation, which often shows a wrong year or time zone.
+	ProblemChargeDateFuture   ProblemCode = "charge_date_future"
+	ProblemChargePeriodSpread ProblemCode = "charge_period_spread"
 	// ProblemChargePeriodSplit is a charge of 24 hours or less that covers
 	// two dates in its time zone, for example a day in UTC read in
 	// America/Los_Angeles.
@@ -104,7 +107,7 @@ func (ProblemCode) Values() []ProblemCode {
 	return []ProblemCode{
 		ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
 		ProblemValueInvalid, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
-		ProblemPurchaseNotSpread, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
+		ProblemPurchaseNotSpread, ProblemChargeDateFuture, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
 	}
 }
 func (c ProblemCode) Valid() bool { return slices.Contains(c.Values(), c) }
@@ -114,7 +117,7 @@ func (c ProblemCode) Level() ProblemLevel {
 	switch c {
 	case ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid, ProblemValueInvalid:
 		return LevelError
-	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread:
+	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture:
 		return LevelWarning
 	}
 	return LevelInfo

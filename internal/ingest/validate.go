@@ -47,6 +47,7 @@ func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Pr
 		_ = os.Remove(tmp)
 		return errors.Join(err, in.store.DiscardStaged(context.WithoutCancel(ctx), id))
 	}
+	n.checkedAt = in.now()
 	result, err := in.stage(ctx, id, t, n, tmp, progress)
 	if err != nil {
 		return fail(err)
@@ -172,7 +173,12 @@ func newProblemSet() *problemSet { return &problemSet{byKey: map[issue]*storage.
 
 func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	for _, is := range issues {
-		p := s.problem(issue{code: is.code, field: is.field}, is.detail)
+		key := issue{code: is.code, field: is.field}
+		// An amount with a separator hint has its own problem, so that the hint is not lost among other bad amounts.
+		if is.code == domain.ProblemAmountInvalid {
+			key.detail = is.detail
+		}
+		p := s.problem(key, is.detail)
 		p.RowCount++
 		if len(p.Examples) < maxExamples {
 			example.Value = is.value
@@ -206,6 +212,12 @@ func (s *problemSet) problem(key issue, detail string) *storage.Problem {
 			Code: key.code, Level: key.code.Level(), Field: key.field,
 			Message: problemMessage(key.code, key.field, detail), Examples: []storage.ProblemExample{},
 		}
+		switch key.code {
+		case domain.ProblemAmountInvalid:
+			p.DecimalHint = detail
+		case domain.ProblemChargeDateFuture:
+			p.CheckDate = detail
+		}
 		s.byKey[key] = p
 	}
 	return p
@@ -227,7 +239,10 @@ func (s *problemSet) list() []storage.Problem {
 		if c := cmp.Compare(slices.Index(codes, a.Code), slices.Index(codes, b.Code)); c != 0 {
 			return c
 		}
-		return cmp.Compare(slices.Index(fields, a.Field), slices.Index(fields, b.Field))
+		if c := cmp.Compare(slices.Index(fields, a.Field), slices.Index(fields, b.Field)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.DecimalHint, b.DecimalHint)
 	})
 	return out
 }
@@ -279,6 +294,8 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemChargeCategoryInferred:
 		return "Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments."
+	case domain.ProblemChargeDateFuture:
+		return fmt.Sprintf("Charge dates are after the day of the check, %s. Check the year or the time zone.", value)
 	case domain.ProblemPurchaseNotSpread:
 		return "Purchases have no effective cost. The tool uses the billed cost and does not spread the purchases over the months they cover."
 	case domain.ProblemChargePeriodSplit:

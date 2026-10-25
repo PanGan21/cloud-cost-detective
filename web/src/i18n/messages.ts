@@ -481,19 +481,42 @@ export const messages = {
   'delete.findings': 'Findings update after the deletion.',
 
   'problems.generic': '{count, plural, one {# row} other {# rows}}: {message}',
-  'problems.skipped': '{count, plural, one {# row: {message} The row is skipped.} other {# rows: {message} The rows are skipped.}}',
   'problems.spread':
     '{count, plural, one {# row is longer than one day. Daily totals spread it over its days.} other {# rows are longer than one day. Daily totals spread them over their days.}}',
   'problems.split':
     '{count, plural, one {# row covers two dates in {zone}. Daily totals split it.} other {# rows cover two dates in {zone}. Daily totals split them.}}',
   'problems.emptyInFile': '{field} is empty in this file.',
-  'problems.counted':
-    '{count, plural, one {# row: {message} It still counts in all totals.} other {# rows: {message} They still count in all totals.}}',
   'problems.showRows': 'Show rows',
   'problems.hideRows': 'Hide rows',
   'problems.column.row': 'Row',
   'problems.column.value': 'Value',
   'problems.more': 'And {count, plural, one {# more row} other {# more rows}}.',
+  'problems.noValue': '{count, plural, one {# row has no {field}.} other {# rows have no {field}.}}',
+  'problems.notNumber':
+    '{count, plural, one {# row has no valid {field}. The value is not a number.} other {# rows have no valid {field}. The values are not numbers.}}',
+  'problems.hint.comma': 'The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator to comma.',
+  'problems.hint.point': 'The file seems to write amounts with a decimal point, for example 5.41. Set the decimal separator to point.',
+  'problems.notDate': '{count, plural, one {# row has no valid {field}.} other {# rows have no valid {field}.}}',
+  'problems.notEndDate':
+    '{count, plural, one {# row has no valid charge end. It must be a date after the charge date.} other {# rows have no valid charge end. It must be a date after the charge date.}}',
+  'problems.notCurrency':
+    '{count, plural, one {# row has no valid currency. Use a code such as USD.} other {# rows have no valid currency. Use a code such as USD.}}',
+  'problems.extraValues':
+    '{count, plural, one {# row has more values than the header has columns.} other {# rows have more values than the header has columns.}}',
+  'problems.badTags':
+    '{count, plural, one {# row has tags that the tool cannot read.} other {# rows have tags that the tool cannot read.}} Use key=value text, for example team=api;env=prod, or a JSON object.',
+  'problems.unknownValue':
+    '{count, plural, one {# row has a {field} that the tool does not know.} other {# rows have a {field} that the tool does not know.}}',
+  'problems.noChargeType':
+    '{count, plural, one {# row has no charge type.} other {# rows have no charge type.}} The tool treats positive amounts as usage and negative amounts as adjustments.',
+  'problems.purchaseNotSpread':
+    '{count, plural, one {# row is a purchase with no effective cost. The tool uses the billed cost and does not spread it.} other {# rows are purchases with no effective cost. The tool uses the billed cost and does not spread them.}}',
+  'problems.future':
+    '{count, plural, one {# row has a charge date after the day of the check, {date}.} other {# rows have charge dates after the day of the check, {date}.}} Check the year or the time zone.',
+  'problems.tagKeysMerged':
+    '{count, plural, one {# row has two tag keys that became one key, for example "Env" and "env".} other {# rows have two tag keys that became one key, for example "Env" and "env".}} The tool keeps the last value.',
+  'problems.rowsSkipped': '{count, plural, one {The row is skipped.} other {The rows are skipped.}}',
+  'problems.rowsCounted': '{count, plural, one {It still counts in all totals.} other {They still count in all totals.}}',
   'problems.downloadRejected': 'Download rejected rows',
   'problems.downloaded': 'Downloaded {name}.',
 
@@ -623,8 +646,6 @@ export const messages = {
     '{count, plural, one {# row is already in the workspace. This row is imported again with the replacement.} other {# rows are already in the workspace. These rows are imported again with the replacement.}}',
   'review.chargeTypeNotInFile':
     'Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
-  'review.noResourceId':
-    '{count, plural, one {# row has no resource ID. It still counts in all totals.} other {# rows have no resource ID. They still count in all totals.}}',
   'review.currencies': '{count} currencies found: {currencies}. They stay separate.',
   'review.changed':
     '{count, plural, one {# row changed since the last import of {months}.} other {# rows changed since the last import of {months}.}}',

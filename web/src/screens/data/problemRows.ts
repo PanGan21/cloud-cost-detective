@@ -1,6 +1,7 @@
 import type { BillingField, ValidationProblem } from '../../api/types.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import type { Translate } from '../../i18n/t.ts';
+import { fieldSpec } from '../import/mappingFields.ts';
 
 export type ProblemExample = ValidationProblem['examples'][number];
 
@@ -15,6 +16,11 @@ export interface ExampleRows {
   rejectedOf?: string | undefined;
 }
 
+// Bad amounts with and without a separator hint are separate problems of the same code and field.
+export function problemKey(problem: ValidationProblem): string {
+  return `${problem.code}:${problem.field ?? ''}:${problem.decimal_hint ?? ''}`;
+}
+
 export function problemRows(problem: ValidationProblem, importId?: string): ExampleRows {
   return {
     examples: problem.examples,
@@ -24,14 +30,68 @@ export function problemRows(problem: ValidationProblem, importId?: string): Exam
   };
 }
 
-// "2 rows: Cost is not a number. The rows are skipped." The server says what happened, and the UI says what the
-// tool does, so that the words fit the number of rows.
-// zone is the source time zone of the import, which the rows that cover two dates name.
-export function problemSentence(problem: ValidationProblem, t: Translate, zone = 'UTC'): string {
-  const values = { count: problem.row_count, message: problem.message };
-  if (problem.level === 'error') return t('problems.skipped', values);
-  if (problem.code === 'charge_period_spread') return t('problems.spread', values);
-  if (problem.code === 'charge_period_split') return t('problems.split', { count: problem.row_count, zone });
-  if (problem.code === 'optional_field_empty') return t('problems.counted', values);
-  return t('problems.generic', values);
+// "Resource ID" becomes "resource ID" inside a sentence. A name that starts with an acronym, such as "SKU", stays.
+function inSentence(label: string): string {
+  const second = label.charAt(1);
+  return second !== '' && second === second.toUpperCase() && second !== second.toLowerCase()
+    ? label
+    : label.charAt(0).toLowerCase() + label.slice(1);
+}
+
+function fieldName(problem: ValidationProblem, t: Translate): string {
+  if (problem.field === undefined) return '';
+  const spec = fieldSpec(problem.field);
+  return spec === undefined ? problem.field : inSentence(t(spec.label));
+}
+
+function whatHappened(problem: ValidationProblem, t: Translate, options: SentenceOptions): string {
+  const count = problem.row_count;
+  const field = fieldName(problem, t);
+  switch (problem.code) {
+    case 'required_field_empty':
+    case 'optional_field_empty':
+      return t('problems.noValue', { count, field });
+    case 'amount_invalid': {
+      const text = t('problems.notNumber', { count, field });
+      return problem.decimal_hint === undefined ? text : `${text} ${t(`problems.hint.${problem.decimal_hint}`)}`;
+    }
+    case 'date_invalid':
+      return problem.field === 'ChargePeriodEnd' ? t('problems.notEndDate', { count }) : t('problems.notDate', { count, field });
+    case 'currency_invalid':
+      return t('problems.notCurrency', { count });
+    case 'value_invalid':
+      if (problem.field === undefined) return t('problems.extraValues', { count });
+      return problem.field === 'Tags' ? t('problems.badTags', { count }) : t('problems.unknownValue', { count, field });
+    case 'charge_category_inferred':
+      return t('problems.noChargeType', { count });
+    case 'purchase_not_spread':
+      return t('problems.purchaseNotSpread', { count });
+    case 'charge_date_future':
+      return problem.check_date === undefined
+        ? t('problems.generic', { count, message: problem.message })
+        : t('problems.future', { count, date: options.formatDate(problem.check_date) });
+    case 'charge_period_spread':
+      return t('problems.spread', { count });
+    case 'charge_period_split':
+      return t('problems.split', { count, zone: options.zone ?? 'UTC' });
+    case 'tag_keys_merged':
+      return t('problems.tagKeysMerged', { count });
+    default:
+      return t('problems.generic', { count, message: problem.message });
+  }
+}
+
+export interface SentenceOptions {
+  // The source time zone of the import, which the rows that cover two dates name.
+  zone?: string | undefined;
+  formatDate: (iso: string) => string;
+}
+
+// "12 rows have no resource ID. They still count in all totals." Each line says what the rows have, and then what
+// the tool does with them, so that all lines read the same way.
+export function problemSentence(problem: ValidationProblem, t: Translate, options: SentenceOptions): string {
+  const text = whatHappened(problem, t, options);
+  if (problem.level === 'error') return `${text} ${t('problems.rowsSkipped', { count: problem.row_count })}`;
+  if (problem.code === 'optional_field_empty') return `${text} ${t('problems.rowsCounted', { count: problem.row_count })}`;
+  return text;
 }

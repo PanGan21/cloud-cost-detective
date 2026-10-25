@@ -3549,6 +3549,7 @@
           "optional_field_empty",
           "charge_category_inferred",
           "purchase_not_spread",
+          "charge_date_future",
           "charge_period_spread",
           "charge_period_split",
           "multiple_currencies",
@@ -5228,8 +5229,21 @@
       "ValidationProblem": {
         "additionalProperties": false,
         "properties": {
+          "check_date": {
+            "description": "Only for charge_date_future: the day of the check in the time zone of the first row with the problem. The rows have later charge dates.",
+            "format": "date",
+            "type": "string"
+          },
           "code": {
             "$ref": "#/components/schemas/ProblemCode"
+          },
+          "decimal_hint": {
+            "description": "Only for amount_invalid: the decimal separator that these amounts seem to use. The mapping uses the other one. Amounts with another hint, or with none, are a separate problem.",
+            "enum": [
+              "comma",
+              "point"
+            ],
+            "type": "string"
           },
           "examples": {
             "description": "Up to 20 rows with the problem.",

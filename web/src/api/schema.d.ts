@@ -2455,7 +2455,7 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged";
+        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged";
         ProblemExample: {
             /** @description The charge date of the row, as it is in the source. */
             charge_date?: string;
@@ -3063,7 +3063,17 @@ export interface components {
             unmatched_numbers: string[];
         };
         ValidationProblem: {
+            /**
+             * Format: date
+             * @description Only for charge_date_future: the day of the check in the time zone of the first row with the problem. The rows have later charge dates.
+             */
+            check_date?: string;
             code: components["schemas"]["ProblemCode"];
+            /**
+             * @description Only for amount_invalid: the decimal separator that these amounts seem to use. The mapping uses the other one. Amounts with another hint, or with none, are a separate problem.
+             * @enum {string}
+             */
+            decimal_hint?: "comma" | "point";
             /** @description Up to 20 rows with the problem. */
             examples: components["schemas"]["ProblemExample"][];
             /** @description The field with the problem, if the problem is about one field. */

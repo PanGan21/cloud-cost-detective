@@ -8,7 +8,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { partitionName } from '../data/importLabels.ts';
 import { DownloadRejected, ProblemLine } from '../data/ProblemList.tsx';
-import { problemRows, problemSentence } from '../data/problemRows.ts';
+import { problemKey, problemRows, problemSentence } from '../data/problemRows.ts';
 import { fieldSpec } from './mappingFields.ts';
 import styles from './ImportFlow.module.css';
 
@@ -38,13 +38,6 @@ function fileNote(problem: ValidationProblem, detail: ImportDetail, t: Translate
     });
   }
   return undefined;
-}
-
-function problemText(problem: ValidationProblem, t: Translate, zone: string | undefined): string {
-  if (problem.code === 'optional_field_empty' && problem.field === 'ResourceId') {
-    return t('review.noResourceId', { count: problem.row_count });
-  }
-  return problemSentence(problem, t, zone);
 }
 
 // Step 3: a short summary of what the commit does, and the question about restated charges.
@@ -81,6 +74,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
   );
   const errors = validation.problems.filter((problem) => problem.level === 'error');
   const others = validation.problems.filter((problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies');
+  const sentenceOptions = { zone: detail.source_time_zone, formatDate: format.date };
 
   const commit = async () => {
     setBusy(true);
@@ -150,8 +144,8 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
         {/* Each reason has its own line, also when all errors have one reason. */}
         {errors.map((problem) => (
           <ProblemLine
-            key={`${problem.code}:${problem.field ?? ''}`}
-            text={problemText(problem, t, detail.source_time_zone)}
+            key={problemKey(problem)}
+            text={problemSentence(problem, t, sentenceOptions)}
             rows={problemRows(problem, detail.id)}
           />
         ))}
@@ -170,13 +164,9 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
         {others.map((problem) => {
           const note = fileNote(problem, detail, t);
           return note === undefined ? (
-            <ProblemLine
-              key={`${problem.code}:${problem.field ?? ''}`}
-              text={problemText(problem, t, detail.source_time_zone)}
-              rows={problemRows(problem, detail.id)}
-            />
+            <ProblemLine key={problemKey(problem)} text={problemSentence(problem, t, sentenceOptions)} rows={problemRows(problem, detail.id)} />
           ) : (
-            <ProblemLine key={`${problem.code}:${problem.field ?? ''}`} text={note} />
+            <ProblemLine key={problemKey(problem)} text={note} />
           );
         })}
         {validation.currencies.length > 1 ? (

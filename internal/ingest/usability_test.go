@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 // latin1 encodes text with only ISO 8859-1 characters as ISO 8859-1 bytes.
@@ -331,5 +333,77 @@ func TestReplacedByNamesTheLaterImport(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].SourceName != "sep-restated.csv" || got[0].Records != 2 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestChargeDatesAfterTodayAreAWarning(t *testing.T) {
+	in, _ := newTestIngester(t)
+	in.now = func() time.Time { return time.Date(2026, 10, 25, 23, 0, 0, 0, time.UTC) }
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n" +
+		"2026-10-25,1,USD,Compute,aws,acct-1\n2026-10-26,2,USD,Compute,aws,acct-1\n2027-10-01,3,USD,Compute,aws,acct-1\n"
+	imp := receiveCSV(t, in, "future.csv", text, "UTC")
+	if imp.RowsNew != 3 || imp.RowsRejected != 0 {
+		t.Fatalf("got %d new, %d rejected, want all 3 rows kept", imp.RowsNew, imp.RowsRejected)
+	}
+	var future *storage.Problem
+	for i, p := range imp.Validation.Problems {
+		if p.Code == domain.ProblemChargeDateFuture {
+			future = &imp.Validation.Problems[i]
+		}
+	}
+	if future == nil || future.RowCount != 2 || future.Level != domain.LevelWarning || future.CheckDate != "2026-10-25" ||
+		future.Message != "Charge dates are after the day of the check, 2026-10-25. Check the year or the time zone." {
+		t.Fatalf("got problem %+v", future)
+	}
+	// Today is a date in the source time zone: 23:00 UTC is already Oct 26 in Berlin.
+	berlin := receiveCSV(t, in, "future-berlin.csv", text+"2026-10-01,4,USD,Compute,aws,acct-1\n", "Europe/Berlin")
+	var rows int64
+	for _, p := range berlin.Validation.Problems {
+		if p.Code == domain.ProblemChargeDateFuture {
+			rows = p.RowCount
+		}
+	}
+	if rows != 1 {
+		t.Fatalf("got %d future rows in Berlin, want 1", rows)
+	}
+}
+
+func TestChargeDatesAfterTodayUseTheTimeZoneOfEachRow(t *testing.T) {
+	in, _ := newTestIngester(t)
+	// 20:00 UTC is 09:00 on Oct 26 in Auckland.
+	in.now = func() time.Time { return time.Date(2026, 10, 25, 20, 0, 0, 0, time.UTC) }
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,x_SourceTimeZone\n" +
+		"2026-10-26,1,NZD,Compute,aws,acct-1,Pacific/Auckland\n2026-10-27,2,NZD,Compute,aws,acct-1,Pacific/Auckland\n"
+	imp := receiveCSV(t, in, "auckland.csv", text, "UTC")
+	var future *storage.Problem
+	for i, p := range imp.Validation.Problems {
+		if p.Code == domain.ProblemChargeDateFuture {
+			future = &imp.Validation.Problems[i]
+		}
+	}
+	if future == nil || future.RowCount != 1 || future.CheckDate != "2026-10-26" {
+		t.Fatalf("got problem %+v, want only the row of Oct 27 after the Auckland day of Oct 26", future)
+	}
+}
+
+func TestAmountsWithAndWithoutASeparatorHintAreSeparateProblems(t *testing.T) {
+	in, _ := newTestIngester(t)
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n" +
+		"2026-09-01,abc,USD,Compute,aws,acct-1\n2026-09-02,\"6,50\",USD,Compute,aws,acct-1\n2026-09-03,1,USD,Compute,aws,acct-1\n"
+	imp := receiveCSV(t, in, "hints.csv", text, "UTC")
+	var hints []string
+	for _, p := range imp.Validation.Problems {
+		if p.Code == domain.ProblemAmountInvalid {
+			hints = append(hints, p.DecimalHint)
+			if p.RowCount != 1 {
+				t.Errorf("problem %q has %d rows, want 1", p.Message, p.RowCount)
+			}
+			if (p.DecimalHint == "comma") != strings.Contains(p.Message, "decimal comma") {
+				t.Errorf("hint %q does not fit the message %q", p.DecimalHint, p.Message)
+			}
+		}
+	}
+	if !slices.Equal(hints, []string{"", "comma"}) {
+		t.Fatalf("got hints %q, want one problem without a hint and one with the comma hint", hints)
 	}
 }
