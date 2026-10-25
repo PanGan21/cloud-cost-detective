@@ -19,6 +19,29 @@ const ROWS: BridgeRow[] = [
     split: { available: true, volume: usd('540.1'), price: usd('72.3'), new_or_removed: usd('0') },
   },
   {
+    id: 'compute',
+    type: 'change',
+    label: 'Compute',
+    amount: usd('120'),
+    costKind: 'actual',
+    split: {
+      available: true,
+      volume: usd('0'),
+      price: usd('145'),
+      new_or_removed: usd('0'),
+      without_quantity: usd('-25'),
+      without_quantity_reason: 'credits',
+    },
+  },
+  {
+    id: 'vector',
+    type: 'change',
+    label: 'Vector DB',
+    amount: usd('100.8'),
+    costKind: 'actual',
+    split: { available: true, volume: usd('0'), price: usd('0'), new_or_removed: usd('100.8') },
+  },
+  {
     id: 'credits',
     type: 'change',
     label: 'Compute credits',
@@ -31,7 +54,7 @@ const ROWS: BridgeRow[] = [
 ];
 
 function renderChart() {
-  return renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={ROWS} reveal={false} />);
+  return renderWithApp(<BridgeChart caption="How August became September" summary="Summary" rows={ROWS} reveal={false} currentName="September" />);
 }
 
 test('shows the same values as a table, for screen readers and for copying', async () => {
@@ -41,11 +64,13 @@ test('shows the same values as a table, for screen readers and for copying', asy
   const table = screen.getByRole('table', { name: 'How August became September' });
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.map((row) => Array.from(row.children, (cell) => cell.textContent))).toEqual([
-    ['August', '3,776.30 USD', '–', '–', '–'],
-    ['Object Storage', '+612.40 USD', '+540.10 USD', '+72.30 USD', '0.00 USD'],
-    ['Compute credits', '−68.20 USD', '–', '–', '–'],
-    ['11 other services', '0.00 USD', '–', '–', '–'],
-    ['September', '4,320.50 USD', '–', '–', '–'],
+    ['August', '3,776.30 USD', '–', '–', '–', '–'],
+    ['Object Storage', '+612.40 USD', '+540.10 USD', '+72.30 USD', '0.00 USD', '–'],
+    ['Compute', '+120.00 USD', '0.00 USD', '+145.00 USD', '0.00 USD', '−25.00 USDCredits have no usage quantity.'],
+    ['Vector DB', '+100.80 USD', '0.00 USD', '0.00 USD', '+100.80 USD', '–'],
+    ['Compute credits', '−68.20 USD', '–', '–', '–', '–'],
+    ['11 other services', '0.00 USD', '–', '–', '–', '–'],
+    ['September', '4,320.50 USD', '–', '–', '–', '–'],
   ]);
 
   await userEvent.click(screen.getByRole('button', { name: 'Show as chart' }));
@@ -60,6 +85,24 @@ test('expands a row to show the usage and price split, or why it is not availabl
 
   await userEvent.click(screen.getByRole('button', { name: 'Usage and price for Compute credits' }));
   expect(screen.getByText('No usage quantity in the file.')).toBeDefined();
+});
+
+test('splits the usage of a service with credits, and names the part without usage quantity and why', async () => {
+  renderChart();
+  await userEvent.click(await screen.findByRole('button', { name: 'Usage and price for Compute' }));
+  expect(
+    screen.getByText(
+      (_, element) =>
+        element?.tagName === 'P' &&
+        element.textContent === 'Usage 0.00 USD, price +145.00 USD Without usage quantity: −25.00 USD. Credits have no usage quantity.',
+    ),
+  ).toBeDefined();
+});
+
+test('says that a row with only new items is new in the later period', async () => {
+  renderChart();
+  await userEvent.click(await screen.findByRole('button', { name: 'Usage and price for Vector DB' }));
+  expect(screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === 'New in September: +100.80 USD')).toBeDefined();
 });
 
 test('marks increases and decreases with a sign, not with color alone', async () => {
@@ -123,8 +166,8 @@ test('marks only the rows that a finding explains, not simply the largest change
 test('draws no bar for a change of zero', async () => {
   const { container } = renderChart();
   await screen.findByText('11 other services');
-  // Two totals and two changes have bars. The change of zero has none.
-  expect(container.querySelectorAll('[class*="bar"][style*="width"]')).toHaveLength(4);
+  // Two totals and four changes have bars. The change of zero has none.
+  expect(container.querySelectorAll('[class*="bar"][style*="width"]')).toHaveLength(6);
 });
 
 test('mutes the up and down colors and shows the note before the bars when the totals do not compare', async () => {
@@ -142,5 +185,5 @@ test('mutes the up and down colors and shows the note before the bars when the t
   const firstRow = screen.getByText('August');
   expect(note.compareDocumentPosition(firstRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(container.querySelector('[class*="increase"], [class*="decrease"]')).toBeNull();
-  expect(container.querySelectorAll('[class*="neutral"]')).toHaveLength(2);
+  expect(container.querySelectorAll('[class*="neutral"]')).toHaveLength(4);
 });

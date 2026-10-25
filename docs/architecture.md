@@ -1924,7 +1924,7 @@ If the earlier period has no data, the sentence says "There is no data for May. 
 - A change of zero has no row and no bar.
 - The rest row, for example "9 other services", opens the records of all other values.
 - The contributor that a finding explains carries the `marker` highlight and the evidence mark "E". A click on the mark opens that finding.
-- Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
+- Each contributor row expands to show the price and volume split (section 5.3.5). An example is "Usage +540.10 USD, price +72.30 USD". The part without usage quantity follows with its reason. An example is "Without usage quantity: −25.00 USD. Credits have no usage quantity." A row with only new items says so. An example is "New in October: +100.80 USD". If the split is not available, the row says why. An example is "No usage quantity in the file".
 - A click on the row name opens Explore, filtered to that contributor and the two periods.
 - Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
 - The bars always show totals. If a period has days with no data, a note above the bars says so. An example is "The bars show totals. October has data on 10 of 31 days."

@@ -1,0 +1,4 @@
+.cell {
+  display: grid;
+  justify-items: end;
+}

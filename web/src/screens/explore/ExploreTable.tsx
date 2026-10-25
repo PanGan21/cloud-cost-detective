@@ -2,6 +2,8 @@ import { api } from '../../api/endpoints.ts';
 import { useAnalytics } from '../../api/queries.ts';
 import type { CompareValues, CostKind, DataDayAverages, DimensionKey, Money, Period, PriceVolumeSplit, QueryRef, Scope, TrendPoint } from '../../api/types.ts';
 import { Sparkline } from '../../charts/Sparkline.tsx';
+import { WithoutQuantityCell } from '../../charts/SplitReason.tsx';
+import { splitReasonText } from '../../charts/splitReasonText.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { decimalSign } from '../../format/decimal.ts';
@@ -123,9 +125,14 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
               </th>
             ) : null}
             {showSplit ? (
-              <th scope="col" className="number">
-                {t('explore.table.newOrRemoved')}
-              </th>
+              <>
+                <th scope="col" className="number">
+                  {t('explore.table.newOrRemoved')}
+                </th>
+                <th scope="col" className="number">
+                  {t('explore.table.withoutQuantity')}
+                </th>
+              </>
             ) : null}
             <th scope="col">{t('explore.table.trend')}</th>
           </tr>
@@ -190,7 +197,8 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                 ) : null}
                 {showUsage ? (
                   <td className="number" data-label={t('explore.table.usage')}>
-                    {splitAmount(row.split?.volume)}
+                    {/* With no split, the first split column says why. */}
+                    {row.split?.available === false ? <span className="small-note">{splitReasonText(row.split.reason, t)}</span> : splitAmount(row.split?.volume)}
                   </td>
                 ) : null}
                 {showPrice ? (
@@ -199,9 +207,14 @@ export function ExploreTable({ query, costKind, rows, period, comparison, column
                   </td>
                 ) : null}
                 {showSplit ? (
-                  <td className="number" data-label={t('explore.table.newOrRemoved')}>
-                    {splitAmount(row.split?.new_or_removed)}
-                  </td>
+                  <>
+                    <td className="number" data-label={t('explore.table.newOrRemoved')}>
+                      {splitAmount(row.split?.new_or_removed)}
+                    </td>
+                    <td className="number" data-label={t('explore.table.withoutQuantity')}>
+                      {row.split === undefined ? '–' : <WithoutQuantityCell split={row.split} kind={costKind} />}
+                    </td>
+                  </>
                 ) : null}
                 <td data-label={t('explore.table.trend')}>
                   {row.key.kind === 'other' ? (

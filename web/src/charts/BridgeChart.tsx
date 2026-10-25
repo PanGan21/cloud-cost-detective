@@ -9,6 +9,8 @@ import { useT } from '../i18n/t.ts';
 import type { RecordsTarget } from '../state/records.ts';
 import styles from './BridgeChart.module.css';
 import { chartNumber, percentOf, type Domain } from './chartNumber.ts';
+import { WithoutQuantityCell } from './SplitReason.tsx';
+import { splitReasonText } from './splitReasonText.ts';
 import { cx } from '../components/cx.ts';
 import { TableFrame } from '../components/TableFrame.tsx';
 
@@ -87,18 +89,37 @@ function barClass(row: BridgeRow, muted: boolean): string | undefined {
   return decimalSign(row.amount.amount) < 0 ? styles.decrease : styles.increase;
 }
 
-function SplitText({ split }: { split: PriceVolumeSplit }) {
+function isZero(money: Money | undefined): boolean {
+  return money === undefined || decimalSign(money.amount) === 0;
+}
+
+function SplitText({ split, currentName }: { split: PriceVolumeSplit; currentName: string }) {
   const t = useT();
-  if (!split.available) {
-    return <>{split.reason === 'unit_mismatch' ? t('bridge.split.unitMismatch') : t('bridge.split.noQuantity')}</>;
+  if (!split.available) return <>{splitReasonText(split.reason, t)}</>;
+  const other = split.new_or_removed;
+  const without = split.without_quantity;
+  // Only new or removed items: the row says so, with no usage and price of zero.
+  if (other !== undefined && isZero(split.volume) && isZero(split.price) && isZero(without) && !isZero(other)) {
+    const id = decimalSign(other.amount) > 0 ? 'bridge.split.new' : 'bridge.split.removed';
+    return <Msg id={id} values={{ period: currentName, amount: <Amount money={other} signed /> }} />;
   }
   const volume = split.volume === undefined ? '–' : <Amount money={split.volume} signed />;
   const price = split.price === undefined ? '–' : <Amount money={split.price} signed />;
-  const other = split.new_or_removed;
-  if (other === undefined || decimalSign(other.amount) === 0) {
-    return <Msg id="bridge.split.usagePrice" values={{ volume, price }} />;
-  }
-  return <Msg id="bridge.split.usagePriceOther" values={{ volume, price, other: <Amount money={other} signed /> }} />;
+  const usage = isZero(other) ? (
+    <Msg id="bridge.split.usagePrice" values={{ volume, price }} />
+  ) : (
+    <Msg id="bridge.split.usagePriceOther" values={{ volume, price, other: other === undefined ? '–' : <Amount money={other} signed /> }} />
+  );
+  if (without === undefined) return usage;
+  return (
+    <>
+      {usage}{' '}
+      <Msg
+        id="bridge.split.withoutQuantity"
+        values={{ amount: <Amount money={without} signed />, reason: splitReasonText(split.without_quantity_reason, t) }}
+      />
+    </>
+  );
 }
 
 interface BridgeChartProps {
@@ -110,10 +131,12 @@ interface BridgeChartProps {
   muted?: boolean;
   // A note between the heading and the bars, so it is read before the bars.
   note?: ReactNode;
+  // The name of the later period, for a row with only new items, such as "New in October: +100.80 USD".
+  currentName?: string;
 }
 
 // The horizontal waterfall from the earlier total to the later total (section 13.5.3).
-export function BridgeChart({ caption, summary, rows, reveal, muted = false, note }: BridgeChartProps) {
+export function BridgeChart({ caption, summary, rows, reveal, muted = false, note, currentName = '' }: BridgeChartProps) {
   const t = useT();
   const headingId = useId();
   const [asTable, setAsTable] = useState(false);
@@ -145,6 +168,7 @@ export function BridgeChart({ caption, summary, rows, reveal, muted = false, not
               delay={index * ROW_DELAY_MS}
               markerDelay={markerDelay}
               muted={muted}
+              currentName={currentName}
             />
           ))}
         </div>
@@ -180,9 +204,10 @@ interface RowProps {
   delay: number;
   markerDelay: number;
   muted: boolean;
+  currentName: string;
 }
 
-function BridgeChartRow({ row, bar, broken, last, delay, markerDelay, muted }: RowProps) {
+function BridgeChartRow({ row, bar, broken, last, delay, markerDelay, muted, currentName }: RowProps) {
   const t = useT();
   const splitId = useId();
   // The split stays open for its own row only, also when a new answer puts another value in this place.
@@ -248,7 +273,7 @@ function BridgeChartRow({ row, bar, broken, last, delay, markerDelay, muted }: R
       </span>
       {expanded && row.split !== undefined ? (
         <p id={splitId} className={styles.split}>
-          <SplitText split={row.split} />
+          <SplitText split={row.split} currentName={currentName} />
         </p>
       ) : null}
     </div>
@@ -284,6 +309,9 @@ function BridgeTable({ caption, rows, height }: { caption: string; rows: BridgeR
             <th scope="col" className="number">
               {t('bridge.table.other')}
             </th>
+            <th scope="col" className="number">
+              {t('bridge.table.withoutQuantity')}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -311,6 +339,9 @@ function BridgeTable({ caption, rows, height }: { caption: string; rows: BridgeR
                 </td>
                 <td className="number" data-label={t('bridge.table.other')}>
                   {effect(row, split?.new_or_removed)}
+                </td>
+                <td className="number" data-label={t('bridge.table.withoutQuantity')}>
+                  {split === undefined ? '–' : <WithoutQuantityCell split={split} kind={row.costKind} />}
                 </td>
               </tr>
             );
