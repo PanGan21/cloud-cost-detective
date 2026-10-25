@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -58,6 +62,24 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 	}
 
 	key := list.Findings[0].Key
+	out, err = cli("findings", "show", key)
+	if err != nil || !strings.Contains(out, list.Findings[0].Title) || !strings.Contains(out, "\nEvidence\nE1") || !strings.Contains(out, "\nHistory\n") {
+		t.Fatalf("findings show: got %v: %s", err, out)
+	}
+	if _, err := cli("review", key); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "Name a finding key and an action") {
+		t.Fatalf("review with no action: got %v", err)
+	}
+	if _, err := cli("review", key, "dismiss", "not_relevant", "--suppress", "30_days"); exitCode(err) != exitUsage ||
+		!strings.Contains(err.Error(), "--suppress works only with the reason expected") {
+		t.Fatalf("--suppress with not_relevant: got %v", err)
+	}
+	out, err = cli("review", key, "dismiss", "expected", "--suppress", "30_days")
+	if err != nil || !strings.Contains(out, "stay hidden until 20") {
+		t.Fatalf("dismissal as expected must say until when: got %v: %s", err, out)
+	}
+	if out, err := cli("review", key, "reopen"); err != nil || !strings.Contains(out, "open again") {
+		t.Fatalf("reopen: got %v: %s", err, out)
+	}
 	out, err = cli("review", key, "dismiss", "expected", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -86,8 +108,12 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "4"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "0.1"); exitCode(err) != exitData {
+	// A value out of range and an unknown parameter are both mistakes in the command.
+	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "0.1"); exitCode(err) != exitUsage {
 		t.Fatalf("value out of range: got %v", err)
+	}
+	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "lots"); exitCode(err) != exitUsage {
+		t.Fatalf("value that is not a number: got %v", err)
 	}
 	if _, err := cli("rules", "set", "anomaly.spike", "nope", "1"); exitCode(err) != exitUsage {
 		t.Fatalf("unknown parameter: got %v", err)
@@ -106,6 +132,15 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 	}
 	if run := decodeJSON[api.AnalysisRun](t, out); run.ID != 3 || len(run.Rules) != 7 {
 		t.Fatalf("got run %+v", run)
+	}
+	// The sample has 120 days of data, and the rules examine the 90 days of the lookback window.
+	out, err = cli("analyze")
+	if err != nil || !strings.Contains(out, "examined the 90 days from ") || !strings.Contains(out, "with 120 days of data in all") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	out, err = cli("rules", "set", "anomaly.spike", "min_z", "default")
+	if err != nil || !strings.Contains(out, "Changed min_z of anomaly.spike to its default, 3.5.") {
+		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = cli("rules")
 	if err != nil || !strings.Contains(out, "anomaly.off_schedule (Spending outside working hours, on)") {
@@ -169,5 +204,22 @@ func TestParseFailOn(t *testing.T) {
 		if _, err := parseFailOn(bad); err == nil {
 			t.Errorf("%q: no error", bad)
 		}
+	}
+}
+
+func TestPrintReviewWhenTheSuppressionLookupFails(t *testing.T) {
+	failing := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
+	c := &client{base: "http://" + directHost, host: directHost, http: &http.Client{Transport: handlerTransport{failing}}}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	res := api.ReviewResult{
+		Event:   api.ReviewEvent{Action: domain.ActionDismiss, SuppressionID: "s1"},
+		Finding: api.FindingDetail{FindingSummary: api.FindingSummary{Key: "F-1", Title: "A spike"}},
+	}
+	printReview(cmd, c, res)
+	if got := out.String(); !strings.Contains(got, "Dismissed: A spike\nFuture findings of this rule for these costs stay hidden. ") || !strings.Contains(got, "ccd review F-1 undo") {
+		t.Fatalf("got %s", got)
 	}
 }

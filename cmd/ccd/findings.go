@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cockroachdb/apd/v3"
 	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
@@ -88,8 +90,7 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 		fmt.Fprintf(out, "Analysis run %d found no cost data, so it ended all findings.\n", run.ID)
 		return nil
 	}
-	fmt.Fprintf(out, "Analysis run %d examined %d days of data up to %s. Findings: %s.\n",
-		run.ID, run.Coverage.DataDays, *run.ReferenceDate, countsText(list.Counts))
+	fmt.Fprintf(out, "Analysis run %d examined %s. Findings: %s.\n", run.ID, examinedText(run), countsText(list.Counts))
 	for _, r := range run.Rules {
 		name := r.RuleID
 		if i := slices.IndexFunc(rules.Rules, func(x api.Rule) bool { return x.ID == r.RuleID }); i >= 0 {
@@ -104,6 +105,16 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 	}
 	fmt.Fprintln(out, "Run \"ccd findings\" to see the findings.")
 	return nil
+}
+
+// examinedText says which days the event rules examined: the lookback window, which can be shorter than the data.
+func examinedText(run api.AnalysisRun) string {
+	if run.Lookback == nil {
+		return fmt.Sprintf("%s of data up to %s", count(run.Coverage.DataDays, "day"), *run.ReferenceDate)
+	}
+	days := run.Lookback.From.DaysUntil(run.Lookback.To) + 1
+	return fmt.Sprintf("the %s from %s to %s, with %s of data in all", count(days, "day"), run.Lookback.From, run.Lookback.To,
+		count(run.Coverage.DataDays, "day"))
 }
 
 // countsText gives the number of findings in each list, for example "1 open, 3 ended".
@@ -169,7 +180,122 @@ func newFindingsCommand() *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", string(domain.TabOpen), "the list to show: open, acknowledged, dismissed, resolved, or ended")
 	cmd.Flags().StringVar(&minConfidence, "min-confidence", "", "show only findings with this confidence or higher: high, medium, or low")
 	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100"`)
+	cmd.AddCommand(newFindingShowCommand())
 	return cmd
+}
+
+func newFindingShowCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show KEY",
+		Short: "Show one finding with its evidence, next steps, and history",
+		Args: func(_ *cobra.Command, args []string) error {
+			if len(args) != 1 {
+				return errors.New(`Name one finding key, for example "ccd findings show KEY". Run "ccd findings" to see the keys.`)
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return withClient(cmd, func(c *client) error {
+				var f api.FindingDetail
+				if err := c.do(cmd.Context(), http.MethodGet, "/findings/"+url.PathEscape(args[0]), nil, &f); err != nil {
+					return err
+				}
+				if flagJSON(cmd) {
+					return printJSON(cmd, f)
+				}
+				printFinding(cmd, f)
+				return nil
+			})
+		},
+	}
+}
+
+// printFinding writes the parts of the finding page (section 13.5.6) as plain text.
+func printFinding(cmd *cobra.Command, f api.FindingDetail) {
+	out := cmd.OutOrStdout()
+	fmt.Fprintln(out, f.Title)
+	fmt.Fprintf(out, "%s rule. Status: %s. Found on %s.\n", f.RuleName, f.Status, f.FirstSeenAt.Format("2006-01-02"))
+	fmt.Fprintf(out, "Scope: %s\n", findingScopeText(f.Scope))
+	fmt.Fprintf(out, "\nWhat we saw\n%s\n", f.Observation.Summary)
+	fmt.Fprintf(out, "\nWhy it may matter\n%s\n", f.WhyItMatters)
+	if len(f.Evidence) > 0 {
+		fmt.Fprintln(out, "\nEvidence")
+		t := newTable(out)
+		for _, e := range f.Evidence {
+			value := observedText(e.Value)
+			if e.Previous != nil {
+				value = observedText(*e.Previous) + " → " + value
+			}
+			fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, value)
+		}
+		_ = t.Flush()
+	}
+	fmt.Fprintf(out, "\nImpact: +%s, %s\n", money(f.Impact), impactWords[f.ImpactLabel])
+	printList(out, "Confidence: "+string(f.Confidence), f.ConfidenceReasons)
+	printList(out, "Change risk: "+string(f.Risk), f.RiskReasons)
+	if len(f.MissingData) > 0 {
+		printList(out, "Missing data", f.MissingData)
+	}
+	printList(out, "Next steps", append(slices.Clone(f.NextSteps.Investigate), f.NextSteps.Change...))
+	fmt.Fprintln(out, "\nHistory")
+	for _, h := range f.History {
+		fmt.Fprintf(out, "%s  %s\n", h.At.Format("2006-01-02 15:04"), historyText(h))
+	}
+}
+
+func printList(out io.Writer, heading string, lines []string) {
+	fmt.Fprintf(out, "\n%s\n", heading)
+	for _, l := range lines {
+		fmt.Fprintf(out, "- %s\n", l)
+	}
+}
+
+// observedText shows an evidence value with its unit, for example "1.29 USD a week" or "161 times".
+func observedText(v domain.ObservedValue) string {
+	text := v.Text
+	switch {
+	case v.Money != nil:
+		text = money(*v.Money)
+	case v.Number != nil:
+		// A rule stores numbers with 10 decimal places, so the trailing zeros go.
+		var n apd.Decimal
+		n.Reduce(&v.Number.Decimal)
+		text = n.Text('f')
+	}
+	return strings.TrimSpace(text + " " + v.Unit)
+}
+
+// findingScopeText shows a scope as "service is Data Transfer, billing_account_id is prod-main".
+func findingScopeText(s domain.Scope) string {
+	var parts []string
+	for _, f := range s.Filters {
+		parts = append(parts, fmt.Sprintf("%s is %s", f.Dimension, strings.Join(f.Values, " or ")))
+	}
+	for _, c := range s.Currencies {
+		parts = append(parts, "currency is "+string(c))
+	}
+	if len(parts) == 0 {
+		return "all costs"
+	}
+	return strings.Join(parts, ", ")
+}
+
+func historyText(h api.FindingHistoryEntry) string {
+	if h.Run != nil {
+		text := fmt.Sprintf("Analysis run %d: %s", h.Run.RunID, h.Run.Kind)
+		if h.Run.Note != "" {
+			text += ". " + h.Run.Note
+		}
+		return text
+	}
+	text := reviewDone[h.Review.Action]
+	if h.Review.Reason != "" {
+		text += ": " + string(h.Review.Reason)
+	}
+	if h.Review.UndoneAt != nil {
+		text += " (undone)"
+	}
+	return text
 }
 
 // findingsPage is the number of findings that one request reads. It is the maximum of the API.
@@ -347,19 +473,19 @@ func newReviewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "review KEY ack|dismiss REASON|resolve|undo",
 		Short: "Acknowledge, dismiss, or resolve a finding, or undo the last review action",
-		Long: "Acknowledge, dismiss, or resolve a finding, or undo its last review action.\n" +
+		Long: "Acknowledge, dismiss, or resolve a finding, or undo its last review action. reopen is the same as undo.\n" +
 			"A dismissal needs a reason: expected, not_relevant, false_positive, or other (with --note).\n" +
 			"The reason expected also hides future findings of the rule for the same costs (see --suppress).",
-		Args: cobra.RangeArgs(2, 3),
+		Args: reviewArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			key, action := args[0], args[1]
-			if action == "undo" {
+			if action == "undo" || action == "reopen" {
 				if len(args) > 2 {
-					return errors.New("undo takes no reason")
+					return fmt.Errorf("%s takes no reason", strings.ToUpper(action[:1])+action[1:])
 				}
 				return withClient(cmd, func(c *client) error { return undoLastReview(cmd, c, key) })
 			}
-			req, err := reviewRequest(action, args[2:], note, suppress)
+			req, err := reviewRequest(action, args[2:], note, suppress, cmd.Flags().Changed("suppress"))
 			if err != nil {
 				return err
 			}
@@ -371,7 +497,7 @@ func newReviewCommand() *cobra.Command {
 				if flagJSON(cmd) {
 					return printJSON(cmd, res)
 				}
-				printReview(cmd, res)
+				printReview(cmd, c, res)
 				return nil
 			})
 		},
@@ -380,6 +506,18 @@ func newReviewCommand() *cobra.Command {
 	cmd.Flags().StringVar(&suppress, "suppress", string(domain.Suppress90Days),
 		"with the reason expected, hide future findings of this rule for these costs: 30_days, 90_days, no_expiry, or none")
 	return cmd
+}
+
+// reviewArgs asks for a finding key and an action in plain words, not in the words of cobra.
+func reviewArgs(_ *cobra.Command, args []string) error {
+	if len(args) < 2 {
+		return errors.New(`Name a finding key and an action, for example "ccd review KEY ack". ` +
+			`The actions are ack, dismiss REASON, resolve, and undo. Run "ccd findings" to see the keys.`)
+	}
+	if len(args) > 3 {
+		return fmt.Errorf("Too many arguments: %q. Put a note in --note, in quotes.", strings.Join(args[3:], " "))
+	}
+	return nil
 }
 
 // invalidAsUsage gives a review that the API rejects as invalid the exit code
@@ -396,24 +534,29 @@ var reviewActions = map[string]domain.ReviewAction{
 	"ack": domain.ActionAcknowledge, "dismiss": domain.ActionDismiss, "resolve": domain.ActionResolve,
 }
 
-func reviewRequest(action string, rest []string, note, suppress string) (api.ReviewRequest, error) {
+// reviewRequest makes the request of a review action. suppressSet tells that the user gave --suppress.
+func reviewRequest(action string, rest []string, note, suppress string, suppressSet bool) (api.ReviewRequest, error) {
 	a, ok := reviewActions[action]
 	if !ok {
-		return api.ReviewRequest{}, fmt.Errorf("%q is not a review action: use ack, dismiss, resolve, or undo", action)
+		return api.ReviewRequest{}, fmt.Errorf("The action %q does not exist: use ack, dismiss, resolve, or undo", action)
 	}
 	req := api.ReviewRequest{Action: a}
 	if a != domain.ActionDismiss {
-		if len(rest) > 0 || note != "" {
-			return req, fmt.Errorf("%s takes no reason or note", action)
+		if len(rest) > 0 || note != "" || suppressSet {
+			return req, fmt.Errorf("The action %s takes no reason, --note, or --suppress", action)
 		}
 		return req, nil
 	}
 	if len(rest) == 0 {
-		return req, errors.New("dismiss needs a reason: expected, not_relevant, false_positive, or other")
+		return req, errors.New("A dismissal needs a reason: expected, not_relevant, false_positive, or other")
 	}
 	req.Reason, req.Note = domain.DismissReason(rest[0]), note
 	if !req.Reason.Valid() {
-		return req, fmt.Errorf("%q is not a reason: use expected, not_relevant, false_positive, or other", rest[0])
+		return req, fmt.Errorf("The reason %q does not exist: use expected, not_relevant, false_positive, or other", rest[0])
+	}
+	// Only an expected cost hides future findings, so --suppress with another reason is a mistake, not a choice.
+	if req.Reason != domain.DismissExpected && suppressSet {
+		return req, fmt.Errorf("--suppress works only with the reason expected, not with %s", req.Reason)
 	}
 	if req.Reason == domain.DismissExpected && suppress != "none" {
 		req.Suppress = domain.SuppressionDuration(suppress)
@@ -428,13 +571,35 @@ var reviewDone = map[domain.ReviewAction]string{
 	domain.ActionAcknowledge: "Acknowledged", domain.ActionDismiss: "Dismissed", domain.ActionResolve: "Resolved",
 }
 
-func printReview(cmd *cobra.Command, res api.ReviewResult) {
+func printReview(cmd *cobra.Command, c *client, res api.ReviewResult) {
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "%s: %s\n", reviewDone[res.Event.Action], res.Finding.Title)
 	if res.Event.SuppressionID != "" {
-		fmt.Fprintln(out, "Future findings of this rule for these costs stay hidden. You can still see them in the dismissed list.")
+		// The server stored the dismissal, so a failed lookup only removes the end date from the line.
+		if until, ok := suppressionEnd(cmd, c, res.Event.SuppressionID); ok {
+			fmt.Fprintf(out, "Future findings of this rule for these costs stay hidden %s. You can still see them in the dismissed list.\n", until)
+		} else {
+			fmt.Fprintln(out, "Future findings of this rule for these costs stay hidden. You can still see them in the dismissed list.")
+		}
 	}
 	fmt.Fprintf(out, "To undo, run \"ccd review %s undo\".\n", res.Finding.Key)
+}
+
+// suppressionEnd says until when a suppression hides findings, for example "until 2027-01-23".
+// It returns false when the list of suppressions cannot be read or does not hold the suppression.
+func suppressionEnd(cmd *cobra.Command, c *client, id string) (string, bool) {
+	var list api.SuppressionList
+	if err := c.do(cmd.Context(), http.MethodGet, "/suppressions", nil, &list); err != nil {
+		return "", false
+	}
+	i := slices.IndexFunc(list.Suppressions, func(s api.Suppression) bool { return s.ID == id })
+	switch {
+	case i < 0:
+		return "", false
+	case list.Suppressions[i].ExpiresAt == nil:
+		return "with no expiry", true
+	}
+	return "until " + list.Suppressions[i].ExpiresAt.Format("2006-01-02"), true
 }
 
 // undoLastReview undoes the latest review action of the finding that is not undone yet.
@@ -450,7 +615,7 @@ func undoLastReview(cmd *cobra.Command, c *client, key string) error {
 		}
 	}
 	if last == nil {
-		return dataError(errors.New("the finding has no review action to undo"))
+		return dataError(errors.New("The finding has no review action to undo"))
 	}
 	if err := c.do(cmd.Context(), http.MethodDelete, "/findings/"+key+"/review/"+last.ID, nil, &f); err != nil {
 		return err
@@ -531,7 +696,7 @@ func setRule(cmd *cobra.Command, args []string) error {
 		}
 		i := slices.IndexFunc(rules, func(r api.Rule) bool { return r.ID == id })
 		if i < 0 {
-			return dataError(fmt.Errorf("there is no rule %s: run \"ccd rules\" to see the rule IDs", id))
+			return dataError(fmt.Errorf("The rule %s does not exist: run \"ccd rules\" to see the rule IDs", id))
 		}
 		req, err := ruleRequest(rules[i], name, text)
 		if err != nil {
@@ -539,7 +704,7 @@ func setRule(cmd *cobra.Command, args []string) error {
 		}
 		var res api.RuleUpdate
 		if err := c.do(cmd.Context(), http.MethodPut, "/rules/"+id+"/params", req, &res); err != nil {
-			return err
+			return invalidAsUsage(err)
 		}
 		if res.Job != nil {
 			if _, err := c.wait(cmd, *res.Job); err != nil {
@@ -549,9 +714,18 @@ func setRule(cmd *cobra.Command, args []string) error {
 		if flagJSON(cmd) {
 			return printJSON(cmd, res)
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Changed %s of %s to %s.\n", name, id, text)
+		fmt.Fprintf(cmd.OutOrStdout(), "Changed %s of %s to %s.\n", name, id, ruleValueText(rules[i], name, text))
 		return nil
 	})
+}
+
+// ruleValueText is the new value of a rule setting. The word default becomes the default value, for example "its default, 3.5".
+func ruleValueText(r api.Rule, name, text string) string {
+	i := slices.IndexFunc(r.Params, func(p api.RuleParam) bool { return p.Name == name })
+	if text != "default" || i < 0 {
+		return text
+	}
+	return "its default, " + r.Params[i].Default.String()
 }
 
 // ruleRequest keeps the current settings of the rule and changes one of them.
@@ -565,7 +739,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 	if name == "enabled" {
 		on, err := strconv.ParseBool(text)
 		if err != nil {
-			return req, fmt.Errorf("enabled must be true or false, not %q", text)
+			return req, fmt.Errorf("The value of enabled must be true or false, not %q", text)
 		}
 		req.Enabled = on
 		return req, nil
@@ -575,7 +749,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 		for _, p := range r.Params {
 			names = append(names, p.Name)
 		}
-		return req, fmt.Errorf("rule %s has no parameter %q: use one of %s", r.ID, name, strings.Join(names, ", "))
+		return req, fmt.Errorf("The rule %s has no parameter %q: use one of %s", r.ID, name, strings.Join(names, ", "))
 	}
 	if text == "default" {
 		delete(req.Params, name)
@@ -583,7 +757,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 	}
 	v, err := domain.ParseDecimal(text)
 	if err != nil {
-		return req, err
+		return req, fmt.Errorf("The value of %s must be a number, for example 20 or 3.5, or the word default, not %q", name, text)
 	}
 	req.Params[name] = v
 	return req, nil

@@ -1386,7 +1386,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | Usage error, for example an unknown option. |
+| 1 | Usage error, for example an unknown option or a value that is not valid, such as a rule limit out of range. |
 | 2 | Data error, for example a file with no valid rows. |
 | 3 | Another process holds the workspace lock. |
 | 4 | The AI assistant gave no answer. Possible causes: AI is off, the model is not ready, consent is missing, the AI provider failed, or no answer is valid. |
