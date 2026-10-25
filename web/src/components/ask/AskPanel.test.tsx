@@ -79,7 +79,7 @@ test('the empty panel shows where questions go, the guided note, and the suggest
   renderPanel();
   expect(await screen.findByText('Hosted: api.example.com')).toBeDefined();
   expect(screen.getByText('This model cannot look up data itself. The tool gives it the data for each type of question.')).toBeDefined();
-  for (const question of ['Why did spending increase this month?', 'Which services explain the change?', 'What should I look at first?', 'What data is missing?']) {
+  for (const question of ['Why did spending change last month?', 'Which services explain the change?', 'What should I look at first?', 'What data is missing?']) {
     expect(screen.getByRole('button', { name: question })).toBeDefined();
   }
   await waitFor(() => {
@@ -155,13 +155,18 @@ test('the answer replaces the progress block with the four sections, marks, and 
   finish();
   expect(await screen.findByRole('heading', { name: 'From your data' }, { timeout: 3000 })).toBeDefined();
   expect(screen.queryByRole('group', { name: 'Working on the answer' })).toBeNull();
-  for (const heading of ['Possible causes', 'Not known', 'Next steps']) {
+  for (const heading of ['Possible causes', 'Not known']) {
     expect(screen.getByRole('heading', { name: heading })).toBeDefined();
   }
-  expect(screen.getByText('Nothing in this answer.')).toBeDefined();
+  // A section with no items does not show.
+  expect(screen.queryByRole('heading', { name: 'Next steps' })).toBeNull();
+  // The question says which months the answer compares.
+  expect(screen.getByText('Data used: September 2026 compared with August 2026')).toBeDefined();
+  // A number stays on one line with its unit.
+  expect(screen.getByText('312.00\u00a0USD', { normalizer: (value) => value })).toBeDefined();
   // The mark is visible as a tag after the number, for touch and keyboard users too, and a legend explains it.
   const tag = screen.getByText('not in evidence');
-  expect(tag.parentElement?.textContent).toBe('+18 % not in evidence');
+  expect(tag.parentElement?.textContent).toBe('+18\u00a0% not in evidence');
   expect(screen.getByText(/A number marked “not in evidence” does not match/)).toBeDefined();
   expect(screen.getByText('1 statement left out: it did not cite valid evidence.')).toBeDefined();
   expect(screen.getByText('Log volume may be growing.').closest('li')?.textContent).toContain('Test it: compare stored bytes by week.');
@@ -303,7 +308,9 @@ test('a full conversation asks for a new one, and New conversation starts it', a
   const ask = vi.spyOn(api, 'askAi');
   renderPanel();
   const input = await field();
-  expect(await screen.findByText('This conversation has 10 questions. Start a new conversation to ask more.')).toBeDefined();
+  // The limit takes the place of the help under the field, so the footer keeps its height.
+  const limit = await screen.findByText('This conversation is full.');
+  expect(limit.closest('[id]')?.id).toBe(input.getAttribute('aria-describedby'));
   // The field takes no more questions, and the place of Send starts a new conversation.
   expect(input.disabled).toBe(true);
   expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
@@ -498,7 +505,8 @@ test('on a finding page with an earlier conversation, the finding questions stay
   const form = (await field()).closest('form');
   if (form === null) throw new Error('No question form.');
   expect(await within(form).findByText('About “Object Storage grew 42 % in 3 weeks”')).toBeDefined();
-  expect(within(form).getByRole('button', { name: 'New conversation' })).toBeDefined();
+  // "New conversation" shows once, in the header.
+  expect(screen.getAllByRole('button', { name: 'New conversation' })).toHaveLength(1);
   await userEvent.click(within(form).getByRole('button', { name: 'What should I check first?' }));
   await waitFor(() => {
     expect(ask).toHaveBeenCalledWith('c1', { question: 'What should I check first?', finding_key: 'abc123' });
@@ -527,4 +535,53 @@ test('an answer that arrives while the panel is closed shows a message with Open
   expect(router.state.location.search).toEqual({ ask: '1' });
   expect(await screen.findByRole('heading', { name: 'From your data' })).toBeDefined();
   expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+});
+
+test('a failed question folds its evidence, and only the latest question offers Try again', async () => {
+  const failed = answered({ log_id: 'log-1', status: 'failed', error: 'The AI provider had an error (500).', fix: 'Try again later.' });
+  delete failed.answer;
+  const later = answered({ log_id: 'log-2', turn: 2, status: 'invalid', question: 'Which services?' });
+  delete later.answer;
+  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 2 })] });
+  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 2, turns: [failed, later] }));
+  renderPanel();
+  expect(await screen.findByText('The AI provider had an error (500).')).toBeDefined();
+  const folds = screen.getAllByText('Evidence (2)');
+  expect(folds).toHaveLength(2);
+  expect(folds[0]?.closest('details')?.open).toBe(false);
+  expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  expect(screen.getByText('Question 3 of 10')).toBeDefined();
+});
+
+test('a unit cost answer is one line, and next steps say that the tool changes nothing', async () => {
+  const fixed = answered({
+    question_type: 'unit_cost',
+    answer: { facts: [], possible_causes: [], next_steps: [], unknowns: [{ text: 'Unit cost needs metrics data.', parts: [{ text: 'Unit cost needs metrics data.' }] }] },
+  });
+  const steps = answered({
+    log_id: 'log-2',
+    turn: 2,
+    answer: { facts: [], possible_causes: [], unknowns: [], next_steps: [{ text: 'Open finding F1.', parts: [{ text: 'Open finding F1.' }] }] },
+  });
+  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 2 })] });
+  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 2, turns: [fixed, steps] }));
+  renderPanel();
+  expect(await screen.findByText('Unit cost needs metrics data.')).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'Not known' })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Next steps' })).toBeDefined();
+  expect(screen.getByText('This tool does not change your infrastructure.')).toBeDefined();
+});
+
+test('a failed read of the job after Stop shows no error, because the stop worked', async () => {
+  answerFlow({});
+  vi.spyOn(api, 'cancelJob').mockImplementation(() => {
+    vi.spyOn(api, 'job').mockRejectedValue(new ApiError('network', 0));
+    return Promise.resolve(answerJob());
+  });
+  renderPanel();
+  await userEvent.type(await field(), 'Why so much?{Enter}');
+  const progress = await screen.findByRole('group', { name: 'Working on the answer' });
+  await userEvent.click(within(progress).getByRole('button', { name: 'Stop' }));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(screen.queryByRole('alert')).toBeNull();
 });

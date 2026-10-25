@@ -157,10 +157,10 @@ test('a suggested question gets an answer, and its evidence opens records', asyn
   const panel = await openAsk(page);
   await expect(panel).toContainText('On this computer: on');
   await expect(panel).toContainText('This model cannot look up data itself.');
-  await panel.getByRole('button', { name: 'Why did spending increase this month?' }).click();
+  await panel.getByRole('button', { name: 'Why did spending change last month?' }).click();
 
   const conversation = panel.getByRole('list', { name: 'Conversation' });
-  await expect(conversation).toContainText('Why did spending increase this month?');
+  await expect(conversation).toContainText('Why did spending change last month?');
   await expect(conversation.getByRole('heading', { name: 'From your data' })).toBeVisible();
   await expect(conversation).toContainText('The cost changed. The evidence shows where.');
   await expect(page.getByText('Answer ready.')).toBeAttached();
@@ -177,7 +177,7 @@ test('a suggested question gets an answer, and its evidence opens records', asyn
   await expect(page).not.toHaveURL(/[?&]records=/);
   await expect(panel).toBeVisible();
 
-  expect(fake.requests.at(-1)).toContain('Why did spending increase this month?');
+  expect(fake.requests.at(-1)).toContain('Why did spending change last month?');
   expect(errors).toEqual([]);
 });
 
@@ -196,6 +196,6 @@ test('Delete AI log can be undone', async ({ page }) => {
 
   await section.getByRole('link', { name: 'View AI log' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'AI log' })).toBeVisible();
-  await expect(page.getByText('Why did spending increase this month?').first()).toBeVisible();
+  await expect(page.getByText('Why did spending change last month?').first()).toBeVisible();
   expect(errors).toEqual([]);
 });

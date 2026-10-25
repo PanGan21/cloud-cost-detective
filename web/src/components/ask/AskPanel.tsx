@@ -1,18 +1,16 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import type { AiAnswerResult, AiEvidence, AiStatus, Job } from '../../api/types.ts';
+import type { AiAnswerResult, AiStatus, Job } from '../../api/types.ts';
 import { useFinding } from '../../api/queries.ts';
 import { useT } from '../../i18n/t.ts';
 import { ASK_FIELD_ID, setAskRunning, useAskOverlay } from '../../state/ask.ts';
-import { encodeRecordsTarget } from '../../state/records.ts';
-import { firstValue, href, useGo, useOverlayParam, usePathname, useRawSearch } from '../../state/url.ts';
-import { queryTarget } from '../../screens/findings/evidence.ts';
-import { findingHref } from '../../screens/findings/findingText.ts';
+import { firstValue, usePathname, useRawSearch } from '../../state/url.ts';
 import { AppLink } from '../AppLink.tsx';
 import { cx } from '../cx.ts';
 import { Drawer } from '../Drawer.tsx';
 import { JobErrorNote, ProblemNote } from '../ProblemNote.tsx';
 import { useFocusAfterChange } from '../useFocusAfterChange.ts';
-import { AnswerView, EvidenceList, type EvidenceActions } from './AnswerView.tsx';
+import { AnswerView, DataUsed, EvidenceList } from './AnswerView.tsx';
+import { useEvidenceActions, type EvidenceActions } from './useEvidenceActions.ts';
 import toastStyles from '../UndoMessage.module.css';
 import styles from './AskPanel.module.css';
 import { ANSWER_STEPS, currentStep, MAX_QUESTION_LENGTH } from './askText.ts';
@@ -24,8 +22,6 @@ const FINDING_SUGGESTIONS = ['ask.suggest.findingWhy', 'ask.suggest.findingCheck
 const SETTINGS_HREF = '/settings#ai';
 // The field shows how many characters are left when fewer than this many are left.
 const COUNT_FROM = 50;
-// On wide screens, the panel stays open next to a finding that an F-link opens (section 13.7).
-const WIDE_LAYOUT = '(min-width: 1024px)';
 
 function findingKeyOf(pathname: string): string | undefined {
   const match = /^\/findings\/([^/]+)$/.exec(pathname);
@@ -274,17 +270,17 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
   const empty = session.turns.length === 0 && session.pending === undefined;
   const findingTitle = useFinding(findingKey).data?.title;
 
-  // A new question scrolls into view at the top of the panel, so its answer appears below it. The answer itself
-  // never scrolls the panel, so a user who scrolled up keeps their place.
+  // A new question scrolls into view at the top of the panel, so its answer appears below it.
   const pendingJob = session.pending?.jobId;
   useEffect(() => {
     if (pendingJob !== undefined) pendingTurn.current?.scrollIntoView({ block: 'start' });
   }, [pendingJob]);
-  // A panel that opens on a long conversation shows its latest turn.
-  const hasTurns = session.turns.length > 0;
+  // A new answer, and a panel that opens on a long conversation, show the latest turn from its question. A short
+  // question at the end of the panel cannot scroll to the top, so without this the answer opens below the old one.
+  const turnCount = session.turns.length;
   useEffect(() => {
-    if (hasTurns) lastTurn.current?.scrollIntoView({ block: 'start' });
-  }, [hasTurns]);
+    if (turnCount > 0) lastTurn.current?.scrollIntoView({ block: 'start' });
+  }, [turnCount]);
 
   const sendAgain = (question: string) => {
     void session.send(question).then(() => {
@@ -297,29 +293,44 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
       {status?.mode === 'guided' ? <p className={styles.providerNote}>{t('ask.guidedNote')}</p> : null}
       {empty ? (
         <section className={styles.intro} aria-labelledby="ask-try">
-          {session.ended ? <p className={styles.providerNote}>{t('ask.ended')}</p> : null}
           <h3 id="ask-try" className={styles.partHeading}>
             {findingKey === undefined || findingTitle === undefined ? t('ask.try') : t('ask.tryFinding', { title: findingTitle })}
           </h3>
           <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
+          {/* The note can come after the suggestions show, so it goes below them and moves nothing. */}
+          {session.ended ? <p className={styles.providerNote}>{t('ask.ended')}</p> : null}
         </section>
       ) : (
         <ol className={styles.conversation} aria-label={t('ask.conversation')}>
-          {session.turns.map((turn, index) => (
-            <li key={turn.log_id} ref={index === session.turns.length - 1 ? lastTurn : undefined} className={styles.turn}>
-              <p className={styles.question}>{turn.question}</p>
-              <TurnResult
-                result={turn}
-                actions={actions}
-                onTryAgain={() => {
-                  sendAgain(turn.question);
-                }}
-              />
-            </li>
-          ))}
+          {session.turns.map((turn, index) => {
+            const latest = index === session.turns.length - 1 && session.pending === undefined;
+            return (
+              <li key={turn.log_id} ref={index === session.turns.length - 1 ? lastTurn : undefined} className={styles.turn}>
+                <div className={styles.questionHead}>
+                  <p className={styles.question}>{turn.question}</p>
+                  <DataUsed periods={turn.periods} />
+                </div>
+                {/* Only the latest question can be sent again, so an old failure does not offer an action that loses the place. */}
+                <TurnResult
+                  result={turn}
+                  actions={actions}
+                  onTryAgain={
+                    latest
+                      ? () => {
+                          sendAgain(turn.question);
+                        }
+                      : undefined
+                  }
+                />
+              </li>
+            );
+          })}
           {session.pending === undefined ? null : (
             <li ref={pendingTurn} className={styles.turn}>
-              {session.pending.question === undefined ? null : <p className={styles.question}>{session.pending.question}</p>}
+              <div className={styles.questionHead}>
+                {session.pending.question === undefined ? null : <p className={styles.question}>{session.pending.question}</p>}
+                <DataUsed periods={session.pending.job?.ai_answer?.periods ?? []} />
+              </div>
               <PendingResult
                 job={session.pending.job}
                 actions={actions}
@@ -337,7 +348,6 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
         </ol>
       )}
       {session.loadError === null ? null : <ProblemNote error={session.loadError} />}
-      {session.conversationFull ? <p className={styles.providerNote}>{t('ask.conversationFull')}</p> : null}
       {session.error === null ? null : <ProblemNote error={session.error} />}
     </>
   );
@@ -476,49 +486,13 @@ function TryAgain({ onTryAgain }: { onTryAgain: (() => void) | undefined }) {
   );
 }
 
-// An E-link opens its records in the records drawer above the panel. An F-link opens the finding.
-function useEvidenceActions(): EvidenceActions {
-  const records = useOverlayParam('records');
-  const go = useGo();
-  return {
-    openerFor: (item: AiEvidence) => {
-      if (item.finding_key !== undefined && item.finding_key !== '') {
-        const key = item.finding_key;
-        return () => {
-          const wide = typeof window.matchMedia === 'function' && window.matchMedia(WIDE_LAYOUT).matches;
-          go(href(findingHref(key), wide ? { ask: '1' } : {}));
-        };
-      }
-      const target = item.query_ref === undefined ? undefined : queryTarget(item.query_ref, null, item.value === undefined ? [] : [item.value], item.label);
-      if (target === undefined) return undefined;
-      return () => {
-        records.open(encodeRecordsTarget(target));
-      };
-    },
-  };
-}
-
-function FindingPrompt({
-  session,
-  findingKey,
-  onDraft,
-  onNew,
-}: {
-  session: AskSession;
-  findingKey: string;
-  onDraft: (text: string) => void;
-  onNew: () => void;
-}) {
+// The questions about the finding stay at hand above the field. "New conversation" is in the header, once.
+function FindingPrompt({ session, findingKey, onDraft }: { session: AskSession; findingKey: string; onDraft: (text: string) => void }) {
   const t = useT();
   const title = useFinding(findingKey).data?.title;
   return (
     <div className={styles.findingPrompt}>
-      <div className={styles.findingPromptHead}>
-        <p className="small-note">{title === undefined ? t('ask.aboutFinding') : t('ask.aboutNamedFinding', { title })}</p>
-        <button type="button" className="link-button" aria-disabled={session.running} onClick={onNew}>
-          {t('ask.newConversation')}
-        </button>
-      </div>
+      <p className="small-note">{title === undefined ? t('ask.aboutFinding') : t('ask.aboutNamedFinding', { title })}</p>
       <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
     </div>
   );
@@ -543,6 +517,7 @@ function Composer({
   const help = left < COUNT_FROM ? t('ask.charactersLeft', { count: Math.max(0, left) }) : t('ask.fieldHelp');
   const empty = session.turns.length === 0 && session.pending === undefined;
   const full = session.conversationFull;
+  const { asked, limit } = session.questionCount;
   const startNew = () => {
     void session.startNew().then((started) => {
       if (started) document.getElementById(ASK_FIELD_ID)?.focus();
@@ -576,7 +551,7 @@ function Composer({
       noValidate
     >
       {/* After "Ask about this" on a finding, the questions about the finding stay at hand above the field. */}
-      {findingKey === undefined || empty ? null : <FindingPrompt session={session} findingKey={findingKey} onDraft={onDraft} onNew={startNew} />}
+      {findingKey === undefined || empty ? null : <FindingPrompt session={session} findingKey={findingKey} onDraft={onDraft} />}
       <label htmlFor={ASK_FIELD_ID} className="sr-only">
         {t('ask.field')}
       </label>
@@ -597,9 +572,17 @@ function Composer({
         }}
       />
       <div className={styles.composerRow}>
+        {/* The help, the error, and the limit share one place of two lines, so the footer keeps its height. */}
         <div className={styles.fieldNote} id={noteId}>
-          <p className={cx('small-note', problem !== undefined && styles.hiddenNote)}>{help}</p>
+          <div className={cx(styles.noteLines, (problem !== undefined || full) && styles.hiddenNote)}>
+            <p className="small-note">{help}</p>
+            <p className="small-note">{t('ask.questionCount', { number: Math.min(asked + 1, limit), limit })}</p>
+          </div>
           {problem === undefined ? null : <p className="field-error">{t(problem)}</p>}
+          <div className={cx(styles.noteLines, (!full || problem !== undefined) && styles.hiddenNote)} aria-hidden={!full}>
+            <p className="small-note">{t('ask.full')}</p>
+            <p className="small-note">{t('ask.fullCount', { limit })}</p>
+          </div>
         </div>
         {/* A full conversation takes no more questions, so the place of Send starts a new one. */}
         {full ? (

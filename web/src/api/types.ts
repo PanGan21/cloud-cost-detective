@@ -7,6 +7,7 @@ export type AiAnswerResult = Schemas['AnswerResult'];
 export type AiAnswerText = Schemas['AnswerText'];
 export type AiConversation = Schemas['Conversation'];
 export type AiConversationList = Schemas['ConversationList'];
+export type AiDataPeriod = Schemas['DataPeriod'];
 export type AiEvidence = Schemas['Evidence'];
 export type AiLogEntry = Schemas['LogEntry'];
 export type AiLogList = Schemas['LogList'];

@@ -2167,7 +2167,9 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 ┌──────────────────────────────────────────┐
 │ Ask                     Local model: on  │
 │                                          │
-│ Why did spending increase this week?     │
+│ Why did spending change last month?      │
+│ Data used: September 2026 compared with  │
+│ August 2026                              │
 │                                          │
 │ From your data                           │
 │ • Cost rose 312.00 USD (+18 %).  [E1]    │
@@ -2184,16 +2186,22 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 │                                          │
 │ Next steps                               │
 │ • Open finding F1.                       │
+│ This tool does not change your           │
+│ infrastructure.                          │
 │                                          │
 │ What was sent    Copy answer             │
 │──────────────────────────────────────────│
-│ Try: Which services explain the change?  │
-│      What should I look at first?        │
 │ [ Ask a question about your costs      ] │
+│ Enter sends. Shift+Enter makes   [Send]  │
+│ a new line.                              │
+│ Question 2 of 10                         │
 └──────────────────────────────────────────┘
 ```
 
-- **Four fixed sections.** "From your data", "Possible causes", "Not known", and "Next steps". They show the four lists of the answer JSON in section 5.8.6. Facts always use normal text. Possible causes always use italic text and a "Test it" line. The first section is not "Measured", because that word is for measured savings.
+- **Four fixed sections.** "From your data", "Possible causes", "Not known", and "Next steps". They show the four lists of the answer JSON in section 5.8.6. A section with no items does not show. Facts always use normal text. Possible causes always use italic text and a "Test it" line. "Next steps" has the note "This tool does not change your infrastructure." (section 10.1). The first section is not "Measured", because that word is for measured savings. The fixed answer of a unit cost question is one line with no section heading.
+- **Data used.** A line under each question names the periods of the evidence, for example "Data used: September 2026 compared with August 2026". The line comes from `periods` of the answer (section 5.8.5).
+- **Numbers.** Each number stays on one line with its unit. A matched amount uses the number format of the user, for example "5,447.45 USD".
+- **Copy answer.** The copied text has the question, the "Data used" line, and the sections. Each cited evidence item shows with its label.
 - **Evidence chips.** `[E1]` opens the evidence in the records drawer, above the Ask panel. `[F1]` opens the finding. Escape closes the records drawer and puts focus on the chip again. The URL state is then `?ask=1&records=<query_ref>`. The chips are buttons in the tab order.
 - **Number validation.** A number that answer validation cannot match to the evidence has a dotted underline and the note "Not in evidence". An unknown pseudonym gets the same note.
 - **Removed statements.** If answer validation removed facts, the panel says "N statements left out: they did not cite valid evidence."
@@ -2203,13 +2211,14 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
   - Empty: the AI provider line, the mode note, and the suggested questions.
   - Running: the question, then a progress block with three fixed lines and "Stop". The lines are "Getting evidence", "Waiting for the model", and "Validating the answer".
   - Answer: the answer replaces the progress block in one change.
-  - Error: the error text below, with "Try again".
+  - Error: the error text below, with "Try again". Only the latest question has "Try again". The evidence of a question with no answer is in a closed section "Evidence (N)".
+  - Stopped: "Stop" reads the job again at once, so that the stopped state shows without delay.
   - Not tested or not available: the panel says why and links to Settings.
   - AI off: the panel shows the first mock above.
 - **Nothing moves.** The question field stays at the bottom of the panel in all states. If the user has scrolled the panel, new content does not scroll it.
 - **Keyboard.** Enter sends the question, and Shift+Enter makes a new line. Focus stays in the question field. A polite live region says "Answer ready."
 - **Narrow screens.** Below 640 px, the panel covers the full screen. The question field stays above the on-screen keyboard. The back button closes the panel.
-- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. The panel shows only the latest conversation, and the AI log keeps the earlier ones. After 10 questions, the panel asks the user to start a new conversation. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5).
+- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. It shows one time, in the header. The panel shows only the latest conversation, and the AI log keeps the earlier ones. The note under the field says "Question 3 of 10". After 10 questions, the note says "This conversation is full." in the same place, and the place of "Send" starts a new conversation. Thus the footer keeps its height. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5). Its note shows below the suggested questions, so that a late note does not move them.
 - **Plain text.** The panel shows answer text as plain text. It never renders links or HTML from the model.
 - **First question.** Before the first question to a new hosted endpoint, a consent sheet shows what the question sends (section 5.8.3):
 
@@ -2228,7 +2237,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 
   In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
 
-- **Suggested questions.** "Why did spending increase this month?", "Which services explain the change?", "What should I look at first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
+- **Suggested questions.** "Why did spending change last month?", "Which services explain the change?", "What should I look at first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
 - **Errors.** "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.
 
 #### 13.5.8 Reports

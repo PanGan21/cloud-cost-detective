@@ -5,7 +5,7 @@ import { api } from '../../api/endpoints.ts';
 import { keys, useAiStatus, useJob } from '../../api/queries.ts';
 import { isJobDone, type AiConversation, type AiConversationList, type AiPreview, type Job } from '../../api/types.ts';
 import type { MessageId } from '../../i18n/messages.ts';
-import { MAX_QUESTION_LENGTH } from './askText.ts';
+import { MAX_QUESTION_LENGTH, QUESTION_LIMIT } from './askText.ts';
 
 // A question that this window sent. Its job holds the answer until the conversation lists it as a turn.
 // A question that runs after a reload has no text here, so the panel shows its progress only.
@@ -22,6 +22,10 @@ export interface Consent {
   question: string;
   preview: AiPreview;
 }
+
+// After Stop, the panel reads the job this many times, this many milliseconds apart, until it ends.
+const STOP_READS = 10;
+const STOP_READ_MS = 100;
 
 export type FieldProblem = Extract<MessageId, 'ask.error.empty' | 'ask.error.tooLong' | 'ask.conversationFull' | 'ask.error.running'>;
 
@@ -89,6 +93,11 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
   }, [jobDone, client]);
 
   const conversationFull = current !== undefined && current.question_count >= current.question_limit;
+  // The questions of the conversation so far, also one that runs now and is not a turn yet.
+  const questionCount = {
+    asked: Math.max(current?.question_count ?? 0, turns.length + (shownPending === undefined ? 0 : 1)),
+    limit: current?.question_limit ?? QUESTION_LIMIT,
+  };
 
   const ask = async (question: string, accept: boolean): Promise<boolean> => {
     let target = current;
@@ -160,12 +169,26 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
     return false;
   }
 
+  // A stopped job ends within moments. The panel reads it again at once, and does not wait for the next poll. The stop
+  // worked when the cancel answered, so a failed read only leaves the job to the usual poll.
   const stop = async () => {
     if (runningJobId === undefined) return;
+    let stopped: Job;
     try {
-      client.setQueryData(keys.job(runningJobId), await api.cancelJob(runningJobId));
+      stopped = await api.cancelJob(runningJobId);
     } catch (failure) {
       setError(failure);
+      return;
+    }
+    client.setQueryData(keys.job(runningJobId), stopped);
+    for (let tries = 0; !isJobDone(stopped) && tries < STOP_READS; tries += 1) {
+      await new Promise((resolve) => setTimeout(resolve, STOP_READ_MS));
+      try {
+        stopped = await api.job(runningJobId);
+      } catch {
+        return;
+      }
+      client.setQueryData(keys.job(runningJobId), stopped);
     }
   };
 
@@ -198,6 +221,7 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
       setConsent(undefined);
     },
     conversationFull,
+    questionCount,
     ended,
     loadError: conversations.error ?? conversation.error,
     error,
