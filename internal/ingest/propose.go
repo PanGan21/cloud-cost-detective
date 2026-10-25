@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -125,7 +126,8 @@ func fitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 
 // propose returns the saved profile that maps the most fields of the file,
 // or a mapping from the header names if no profile fits (section 5.1, step 4).
-// Saved user profiles win a tie over built-in profiles.
+// A user profile wins a tie over a built-in profile only if it reads the file
+// in another way. A user name for the same mapping tells the user nothing.
 func propose(profiles []storage.MappingProfile, columns []string) (domain.Mapping, string) {
 	var best domain.Mapping
 	bestID, bestBuiltIn := "", true
@@ -134,8 +136,10 @@ func propose(profiles []storage.MappingProfile, columns []string) (domain.Mappin
 		if !ok {
 			continue
 		}
+		tie := len(m.Fields) == len(best.Fields)
 		better := bestID == "" || len(m.Fields) > len(best.Fields) ||
-			(len(m.Fields) == len(best.Fields) && bestBuiltIn && !p.BuiltIn)
+			(tie && bestBuiltIn && !p.BuiltIn && !sameReading(m, best)) ||
+			(tie && !bestBuiltIn && p.BuiltIn && sameReading(m, best))
 		if better {
 			best, bestID, bestBuiltIn = m, p.ID, p.BuiltIn
 		}
@@ -149,6 +153,27 @@ func propose(profiles []storage.MappingProfile, columns []string) (domain.Mappin
 		}
 	}
 	return best, bestID
+}
+
+// sameReading reports whether two fitted mappings read a file the same way.
+func sameReading(a, b domain.Mapping) bool {
+	if a.SourceTimeZone != b.SourceTimeZone || !maps.Equal(a.TagAliases, b.TagAliases) || len(a.Fields) != len(b.Fields) ||
+		commaSeparator(a) != commaSeparator(b) {
+		return false
+	}
+	for _, f := range a.Fields {
+		if !slices.ContainsFunc(b.Fields, func(g domain.FieldMapping) bool { return sameField(f, g) }) {
+			return false
+		}
+	}
+	return true
+}
+
+func commaSeparator(m domain.Mapping) bool { return m.DecimalSeparator == domain.DecimalComma }
+
+func sameField(a, b domain.FieldMapping) bool {
+	return a.Field == b.Field && slices.Equal(a.Columns, b.Columns) && a.Separator == b.Separator &&
+		a.Constant == b.Constant && a.DateFormat == b.DateFormat && a.ColumnPrefix == b.ColumnPrefix
 }
 
 // withHeaderFallback gives the fields that the profile maps to a column

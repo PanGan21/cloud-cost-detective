@@ -211,6 +211,32 @@ func TestProposalPrefersAFittingProfile(t *testing.T) {
 	}
 }
 
+func TestProposalPrefersTheBuiltInProfileWhenAUserProfileAddsNothing(t *testing.T) {
+	_, store := newTestIngester(t)
+	profiles, err := store.ListProfiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var generic storage.MappingProfile
+	for _, p := range profiles {
+		if p.ID == "generic" {
+			generic = p
+		}
+	}
+	columns := []string{"ChargePeriodStart", "BilledCost", "BillingCurrency", "ServiceName"}
+	copyOf := storage.MappingProfile{ID: "copy", Name: "My AWS FOCUS EUR", Mapping: generic.Mapping}
+	// The user profile comes first, so the order of the list does not decide.
+	if _, id := propose(append([]storage.MappingProfile{copyOf}, profiles...), columns); id != "generic" {
+		t.Fatalf("got profile %q, want the built-in profile that reads the file the same way", id)
+	}
+	other := generic.Mapping
+	other.SourceTimeZone = "Europe/Vienna"
+	own := storage.MappingProfile{ID: "own", Name: "Vienna export", Mapping: other}
+	if _, id := propose(append(profiles, own), columns); id != "own" {
+		t.Fatalf("got profile %q, want the user profile with its own time zone", id)
+	}
+}
+
 func TestLatin1AndWindows1252HeadersAreText(t *testing.T) {
 	header, rows, _ := readAll(t, nil, "a.csv", []byte("co\xfbt,\x80 \x93name\x94\n1,x\n"))
 	if !slices.Equal(header, []string{"coût", "€ “name”"}) || len(rows) != 1 {

@@ -163,7 +163,7 @@ Ingestion reads source files and writes cost records, metric samples, or invento
 1. **Receive.** Ingestion receives a file upload or a local path (section 5.1.1).
 2. **Read.** Ingestion detects the format, the delimiter, the encoding, and the header row. Ingestion rejects a file with a header row and no data rows. It also rejects a binary file. A NUL byte or a control character in the header row shows a binary file. The error names the file. A path that starts with `~` starts in the home folder of the user.
 3. **Fingerprint.** Ingestion calculates a SHA-256 hash of the file bytes. If an earlier import has the same hash, ingestion stops and tells the user.
-4. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it.
+4. **Map.** Ingestion applies a mapping profile. If no profile fits, ingestion proposes a mapping from the header names. The user accepts or edits it. The profile that maps the most fields wins. A user profile wins a tie with a built-in profile only if it reads the file in a different way. The UI names the columns that matched.
 5. **Validate.** Ingestion examines each row against the schema. It sorts problems into errors, warnings, and information (section 5.1.6).
 6. **Normalize.** Ingestion converts dates (section 5.1.4), amounts, currency codes, and tags (section 5.1.5). It sets the charge category, the charge frequency, and the cost kind.
 7. **Deduplicate.** Ingestion compares each row with the active records (section 5.1.7).
