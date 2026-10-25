@@ -112,17 +112,23 @@ func TestAnswerSchemaAndLimits(t *testing.T) {
 
 func TestClassifier(t *testing.T) {
 	cases := map[string]QuestionType{
-		"Why did spending increase this month?": QuestionIncrease,
-		"Which services explain the change?":    QuestionIncrease,
-		"What should I look at first?":          QuestionBreakdown,
-		"What data is missing?":                 QuestionMissingData,
-		"How can I save money?":                 QuestionSavings,
-		"Show me the savings":                   QuestionSavings,
-		"What is the cost per request?":         QuestionUnitCost,
-		"Tell me about my bill":                 QuestionGeneral,
-		"Does support cost much?":               QuestionGeneral,
-		"Where does the money go?":              QuestionBreakdown,
-		"Did costs rise because of the spikes?": QuestionIncrease,
+		"Why did spending increase this month?":    QuestionIncrease,
+		"Which services explain the change?":       QuestionIncrease,
+		"Why did spending change last month?":      QuestionIncrease,
+		"What should I look at first?":             QuestionPriority,
+		"Which finding is the top priority?":       QuestionPriority,
+		"What should I check?":                     QuestionPriority,
+		"Where should I start with savings?":       QuestionSavings,
+		"Which month was the first with GPU cost?": QuestionBreakdown,
+		"How much should I budget?":                QuestionGeneral,
+		"What data is missing?":                    QuestionMissingData,
+		"How can I save money?":                    QuestionSavings,
+		"Show me the savings":                      QuestionSavings,
+		"What is the cost per request?":            QuestionUnitCost,
+		"Tell me about my bill":                    QuestionGeneral,
+		"Does support cost much?":                  QuestionGeneral,
+		"Where does the money go?":                 QuestionBreakdown,
+		"Did costs rise because of the spikes?":    QuestionIncrease,
 	}
 	for q, want := range cases {
 		if got := classify(q, ""); got != want {

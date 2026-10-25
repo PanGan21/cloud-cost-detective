@@ -821,7 +821,7 @@ Many small local models do not support tool calls or strict JSON output. Thus th
 - **Stored result.** The `ai` setting stores the mode (`tool`, `guided`, or `not_available`), the JSON method, and the test time. It also stores the reason for each failure. A change to the endpoint, the model, or the key clears the stored result. The test runs again only through "Save and test model" or `ccd ai test`.
 - **Ready.** The assistant is ready when `enabled` is true and the mode is `tool` or `guided`.
 
-In guided mode, a deterministic classifier puts each question into one of seven types. The classifier changes the question to lower case. The first rule that matches sets the type. A word rule matches if the question contains one of its words. Each type has fixed evidence:
+In guided mode, a deterministic classifier puts each question into one of eight types. The classifier changes the question to lower case. The first rule that matches sets the type. A word rule matches if the question contains one of its words. Each type has fixed evidence:
 
 | Rule | Question type | Match | Evidence |
 |---|---|---|---|
@@ -830,8 +830,9 @@ In guided mode, a deterministic classifier puts each question into one of seven 
 | 3 | Unit cost | per unit, per request, per token, unit cost | No model call in M4. The fixed answer is "Unit cost needs metrics data. This comes in a later version." |
 | 4 | Missing data | missing, gap, coverage, complete, not checked | `get_coverage` |
 | 5 | Increase | increase, rise, rose, up, grow, spike, jump, change, drop, decrease, why | `compare_periods` by the dimension, `get_top_contributors` with a limit of 5, and the top 5 open findings |
-| 6 | Breakdown | where, which, what, top, most, biggest, breakdown | `get_summary` and `get_breakdown` |
-| 7 | General | No other rule matches. | `get_summary`, `get_breakdown` by service, and the top 5 open findings |
+| 6 | Priority | look at first, check first, start with, priority, should I look, should I check | `get_summary` and the top 5 open findings |
+| 7 | Breakdown | where, which, what, top, most, biggest, breakdown | `get_summary` and `get_breakdown` |
+| 8 | General | No other rule matches. | `get_summary`, `get_breakdown` by service, and the top 5 open findings |
 
 **Guided parameters.** The default period is the last full month, compared with the month before. A month name in the question selects that month. The word "week" selects the last 7 settled days and the 7 days before them. A dimension word sets the dimension: service, account, region, resource, SKU, or an allowed tag key. The default dimension is service. Service names and pseudonyms in the question become scope filters.
 
@@ -929,7 +930,7 @@ A conversation keeps its endpoint, its model, its mode, and its privacy settings
 
 Only one question at a time runs in a conversation. A second question gets status 409. The Ask panel shows only the latest conversation. The AI log keeps the earlier conversations.
 
-Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
+Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. The result also has `periods`: the periods of the data that the tools read, each with the period that it was compared with. The UI shows them under the question. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
 
 The assistant does not stream the answer text. Answer validation needs the full JSON. The UI shows progress steps instead: "Getting evidence", "Waiting for the model", and "Validating the answer". These steps are the messages of the job.
 

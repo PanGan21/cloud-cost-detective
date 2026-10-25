@@ -367,8 +367,12 @@ func (r *runner) callTool(ctx context.Context, call toolCall, used int) (message
 		return message{}, err
 	}
 	msg, err := r.toolReply(ctx, call, result)
-	if err != nil || used+len(msg.Content) <= r.budget {
+	if err != nil {
 		return msg, err
+	}
+	if used+len(msg.Content) <= r.budget {
+		r.env.notePeriods(json.RawMessage(call.Function.args()))
+		return msg, nil
 	}
 	r.ix.restore(saved)
 	return r.toolReply(ctx, call, toolErrorResult(tooLargeText))
@@ -598,6 +602,7 @@ func (r *runner) finish(ctx context.Context, status AnswerStatus, answer *Answer
 	if l.Evidence, err = json.Marshal(items); err != nil {
 		return outcome{}, err
 	}
+	r.val.Periods = r.env.periods
 	if l.Validation, err = json.Marshal(r.val); err != nil {
 		return outcome{}, err
 	}
@@ -625,7 +630,10 @@ func resultOf(row logRow, mode AssistantMode, red *redaction) AnswerResult {
 	out := AnswerResult{
 		LogID: l.ID, ConversationID: l.ConversationID, Turn: l.Turn, At: l.At, Question: l.Question, SentQuestion: val.SentQuestion,
 		Mode: mode, QuestionType: val.QuestionType, Status: AnswerStatus(l.Status), LeftOut: val.LeftOut,
-		Evidence: make([]Evidence, len(row.evidence)), Error: val.Error, Fix: val.Fix,
+		Evidence: make([]Evidence, len(row.evidence)), Periods: val.Periods, Error: val.Error, Fix: val.Fix,
+	}
+	if out.Periods == nil {
+		out.Periods = []DataPeriod{}
 	}
 	if row.answer != nil {
 		shown := reverseAnswer(*row.answer, red.r)

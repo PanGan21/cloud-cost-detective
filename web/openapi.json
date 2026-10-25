@@ -272,6 +272,13 @@
           "mode": {
             "$ref": "#/components/schemas/AssistantMode"
           },
+          "periods": {
+            "description": "The periods of the data that the evidence covers. The panel shows them under the question, for example \"Data used: September 2026 compared with August 2026\". Empty when no tool read a period.",
+            "items": {
+              "$ref": "#/components/schemas/DataPeriod"
+            },
+            "type": "array"
+          },
           "question": {
             "description": "The question as the user wrote it.",
             "type": "string"
@@ -303,7 +310,8 @@
           "mode",
           "status",
           "left_out",
-          "evidence"
+          "evidence",
+          "periods"
         ],
         "type": "object"
       },
@@ -1650,6 +1658,22 @@
           "schedule"
         ],
         "type": "string"
+      },
+      "DataPeriod": {
+        "additionalProperties": false,
+        "properties": {
+          "compared_with": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The earlier period of a comparison. Absent when the evidence has only the one period."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          }
+        },
+        "required": [
+          "period"
+        ],
+        "type": "object"
       },
       "Date": {
         "description": "A calendar date with no time zone.",
@@ -3677,6 +3701,7 @@
           "unit_cost",
           "missing_data",
           "increase",
+          "priority",
           "breakdown",
           "general"
         ],
@@ -5139,6 +5164,13 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "periods": {
+            "description": "The periods of the data that the evidence covers.",
+            "items": {
+              "$ref": "#/components/schemas/DataPeriod"
+            },
+            "type": "array"
           },
           "provider_error": {
             "description": "The technical error of the AI provider, for example a network error. Only the AI log shows it.",

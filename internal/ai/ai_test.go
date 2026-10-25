@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 	"github.com/PanGan21/cloud-cost-detective/internal/sample"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
@@ -323,6 +325,11 @@ func TestGuidedQuestion(t *testing.T) {
 	if len(res.Evidence) == 0 || res.Evidence[0].ID != "E1" || res.Evidence[0].QueryRef == nil {
 		t.Fatalf("got evidence %+v", res.Evidence)
 	}
+	// The answer says which months it compares: the last full month and the month before.
+	if len(res.Periods) != 1 || res.Periods[0].ComparedWith == nil || res.Periods[0].Period.From.Time().Day() != 1 ||
+		res.Periods[0].ComparedWith.To.AddDays(1).Compare(res.Periods[0].Period.From) != 0 {
+		t.Fatalf("got periods %+v", res.Periods)
+	}
 	// The job messages are the three steps.
 	reqs := fake.Requests()
 	last := reqs[len(reqs)-1]
@@ -340,6 +347,30 @@ func TestGuidedQuestion(t *testing.T) {
 	}
 	if !strings.Contains(string(entry.Requests[0]), `"question`) || strings.Contains(string(entry.Requests[0]), "Authorization") {
 		t.Fatalf("got request %s", entry.Requests[0])
+	}
+}
+
+// "What should I look at first?" gets the top open findings with the summary, not a breakdown.
+func TestPriorityQuestionGetsFindings(t *testing.T) {
+	w := sampleWorkspace(t)
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	var tools []string
+	fake.Push(aitest.Step{Reply: func(body []byte) aitest.Step {
+		for _, r := range aitest.Evidence(body)["evidence"].(map[string]any)["results"].([]any) {
+			tools = append(tools, r.(map[string]any)["tool"].(string))
+		}
+		return aitest.Text(aitest.Answer("Look at the findings.", "F1"))
+	}})
+	res, _ := w.ask(t, AskRequest{Question: "What should I look at first?"})
+	if res.QuestionType != QuestionPriority || strings.Join(tools, ",") != "get_summary,list_findings" {
+		t.Fatalf("got type %s with tools %v", res.QuestionType, tools)
+	}
+	if !slices.ContainsFunc(res.Evidence, func(e Evidence) bool { return e.FindingKey != "" }) {
+		t.Fatalf("the evidence has no finding: %+v", res.Evidence)
+	}
+	if len(res.Periods) != 1 || res.Periods[0].ComparedWith != nil {
+		t.Fatalf("got periods %+v", res.Periods)
 	}
 }
 
@@ -708,5 +739,40 @@ func TestRedirectToAnotherHostIsRefused(t *testing.T) {
 	}
 	if len(other.Requests()) != 0 {
 		t.Fatal("the client followed the redirect")
+	}
+}
+
+func TestNotePeriods(t *testing.T) {
+	arg := func(v map[string]any) json.RawMessage {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	sep, aug, jul := periodArg(reports.MonthOf(domain.NewDate(2026, 9, 1))), periodArg(reports.MonthOf(domain.NewDate(2026, 8, 1))),
+		periodArg(reports.MonthOf(domain.NewDate(2026, 7, 1)))
+	env := &toolEnv{}
+	env.notePeriods(arg(map[string]any{"period": sep}))
+	env.notePeriods(arg(map[string]any{"period": jul}))
+	// A comparison replaces the single period that is equal to its newer period.
+	env.notePeriods(arg(map[string]any{"period_a": aug, "period_b": sep}))
+	// The same comparison again adds nothing, and a single period that a comparison covers adds nothing.
+	env.notePeriods(arg(map[string]any{"period_a": aug, "period_b": sep}))
+	env.notePeriods(arg(map[string]any{"period": sep}))
+	// The same period with another comparison is a new item.
+	env.notePeriods(arg(map[string]any{"period_a": jul, "period_b": sep}))
+	// A call with no period adds nothing.
+	env.notePeriods(arg(map[string]any{"status": "open"}))
+	var got []string
+	for _, p := range env.periods {
+		text := p.Period.From.String()
+		if p.ComparedWith != nil {
+			text += " vs " + p.ComparedWith.From.String()
+		}
+		got = append(got, text)
+	}
+	if want := "2026-09-01 vs 2026-08-01,2026-07-01,2026-09-01 vs 2026-07-01"; strings.Join(got, ",") != want {
+		t.Fatalf("got %v, want %s", got, want)
 	}
 }

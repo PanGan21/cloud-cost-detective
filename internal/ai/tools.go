@@ -48,6 +48,45 @@ type toolEnv struct {
 	set      AssistantSettings
 	red      *redaction
 	ev       *evidenceIndex
+	// periods are the periods of the tool calls that gave a result, for the line "Data used" (section 13.5.7).
+	periods []DataPeriod
+}
+
+// notePeriods records the periods of a tool call that gave a result. In a comparison, period_b is the newer period.
+func (env *toolEnv) notePeriods(args json.RawMessage) {
+	var a struct {
+		Period  *domain.Period `json:"period"`
+		PeriodA *domain.Period `json:"period_a"`
+		PeriodB *domain.Period `json:"period_b"`
+	}
+	if json.Unmarshal(args, &a) != nil {
+		return
+	}
+	switch {
+	case a.PeriodA != nil && a.PeriodB != nil:
+		env.addPeriod(DataPeriod{Period: *a.PeriodB, ComparedWith: a.PeriodA})
+	case a.Period != nil:
+		env.addPeriod(DataPeriod{Period: *a.Period})
+	}
+}
+
+// addPeriod adds a period once. A comparison covers a single period that is equal to its newer period.
+func (env *toolEnv) addPeriod(p DataPeriod) {
+	for i, q := range env.periods {
+		if !q.Period.Equal(p.Period) {
+			continue
+		}
+		switch {
+		case p.ComparedWith == nil:
+			return
+		case q.ComparedWith == nil:
+			env.periods[i] = p
+			return
+		case q.ComparedWith.Equal(*p.ComparedWith):
+			return
+		}
+	}
+	env.periods = append(env.periods, p)
 }
 
 // tool is one read-only tool that the model can call.

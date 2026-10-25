@@ -1252,6 +1252,8 @@ export interface components {
             /** @description The AI log row of the question. GET /ai/log/{id} shows the exact requests. */
             log_id: string;
             mode: components["schemas"]["AssistantMode"];
+            /** @description The periods of the data that the evidence covers. The panel shows them under the question, for example "Data used: September 2026 compared with August 2026". Empty when no tool read a period. */
+            periods: components["schemas"]["DataPeriod"][];
             /** @description The question as the user wrote it. */
             question: string;
             /** @description Guided mode: the type of the question. */
@@ -1753,6 +1755,11 @@ export interface components {
         };
         /** @enum {string} */
         DataNeed: "cost_daily" | "consumed_quantity" | "hourly_cost" | "schedule";
+        DataPeriod: {
+            /** @description The earlier period of a comparison. Absent when the evidence has only the one period. */
+            compared_with?: components["schemas"]["Period"];
+            period: components["schemas"]["Period"];
+        };
         /**
          * Format: date
          * @description A calendar date with no time zone.
@@ -2495,7 +2502,7 @@ export interface components {
             question: string;
         };
         /** @enum {string} */
-        QuestionType: "finding" | "savings" | "unit_cost" | "missing_data" | "increase" | "breakdown" | "general";
+        QuestionType: "finding" | "savings" | "unit_cost" | "missing_data" | "increase" | "priority" | "breakdown" | "general";
         /** @enum {string} */
         ReceiveOutcome: "received" | "already_imported";
         ReceiveResult: {
@@ -3036,6 +3043,8 @@ export interface components {
              * @description The facts that did not cite valid evidence: no ID, or an ID that does not exist in the conversation.
              */
             left_out: number;
+            /** @description The periods of the data that the evidence covers. */
+            periods?: components["schemas"]["DataPeriod"][];
             /** @description The technical error of the AI provider, for example a network error. Only the AI log shows it. */
             provider_error?: string;
             /** @description Guided mode: the type of the question. */

@@ -29,6 +29,7 @@ var wordRules = []struct {
 	{QuestionUnitCost, []string{"per unit", "per request", "per token", "unit cost"}},
 	{QuestionMissingData, []string{"missing", "gap", "coverage", "complete", "not checked"}},
 	{QuestionIncrease, []string{"increase", "rise", "rose", "up", "grow", "spike", "jump", "change", "drop", "decrease", "why"}},
+	{QuestionPriority, []string{"look at first", "check first", "start with", "priority", "should i look", "should i check"}},
 	{QuestionBreakdown, []string{"where", "which", "what", "top", "most", "biggest", "breakdown"}},
 }
 
@@ -60,7 +61,7 @@ func hasWord(q string, words []string, w string) bool {
 	})
 }
 
-// classify puts a question into one of the seven types. The first rule that matches sets the type.
+// classify puts a question into one of the eight types. The first rule that matches sets the type.
 func classify(question, findingKey string) QuestionType {
 	if findingKey != "" {
 		return QuestionFinding
@@ -233,6 +234,8 @@ func plan(qtype QuestionType, p guidedParams, fid string) []plannedCall {
 			{Tool: "get_top_contributors", Arguments: scoped(map[string]any{"period_a": periodArg(p.compare), "period_b": periodArg(p.period), "dimension": p.dimension, "limit": 5})},
 			topFindings,
 		}
+	case QuestionPriority:
+		return []plannedCall{{Tool: "get_summary", Arguments: scoped(map[string]any{"period": periodArg(p.period)})}, topFindings}
 	case QuestionBreakdown:
 		return []plannedCall{
 			{Tool: "get_summary", Arguments: scoped(map[string]any{"period": periodArg(p.period)})},
@@ -273,6 +276,7 @@ func runPlan(ctx context.Context, env *toolEnv, calls []plannedCall) ([]guidedRe
 		case err != nil:
 			return nil, err
 		default:
+			env.notePeriods(args)
 			out = append(out, guidedResult{Tool: c.Tool, Arguments: c.Arguments, Result: result})
 		}
 	}

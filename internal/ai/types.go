@@ -112,12 +112,13 @@ const (
 	QuestionUnitCost    QuestionType = "unit_cost"
 	QuestionMissingData QuestionType = "missing_data"
 	QuestionIncrease    QuestionType = "increase"
+	QuestionPriority    QuestionType = "priority"
 	QuestionBreakdown   QuestionType = "breakdown"
 	QuestionGeneral     QuestionType = "general"
 )
 
 func (QuestionType) Values() []QuestionType {
-	return []QuestionType{QuestionFinding, QuestionSavings, QuestionUnitCost, QuestionMissingData, QuestionIncrease, QuestionBreakdown, QuestionGeneral}
+	return []QuestionType{QuestionFinding, QuestionSavings, QuestionUnitCost, QuestionMissingData, QuestionIncrease, QuestionPriority, QuestionBreakdown, QuestionGeneral}
 }
 
 // QuestionPreviewRequest is a question to preview before it goes to the AI provider.
@@ -213,8 +214,15 @@ type AnswerResult struct {
 	Answer         *Answer       `json:"answer,omitempty" doc:"Only for the status answered."`
 	LeftOut        int           `json:"left_out" minimum:"0" doc:"The statements that answer validation removed because they did not cite valid evidence. The panel says \"N statements left out: they did not cite valid evidence.\""`
 	Evidence       []Evidence    `json:"evidence" doc:"The evidence of the question, in ID order. It also shows when the answer is not valid."`
+	Periods        []DataPeriod  `json:"periods" doc:"The periods of the data that the evidence covers. The panel shows them under the question, for example \"Data used: September 2026 compared with August 2026\". Empty when no tool read a period."`
 	Error          string        `json:"error,omitempty" doc:"Why there is no answer. Only for the statuses invalid and failed."`
 	Fix            string        `json:"fix,omitempty"`
+}
+
+// DataPeriod is one period of the data that the evidence of a question covers.
+type DataPeriod struct {
+	Period       domain.Period  `json:"period"`
+	ComparedWith *domain.Period `json:"compared_with,omitempty" doc:"The earlier period of a comparison. Absent when the evidence has only the one period."`
 }
 
 // Answer has the four lists of section 5.8.6, after answer validation.
@@ -324,6 +332,7 @@ type Validation struct {
 	LeftOut          int          `json:"left_out" minimum:"0" doc:"The facts that did not cite valid evidence: no ID, or an ID that does not exist in the conversation."`
 	UnmatchedNumbers []string     `json:"unmatched_numbers" doc:"The numbers that match no value in the evidence."`
 	UnknownNames     []string     `json:"unknown_names" doc:"The stand-in names in the answer that the pseudonym map does not have."`
+	Periods          []DataPeriod `json:"periods,omitempty" doc:"The periods of the data that the evidence covers."`
 	Error            string       `json:"error,omitempty" doc:"Why the question has no answer. Only for the statuses invalid and failed."`
 	ProviderError    string       `json:"provider_error,omitempty" doc:"The technical error of the AI provider, for example a network error. Only the AI log shows it."`
 	Fix              string       `json:"fix,omitempty"`

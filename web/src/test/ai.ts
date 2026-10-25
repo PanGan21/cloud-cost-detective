@@ -94,6 +94,7 @@ export function answered(patch: Partial<AiAnswerResult> = {}): AiAnswerResult {
       },
       { id: 'F1', label: 'Object Storage grew 42 % in 3 weeks', finding_key: 'abc123' },
     ],
+    periods: [{ period: { from: '2026-09-01', to: '2026-09-30' }, compared_with: { from: '2026-08-01', to: '2026-08-31' } }],
     ...patch,
   };
 }
