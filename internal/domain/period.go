@@ -101,6 +101,11 @@ func NewPeriod(from, to Date) (Period, error) {
 // Days returns the number of calendar days in the period.
 func (p Period) Days() int { return p.From.DaysUntil(p.To) + 1 }
 
+// Equal reports whether both periods have the same first and last day.
+func (p Period) Equal(q Period) bool {
+	return p.From.Compare(q.From) == 0 && p.To.Compare(q.To) == 0
+}
+
 // Contains reports whether the date is in the period.
 func (p Period) Contains(d Date) bool {
 	return p.From.Compare(d) <= 0 && d.Compare(p.To) <= 0

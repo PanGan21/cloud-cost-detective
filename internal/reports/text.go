@@ -66,10 +66,6 @@ func spanText(p domain.Period) string {
 	return from.Format("Jan 2") + " to " + to.Format("Jan 2")
 }
 
-func samePeriod(a, b domain.Period) bool {
-	return a.From.Compare(b.From) == 0 && a.To.Compare(b.To) == 0
-}
-
 // instantText shows a time in the reporting time zone of the report, for example "Oct 18, 2026, 13:22 Europe/Berlin".
 func instantText(s Snapshot, t time.Time) string {
 	name := s.TimeZone
@@ -375,7 +371,7 @@ func compareText(s Snapshot) string {
 func spentText(s Snapshot) string {
 	text := periodText(s.Period)
 	days, ok := coveredDays(s.Coverage, s.Period)
-	if !ok || samePeriod(days, s.Period) {
+	if !ok || days.Equal(s.Period) {
 		return text
 	}
 	if days.To.Compare(s.Coverage.DataEndDate) == 0 && days.To.Compare(s.Period.To) < 0 {
