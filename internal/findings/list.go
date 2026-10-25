@@ -94,8 +94,12 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 			out.Findings = append(out.Findings, x)
 		}
 	}
-	slices.Sort(out.Currencies)
-	order, err := s.ranking(ctx)
+	byCurrency, err := s.currencyOrder(ctx, all)
+	if err != nil {
+		return List{}, err
+	}
+	slices.SortFunc(out.Currencies, byCurrency)
+	order, err := s.ranking(ctx, byCurrency)
 	if err != nil {
 		return List{}, err
 	}
@@ -125,11 +129,26 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 	return out, nil
 }
 
-// ranking returns the order of the findings (section 5.6): by currency, then
-// the findings whose cost continues before the events that ended more than 30
-// days before the reference date of their account in the latest run, then by
-// priority and impact, highest first.
-func (s *Service) ranking(ctx context.Context) (func(a, b storage.Finding) int, error) {
+// currencyOrder sorts currencies like the coverage of the workspace: the main
+// currency, the one with the most cost, first. A currency with no cost data
+// comes last, in alphabetical order. Findings in at most one currency need no
+// order, so the coverage is read only for more currencies.
+func (s *Service) currencyOrder(ctx context.Context, all []storage.Finding) (func(a, b domain.Currency) int, error) {
+	if len(all) == 0 || !slices.ContainsFunc(all[1:], func(f storage.Finding) bool { return f.Impact.Currency != all[0].Impact.Currency }) {
+		return cmp.Compare[domain.Currency], nil
+	}
+	cov, err := s.engine.Coverage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cov.CurrencyOrder(), nil
+}
+
+// ranking returns the order of the findings (section 5.6): by currency, the
+// main currency first, then the findings whose cost continues before the
+// events that ended more than 30 days before the reference date of their
+// account in the latest run, then by priority and impact, highest first.
+func (s *Service) ranking(ctx context.Context, byCurrency func(a, b domain.Currency) int) (func(a, b storage.Finding) int, error) {
 	runs, err := s.store.AnalysisRuns(ctx, 1)
 	if err != nil {
 		return nil, err
@@ -139,7 +158,7 @@ func (s *Service) ranking(ctx context.Context) (func(a, b storage.Finding) int, 
 		run = runs[0]
 	}
 	return func(a, b storage.Finding) int {
-		if c := cmp.Compare(a.Impact.Currency, b.Impact.Currency); c != 0 {
+		if c := byCurrency(a.Impact.Currency, b.Impact.Currency); c != 0 {
 			return c
 		}
 		if pa, pb := pastEvent(run, a), pastEvent(run, b); pa != pb {
@@ -175,7 +194,11 @@ func (s *Service) ByStatus(ctx context.Context, statuses []domain.ReviewStatus) 
 		return nil, err
 	}
 	all = slices.DeleteFunc(all, func(f storage.Finding) bool { return !slices.Contains(statuses, f.Status) })
-	order, err := s.ranking(ctx)
+	byCurrency, err := s.currencyOrder(ctx, all)
+	if err != nil {
+		return nil, err
+	}
+	order, err := s.ranking(ctx, byCurrency)
 	if err != nil {
 		return nil, err
 	}

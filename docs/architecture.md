@@ -705,7 +705,7 @@ The tool counts the 30 days up to the reference date of the account of the findi
 
 The risk is the risk of the change, not of the cost. Thus it lowers the priority less than a low confidence.
 
-A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by baseline cost. Findings in different currencies sort inside each currency group.
+A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by baseline cost. Findings in different currencies sort inside each currency group. The group of the main currency comes first. The main currency is the currency with the most cost. The other groups follow in the order of their cost.
 
 **Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The user can undo each review action.
 

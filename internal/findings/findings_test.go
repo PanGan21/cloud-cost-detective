@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
+	"github.com/PanGan21/cloud-cost-detective/internal/sample"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -44,7 +47,10 @@ func newTestService(t *testing.T) *testService {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	ts := &testService{clock: time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)}
-	ts.Service = &Service{store: store, rules: []detection.Rule{fakeRule{}}, version: "test", now: func() time.Time { return ts.clock }}
+	ts.Service = &Service{
+		store: store, engine: analytics.New(store.DB()), rules: []detection.Rule{fakeRule{}}, version: "test",
+		now: func() time.Time { return ts.clock },
+	}
 	return ts
 }
 
@@ -210,6 +216,27 @@ func TestListSortsByCurrencyThenPriority(t *testing.T) {
 	}
 	if len(last.Findings) != 1 || last.Total != 3 || last.Findings[0].Title != "Storage spiked" {
 		t.Fatalf("got %+v", last)
+	}
+}
+
+type noReporter struct{}
+
+func (noReporter) Progress(int, string) {}
+func (noReporter) SetImport(string)     {}
+
+// The sample has more cost in USD than in EUR, so USD comes first, although EUR is first in alphabetical order.
+func TestListPutsTheMainCurrencyFirst(t *testing.T) {
+	ts := newTestService(t)
+	if err := sample.Import(context.Background(), ingest.New(ts.store), ts.store, noReporter{}); err != nil {
+		t.Fatal(err)
+	}
+	eur := eventFinding("CDN", "2026-09-03", "900")
+	eur.Impact = domain.MustMoney("900", "EUR")
+	eur.Scope.Currencies = []domain.Currency{"EUR"}
+	ts.run(t, "1.0", eur, eventFinding("Compute", "2026-09-01", "10"))
+	l := ts.list(t, domain.TabOpen)
+	if len(l.Findings) != 2 || l.Findings[0].Impact.Currency != "USD" || !slices.Equal(l.Currencies, []domain.Currency{"USD", "EUR"}) {
+		t.Fatalf("got currencies %v and findings %+v", l.Currencies, l.Findings)
 	}
 }
 

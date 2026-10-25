@@ -279,3 +279,18 @@ func (e *Engine) AccountDates(ctx context.Context) ([]AccountDates, error) {
 	}
 	return out, nil
 }
+
+// CurrencyOrder sorts currencies like the coverage: the main currency, the one
+// with the most cost, first. A currency that the coverage does not list comes
+// last, in alphabetical order.
+func (c Coverage) CurrencyOrder() func(a, b domain.Currency) int {
+	position := func(x domain.Currency) int {
+		if i := slices.IndexFunc(c.Currencies, func(cc CurrencyCoverage) bool { return cc.Currency == x }); i >= 0 {
+			return i
+		}
+		return len(c.Currencies)
+	}
+	return func(a, b domain.Currency) int {
+		return cmp.Or(cmp.Compare(position(a), position(b)), cmp.Compare(a, b))
+	}
+}
