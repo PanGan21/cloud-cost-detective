@@ -105,8 +105,12 @@ rect.down { fill: var(--down); }
   table { font-size: 11px; line-height: 15px; table-layout: auto; }
   th, td { padding: 3px 5px; }
   td.split { min-width: 0; }
+  /* A row label such as "September 2026" stays on one line next to the amounts. */
+  tbody th[scope="row"] { min-width: 11em; }
   .lead { font-size: 16px; line-height: 23px; }
   h2 { margin-top: 24px; }
   h2, h3, h4 { break-after: avoid; }
-  figure, tr, .wf-row, .columns > div { break-inside: avoid; }
+  /* The tables of a report are short, so each one moves to the next page whole, with its header and its heading. */
+  figure, tr, .wf-row, .columns > div, .keep, .facts, .table-wrap { break-inside: avoid; }
+  thead { display: table-header-group; }
 }

@@ -72,12 +72,14 @@
 <p>No cost in the period or the comparison period.</p>
 {{- end}}
 
+<section class="keep">
 <h2>About this report</h2>
 <dl class="facts">
 {{- range .Facts}}
 <dt>{{.Label}}</dt><dd>{{.Value}}</dd>
 {{- end}}
 </dl>
+</section>
 {{- if .Preview}}
 <p class="note">{{.PreviewNote}}</p>
 {{- else}}
