@@ -7,6 +7,7 @@ import type { BillingField, FieldMapping, ImportDetail, Mapping, SetMappingReque
 import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
+import { useFormat } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS } from '../../i18n/labels.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { COST_KINDS } from '../../state/exploreQuery.ts';
@@ -43,7 +44,8 @@ function choiceOf(item: FieldMapping | undefined): string {
   return item.constant === undefined ? NOT_IN_FILE : CONSTANT;
 }
 
-const FIELD_NAMES = new RegExp(`\\b(${ALL_FIELDS.map((spec) => spec.field).join('|')})\\b`, 'g');
+// A name in quotes is a column of the file, which can have the name of a field. It stays as it is.
+const FIELD_NAMES = new RegExp(`(?<!")\\b(${ALL_FIELDS.map((spec) => spec.field).join('|')})\\b(?!")`, 'g');
 
 // The server names fields by their column names in the generic format. The user knows them by their labels here.
 function withFieldLabels(error: unknown, t: Translate): unknown {
@@ -53,6 +55,25 @@ function withFieldLabels(error: unknown, t: Translate): unknown {
   if (error.status === 422) problem.fix = t('mapping.serverFix');
   return new ApiError(error.kind, error.status, problem);
 }
+
+// A field of a saved profile whose column the file does not have. The flow leaves the field out and says why.
+interface MissingColumn {
+  profile: string;
+  column: string;
+}
+
+// The profile mapping without the fields whose columns the file does not have, like the server fits a profile.
+function fitToFile(mapping: Mapping, columns: readonly string[]): { mapping: Mapping; missing: Map<BillingField, string> } {
+  const missing = new Map<BillingField, string>();
+  const fields = mapping.fields.filter((item) => {
+    const absent = (item.columns ?? []).find((column) => !columns.includes(column));
+    if (absent !== undefined) missing.set(item.field, absent);
+    return absent === undefined;
+  });
+  return { mapping: { ...mapping, fields }, missing };
+}
+
+const SHOWN_COLUMNS = 4;
 
 // A profile that this import flow saved. Back and Continue update it instead of making a second one.
 export interface SavedProfile {
@@ -71,6 +92,7 @@ interface MatchColumnsProps {
 // Step 2: the tool proposes a column for each field, and the user fixes only what is wrong.
 export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBack }: MatchColumnsProps) {
   const t = useT();
+  const format = useFormat();
   const client = useQueryClient();
   const profiles = useMappings();
   const ids = {
@@ -90,6 +112,9 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const formRef = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const [missingColumns, setMissingColumns] = useState<Map<BillingField, MissingColumn>>(new Map());
+  const columnNames = detail.columns.map((column) => column.name);
 
   const missing = missingRequired(mapping);
   const timeZoneValid = isTimeZone(mapping.source_time_zone);
@@ -102,6 +127,11 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     detail.state === 'received' &&
     !hasValue(fieldMapping(proposed, 'ChargePeriodStart')) &&
     !hasValue(fieldMapping(proposed, 'BilledCost'));
+
+  // The error is under the long list of fields, so the focus moves to it and a screen reader reads it.
+  useEffect(() => {
+    if (error !== null) errorRef.current?.focus();
+  }, [error]);
 
   useEffect(() => {
     if (failedSubmits === 0) return;
@@ -116,7 +146,17 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const chooseProfile = (id: string) => {
     setProfileId(id);
     const profile = profiles.data?.profiles.find((item) => item.id === id);
-    const next = profile === undefined ? proposed : initialMapping(profile.mapping);
+    // The server proposal of the detected profile also has the columns that the header names give, for example
+    // sku_description for the SKU. A second choice of the same profile gives that proposal again.
+    const detectedAgain = detail.state === 'received' && id === detail.mapping_profile_id;
+    let next = proposed;
+    const missing = new Map<BillingField, MissingColumn>();
+    if (profile !== undefined && !detectedAgain) {
+      const fitted = fitToFile(profile.mapping, columnNames);
+      next = initialMapping(fitted.mapping);
+      for (const [field, column] of fitted.missing) missing.set(field, { profile: profile.name, column });
+    }
+    setMissingColumns(missing);
     // The detected separator belongs to the file. A profile with no separator keeps it.
     const separator = next.decimal_separator ?? mapping.decimal_separator;
     setMapping(separator === undefined ? next : { ...next, decimal_separator: separator });
@@ -154,12 +194,31 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     }
   };
 
+  const chooseAnotherFile = async () => {
+    setError(null);
+    try {
+      client.setQueryData(keys.import(detail.id), await api.cancelImport(detail.id));
+      void client.invalidateQueries({ queryKey: keys.imports });
+      onBack();
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+
+  // The columns that made the tool pick the profile, while the user has not changed the choice.
+  const detected = detail.state === 'received' && detail.mapping_profile_id !== undefined && profileId === detail.mapping_profile_id;
+  const matchedColumns = [...new Set((detail.mapping?.fields ?? []).flatMap((item) => item.columns ?? []))];
+  const shownColumns = matchedColumns.slice(0, SHOWN_COLUMNS);
+  if (matchedColumns.length > SHOWN_COLUMNS) shownColumns.push(t('mapping.moreColumns', { count: matchedColumns.length - SHOWN_COLUMNS }));
+
   const rows = (specs: readonly FieldSpec[]) =>
     specs.map((spec) => (
       <FieldRow
         key={spec.field}
         spec={spec}
         detail={detail}
+        // The fields under "More fields" keep their help text, so that a profile with many columns does not repeat its note.
+        missing={specs === MORE_FIELDS ? undefined : missingColumns.get(spec.field)}
         item={fieldMapping(mapping, spec.field)}
         showError={showErrors && missing.includes(spec.field)}
         onChange={(next) => {
@@ -194,7 +253,17 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         </div>
       </div>
       {profiles.isError ? <ProblemNote error={profiles.error} /> : null}
-      {notABill ? <p className={styles.notABill}>{t('mapping.notABill')}</p> : null}
+      {detected && matchedColumns.length > 0 ? (
+        <p className="small-note">{t('mapping.pickedBecause', { columns: format.list(shownColumns) })}</p>
+      ) : null}
+      {notABill ? (
+        <div className={styles.notABill}>
+          <p>{t('mapping.notABill')}</p>
+          <button type="button" className="button" onClick={() => void chooseAnotherFile()}>
+            {t('flow.chooseAnother')}
+          </button>
+        </div>
+      ) : null}
 
       <fieldset className={styles.fields}>
         <legend className={styles.legend}>{t('mapping.required')}</legend>
@@ -279,7 +348,11 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         {updatesProfile ? <span className={styles.samples}>{t('mapping.updatesProfile', { name: savedProfile.name })}</span> : null}
       </div>
       {showErrors && !fieldsValid ? <p className="field-error">{t('mapping.fixErrors')}</p> : null}
-      {error === null ? null : <ProblemNote error={error} />}
+      {error === null ? null : (
+        <div ref={errorRef} tabIndex={-1}>
+          <ProblemNote error={error} />
+        </div>
+      )}
       <div className={styles.footer}>
         <button type="button" className="button" onClick={onBack}>
           {t('common.back')}
@@ -295,12 +368,14 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
 interface FieldRowProps {
   spec: FieldSpec;
   detail: ImportDetail;
+  // The column that the chosen profile expects for this field and the file does not have.
+  missing: MissingColumn | undefined;
   item: FieldMapping | undefined;
   showError: boolean;
   onChange: (item: FieldMapping | undefined) => void;
 }
 
-function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
+function FieldRow({ spec, detail, missing, item, showError, onChange }: FieldRowProps) {
   const t = useT();
   const selectId = useId();
   const constantId = useId();
@@ -339,6 +414,8 @@ function FieldRow({ spec, detail, item, showError, onChange }: FieldRowProps) {
     const values = columns.flatMap((name) => detail.columns.find((column) => column.name === name)?.samples ?? []).slice(0, 3);
     samples = values.map((value) => (value === '' ? t('mapping.empty') : value)).join(', ');
     if (spec.field === 'Tags' && !values.every(parsesAsTags)) warning = t('mapping.tagsWarning');
+  } else if (missing !== undefined) {
+    samples = t('mapping.columnMissing', { profile: missing.profile, column: missing.column });
   } else {
     samples = spec.help === undefined ? '' : t(spec.help);
   }

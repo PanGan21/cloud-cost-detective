@@ -1845,7 +1845,8 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - The time zone comes from the profile, for example `America/Los_Angeles` for Google Cloud. The user changes it only when the profile is wrong.
 - Tags can come from one column or from all columns with a prefix, for example `label_`. If the samples of the Tags column are not tags, the field shows a warning.
 - The decimal separator is a point or a comma. A file with the delimiter `;` and amounts such as `5,41` starts with a comma (section 5.1.3). A profile with no decimal separator keeps the current choice.
-- The proposal can find no date column and no cost column. Then the step asks: "This file has no cost or date columns. Is it a billing export?"
+- The proposal can find no date column and no cost column. Then the step asks: "This file has no cost or date columns. Is it a billing export?" The action "Choose another file" cancels the import and returns to step 1.
+- A saved profile can expect a column that the file does not have. The field then has no match. A required or an optional field says why, for example "Generic FOCUS expects EffectiveCost, which is not in this file." The fields under "More fields" keep their help text.
 - If "Continue" finds errors, the focus moves to the first field with an error. Thus a small screen shows the error.
 - "Save as profile" saves the mapping as a new profile. If the user returns to this step and continues again, the flow updates the profile that it saved. The field then shows "Updates the profile My AWS export".
 

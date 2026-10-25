@@ -637,6 +637,9 @@ export const messages = {
   'mapping.decimal.comma': 'Comma (12,40)',
   'mapping.help.decimal': 'How the file writes amounts.',
   'mapping.notABill': 'This file has no cost or date columns. Is it a billing export?',
+  'mapping.columnMissing': '{profile} expects {column}, which is not in this file.',
+  'mapping.pickedBecause': 'Picked because the column names match: {columns}.',
+  'mapping.moreColumns': '{count, number} more',
 
   'review.title': 'Review problems',
   'review.notChecked': 'The rows are not checked yet.',

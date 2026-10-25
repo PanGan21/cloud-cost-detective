@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import type { ImportDetail } from '../../api/types.ts';
+import type { ImportDetail, Mapping } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { MatchColumns, type SavedProfile } from './MatchColumns.tsx';
 
@@ -268,5 +268,130 @@ describe('MatchColumns, usability', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Saved profile:' }), 'generic');
 
     expect(screen.getByRole('combobox', { name: 'Decimal separator' })).toHaveProperty('value', 'comma');
+  });
+
+  test('leaves out the profile columns that the file does not have and says why', async () => {
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [
+        {
+          id: 'generic',
+          name: 'Generic FOCUS',
+          version: 1,
+          built_in: true,
+          mapping: {
+            source_time_zone: 'UTC',
+            fields: [
+              ...(detail.mapping?.fields ?? []),
+              { field: 'ChargePeriodEnd', columns: ['ChargePeriodEnd'] },
+              { field: 'ResourceId', columns: ['ResourceId'] },
+            ],
+          },
+        },
+      ],
+    });
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.validateImport>>);
+    renderWithApp(
+      <MatchColumns detail={detail} savedProfile={undefined} onSaved={() => undefined} onValidating={() => undefined} onBack={() => undefined} />,
+    );
+    await screen.findByRole('option', { name: 'Generic FOCUS (built-in)' });
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Saved profile:' }), 'generic');
+
+    expect(screen.getByText('Generic FOCUS expects ResourceId, which is not in this file.')).toBeDefined();
+    expect(screen.queryByText('Generic FOCUS expects ChargePeriodEnd, which is not in this file.')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Resource ID' })).toHaveProperty('value', '');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const fields = setMapping.mock.calls[0]?.[1].mapping.fields.map((item) => item.field) ?? [];
+    expect(fields).not.toContain('ChargePeriodEnd');
+    expect(fields).not.toContain('ResourceId');
+  });
+
+  test('keeps a quoted column name as it is in a server error, and moves the focus to the error', async () => {
+    vi.spyOn(api, 'setMapping').mockRejectedValue(
+      new ApiError('problem', 422, {
+        type: 'about:blank',
+        title: 'Unprocessable Entity',
+        status: 422,
+        detail: 'The mapping cannot read this file: field ChargePeriodEnd uses the column "ChargePeriodEnd", which the file does not have.',
+      }),
+    );
+    await renderMatch();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const text = await screen.findByText(
+      'The mapping cannot read this file: field "Charge end" uses the column "ChargePeriodEnd", which the file does not have.',
+    );
+    expect(document.activeElement?.contains(text)).toBe(true);
+  });
+
+  test('names the columns that made the tool pick a profile', async () => {
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [{ id: 'mine', name: 'My AWS FOCUS EUR', version: 1, built_in: false, mapping: detail.mapping ?? { source_time_zone: 'UTC', fields: [] } }],
+    });
+    renderWithApp(
+      <MatchColumns
+        detail={{ ...detail, mapping_profile_id: 'mine' }}
+        savedProfile={undefined}
+        onSaved={() => undefined}
+        onValidating={() => undefined}
+        onBack={() => undefined}
+      />,
+    );
+    expect(
+      await screen.findByText('Picked because the column names match: ChargePeriodStart, BilledCost, BillingCurrency, and ServiceName.'),
+    ).toBeDefined();
+  });
+
+  test('cancels a file that is not a bill when the user chooses another file', async () => {
+    const cancel = vi.spyOn(api, 'cancelImport').mockResolvedValue({ ...detail, state: 'cancelled' });
+    const onBack = vi.fn();
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    renderWithApp(
+      <MatchColumns
+        detail={{ ...detail, columns: [{ name: 'email', samples: ['ann@example.com'] }], mapping: { source_time_zone: 'UTC', fields: [] } }}
+        savedProfile={undefined}
+        onSaved={() => undefined}
+        onValidating={() => undefined}
+        onBack={onBack}
+      />,
+    );
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose another file' }));
+
+    expect(cancel).toHaveBeenCalledWith('imp-1');
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  test('gives the proposal again when the user picks the detected profile again', async () => {
+    const google: Mapping = {
+      source_time_zone: 'America/Los_Angeles',
+      fields: [...(detail.mapping?.fields ?? []), { field: 'SkuId', columns: ['sku_id'] }],
+    };
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [
+        { id: 'generic', name: 'Generic FOCUS', version: 1, built_in: true, mapping: detail.mapping ?? google },
+        { id: 'gcp', name: 'Google Cloud billing export', version: 1, built_in: true, mapping: google },
+      ],
+    });
+    // The file has sku_description and no sku_id, so the server proposal reads the SKU from sku_description.
+    const proposal: ImportDetail = {
+      ...detail,
+      mapping_profile_id: 'gcp',
+      columns: [...detail.columns, { name: 'sku_description', samples: ['N1 core'] }],
+      mapping: { ...google, fields: [...(detail.mapping?.fields ?? []), { field: 'SkuId', columns: ['sku_description'] }] },
+    };
+    renderWithApp(
+      <MatchColumns detail={proposal} savedProfile={undefined} onSaved={() => undefined} onValidating={() => undefined} onBack={() => undefined} />,
+    );
+    await screen.findByRole('option', { name: 'Generic FOCUS (built-in)' });
+    const sku = screen.getByRole('combobox', { name: 'SKU' });
+    expect(sku).toHaveProperty('value', 'column:sku_description');
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Saved profile:' }), 'generic');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Saved profile:' }), 'gcp');
+
+    expect(sku).toHaveProperty('value', 'column:sku_description');
   });
 });
