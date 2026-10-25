@@ -2156,7 +2156,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 │ [Chart: weekly cost, baseline band, growth weeks highlighted]                │
 │                                                                              │
 │ Why it may matter                                                            │
-│ Storage cost often keeps growing until someone sets                          │
+│ Storage cost often continues to grow until someone sets                      │
 │ a retention or lifecycle rule. At this rate it adds                          │
 │ about 25 USD each week.                                                      │
 │                                                                              │

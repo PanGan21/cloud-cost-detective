@@ -164,7 +164,7 @@ func (sustainedGrowth) draft(g group, fit trendFit) (draft, error) {
 		riskReason: "A retention or lifecycle rule deletes old data. Make sure that nothing reads it.",
 		title: fmt.Sprintf("Cost of %s in %s grew about %s each week for %s", g.subject(), g.account(),
 			moneyText(g.money(fit.slope)), plural(n, "week")),
-		why: fmt.Sprintf("Storage, logs, and data transfer often keep growing until someone sets a retention or lifecycle rule. "+
+		why: fmt.Sprintf("Storage, logs, and data transfer often continue to grow until someone sets a retention or lifecycle rule. "+
 			"At this rate the cost grows by about %s each week.", moneyText(g.money(fit.slope))),
 		strength: fmt.Sprintf("The cost grew in %d of the last %s.", fit.growing, plural(fit.counted, "week")),
 	}

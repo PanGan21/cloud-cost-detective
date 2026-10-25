@@ -24,7 +24,7 @@ func (newCost) Requires() []domain.DataNeed { return []domain.DataNeed{domain.Ne
 func (newCost) DefaultParams() []detection.Param {
 	return []detection.Param{
 		param("min_share_of_monthly_percent", "Minimum share of monthly spend",
-			"A new cost is a finding when its cost since the first day reaches this part of the monthly usage cost of its account, or the minimum amount.",
+			"A new cost is a finding when its cost since the first day reaches this part of the monthly usage cost of its account. A cost that reaches the minimum amount is also a finding.",
 			domain.ParamPercent, "2", "0", "100"),
 		param("min_amount", "Minimum amount",
 			"A new cost is a finding when its cost since the first day reaches this amount, or the share of monthly spend.",

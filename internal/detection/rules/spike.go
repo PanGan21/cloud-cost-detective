@@ -332,7 +332,7 @@ func spikeMethod(c dayCheck, what string) string {
 
 func scoreText(s stats.Score, what string) string {
 	if s.Unbounded {
-		return fmt.Sprintf("The %s was the same on each day of the baseline, so the increase stands out clearly.", what)
+		return fmt.Sprintf("The %s was the same on each day of the baseline, so the increase is clear.", what)
 	}
 	return fmt.Sprintf("The %s rose above its usual level by about %s times its normal ups and downs.", what, timesText(s.Value))
 }
