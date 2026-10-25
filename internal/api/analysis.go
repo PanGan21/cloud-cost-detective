@@ -18,7 +18,7 @@ import (
 // AnalysisRun is one run of the rules (section 5.6). It keeps what each rule
 // used, so that each result is reproducible.
 type AnalysisRun struct {
-	ID            int64          `json:"id" minimum:"1" doc:"The run number. Runs count up from 1."`
+	ID            int64          `json:"id" minimum:"1" doc:"The run number. The first run is 1."`
 	JobID         string         `json:"job_id,omitempty" doc:"The job that ran the analysis."`
 	StartedAt     time.Time      `json:"started_at"`
 	FinishedAt    *time.Time     `json:"finished_at,omitempty" doc:"Absent while the run is in progress."`
@@ -28,7 +28,7 @@ type AnalysisRun struct {
 	Coverage      RunCoverage    `json:"coverage"`
 	Rules         []RuleRun      `json:"rules" doc:"Each rule that the run examined, in rule ID order. A rule that is off is not in the list. Empty when the workspace had no cost data: then the run only ends the findings."`
 	NewFindings   int            `json:"new_findings" required:"false" minimum:"0" doc:"The findings that the run found for the first time, for the text \"3 new findings\" after an import."`
-	FindingsBack  int            `json:"findings_back" required:"false" minimum:"0" doc:"The findings that the run detected again after they ended and that are open or acknowledged now, for the text \"2 findings are back\" after an import."`
+	FindingsBack  int            `json:"findings_back" required:"false" minimum:"0" doc:"The findings that the run detected again after they ended. They are open or acknowledged now. The UI uses the count for the text \"2 findings are back\" after an import."`
 }
 
 // RunCoverage is the data that an analysis run read.
@@ -45,7 +45,7 @@ type RuleRun struct {
 	Version             string                    `json:"version"`
 	Status              domain.RuleStatus         `json:"status"`
 	Reason              string                    `json:"reason,omitempty" doc:"Why the rule did not run, in plain words, for example \"Needs 14 days of history. You have 9.\" Absent when the status is evaluated."`
-	Notes               []string                  `json:"notes,omitempty" doc:"What the rule did not examine, in plain words, for example \"Left out 2 SKUs with more than one unit: A in acct-1, B in acct-1.\" Absent when the rule examined all data."`
+	Notes               []string                  `json:"notes,omitempty" doc:"What the rule did not examine, in plain words, for example \"Omitted 2 SKUs with more than one unit: A in acct-1, B in acct-1.\" Absent when the rule examined all data."`
 	Needs               []domain.DataNeed         `json:"needs" doc:"The data that would let the rule run. The UI shows an action for each one. Empty when the status is evaluated."`
 	HistoryDays         *int                      `json:"history_days,omitempty" minimum:"0" doc:"The days of history that the data has. Set when the status is not_enough_history."`
 	RequiredHistoryDays *int                      `json:"required_history_days,omitempty" minimum:"1" doc:"The days of history that the rule needs. Set when the status is not_enough_history."`
@@ -66,7 +66,7 @@ type Rule struct {
 	Type        domain.FindingType `json:"type"`
 	Name        string             `json:"name" doc:"A short name in sentence case, for example \"Spikes\"."`
 	Description string             `json:"description" doc:"One line that says what the rule detects."`
-	Enabled     bool               `json:"enabled" doc:"False when the user turned the rule off. Analysis runs skip it."`
+	Enabled     bool               `json:"enabled" doc:"False when the user disabled the rule. Analysis runs skip it."`
 	Requires    []domain.DataNeed  `json:"requires" doc:"The data that the rule needs."`
 	Params      []RuleParam        `json:"params" doc:"The limits of the rule, in the order that the settings show them."`
 	LastRun     *RuleRun           `json:"last_run,omitempty" doc:"The result of the rule in the latest analysis run. Absent when no run examined the rule."`
@@ -129,7 +129,7 @@ func registerAnalysis(api huma.API, s *server) {
 		s.listRules)
 	huma.Register(api, operation(http.MethodPut, "/rules/{id}/params", "update-rule", "Analysis",
 		"Change rule settings",
-		"Turns a rule on or off and replaces its limits. Each value must be inside its range. The change starts an analysis run.", []int{http.StatusNotFound, http.StatusUnprocessableEntity}),
+		"Enables or disables a rule and replaces its limits. Each value must be inside its range. The change starts an analysis run.", []int{http.StatusNotFound, http.StatusUnprocessableEntity}),
 		s.updateRule)
 }
 

@@ -35,7 +35,7 @@ type Settings struct {
 	UploadLimitBytes   int64  `json:"upload_limit_bytes" minimum:"1048576" doc:"The largest file that the browser can upload. The default is 2 GB (2147483648)."`
 	NumberFormat       string `json:"number_format" minLength:"1" doc:"\"system\" for the browser locale, or a BCP 47 locale such as \"en-US\" or \"de-DE\". The default is system."`
 	Theme              Theme  `json:"theme" doc:"The default is system."`
-	LookbackWindowDays int    `json:"lookback_window_days" minimum:"7" maximum:"365" doc:"The days that event rules examine, ending at the reference date. The default is 90."`
+	LookbackWindowDays int    `json:"lookback_window_days" minimum:"7" maximum:"365" doc:"The days that event rules examine, up to the reference date. The default is 90."`
 }
 
 // SettingsUpdate is the answer to a change of settings.

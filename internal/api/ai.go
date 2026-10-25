@@ -63,7 +63,7 @@ type logPath struct {
 }
 
 type deleteLogInput struct {
-	Permanent bool `query:"permanent" doc:"Remove the rows for good at once, with no undo. ccd ai delete-log uses it."`
+	Permanent bool `query:"permanent" doc:"Remove the rows permanently at once, with no undo. ccd ai delete-log uses it."`
 }
 
 type listLogInput struct {
@@ -89,7 +89,7 @@ func registerAI(api huma.API, s *server) {
 		s.setAIKey)
 	huma.Register(api, operation(http.MethodDelete, "/ai/key", "delete-ai-key", "AI assistant",
 		"Delete the API key",
-		"Removes the API key from the keychain and from secrets.yaml. It clears the stored test result. A key from the environment cannot be deleted: that gives 409.", []int{http.StatusConflict}),
+		"Removes the API key from the keychain and from secrets.yaml. It clears the stored test result. The API cannot delete a key from the environment: that gives 409.", []int{http.StatusConflict}),
 		s.deleteAIKey)
 	huma.Register(api, operation(http.MethodPost, "/ai/provider/test", "test-ai-provider", "AI assistant",
 		"Test the model",
@@ -113,7 +113,7 @@ func registerAI(api huma.API, s *server) {
 		s.getConversation)
 	huma.Register(api, accepted(operation(http.MethodPost, "/ai/conversations/{id}/ask", "ask-ai", "AI assistant",
 		"Ask a question",
-		"Starts a job of kind ai_answer. The job messages are the steps \"Getting evidence\", \"Waiting for the model\", and \"Validating the answer\". The result of the job (field ai_answer) holds the answer. 409 with the type consent-required when the endpoint needs consent: send accept_provider true after the user accepts. Other 409 answers: the assistant is not ready, a question of the conversation runs, the conversation has 10 questions, or a change to the endpoint, the model, or the mode ended it.", []int{http.StatusConflict, http.StatusNotFound, http.StatusUnprocessableEntity})),
+		"Starts a job of kind ai_answer. The job messages are the steps \"Getting evidence\", \"Waiting for the model\", and \"Validating the answer\". The result of the job (field ai_answer) holds the answer. 409 with the type consent-required when the endpoint needs consent: send accept_provider true after the user accepts. Other 409 answers: the assistant is not ready, or a question of the conversation runs. Also, the conversation has 10 questions, or a change to the endpoint, the model, or the mode ended it.", []int{http.StatusConflict, http.StatusNotFound, http.StatusUnprocessableEntity})),
 		s.askAI)
 	huma.Register(api, operation(http.MethodGet, "/ai/log", "list-ai-log", "AI assistant",
 		"List the AI log",
@@ -125,7 +125,7 @@ func registerAI(api huma.API, s *server) {
 		s.getAILogEntry)
 	huma.Register(api, operation(http.MethodDelete, "/ai/log", "delete-ai-log", "AI assistant",
 		"Delete the AI log",
-		"Deletes all rows of the AI log and all conversations. POST /ai/log/restore undoes the delete until the next delete of the AI log or the next server start (ccd start). With permanent true, the rows go for good at once. The map of stand-in names stays. 409 while a question runs.", []int{http.StatusConflict}),
+		"Deletes all rows of the AI log and all conversations. POST /ai/log/restore undoes the delete until the next delete of the AI log or the next server start (ccd start). With permanent true, the rows go permanently at once. The map of stand-in names stays. 409 while a question runs.", []int{http.StatusConflict}),
 		s.deleteAILog)
 	huma.Register(api, operation(http.MethodPost, "/ai/log/restore", "restore-ai-log", "AI assistant",
 		"Restore the deleted AI log",

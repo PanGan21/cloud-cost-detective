@@ -74,7 +74,7 @@ func registerQuery(api huma.API, s *server) {
 		s.queryRecords)
 	huma.Register(api, download(operation(http.MethodPost, "/query/records.csv", "export-records-csv", "Analytics",
 		"Export cost records as CSV",
-		"All active cost records in the scope and the period as a CSV file. Text that a spreadsheet could run as a formula is escaped.", errs), "text/csv"),
+		"All active cost records in the scope and the period as a CSV file. The file escapes text that a spreadsheet could run as a formula.", errs), "text/csv"),
 		s.exportRecordsCSV)
 }
 

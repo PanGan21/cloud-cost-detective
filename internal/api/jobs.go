@@ -78,7 +78,7 @@ func registerJobs(api huma.API, s *server) {
 		s.streamJobEvents)
 	huma.Register(api, operation(http.MethodPost, "/jobs/{id}/cancel", "cancel-job", "Jobs",
 		"Cancel a job",
-		"Asks the job to stop. A cancelled job writes nothing. The answer is the job, which can still be running for a short time.", []int{http.StatusNotFound, http.StatusConflict}),
+		"Asks the job to stop. A cancelled job writes nothing. The answer is the job, which can still run for a short time.", []int{http.StatusNotFound, http.StatusConflict}),
 		s.cancelJob)
 }
 

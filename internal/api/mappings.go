@@ -17,8 +17,8 @@ import (
 type MappingProfile struct {
 	ID      string         `json:"id"`
 	Name    string         `json:"name"`
-	Version int            `json:"version" minimum:"1" doc:"Goes up by one at each change."`
-	BuiltIn bool           `json:"built_in" doc:"Built-in profiles cannot be changed or deleted."`
+	Version int            `json:"version" minimum:"1" doc:"Increases by one at each change."`
+	BuiltIn bool           `json:"built_in" doc:"You cannot change or delete a built-in profile."`
 	Mapping domain.Mapping `json:"mapping"`
 }
 
@@ -64,11 +64,11 @@ func registerMappings(api huma.API, s *server) {
 		s.createMapping)
 	huma.Register(api, operation(http.MethodPut, "/mappings/{id}", "update-mapping", "Mapping profiles",
 		"Change a mapping profile",
-		"Replaces the name and the mapping of a saved profile. Built-in profiles cannot be changed.", writeErrs),
+		"Replaces the name and the mapping of a saved profile. You cannot change a built-in profile.", writeErrs),
 		s.updateMapping)
 	huma.Register(api, operation(http.MethodDelete, "/mappings/{id}", "delete-mapping", "Mapping profiles",
 		"Delete a mapping profile",
-		"Deletes a saved profile. Imports that used it keep their mapping. Built-in profiles cannot be deleted.", []int{http.StatusNotFound, http.StatusConflict}),
+		"Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile.", []int{http.StatusNotFound, http.StatusConflict}),
 		s.deleteMapping)
 	huma.Register(api, download(operation(http.MethodGet, "/mappings/{id}/export", "export-mapping", "Mapping profiles",
 		"Export a mapping profile",

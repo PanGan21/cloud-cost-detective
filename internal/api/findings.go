@@ -24,7 +24,7 @@ type FindingSummary struct {
 	EventEnd           *domain.Date          `json:"event_end,omitempty" doc:"The last day of the event. Only for event rules."`
 	Impact             domain.Money          `json:"impact" doc:"Money over one month, or the total of a one-time event (section 5.4.4). For anomalies it is a cost increase, never savings."`
 	ImpactLabel        domain.ImpactLabel    `json:"impact_label"`
-	Priority           domain.Decimal        `json:"priority" doc:"Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first."`
+	Priority           domain.Decimal        `json:"priority" doc:"Impact × confidence factor × risk factor. The list puts the findings whose cost continues first. Then it puts the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first."`
 	Confidence         domain.Confidence     `json:"confidence"`
 	Risk               domain.Risk           `json:"risk"`
 	Status             domain.ReviewStatus   `json:"status" doc:"The review status. It belongs to the user."`
@@ -178,7 +178,7 @@ func registerFindings(api huma.API, s *server) {
 		s.reviewFinding)
 	huma.Register(api, operation(http.MethodDelete, "/findings/{key}/review/{event}", "undo-review", "Findings",
 		"Undo a review action",
-		"Restores the review status from before the action and deletes the suppression that the action made. Only the latest action that is not undone can be undone. The answer is the finding.", []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
+		"Restores the review status from before the action and deletes the suppression that the action made. You can undo only the latest action that is not undone. The answer is the finding.", []int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
 		s.undoReview)
 	huma.Register(api, operation(http.MethodGet, "/suppressions", "list-suppressions", "Suppressions",
 		"List suppressions",
@@ -190,7 +190,7 @@ func registerFindings(api huma.API, s *server) {
 		s.deleteSuppression)
 	huma.Register(api, operation(http.MethodPost, "/suppressions/{id}/restore", "restore-suppression", "Suppressions",
 		"Restore a deleted suppression",
-		"Undoes the delete of a suppression. The findings that the delete opened are hidden again, if they are open now. The answer is the suppression.", []int{http.StatusNotFound, http.StatusConflict}),
+		"Undoes the delete of a suppression. It hides the findings that the delete opened again, if they are open now. The answer is the suppression.", []int{http.StatusNotFound, http.StatusConflict}),
 		s.restoreSuppression)
 }
 

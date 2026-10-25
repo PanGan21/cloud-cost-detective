@@ -44,7 +44,7 @@ type ImportSummary struct {
 	ConflictChoice    domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts."`
 	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import."`
 	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
-	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped."`
+	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
 	ReplacedBy        []ImportReplacement   `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
 }
 
@@ -66,7 +66,7 @@ type ImportDetail struct {
 	ConflictExamples []ProblemExample   `json:"conflict_examples,omitempty" doc:"Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state."`
 	Partitions       []SourcePartition  `json:"partitions" doc:"The source partitions of the rows. Set after validation."`
 	Totals           []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
-	DeleteChange     []CostTotal        `json:"delete_change" required:"false" doc:"How the effective cost of each currency and cost kind changes if the import is deleted: the records that it replaced come back and its own records go. Set after commit."`
+	DeleteChange     []CostTotal        `json:"delete_change" required:"false" doc:"How the effective cost of each currency and cost kind changes after a delete of the import: the records that it replaced return and its own records go. Set after commit."`
 	Events           []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
 }
 
@@ -94,7 +94,7 @@ type ValidationSummary struct {
 // ValidationProblem is one kind of problem and the rows that have it.
 type ValidationProblem struct {
 	Code        domain.ProblemCode  `json:"code"`
-	Level       domain.ProblemLevel `json:"level" doc:"error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept."`
+	Level       domain.ProblemLevel `json:"level" doc:"error: the tool rejects the row. warning: the tool keeps the row and records the problem. info: the tool keeps the row."`
 	Field       domain.BillingField `json:"field,omitempty" doc:"The field with the problem, if the problem is about one field."`
 	Message     string              `json:"message" doc:"What happened, in plain words."`
 	RowCount    int64               `json:"row_count" minimum:"1"`
@@ -158,7 +158,7 @@ func (ReceiveOutcome) Values() []ReceiveOutcome {
 
 // ReceiveResult is the answer to a new source file.
 type ReceiveResult struct {
-	Outcome ReceiveOutcome `json:"outcome" doc:"received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so nothing new was made."`
+	Outcome ReceiveOutcome `json:"outcome" doc:"received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so the server made no new import."`
 	Import  ImportDetail   `json:"import" doc:"The new import, with the proposed mapping and preview rows. For already_imported: the earlier import."`
 }
 
@@ -259,11 +259,11 @@ func registerImports(api huma.API, s *server) {
 		s.commitImport)
 	huma.Register(api, operation(http.MethodPost, "/imports/{id}/cancel", "cancel-import", "Imports",
 		"Cancel an import",
-		"Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.", stateErrs),
+		"Cancels an import in the received, mapped, or validated state and deletes its staged rows. It writes nothing. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.", stateErrs),
 		s.cancelImport)
 	huma.Register(api, accepted(operation(http.MethodDelete, "/imports/{id}", "delete-import", "Imports",
 		"Delete an import",
-		"Starts a job that deletes the records of a committed import, makes the records that it replaced active again, and rebuilds the daily rollup, in one transaction.", stateErrs)),
+		"Starts a job that deletes the records of a committed import and makes the records that it replaced active again. It also rebuilds the daily rollup, in the same transaction.", stateErrs)),
 		s.deleteImport)
 	huma.Register(api, download(operation(http.MethodGet, "/imports/{id}/rejected.csv", "download-rejected-rows", "Imports",
 		"Download rejected rows",
@@ -271,7 +271,7 @@ func registerImports(api huma.API, s *server) {
 		s.downloadRejectedRows)
 	huma.Register(api, download(operation(http.MethodGet, "/imports/{id}/changed.csv", "download-changed-rows", "Imports",
 		"Download changed rows",
-		"All rows of a validated import that have the same row key as an active record but a different amount, in file order, as a CSV file. cost is the new amount and cost_before is the amount of the active record.", stateErrs), "text/csv"),
+		"A CSV file with all rows of a validated import that have the same row key as an active record but a different amount. The rows are in file order. cost is the new amount and cost_before is the amount of the active record.", stateErrs), "text/csv"),
 		s.downloadChangedRows)
 }
 

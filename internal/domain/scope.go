@@ -82,7 +82,7 @@ func (f QueryFunction) Valid() bool { return slices.Contains(f.Values(), f) }
 // POST /query/<function> repeats the query.
 type QueryRef struct {
 	Function QueryFunction   `json:"function" doc:"The analytics function."`
-	Params   json.RawMessage `json:"params" doc:"The request body of the function, with all defaults filled in. Send it to POST /api/v1/query/<function> to repeat the query."`
+	Params   json.RawMessage `json:"params" doc:"The request body of the function, with a value for each default. Send it to POST /api/v1/query/<function> to repeat the query."`
 }
 
 // NewQueryRef makes the query reference for a function and its request.

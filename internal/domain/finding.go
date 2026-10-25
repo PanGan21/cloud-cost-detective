@@ -283,7 +283,7 @@ type EvidenceItem struct {
 	Value             ObservedValue  `json:"value"`
 	Previous          *ObservedValue `json:"previous,omitempty" doc:"An earlier value to show before the value, as in \"291.00 → 413.20 USD\"."`
 	QueryRef          *QueryRef      `json:"query_ref,omitempty" doc:"The query that selects the records used for the value."`
-	ValueIsTotal      bool           `json:"value_is_total,omitempty" doc:"True when the records of query_ref add up to the value. With two periods, the records of the later period add up to the value and the records of the earlier period add up to previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score."`
+	ValueIsTotal      bool           `json:"value_is_total,omitempty" doc:"True when the sum of the records of query_ref is equal to the value. With two periods, the sum of the records of the later period is the value, and the sum of the records of the earlier period is previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score."`
 	NoRecordsExpected bool           `json:"no_records_expected,omitempty" doc:"True when the evidence shows that the scope had no cost in the period of query_ref, so its records are empty on purpose."`
 }
 

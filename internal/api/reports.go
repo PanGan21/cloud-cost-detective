@@ -15,11 +15,11 @@ import (
 // ReportRequest holds the choices of a report. Absent fields use the defaults of section 5.7.
 type ReportRequest struct {
 	Period         *domain.Period        `json:"period,omitempty" doc:"The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before."`
-	ComparePeriod  *domain.Period        `json:"compare_period,omitempty" doc:"The period to compare with. It must end before the period starts, else 422. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."`
+	ComparePeriod  *domain.Period        `json:"compare_period,omitempty" doc:"The period to compare with. It must end before the period starts, else 422. When it is absent and the period is whole months, it is the same number of whole months just before the period, for example August for September. Else it is the same number of days just before the period."`
 	Statuses       []domain.ReviewStatus `json:"statuses,omitempty" minItems:"1" uniqueItems:"true" doc:"The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid."`
 	Format         domain.ReportFormat   `json:"format,omitempty" default:"html" doc:"html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot."`
-	Redact         bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored."`
-	AI             bool                  `json:"ai,omitempty" doc:"Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails or the model gives no valid answer, the answer is 502 and nothing is stored."`
+	Redact         bool                  `json:"redact,omitempty" doc:"Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the server stores the report."`
+	AI             bool                  `json:"ai,omitempty" doc:"Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails or the model gives no valid answer, the answer is 502 and the server stores nothing."`
 	AcceptProvider bool                  `json:"accept_provider,omitempty" doc:"With ai: the user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3)."`
 }
 
@@ -62,11 +62,11 @@ func registerReports(api huma.API, s *server) {
 	errs := []int{http.StatusConflict, http.StatusUnprocessableEntity}
 	huma.Register(api, created(operation(http.MethodPost, "/reports", "create-report", "Reports",
 		"Export a report",
-		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails or the model gives no valid answer. Nothing is stored after an error.", append(errs, http.StatusBadGateway))),
+		"Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and the server stores nothing. A comparison period that does not end before the period starts gives 422. With ai, export calls the model. It gives 409 when the assistant is not ready or the endpoint needs consent (type consent-required). It gives 422 for the format csv. It gives 502 when the AI provider fails or the model gives no valid answer. The server stores nothing after an error.", append(errs, http.StatusBadGateway))),
 		s.createReport)
 	huma.Register(api, operation(http.MethodPost, "/reports/preview", "preview-report", "Reports",
 		"Preview a report",
-		"The start of the report with the choices, as HTML. Nothing is stored, also no stand-in names. A workspace with no cost data gives 409.", errs),
+		"The start of the report with the choices, as HTML. The server stores nothing, also no stand-in names. A workspace with no cost data gives 409.", errs),
 		s.previewReport)
 	huma.Register(api, operation(http.MethodGet, "/reports", "list-reports", "Reports",
 		"List reports",

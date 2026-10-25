@@ -212,7 +212,7 @@ type AnswerResult struct {
 	QuestionType   QuestionType  `json:"question_type,omitempty" doc:"Guided mode: the type of the question."`
 	Status         AnswerStatus  `json:"status"`
 	Answer         *Answer       `json:"answer,omitempty" doc:"Only for the status answered."`
-	LeftOut        int           `json:"left_out" minimum:"0" doc:"The statements that answer validation removed because they did not cite valid evidence. The panel says \"N statements left out: they did not cite valid evidence.\""`
+	LeftOut        int           `json:"left_out" minimum:"0" doc:"The statements that answer validation removed because they did not cite valid evidence. The panel says \"The tool removed N statements. They did not cite valid evidence.\""`
 	Evidence       []Evidence    `json:"evidence" doc:"The evidence of the question, in ID order. It also shows when the answer is not valid."`
 	Periods        []DataPeriod  `json:"periods" doc:"The periods of the data that the evidence covers. The panel shows them under the question, for example \"Data used: September 2026 compared with August 2026\". Empty when no tool read a period."`
 	Error          string        `json:"error,omitempty" doc:"Why there is no answer. Only for the statuses invalid and failed."`

@@ -87,7 +87,7 @@ type SummaryGroup struct {
 	Net         domain.Money `json:"net" doc:"Gross plus credits plus refunds."`
 	RecordCount int64        `json:"record_count" minimum:"0"`
 	// MissingListCost is only for the list measure.
-	MissingListCost *MissingListCost `json:"missing_list_cost,omitempty" doc:"With the measure list: the records that have no list cost. The list cost sums leave them out. Absent when every record has a list cost."`
+	MissingListCost *MissingListCost `json:"missing_list_cost,omitempty" doc:"With the measure list: the records that have no list cost. The list cost sums do not include them. Absent when every record has a list cost."`
 }
 
 // MissingListCost is the cost of the records with no list cost.
@@ -240,7 +240,7 @@ type ContributorsRequest struct {
 	QueryOptions
 	PeriodA   domain.Period    `json:"period_a" doc:"The earlier period, the base of the comparison."`
 	PeriodB   domain.Period    `json:"period_b" doc:"The later period."`
-	Dimension domain.Dimension `json:"dimension,omitempty" doc:"Take the contributors from this dimension only. They then add up to the total change together with the rest. Empty takes the largest changes across all dimensions. These overlap and do not add up."`
+	Dimension domain.Dimension `json:"dimension,omitempty" doc:"Take the contributors from this dimension only. Their sum plus the rest is then equal to the total change. Empty takes the largest changes across all dimensions. These overlap, so their sum is not the total change."`
 	Limit     int              `json:"limit,omitempty" default:"5" minimum:"1" maximum:"50" doc:"The number of contributors."`
 }
 
@@ -317,7 +317,7 @@ type PriceVolumeSplit struct {
 	Volume                *domain.Money          `json:"volume,omitempty" doc:"The change from more or less usage. Only when available is true."`
 	Price                 *domain.Money          `json:"price,omitempty" doc:"The change from a different price for each unit. Only when available is true."`
 	NewOrRemoved          *domain.Money          `json:"new_or_removed,omitempty" doc:"The change from SKUs that exist in only one period. Only when available is true."`
-	WithoutQuantity       *domain.Money          `json:"without_quantity,omitempty" doc:"The change of the charges with no consumed quantity, for example credits. The usage and price parts leave them out. Only when available is true and such charges exist."`
+	WithoutQuantity       *domain.Money          `json:"without_quantity,omitempty" doc:"The change of the charges with no consumed quantity, for example credits. The usage and price parts do not include them. Only when available is true and such charges exist."`
 	WithoutQuantityReason SplitUnavailableReason `json:"without_quantity_reason,omitempty" doc:"Why without_quantity has no split. credits: all these charges are credits or refunds. no_quantity: other charges have no consumed quantity. Only with without_quantity."`
 }
 
@@ -389,7 +389,7 @@ type CostRecord struct {
 	ListCost                *domain.Money          `json:"list_cost,omitempty"`
 	Tags                    map[string]string      `json:"tags" doc:"The normalized tags."`
 	MissingFields           []domain.BillingField  `json:"missing_fields" doc:"The optional fields that the source row had no value for."`
-	PeriodCost              *RecordPeriodCost      `json:"period_cost,omitempty" doc:"The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. The records of a number add up to it."`
+	PeriodCost              *RecordPeriodCost      `json:"period_cost,omitempty" doc:"The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. For the records of a number, the sum of these parts is equal to the number."`
 }
 
 // RecordPeriodCost is the part of the cost of one record inside a period.

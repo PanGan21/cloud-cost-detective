@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Ask a question
-         * @description Starts a job of kind ai_answer. The job messages are the steps "Getting evidence", "Waiting for the model", and "Validating the answer". The result of the job (field ai_answer) holds the answer. 409 with the type consent-required when the endpoint needs consent: send accept_provider true after the user accepts. Other 409 answers: the assistant is not ready, a question of the conversation runs, the conversation has 10 questions, or a change to the endpoint, the model, or the mode ended it.
+         * @description Starts a job of kind ai_answer. The job messages are the steps "Getting evidence", "Waiting for the model", and "Validating the answer". The result of the job (field ai_answer) holds the answer. 409 with the type consent-required when the endpoint needs consent: send accept_provider true after the user accepts. Other 409 answers: the assistant is not ready, or a question of the conversation runs. Also, the conversation has 10 questions, or a change to the endpoint, the model, or the mode ended it.
          */
         post: operations["ask-ai"];
         delete?: never;
@@ -84,7 +84,7 @@ export interface paths {
         post?: never;
         /**
          * Delete the API key
-         * @description Removes the API key from the keychain and from secrets.yaml. It clears the stored test result. A key from the environment cannot be deleted: that gives 409.
+         * @description Removes the API key from the keychain and from secrets.yaml. It clears the stored test result. The API cannot delete a key from the environment: that gives 409.
          */
         delete: operations["delete-ai-key"];
         options?: never;
@@ -108,7 +108,7 @@ export interface paths {
         post?: never;
         /**
          * Delete the AI log
-         * @description Deletes all rows of the AI log and all conversations. POST /ai/log/restore undoes the delete until the next delete of the AI log or the next server start (ccd start). With permanent true, the rows go for good at once. The map of stand-in names stays. 409 while a question runs.
+         * @description Deletes all rows of the AI log and all conversations. POST /ai/log/restore undoes the delete until the next delete of the AI log or the next server start (ccd start). With permanent true, the rows go permanently at once. The map of stand-in names stays. 409 while a question runs.
          */
         delete: operations["delete-ai-log"];
         options?: never;
@@ -356,7 +356,7 @@ export interface paths {
         post?: never;
         /**
          * Undo a review action
-         * @description Restores the review status from before the action and deletes the suppression that the action made. Only the latest action that is not undone can be undone. The answer is the finding.
+         * @description Restores the review status from before the action and deletes the suppression that the action made. You can undo only the latest action that is not undone. The answer is the finding.
          */
         delete: operations["undo-review"];
         options?: never;
@@ -444,7 +444,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an import
-         * @description Starts a job that deletes the records of a committed import, makes the records that it replaced active again, and rebuilds the daily rollup, in one transaction.
+         * @description Starts a job that deletes the records of a committed import and makes the records that it replaced active again. It also rebuilds the daily rollup, in the same transaction.
          */
         delete: operations["delete-import"];
         options?: never;
@@ -463,7 +463,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an import
-         * @description Cancels an import in the received, mapped, or validated state and deletes its staged rows. Nothing is written. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.
+         * @description Cancels an import in the received, mapped, or validated state and deletes its staged rows. It writes nothing. A running commit job stops. If the commit finished first, the answer has the committed import, and nothing changes.
          */
         post: operations["cancel-import"];
         delete?: never;
@@ -481,7 +481,7 @@ export interface paths {
         };
         /**
          * Download changed rows
-         * @description All rows of a validated import that have the same row key as an active record but a different amount, in file order, as a CSV file. cost is the new amount and cost_before is the amount of the active record.
+         * @description A CSV file with all rows of a validated import that have the same row key as an active record but a different amount. The rows are in file order. cost is the new amount and cost_before is the amount of the active record.
          */
         get: operations["download-changed-rows"];
         put?: never;
@@ -623,7 +623,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a job
-         * @description Asks the job to stop. A cancelled job writes nothing. The answer is the job, which can still be running for a short time.
+         * @description Asks the job to stop. A cancelled job writes nothing. The answer is the job, which can still run for a short time.
          */
         post: operations["cancel-job"];
         delete?: never;
@@ -706,13 +706,13 @@ export interface paths {
         get?: never;
         /**
          * Change a mapping profile
-         * @description Replaces the name and the mapping of a saved profile. Built-in profiles cannot be changed.
+         * @description Replaces the name and the mapping of a saved profile. You cannot change a built-in profile.
          */
         put: operations["update-mapping"];
         post?: never;
         /**
          * Delete a mapping profile
-         * @description Deletes a saved profile. Imports that used it keep their mapping. Built-in profiles cannot be deleted.
+         * @description Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile.
          */
         delete: operations["delete-mapping"];
         options?: never;
@@ -831,7 +831,7 @@ export interface paths {
         put?: never;
         /**
          * Export cost records as CSV
-         * @description All active cost records in the scope and the period as a CSV file. Text that a spreadsheet could run as a formula is escaped.
+         * @description All active cost records in the scope and the period as a CSV file. The file escapes text that a spreadsheet could run as a formula.
          */
         post: operations["export-records-csv"];
         delete?: never;
@@ -895,7 +895,7 @@ export interface paths {
         put?: never;
         /**
          * Export a report
-         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails or the model gives no valid answer. Nothing is stored after an error.
+         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and the server stores nothing. A comparison period that does not end before the period starts gives 422. With ai, export calls the model. It gives 409 when the assistant is not ready or the endpoint needs consent (type consent-required). It gives 422 for the format csv. It gives 502 when the AI provider fails or the model gives no valid answer. The server stores nothing after an error.
          */
         post: operations["create-report"];
         delete?: never;
@@ -915,7 +915,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a report
-         * @description The start of the report with the choices, as HTML. Nothing is stored, also no stand-in names. A workspace with no cost data gives 409.
+         * @description The start of the report with the choices, as HTML. The server stores nothing, also no stand-in names. A workspace with no cost data gives 409.
          */
         post: operations["preview-report"];
         delete?: never;
@@ -1014,7 +1014,7 @@ export interface paths {
         get?: never;
         /**
          * Change rule settings
-         * @description Turns a rule on or off and replaces its limits. Each value must be inside its range. The change starts an analysis run.
+         * @description Enables or disables a rule and replaces its limits. Each value must be inside its range. The change starts an analysis run.
          */
         put: operations["update-rule"];
         post?: never;
@@ -1099,7 +1099,7 @@ export interface paths {
         put?: never;
         /**
          * Restore a deleted suppression
-         * @description Undoes the delete of a suppression. The findings that the delete opened are hidden again, if they are open now. The answer is the suppression.
+         * @description Undoes the delete of a suppression. It hides the findings that the delete opened again, if they are open now. The answer is the suppression.
          */
         post: operations["restore-suppression"];
         delete?: never;
@@ -1199,7 +1199,7 @@ export interface components {
             engine_version: string;
             /**
              * Format: int64
-             * @description The findings that the run detected again after they ended and that are open or acknowledged now, for the text "2 findings are back" after an import.
+             * @description The findings that the run detected again after they ended. They are open or acknowledged now. The UI uses the count for the text "2 findings are back" after an import.
              */
             findings_back?: number;
             /**
@@ -1209,7 +1209,7 @@ export interface components {
             finished_at?: string;
             /**
              * Format: int64
-             * @description The run number. Runs count up from 1.
+             * @description The run number. The first run is 1.
              */
             id: number;
             /** @description The job that ran the analysis. */
@@ -1271,7 +1271,7 @@ export interface components {
             fix?: string;
             /**
              * Format: int64
-             * @description The statements that answer validation removed because they did not cite valid evidence. The panel says "N statements left out: they did not cite valid evidence."
+             * @description The statements that answer validation removed because they did not cite valid evidence. The panel says "The tool removed N statements. They did not cite valid evidence."
              */
             left_out: number;
             /** @description The AI log row of the question. GET /ai/log/{id} shows the exact requests. */
@@ -1580,7 +1580,7 @@ export interface components {
             total_b: components["schemas"]["Money"];
         };
         ContributorsRequest: {
-            /** @description Take the contributors from this dimension only. They then add up to the total change together with the rest. Empty takes the largest changes across all dimensions. These overlap and do not add up. */
+            /** @description Take the contributors from this dimension only. Their sum plus the rest is then equal to the total change. Empty takes the largest changes across all dimensions. These overlap, so their sum is not the total change. */
             dimension?: components["schemas"]["Dimension"];
             /**
              * Format: int64
@@ -1685,7 +1685,7 @@ export interface components {
             list_cost?: components["schemas"]["Money"];
             /** @description The optional fields that the source row had no value for. */
             missing_fields: components["schemas"]["BillingField"][];
-            /** @description The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. The records of a number add up to it. */
+            /** @description The cost of the record inside the requested period. A charge longer than one day spreads over its days, so this part can be less than the full cost. For the records of a number, the sum of these parts is equal to the number. */
             period_cost?: components["schemas"]["RecordPeriodCost"];
             pricing_category?: components["schemas"]["PricingCategory"];
             provider: string;
@@ -1851,7 +1851,7 @@ export interface components {
             /** @description The query that selects the records used for the value. */
             query_ref?: components["schemas"]["QueryRef"];
             value: components["schemas"]["ObservedValue"];
-            /** @description True when the records of query_ref add up to the value. With two periods, the records of the later period add up to the value and the records of the earlier period add up to previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score. */
+            /** @description True when the sum of the records of query_ref is equal to the value. With two periods, the sum of the records of the later period is the value, and the sum of the records of the earlier period is previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score. */
             value_is_total?: boolean;
         };
         FieldMapping: {
@@ -1934,7 +1934,7 @@ export interface components {
             params: {
                 [key: string]: components["schemas"]["Decimal"];
             };
-            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
+            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first. Then it puts the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
             priority: components["schemas"]["Decimal"];
             /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
             review?: components["schemas"]["ReviewEvent"];
@@ -2019,7 +2019,7 @@ export interface components {
              * @description When the finding became no_longer_detected.
              */
             no_longer_detected_at?: string;
-            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first, and then the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
+            /** @description Impact × confidence factor × risk factor. The list puts the findings whose cost continues first. Then it puts the events that ended more than 30 days before the reference date of their account. Inside each group it sorts by priority, highest first. */
             priority: components["schemas"]["Decimal"];
             /** @description The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none. */
             review?: components["schemas"]["ReviewEvent"];
@@ -2061,7 +2061,7 @@ export interface components {
             created_at: string;
             /** @description The currencies of the rows. Empty before validation. */
             currencies: components["schemas"]["Currency"][];
-            /** @description How the effective cost of each currency and cost kind changes if the import is deleted: the records that it replaced come back and its own records go. Set after commit. */
+            /** @description How the effective cost of each currency and cost kind changes after a delete of the import: the records that it replaced return and its own records go. Set after commit. */
             delete_change?: components["schemas"]["CostTotal"][];
             /** @description The state changes, oldest first. */
             events: components["schemas"]["ImportEvent"][];
@@ -2096,7 +2096,7 @@ export interface components {
             rows_rejected: number;
             /**
              * Format: int64
-             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.
+             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them.
              */
             rows_skipped?: number;
             /** @description The file or folder name. */
@@ -2172,7 +2172,7 @@ export interface components {
             rows_rejected: number;
             /**
              * Format: int64
-             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so they are not skipped.
+             * @description Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them.
              */
             rows_skipped?: number;
             /** @description The file or folder name. */
@@ -2320,14 +2320,14 @@ export interface components {
             };
         };
         MappingProfile: {
-            /** @description Built-in profiles cannot be changed or deleted. */
+            /** @description You cannot change or delete a built-in profile. */
             built_in: boolean;
             id: string;
             mapping: components["schemas"]["Mapping"];
             name: string;
             /**
              * Format: int64
-             * @description Goes up by one at each change.
+             * @description Increases by one at each change.
              */
             version: number;
         };
@@ -2447,7 +2447,7 @@ export interface components {
             reason?: components["schemas"]["SplitUnavailableReason"];
             /** @description The change from more or less usage. Only when available is true. */
             volume?: components["schemas"]["Money"];
-            /** @description The change of the charges with no consumed quantity, for example credits. The usage and price parts leave them out. Only when available is true and such charges exist. */
+            /** @description The change of the charges with no consumed quantity, for example credits. The usage and price parts do not include them. Only when available is true and such charges exist. */
             without_quantity?: components["schemas"]["Money"];
             /** @description Why without_quantity has no split. credits: all these charges are credits or refunds. no_quantity: other charges have no consumed quantity. Only with without_quantity. */
             without_quantity_reason?: components["schemas"]["SplitUnavailableReason"];
@@ -2500,7 +2500,7 @@ export interface components {
         QueryRef: {
             /** @description The analytics function. */
             function: components["schemas"]["QueryFunction"];
-            /** @description The request body of the function, with all defaults filled in. Send it to POST /api/v1/query/<function> to repeat the query. */
+            /** @description The request body of the function, with a value for each default. Send it to POST /api/v1/query/<function> to repeat the query. */
             params: unknown;
         };
         QuestionPreview: {
@@ -2537,7 +2537,7 @@ export interface components {
         ReceiveResult: {
             /** @description The new import, with the proposed mapping and preview rows. For already_imported: the earlier import. */
             import: components["schemas"]["ImportDetail"];
-            /** @description received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so nothing new was made. */
+            /** @description received: a new import in the received state. already_imported: an earlier import has the same fingerprint, so the server made no new import. */
             outcome: components["schemas"]["ReceiveOutcome"];
         };
         RecordPeriodCost: {
@@ -2635,9 +2635,9 @@ export interface components {
         ReportRequest: {
             /** @description With ai: the user accepted to send data to the endpoint. It records consent for the endpoint (section 5.8.3). */
             accept_provider?: boolean;
-            /** @description Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails or the model gives no valid answer, the answer is 502 and nothing is stored. */
+            /** @description Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails or the model gives no valid answer, the answer is 502 and the server stores nothing. */
             ai?: boolean;
-            /** @description The period to compare with. It must end before the period starts, else 422. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period. */
+            /** @description The period to compare with. It must end before the period starts, else 422. When it is absent and the period is whole months, it is the same number of whole months just before the period, for example August for September. Else it is the same number of days just before the period. */
             compare_period?: components["schemas"]["Period"];
             /**
              * @description html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot.
@@ -2646,7 +2646,7 @@ export interface components {
             format: components["schemas"]["ReportFormat"];
             /** @description The period of the report. Absent gives the last full month of the data: the month of the reference date if the reference date is its last day, and else the month before. */
             period?: components["schemas"]["Period"];
-            /** @description Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the report is stored. */
+            /** @description Replace account IDs, resource IDs, and resource names with stand-in names, for example account-1 and resource-17, before the server stores the report. */
             redact?: boolean;
             /** @description The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid. */
             statuses?: components["schemas"]["ReviewStatus"][];
@@ -2692,7 +2692,7 @@ export interface components {
         Rule: {
             /** @description One line that says what the rule detects. */
             description: string;
-            /** @description False when the user turned the rule off. Analysis runs skip it. */
+            /** @description False when the user disabled the rule. Analysis runs skip it. */
             enabled: boolean;
             /** @description For example "anomaly.spike". */
             id: string;
@@ -2744,7 +2744,7 @@ export interface components {
             history_days?: number;
             /** @description The data that would let the rule run. The UI shows an action for each one. Empty when the status is evaluated. */
             needs: components["schemas"]["DataNeed"][];
-            /** @description What the rule did not examine, in plain words, for example "Left out 2 SKUs with more than one unit: A in acct-1, B in acct-1." Absent when the rule examined all data. */
+            /** @description What the rule did not examine, in plain words, for example "Omitted 2 SKUs with more than one unit: A in acct-1, B in acct-1." Absent when the rule examined all data. */
             notes?: string[];
             /** @description The parameter values that the run used, by parameter name. */
             params: {
@@ -2827,7 +2827,7 @@ export interface components {
         Settings: {
             /**
              * Format: int64
-             * @description The days that event rules examine, ending at the reference date. The default is 90.
+             * @description The days that event rules examine, up to the reference date. The default is 90.
              */
             lookback_window_days: number;
             /** @description "system" for the browser locale, or a BCP 47 locale such as "en-US" or "de-DE". The default is system. */
@@ -2852,7 +2852,7 @@ export interface components {
             job?: components["schemas"]["Job"];
             /**
              * Format: int64
-             * @description The days that event rules examine, ending at the reference date. The default is 90.
+             * @description The days that event rules examine, up to the reference date. The default is 90.
              */
             lookback_window_days: number;
             /** @description "system" for the browser locale, or a BCP 47 locale such as "en-US" or "de-DE". The default is system. */
@@ -2918,7 +2918,7 @@ export interface components {
             currency: components["schemas"]["Currency"];
             /** @description All charges except credits and refunds. */
             gross: components["schemas"]["Money"];
-            /** @description With the measure list: the records that have no list cost. The list cost sums leave them out. Absent when every record has a list cost. */
+            /** @description With the measure list: the records that have no list cost. The list cost sums do not include them. Absent when every record has a list cost. */
             missing_list_cost?: components["schemas"]["MissingListCost"];
             /** @description Gross plus credits plus refunds. */
             net: components["schemas"]["Money"];
@@ -3105,7 +3105,7 @@ export interface components {
             examples: components["schemas"]["ProblemExample"][];
             /** @description The field with the problem, if the problem is about one field. */
             field?: components["schemas"]["BillingField"];
-            /** @description error: the row is rejected. warning: the row is kept and the problem is recorded. info: the row is kept. */
+            /** @description error: the tool rejects the row. warning: the tool keeps the row and records the problem. info: the tool keeps the row. */
             level: components["schemas"]["ProblemLevel"];
             /** @description What happened, in plain words. */
             message: string;
@@ -3513,7 +3513,7 @@ export interface operations {
     "delete-ai-log": {
         parameters: {
             query?: {
-                /** @description Remove the rows for good at once, with no undo. ccd ai delete-log uses it. */
+                /** @description Remove the rows permanently at once, with no undo. ccd ai delete-log uses it. */
                 permanent?: boolean;
             };
             header?: never;
