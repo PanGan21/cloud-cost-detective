@@ -23,6 +23,25 @@
   line-height: 20px;
 }
 
+/* The coverage rows while they load: grey shapes with the height of the real rows. */
+.skeletonText,
+.skeletonBar {
+  display: block;
+  background: var(--rule);
+  border-radius: 3px;
+}
+
+.skeletonText {
+  width: 8rem;
+  max-width: 100%;
+  height: 12px;
+  margin: 4px 0;
+}
+
+.skeletonBar {
+  height: 10px;
+}
+
 /* The dates of the first and the last day of the coverage bars. */
 .axis {
   display: flex;
@@ -96,7 +115,19 @@
   list-style: none;
 }
 
+.cardOnly {
+  display: none;
+}
+
 @media (max-width: 639px) {
+  .tableOnly {
+    display: none;
+  }
+
+  .cardOnly {
+    display: inline;
+  }
+
   .account {
     grid-template-columns: 1fr;
     gap: var(--space-1);

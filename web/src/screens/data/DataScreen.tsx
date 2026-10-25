@@ -10,6 +10,7 @@ import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { addDays, dayCount } from '../../format/dates.ts';
+import { keepTogether } from '../../format/text.ts';
 import { DEFAULT_EXPLORE_QUERY, exploreSearch, type QueryFilter } from '../../state/exploreQuery.ts';
 import { tagDimension } from '../../state/dimensions.ts';
 import { rangeToken } from '../../state/periods.ts';
@@ -22,6 +23,11 @@ import { TableFrame } from '../../components/TableFrame.tsx';
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
 export function DataScreen() {
   const t = useT();
+  const coverage = useCoverage();
+  const imports = useImports();
+  const mappings = useMappings();
+  // The sections below the coverage appear together when all data is there, so that nothing moves down as it loads.
+  const loaded = !coverage.isPending && !imports.isPending && !mappings.isPending;
   return (
     <div className="page">
       <div className="section-header">
@@ -31,8 +37,12 @@ export function DataScreen() {
         </AppLink>
       </div>
       <CoverageSection />
-      <ImportsSection />
-      <ProfilesSection />
+      {loaded ? (
+        <>
+          <ImportsSection />
+          <ProfilesSection />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -52,9 +62,16 @@ function exploreHref(range: Period, filter: QueryFilter): string {
   );
 }
 
+// Days around the missing days, so that Explore shows each gap with some days of data next to it.
+const GAP_MARGIN_DAYS = 7;
+
+// The missing days of an account in Explore: from a week before the first gap to a week after the last one.
 function gapHref(account: AccountCoverage): string {
+  const missing = [...account.missing_days].sort();
+  const from = addDays(missing[0] ?? account.first_date, -GAP_MARGIN_DAYS);
+  const to = addDays(missing.at(-1) ?? account.last_date, GAP_MARGIN_DAYS);
   return exploreHref(
-    { from: account.first_date, to: account.last_date },
+    { from: from < account.first_date ? account.first_date : from, to: to > account.last_date ? account.last_date : to },
     {
       dimension: 'billing_account',
       values: [account.billing_account_id],
@@ -79,12 +96,14 @@ const SHOWN_GAPS = 3;
 function missingText(days: readonly string[], format: Formatters, t: Translate): string {
   const ranges = dayRanges(days);
   const shown = ranges.slice(0, SHOWN_GAPS).map((range) =>
-    range.from === range.to
-      ? format.date(range.from)
-      : t('data.accountRange', {
-          from: format.date(range.from),
-          to: format.date(range.to),
-        }),
+    keepTogether(
+      range.from === range.to
+        ? format.date(range.from)
+        : t('data.accountRange', {
+            from: format.date(range.from),
+            to: format.date(range.to),
+          }),
+    ),
   );
   const hidden = ranges.slice(SHOWN_GAPS).reduce((sum, range) => sum + dayCount(range), 0);
   if (hidden > 0) shown.push(t('data.moreDays', { count: hidden }));
@@ -102,9 +121,30 @@ function CoverageSection() {
       <h2 id="coverage-heading" className="section-heading">
         {t('data.coverage')}
       </h2>
-      <QueryStatus query={coverage} />
+      {coverage.isPending ? <CoverageSkeleton /> : <QueryStatus query={coverage} />}
       {coverage.data === undefined ? null : <CoverageDetails coverage={coverage.data} />}
     </section>
+  );
+}
+
+const SKELETON_ROWS = 3;
+
+// The shape of the coverage while it loads, so that the page does not jump from one line to the full list.
+function CoverageSkeleton() {
+  const t = useT();
+  return (
+    <div>
+      <p className="sr-only">{t('common.loading')}</p>
+      <ul className={styles.accounts} aria-hidden="true">
+        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+          <li key={index} className={styles.account}>
+            <div className={styles.skeletonText} />
+            <div className={styles.skeletonBar} />
+            <div className={styles.skeletonText} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -115,37 +155,35 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
     return <NoData />;
   }
   const range: Period = { from: coverage.first_date, to: coverage.data_end_date };
-  const mainCurrency = coverage.currencies[0]?.currency;
+  // With more than one currency, each account names its currencies, all in the same way.
+  const showCurrencies = coverage.currencies.length > 1;
   const accounts = [...coverage.accounts].sort((a, b) => a.billing_account_id.localeCompare(b.billing_account_id));
   return (
     <>
       <ul className={styles.accounts}>
-        {accounts.map((account) => {
-          const otherCurrencies = account.currencies.filter((currency) => currency !== mainCurrency);
-          return (
-            <li key={`${account.provider}:${account.billing_account_id}`} className={styles.account}>
-              <span className={cx('mono', styles.accountName)} title={account.provider}>
-                {account.billing_account_id}
-              </span>
-              <CoverageBar range={range} account={account} />
-              <span className={styles.accountNote}>
-                {t('data.accountRange', {
-                  from: format.date(account.first_date),
-                  to: format.date(account.last_date),
-                })}
-                {otherCurrencies.length > 0 ? ` · ${otherCurrencies.join(', ')}` : ''}
-                {account.missing_days.length > 0 ? (
-                  <>
-                    <br />
-                    <AppLink href={gapHref(account)} className="up">
-                      {missingText(account.missing_days, format, t)}
-                    </AppLink>
-                  </>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
+        {accounts.map((account) => (
+          <li key={`${account.provider}:${account.billing_account_id}`} className={styles.account}>
+            <span className={cx('mono', styles.accountName)} title={account.provider}>
+              {account.billing_account_id}
+            </span>
+            <CoverageBar range={range} account={account} />
+            <span className={styles.accountNote}>
+              {t('data.accountRange', {
+                from: format.date(account.first_date),
+                to: format.date(account.last_date),
+              })}
+              {showCurrencies ? ` · ${account.currencies.join(', ')}` : ''}
+              {account.missing_days.length > 0 ? (
+                <>
+                  <br />
+                  <AppLink href={gapHref(account)} className="up">
+                    {missingText(account.missing_days, format, t)}
+                  </AppLink>
+                </>
+              ) : null}
+            </span>
+          </li>
+        ))}
         <li className={styles.account} aria-hidden="true">
           <span />
           <span className={styles.axis}>
@@ -318,13 +356,15 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
                   </span>
                 ) : null}
               </th>
-              <td data-label={t('data.table.imported')}>
-                {item.state === 'committed' || item.state === 'deleted'
-                  ? format.instantDate(item.created_at)
-                  : t('data.started', {
-                      date: format.instantDate(item.created_at),
-                    })}
-              </td>
+              {item.state === 'committed' || item.state === 'deleted' ? (
+                <td data-label={t('data.table.imported')}>{format.instantDate(item.created_at)}</td>
+              ) : (
+                // The card has the label "Started", so it shows only the date. The table has the column "Imported".
+                <td data-label={t('importDetail.started')}>
+                  <span className={styles.tableOnly}>{t('data.started', { date: format.instantDate(item.created_at) })}</span>
+                  <span className={styles.cardOnly}>{format.instantDate(item.created_at)}</span>
+                </td>
+              )}
               <td data-label={t('data.table.period')}>
                 {item.charge_period === undefined || WITHOUT_RECORDS.includes(item.state) ? '–' : format.period(item.charge_period)}
               </td>

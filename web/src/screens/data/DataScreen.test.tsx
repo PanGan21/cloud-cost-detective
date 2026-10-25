@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
 import type { ImportSummary } from '../../api/types.ts';
@@ -150,10 +150,14 @@ describe('DataScreen, usability', () => {
     });
     renderWithApp(<DataScreen />, { path: '/data' });
 
+    // A range of days never breaks over two lines.
     const gap = await screen.findByRole('link', {
-      name: '4 days missing: Sep 4 to Sep 6 and Sep 12',
+      name: '4 days missing: Sep\u00a04\u00a0to\u00a0Sep\u00a06 and Sep\u00a012',
     });
     expect(gap.getAttribute('href')).toContain('/explore?');
+    // Explore shows the gaps with a week of data around them, inside the dates of the account.
+    expect(decodeURIComponent(gap.getAttribute('href') ?? '')).toContain('period=2026-09-01');
+    expect(decodeURIComponent(gap.getAttribute('href') ?? '')).toContain('2026-09-19');
     expect(screen.getByText('Sep 1')).toBeDefined();
     expect(screen.getByText('Sep 30')).toBeDefined();
     const resource = screen.getByRole('link', {
@@ -176,5 +180,54 @@ describe('DataScreen, usability', () => {
 
     expect(await screen.findByText('Earlier attempts (1)')).toBeDefined();
     expect(screen.queryByText('No imports yet.')).toBeNull();
+  });
+});
+
+describe('DataScreen, loading and currencies', () => {
+  const account = { provider: 'aws', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [] };
+  const coverage = {
+    ...emptyCoverage,
+    empty: false,
+    first_date: '2026-09-01',
+    data_end_date: '2026-09-30',
+    accounts: [
+      { ...account, billing_account_id: 'prod-main', currencies: ['USD'] },
+      { ...account, billing_account_id: 'eu-prod', currencies: ['EUR'] },
+    ],
+    currencies: [
+      { currency: 'EUR', resource_id_share: '0.9', tag_shares: [] },
+      { currency: 'USD', resource_id_share: '0.8', tag_shares: [] },
+    ],
+  };
+
+  test('names the currency of every account in the same way', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue(coverage);
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByText('Sep 1 to Sep 30 · EUR')).toBeDefined();
+    expect(screen.getByText('Sep 1 to Sep 30 · USD')).toBeDefined();
+  });
+
+  test('keeps the space of the coverage and shows the sections below only when all data is there', async () => {
+    let arrive: (value: typeof coverage) => void = () => undefined;
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockReturnValue(
+      new Promise((resolve) => {
+        arrive = resolve;
+      }),
+    );
+    const { container } = renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByText('Loading…')).toBeDefined();
+    expect(container.querySelectorAll('li[aria-hidden="true"], ul[aria-hidden="true"] li').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('heading', { name: 'Imports' })).toBeNull();
+    act(() => {
+      arrive(coverage);
+    });
+    expect(await screen.findByRole('heading', { name: 'Imports' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Mapping profiles' })).toBeDefined();
   });
 });
