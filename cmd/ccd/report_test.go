@@ -185,6 +185,35 @@ func TestServerStartRemovesDeletedReports(t *testing.T) {
 	}
 }
 
+func TestReportRefusesWrongChoicesAsUsageErrors(t *testing.T) {
+	ws := t.TempDir()
+	t.Chdir(t.TempDir())
+	ctx := context.Background()
+	if _, err := run(t, ctx, "sample", "--workspace", ws); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--ai", "--format", "csv"}, "--ai needs --format html, md, or json"},
+		{[]string{"--period", "2026-09", "--compare", "2026-09"}, "The comparison period is the same as the report period. Choose a comparison period that ends before Sep 1, 2026."},
+		{[]string{"--period", "2026-09", "--compare", "2026-08-15..2026-09-10"}, "The comparison period overlaps the report period."},
+		{[]string{"--period", "2026-08", "--compare", "2026-09"}, "The comparison period comes after the report period."},
+	} {
+		_, err := run(t, ctx, append([]string{"report", "--workspace", ws}, tc.args...)...)
+		if exitCode(err) != exitUsage || !strings.Contains(errorText(err), tc.want) {
+			t.Errorf("%v: got %v, want a usage error with %q", tc.args, err, tc.want)
+		}
+	}
+	if n := storedReports(t, ws); n != 0 {
+		t.Fatalf("got %d stored reports, want none", n)
+	}
+	if entries, _ := os.ReadDir("."); len(entries) != 0 {
+		t.Fatalf("got files %v, want none", entries)
+	}
+}
+
 func TestReportHelpNamesTheRedactedFile(t *testing.T) {
 	out, err := run(t, context.Background(), "report", "--help")
 	if err != nil || !strings.Contains(out, "report-2026-09-ids-hidden.html") || !strings.Contains(out, "-ids-hidden.<format> with --redact") {

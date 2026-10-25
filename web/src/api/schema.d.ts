@@ -875,7 +875,7 @@ export interface paths {
         put?: never;
         /**
          * Export a report
-         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.
+         * @description Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.
          */
         post: operations["create-report"];
         delete?: never;
@@ -2601,7 +2601,7 @@ export interface components {
             accept_provider?: boolean;
             /** @description Include AI explanations: one paragraph for each currency, from the evidence of a guided Increase question. Export calls the model. The preview never calls it. Needs a ready assistant, and consent for a hosted endpoint: else 409, with the type consent-required for missing consent. If the AI provider fails, the answer is 502 and nothing is stored. */
             ai?: boolean;
-            /** @description The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period. */
+            /** @description The period to compare with. It must end before the period starts, else 422. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period. */
             compare_period?: components["schemas"]["Period"];
             /**
              * @description html: one self-contained file that prints to PDF. md: Markdown. csv: one row for each finding. json: the full snapshot.

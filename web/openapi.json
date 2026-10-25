@@ -3975,7 +3975,7 @@
           },
           "compare_period": {
             "$ref": "#/components/schemas/Period",
-            "description": "The period to compare with. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."
+            "description": "The period to compare with. It must end before the period starts, else 422. Absent gives the same number of whole months just before the period when the period is whole months, for example August for September, and else the same number of days just before the period."
           },
           "format": {
             "$ref": "#/components/schemas/ReportFormat",
@@ -8841,7 +8841,7 @@
         ]
       },
       "post": {
-        "description": "Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.",
+        "description": "Makes a snapshot of the analytics results and of the findings of the period, and stores it with the choices. Download the file with GET /reports/{id}/download. The report shows the export time in the reporting time zone. A workspace with no cost data, or a period with no cost data, gives 409, and nothing is stored. A comparison period that does not end before the period starts gives 422. With ai, export calls the model: 409 when the assistant is not ready or the endpoint needs consent (type consent-required), 422 for the format csv, and 502 when the AI provider fails. Nothing is stored after an error.",
         "operationId": "create-report",
         "requestBody": {
           "content": {

@@ -41,6 +41,9 @@ func newReportCommand() *cobra.Command {
 			if !f.Valid() {
 				return fmt.Errorf("--format must be html, md, csv, or json, not %q", format)
 			}
+			if withAI && f == domain.ReportCSV {
+				return errors.New("--ai needs --format html, md, or json, because a CSV report has one row for each finding and no AI explanations")
+			}
 			statuses, err := parseStatuses(status)
 			if err != nil {
 				return err
@@ -98,6 +101,12 @@ func reportPeriods(cmd *cobra.Command, c *client, period, compare string, req *a
 	if compare != "" {
 		cp, err := parsePeriod(compare, ref)
 		if err != nil {
+			return err
+		}
+		if err := reports.CheckPeriods(p, cp); err != nil {
+			if e, ok := domain.AsError(err); ok {
+				return fmt.Errorf("--compare: %s %s", e.Detail, e.Fix)
+			}
 			return err
 		}
 		req.ComparePeriod = &cp

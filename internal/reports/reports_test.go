@@ -419,6 +419,32 @@ func TestOptionsAreChecked(t *testing.T) {
 	}
 }
 
+func TestComparisonPeriodMustEndBeforeThePeriod(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	for _, tc := range []struct {
+		compare domain.Period
+		want    string
+	}{
+		{september, "The comparison period is the same as the report period."},
+		{domain.Period{From: domain.MustDate("2026-08-20"), To: domain.MustDate("2026-09-01")}, "The comparison period overlaps the report period."},
+		{domain.Period{From: domain.MustDate("2026-09-10"), To: domain.MustDate("2026-09-20")}, "The comparison period overlaps the report period."},
+		{domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-08")}, "The comparison period comes after the report period."},
+	} {
+		_, err := w.reports.Create(ctx, Options{Period: &september, ComparePeriod: &tc.compare})
+		if e, ok := domain.AsError(err); !ok || e.Kind != domain.KindInvalid || e.Detail != tc.want || e.Fix != "Choose a comparison period that ends before Sep 1, 2026." {
+			t.Errorf("compare %v: got %v", tc.compare, err)
+		}
+		if _, _, err := w.reports.Preview(ctx, Options{Period: &september, ComparePeriod: &tc.compare}); !isKind(err, domain.KindInvalid) {
+			t.Errorf("preview with compare %v: got %v", tc.compare, err)
+		}
+	}
+	if list, _ := w.reports.List(ctx); len(list) != 0 {
+		t.Fatalf("got %d stored reports, want none", len(list))
+	}
+}
+
 // hostile is text from a billing file that tries to add markup, a script, or a formula.
 const hostile = "<script>alert(1)</script><img src=x onerror=alert(1)>"
 

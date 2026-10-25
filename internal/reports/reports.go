@@ -210,6 +210,9 @@ func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, er
 	if o.ComparePeriod != nil {
 		compare = *o.ComparePeriod
 	}
+	if err := CheckPeriods(period, compare); err != nil {
+		return Snapshot{}, err
+	}
 	if o.TimeZone != "" {
 		if err := domain.ValidateTimeZone(o.TimeZone); err != nil {
 			return Snapshot{}, domain.Errorf(domain.KindInvalid, "Choose a time zone in Settings.", "%s", err.Error())
@@ -270,6 +273,22 @@ func statusesOf(in []domain.ReviewStatus) ([]domain.ReviewStatus, error) {
 		}
 	}
 	return in, nil
+}
+
+// CheckPeriods refuses a comparison period that does not end before the report period starts.
+func CheckPeriods(period, compare domain.Period) error {
+	var detail string
+	switch {
+	case period.Equal(compare):
+		detail = "The comparison period is the same as the report period."
+	case compare.From.Compare(period.To) > 0:
+		detail = "The comparison period comes after the report period."
+	case compare.To.Compare(period.From) >= 0:
+		detail = "The comparison period overlaps the report period."
+	default:
+		return nil
+	}
+	return domain.Errorf(domain.KindInvalid, "Choose a comparison period that ends before "+dayText(period.From)+".", "%s", detail)
 }
 
 // LastFullMonth is the default period: the month of the reference date when
