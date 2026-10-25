@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -115,11 +115,12 @@ func ask(cmd *cobra.Command, c *client, question, conversation string, yes bool)
 	} else {
 		printAnswer(cmd.OutOrStdout(), *res)
 	}
+	// The error says why there is no answer, once, on standard error.
 	if err != nil {
 		return aiError(err)
 	}
 	if res.Status != ai.AnswerAnswered {
-		return aiError(errors.New(redact.Clean(res.Error)))
+		return aiError(errors.New(redact.Clean(strings.TrimSpace(res.Error + " " + res.Fix))))
 	}
 	return nil
 }
@@ -173,7 +174,8 @@ func offHint(s api.AssistantStatus) string {
 	return ` Run "ccd ai set enabled true"`
 }
 
-// withCLIHint adds the CLI step to an API error whose fix names only the UI.
+// withCLIHint replaces the fix of an API error that names only the UI with the CLI step. The assistant is then not
+// ready, so the error has the exit code 4.
 func withCLIHint(ctx context.Context, c *client, err error) error {
 	var e *apiError
 	if !errors.As(err, &e) {
@@ -186,7 +188,7 @@ func withCLIHint(ctx context.Context, c *client, err error) error {
 	if hint == "" {
 		return err
 	}
-	return fmt.Errorf("%w%s", err, hint)
+	return aiError(errors.New(e.problem.Detail + hint))
 }
 
 // previewLines are the lines of the consent sheet in the terminal (section 13.5.7).
@@ -215,12 +217,29 @@ func ids(list []string) string {
 	return "  [" + strings.Join(list, "] [") + "]"
 }
 
-// printAnswer prints the four sections and then the evidence list.
+// periodsText says which periods the evidence covers, for example "2026-09-01 to 2026-09-30 compared with 2026-08-01 to 2026-08-31".
+func periodsText(list []ai.DataPeriod) string {
+	parts := make([]string, len(list))
+	for i, p := range list {
+		parts[i] = p.Period.From.String() + " to " + p.Period.To.String()
+		if c := p.ComparedWith; c != nil {
+			parts[i] += " compared with " + c.From.String() + " to " + c.To.String()
+		}
+	}
+	if len(parts) < 2 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + ", and " + parts[len(parts)-1]
+}
+
+// printAnswer prints the periods of the data, the four sections, and then the evidence list.
+// A question with no answer prints no error here, because the error of the command says why.
 func printAnswer(out io.Writer, r api.AnswerResult) {
 	w := safeWriter{out}
-	if r.Status != ai.AnswerAnswered || r.Answer == nil {
-		fmt.Fprintln(w, r.Error)
-	} else {
+	if len(r.Periods) > 0 {
+		fmt.Fprintf(w, "Data used: %s.\n\n", periodsText(r.Periods))
+	}
+	if r.Status == ai.AnswerAnswered && r.Answer != nil {
 		a := r.Answer
 		if len(a.Facts) > 0 {
 			fmt.Fprintln(w, "From your data")
@@ -261,16 +280,10 @@ func printAnswer(out io.Writer, r api.AnswerResult) {
 		return
 	}
 	fmt.Fprintln(w, "\nEvidence")
+	// Each item has a short label. --json shows the query of each item.
 	t := newTable(w)
 	for _, e := range r.Evidence {
-		query := ""
-		switch {
-		case e.QueryRef != nil:
-			query = string(e.QueryRef.Function) + " " + compactJSON(e.QueryRef.Params)
-		case e.FindingKey != "":
-			query = "finding " + e.FindingKey
-		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\n", e.ID, e.Label, e.Value, query)
+		fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, e.Value)
 	}
 	_ = t.Flush()
 	fmt.Fprintf(w, "\nConversation %s, question %d.\n", r.ConversationID, r.Turn)
@@ -295,14 +308,6 @@ func (s safeWriter) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
-}
-
-func compactJSON(raw json.RawMessage) string {
-	var b bytes.Buffer
-	if json.Compact(&b, raw) != nil {
-		return string(raw)
-	}
-	return b.String()
 }
 
 func newAICommand() *cobra.Command {
@@ -367,7 +372,11 @@ func aiStatus(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(t, "Model\t%s\n", s.Model)
 		fmt.Fprintf(t, "Mode\t%s\n", s.Mode)
 		if s.TestedAt != nil {
-			fmt.Fprintf(t, "Tested\t%s\n", s.TestedAt.Format("2006-01-02 15:04"))
+			zone, err := reportingZone(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(t, "Tested\t%s\n", localTime(*s.TestedAt, zone))
 		}
 		fmt.Fprintf(t, "API key\t%s\n", s.APIKeyStore)
 		fmt.Fprintf(t, "Consent needed\t%s\n", yesNo(s.ConsentNeeded))
@@ -410,10 +419,17 @@ func aiTest(cmd *cobra.Command, _ []string) error {
 			if s.step.Passed {
 				fmt.Fprintf(out, "%s: passed.\n", s.name)
 			} else {
-				fmt.Fprintf(out, "%s: failed. %s %s\n", s.name, s.step.Reason, s.step.Fix)
+				fmt.Fprintln(out, strings.TrimSpace(fmt.Sprintf("%s: failed. %s %s", s.name, s.step.Reason, s.step.Fix)))
 			}
 		}
-		if r.Mode == ai.ModeTool || r.Mode == ai.ModeGuided {
+		if r.Mode != ai.ModeTool && r.Mode != ai.ModeGuided {
+			return nil
+		}
+		var s api.AssistantStatus
+		if err := c.do(cmd.Context(), http.MethodGet, "/ai/status", nil, &s); err != nil {
+			return err
+		}
+		if !s.Enabled {
 			fmt.Fprintln(out, "Run \"ccd ai set enabled true\" to turn on the assistant.")
 		}
 		return nil
@@ -456,13 +472,16 @@ func aiSet(cmd *cobra.Command, args []string) error {
 			values[key] = n
 		case []any, nil:
 			list := []string{}
-			for part := range strings.SplitSeq(text, ",") {
+			for _, part := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ';' }) {
 				if p := strings.TrimSpace(part); p != "" {
 					list = append(list, p)
 				}
 			}
 			values[key] = list
 		default:
+			if strings.TrimSpace(text) == "" {
+				return fmt.Errorf("%s needs a value, for example: ccd ai set %s %s", key, key, settingExample(key))
+			}
 			values[key] = text
 		}
 		var out api.AssistantSettingsResponse
@@ -471,6 +490,14 @@ func aiSet(cmd *cobra.Command, args []string) error {
 		}
 		return report(cmd, out, "Changed %s to %s.\n", key, text)
 	})
+}
+
+// settingExample is an example value of a text setting.
+func settingExample(key string) string {
+	if key == "endpoint" {
+		return "http://127.0.0.1:11434/v1"
+	}
+	return "llama3.1:8b"
 }
 
 // readKey reads the API key from standard input. In a terminal, the key does not show as the user types it.
@@ -523,10 +550,14 @@ func aiLog(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintln(out, "The AI log is empty. Questions and AI report paragraphs appear here.")
 			return nil
 		}
-		t := newTable(out)
+		zone, err := reportingZone(cmd.Context(), c)
+		if err != nil {
+			return err
+		}
+		t := newTable(safeWriter{out})
 		fmt.Fprintln(t, "ID\tAT\tSOURCE\tSTATUS\tQUESTION")
 		for _, e := range l.Entries {
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", e.ID, e.At.Format("2006-01-02 15:04"), e.Source, e.Status, e.Question)
+			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", e.ID, localTime(e.At, zone), e.Source, e.Status, e.Question)
 		}
 		if err := t.Flush(); err != nil {
 			return err
@@ -534,4 +565,22 @@ func aiLog(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "%d rows, %d bytes.\n", l.Count, l.SizeBytes)
 		return nil
 	})
+}
+
+// reportingZone returns the reporting time zone of the workspace settings, in which the CLI shows instants.
+func reportingZone(ctx context.Context, c *client) (*time.Location, error) {
+	var set api.Settings
+	if err := c.do(ctx, http.MethodGet, "/settings", nil, &set); err != nil {
+		return nil, err
+	}
+	zone, err := time.LoadLocation(set.ReportingTimeZone)
+	if err != nil {
+		return nil, fmt.Errorf("the reporting time zone %q is not known. Change it with \"ccd settings set reporting_time_zone ZONE\": %w", set.ReportingTimeZone, err)
+	}
+	return zone, nil
+}
+
+// localTime shows an instant in a time zone, with the zone, for example "2026-10-01 14:03 CEST".
+func localTime(t time.Time, zone *time.Location) string {
+	return t.In(zone).Format("2006-01-02 15:04 MST")
 }

@@ -28,7 +28,8 @@ const (
 )
 
 const (
-	invalidAnswerText = "The model did not return a valid answer. The evidence is below. Try again or rephrase the question."
+	// invalidAnswerText says only what happened. The fix says what to do, and the UI shows the evidence with its own words.
+	invalidAnswerText = "The model did not return a valid answer."
 	invalidAnswerFix  = "Try again, or rephrase the question. If it happens often, test the model in Settings."
 	cancelledText     = "The question was stopped."
 	tooLargeText      = "Result too large: ask for fewer rows or a shorter period."

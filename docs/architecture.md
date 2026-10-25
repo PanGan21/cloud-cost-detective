@@ -1363,7 +1363,7 @@ The API has no endpoint that changes external systems.
 
 ## 9. CLI
 
-The CLI calls the same core functions as the API. When the server runs, the CLI sends its commands to the server (section 5.2). Each command can write JSON with `--json`.
+The CLI calls the same core functions as the API. When the server runs, the CLI sends its commands to the server (section 5.2). Each command can write JSON with `--json`. A command that waits for a job shows its progress line only on a terminal. In a script or a log, the line is not useful.
 
 | Command | Action |
 |---|---|

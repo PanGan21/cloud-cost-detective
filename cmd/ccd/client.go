@@ -178,7 +178,8 @@ func (c *client) send(ctx context.Context, method, path string, body any) (*http
 const jobPoll = 200 * time.Millisecond
 
 // wait reads the job until it is done and reports its progress on stderr.
-// A failed job is a data error.
+// Only a terminal gets the progress line: in a script or a log, a line such as
+// "Waiting to start (0 %)" is noise. A failed job is a data error.
 func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 	last := ""
 	errOut := cmd.ErrOrStderr()
@@ -192,12 +193,8 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 		}()
 	}
 	for !job.Status.Done() {
-		if line := fmt.Sprintf("%s (%d %%)", job.Message, job.Progress); line != last && !flagJSON(cmd) {
-			if live {
-				fmt.Fprint(errOut, "\r\033[K"+line)
-			} else {
-				fmt.Fprintln(errOut, line)
-			}
+		if line := fmt.Sprintf("%s (%d %%)", job.Message, job.Progress); live && line != last && !flagJSON(cmd) {
+			fmt.Fprint(errOut, "\r\033[K"+line)
 			last = line
 		}
 		select {

@@ -12,6 +12,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/ai/aitest"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 )
 
@@ -48,6 +49,18 @@ func TestAskAndAICommands(t *testing.T) {
 	if _, err := run(t, ctx, "ask", "Why?", "--workspace", ws); exitCode(err) != exitAI || !strings.Contains(err.Error(), "off") || !strings.Contains(err.Error(), `Run "ccd ai set model NAME", then "ccd ai test", then "ccd ai set enabled true"`) {
 		t.Fatalf("AI off: got %v (exit %d)", err, exitCode(err))
 	}
+	// Turning on before a test gives the CLI step only, with exit code 4.
+	if _, err := run(t, ctx, "ai", "set", "enabled", "true", "--workspace", ws); exitCode(err) != exitAI ||
+		err.Error() != `The assistant can be turned on only after the model test passed. Run "ccd ai test" first` {
+		t.Fatalf("got %v (exit %d)", err, exitCode(err))
+	}
+	// An endpoint error never repeats the address, which can hold a key.
+	for _, endpoint := range []string{"api.example.com/v1?api_key=sk-LEAK1", "ftp://u:sk-LEAK2@h/v1"} {
+		out, err := run(t, ctx, "ai", "set", "endpoint", endpoint, "--workspace", ws)
+		if err == nil || strings.Contains(err.Error()+out, "LEAK") {
+			t.Fatalf("%s: got %v: %s", endpoint, err, out)
+		}
+	}
 	fake := aitest.New(t, aitest.GuidedTest()...)
 	for _, args := range [][]string{{"set", "endpoint", fake.Endpoint()}, {"set", "model", "fake-model"}, {"set", "tag_keys", "env,team"}, {"test"}, {"set", "enabled", "true"}} {
 		if out, err := run(t, ctx, append(append([]string{"ai"}, args...), "--workspace", ws)...); err != nil {
@@ -61,14 +74,32 @@ func TestAskAndAICommands(t *testing.T) {
 	if _, err := run(t, ctx, "ai", "set", "context_tokens", "many", "--workspace", ws); err == nil {
 		t.Fatal("a wrong value is accepted")
 	}
+	if _, err := run(t, ctx, "ai", "set", "model", "", "--workspace", ws); err == nil || !strings.Contains(err.Error(), "model needs a value") {
+		t.Fatalf("an empty model: got %v", err)
+	}
+	// A value that the API rejects names the field and the reason.
+	if _, err := run(t, ctx, "ai", "set", "request_timeout_seconds", "1", "--workspace", ws); exitCode(err) != exitData ||
+		!strings.HasPrefix(err.Error(), "request_timeout_seconds must be 5 or more.") || strings.Contains(err.Error(), "validation failed") {
+		t.Fatalf("got %v", err)
+	}
+	// A test of an assistant that is on does not tell the user to turn it on.
+	fake.Push(aitest.GuidedTest()...)
+	if out, err := run(t, ctx, "ai", "test", "--workspace", ws); err != nil || !strings.Contains(out, "Mode: guided.") || strings.Contains(out, "set enabled true") {
+		t.Fatalf("got %v: %s", err, out)
+	}
 	fake.Push(aitest.Text(aitest.Answer("Compute is the largest cost.", "E1")))
 	out, err = run(t, ctx, "ask", "Where does the money go?", "--workspace", ws)
 	if err != nil || !strings.Contains(out, "From your data\n- Compute is the largest cost.  [E1]") || !strings.Contains(out, "\nEvidence\nE1") {
 		t.Fatalf("got %v: %s", err, out)
 	}
+	// The evidence has short labels, and the queries show only with --json. The first line names the period.
+	if strings.Contains(out, `{"`) || !strings.HasPrefix(out, "Data used: ") {
+		t.Fatalf("got %s", out)
+	}
 	fake.Push(aitest.Text("no"), aitest.Text("still no"))
 	out, err = run(t, ctx, "ask", "Where does the money go?", "--workspace", ws, "--json")
-	if exitCode(err) != exitAI {
+	if exitCode(err) != exitAI ||
+		err.Error() != "The model did not return a valid answer. Try again, or rephrase the question. If it happens often, test the model in Settings." {
 		t.Fatalf("an answer that is not valid: got %v (exit %d)", err, exitCode(err))
 	}
 	var res ai.AnswerResult
@@ -76,8 +107,13 @@ func TestAskAndAICommands(t *testing.T) {
 		t.Fatalf("got %s", out)
 	}
 	fake.Push(aitest.Status(503))
-	if _, err := run(t, ctx, "ask", "Where does the money go?", "--workspace", ws); exitCode(err) != exitAI {
+	out, err = run(t, ctx, "ask", "Where does the money go?", "--workspace", ws)
+	if exitCode(err) != exitAI || err.Error() != "The AI provider had an error (503). Try again later." {
 		t.Fatalf("a failed AI provider: got %v (exit %d)", err, exitCode(err))
+	}
+	// The error shows once, on standard error.
+	if strings.Contains(out, "had an error") {
+		t.Fatalf("the error shows twice: %s", out)
 	}
 	fake.Repeat = &aitest.Step{Content: aitest.Answer("Costs changed.", "E1")}
 	file := filepath.Join(t.TempDir(), "r.md")
@@ -155,5 +191,25 @@ func TestOffHintFollowsTheState(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%+v: got %q", c.status, got)
 		}
+	}
+}
+
+func TestPeriodsText(t *testing.T) {
+	p := func(from, to string) domain.Period {
+		a, errA := domain.ParseDate(from)
+		b, errB := domain.ParseDate(to)
+		if errA != nil || errB != nil {
+			t.Fatal(errA, errB)
+		}
+		return domain.Period{From: a, To: b}
+	}
+	sep, aug := p("2026-09-01", "2026-09-30"), p("2026-08-01", "2026-08-31")
+	list := []ai.DataPeriod{{Period: sep, ComparedWith: &aug}, {Period: aug}, {Period: p("2026-07-01", "2026-07-31")}}
+	want := "2026-09-01 to 2026-09-30 compared with 2026-08-01 to 2026-08-31, 2026-08-01 to 2026-08-31, and 2026-07-01 to 2026-07-31"
+	if got := periodsText(list); got != want {
+		t.Fatalf("got %q", got)
+	}
+	if got := periodsText(list[1:2]); got != "2026-08-01 to 2026-08-31" {
+		t.Fatalf("got %q", got)
 	}
 }
