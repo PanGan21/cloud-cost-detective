@@ -170,7 +170,7 @@ describe('ImportDetailScreen, replaced import', () => {
     const link = screen.getByRole('link', { name: 'sep-restated.csv' });
     expect(link.getAttribute('href')).toBe('/data/imports/imp-2');
     expect(link.closest('p')?.textContent).toBe(
-      '152 records of this import were replaced by sep-restated.csv. They no longer count in totals. If you delete that import, the tool restores them.',
+      'The import sep-restated.csv replaced 152 records of this import. They no longer count in totals. If you delete that import, the tool restores them.',
     );
   });
 });

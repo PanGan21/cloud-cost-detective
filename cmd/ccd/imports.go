@@ -102,7 +102,7 @@ func importPath(cmd *cobra.Command, c *client, path string, o importOptions, cho
 		case domain.ImportReceived, domain.ImportMapped, domain.ImportValidated:
 			// An earlier import of the file did not finish, so finish it now.
 		default:
-			return dataError(fmt.Errorf("import %s of this file is in the %s state. Wait until it ends, then run the command again", imp.ID, imp.State))
+			return dataError(fmt.Errorf("Import %s of this file is in the %s state. Wait until the import ends, then run the command again", imp.ID, imp.State))
 		}
 	}
 	err := mapValidateCommit(cmd, c, imp, o, choice)
@@ -150,7 +150,7 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 		return err
 	}
 	if detail.RowsNew+detail.RowsDuplicate+detail.RowsConflict == 0 {
-		return dataError(fmt.Errorf("the file has no valid rows: %d rows have errors. Run \"ccd imports show %s\" before the next try to see the problems", detail.RowsRejected, imp.ID))
+		return dataError(fmt.Errorf("The file has no valid rows: %d rows have errors. Run \"ccd imports show %s\" to see the problems, then try again", detail.RowsRejected, imp.ID))
 	}
 	if detail.RowsConflict > 0 && choice == "" {
 		return dataError(fmt.Errorf("%d rows changed since an earlier import. Run the command again with --on-conflict replace, skip, or cancel", detail.RowsConflict))
@@ -224,7 +224,7 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 		fmt.Fprintf(out, "Imported %s: %d new rows, %d already in the workspace, %d changed, %d rejected.\n",
 			d.SourceName, d.RowsNew, d.RowsDuplicate, d.RowsConflict, d.RowsRejected)
 		if d.SupersededRecords > 0 {
-			fmt.Fprintf(out, "It replaced %d earlier records. Deleting this import restores them.\n", d.SupersededRecords)
+			fmt.Fprintf(out, "It replaced %d earlier records. If you delete this import, the tool restores them.\n", d.SupersededRecords)
 		}
 		return
 	}

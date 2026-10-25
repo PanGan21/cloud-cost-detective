@@ -41,7 +41,7 @@ describe('ImportFlowScreen, same file again', () => {
     vi.spyOn(api, 'import').mockResolvedValue(earlierImport('mapped', 0));
     renderWithApp(<ImportFlowScreen />, { path: '/import?duplicate=imp-1' });
 
-    expect(await screen.findByText('You started to import this file on Oct 2, 2026. It is waiting for its column match.')).toBeDefined();
+    expect(await screen.findByText('You started to import this file on Oct 2, 2026. It waits for its column match.')).toBeDefined();
     expect(screen.queryByText(/already imported/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Continue import' }).getAttribute('href')).toBe('/import?id=imp-1');
   });

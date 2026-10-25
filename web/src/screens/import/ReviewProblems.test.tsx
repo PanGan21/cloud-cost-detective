@@ -61,7 +61,7 @@ describe('ReviewProblems', () => {
     renderReview();
     expect(await screen.findByRole('button', { name: 'Import 12,005 rows' })).toBeDefined();
     expect(screen.getByText('12,005 rows are ready to import.')).toBeDefined();
-    expect(screen.getByText('40 rows are already in the workspace and will be skipped.')).toBeDefined();
+    expect(screen.getByText('40 rows are already in the workspace. The tool will skip them.')).toBeDefined();
   });
 
   test('with Skip, counts only the new rows and skips all duplicates', async () => {
@@ -69,7 +69,7 @@ describe('ReviewProblems', () => {
     await userEvent.click(await screen.findByRole('radio', { name: /Keep the old data/ }));
     expect(screen.getByRole('button', { name: 'Import 5 rows' })).toBeDefined();
     expect(screen.getByText('5 rows are ready to import.')).toBeDefined();
-    expect(screen.getByText('12,022 rows are already in the workspace and will be skipped.')).toBeDefined();
+    expect(screen.getByText('12,022 rows are already in the workspace. The tool will skip them.')).toBeDefined();
   });
 
   test('without conflicts, counts only the new rows', async () => {
@@ -80,7 +80,7 @@ describe('ReviewProblems', () => {
       partitions: [partition('2026-09-01', { fresh: 5, duplicate: 0, conflict: 0 }), partition('2026-08-01', { fresh: 0, duplicate: 40, conflict: 0 })],
     });
     expect(await screen.findByRole('button', { name: 'Import 5 rows' })).toBeDefined();
-    expect(screen.getByText('40 rows are already in the workspace and will be skipped.')).toBeDefined();
+    expect(screen.getByText('40 rows are already in the workspace. The tool will skip them.')).toBeDefined();
     expect(screen.queryByRole('radio')).toBeNull();
   });
 });
@@ -105,10 +105,10 @@ describe('ReviewProblems, restated rows', () => {
   test('keeps the line about rows in the workspace with both choices', async () => {
     renderReview(september);
     expect(
-      await screen.findByText('11,982 rows are already in the workspace. These rows are imported again with the replacement.'),
+      await screen.findByText('11,982 rows are already in the workspace. The replacement imports these rows again.'),
     ).toBeDefined();
     await userEvent.click(screen.getByRole('radio', { name: /Keep the old data/ }));
-    expect(screen.getByText('11,982 rows are already in the workspace and will be skipped.')).toBeDefined();
+    expect(screen.getByText('11,982 rows are already in the workspace. The tool will skip them.')).toBeDefined();
   });
 
   test('shows the changed rows with the cost before', async () => {
@@ -173,10 +173,10 @@ describe('ReviewProblems, errors', () => {
         ],
       },
     });
-    expect(await screen.findByText('3 rows have errors and will be skipped.')).toBeDefined();
+    expect(await screen.findByText('3 rows have errors. The tool will skip them.')).toBeDefined();
     expect(
       screen.getByText(
-        '3 rows have tags that the tool cannot read. Use key=value text, for example team=api;env=prod, or a JSON object. The rows are skipped.',
+        '3 rows have tags that the tool cannot read. Use key=value text, for example team=api;env=prod, or a JSON object. The tool skips the rows.',
       ),
     ).toBeDefined();
   });
@@ -225,7 +225,7 @@ describe('ReviewProblems, wording', () => {
         ],
       },
     });
-    expect(await screen.findByText('1 row has no valid charge date. The row is skipped.')).toBeDefined();
+    expect(await screen.findByText('1 row has no valid charge date. The tool skips the row.')).toBeDefined();
     expect(screen.getByText('2 rows have no region. They still count in all totals.')).toBeDefined();
   });
 });
@@ -361,10 +361,10 @@ describe('ReviewProblems, more lines', () => {
         ],
       },
     });
-    expect(await screen.findByText('1 row has no valid cost. The value is not a number. The row is skipped.')).toBeDefined();
+    expect(await screen.findByText('1 row has no valid cost. The value is not a number. The tool skips the row.')).toBeDefined();
     expect(
       screen.getByText(
-        '1 row has no valid cost. The value is not a number. The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator to comma. The row is skipped.',
+        '1 row has no valid cost. The value is not a number. The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator to comma. The tool skips the row.',
       ),
     ).toBeDefined();
   });

@@ -440,7 +440,7 @@ func (in *Ingester) CheckCommit(ctx context.Context, id string, choice domain.Co
 	switch imp.State {
 	case domain.ImportValidated:
 	case domain.ImportCommitting:
-		return domain.Errorf(domain.KindConflict, "This import is already running. Wait for it to finish.", "%s is importing now.", name)
+		return domain.Errorf(domain.KindConflict, "Wait until the import ends.", "The import of %s has not ended yet.", name)
 	case domain.ImportReceived, domain.ImportMapped:
 		return domain.Errorf(domain.KindConflict, "Match the columns and check the rows first.", "The rows of %s are not checked yet.", name)
 	case domain.ImportCommitted:

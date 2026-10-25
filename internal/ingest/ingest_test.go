@@ -326,7 +326,7 @@ func TestCommitOfARunningImportSaysToWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	e, ok := domain.AsError(in.CheckCommit(ctx, imp.ID, ""))
-	if !ok || e.Kind != domain.KindConflict || e.Fix != "This import is already running. Wait for it to finish." {
+	if !ok || e.Kind != domain.KindConflict || e.Fix != "Wait until the import ends." {
 		t.Fatalf("got %+v", e)
 	}
 }

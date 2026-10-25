@@ -474,7 +474,7 @@ export const messages = {
   'importDetail.superseded': 'Replaced records',
   'importDetail.replacedBy': 'Replaced by a later import',
   'importDetail.replacedByText':
-    '{count, plural, one {# record of this import was replaced by {name}.} other {# records of this import were replaced by {name}.}} {count, plural, one {It no longer counts in totals.} other {They no longer count in totals.}} If you delete that import, the tool restores them.',
+    '{count, plural, one {The import {name} replaced # record of this import.} other {The import {name} replaced # records of this import.}} {count, plural, one {It no longer counts in totals.} other {They no longer count in totals.}} If you delete that import, the tool restores them.',
   'importDetail.supersededText':
     '{count, plural, one {This import replaced # earlier record.} other {This import replaced # earlier records.}} They stay in the workspace as replaced rows. If you delete this import, the tool restores them.',
   'importDetail.rejected': 'Rejected rows',
@@ -528,7 +528,7 @@ export const messages = {
     '{count, plural, one {# row has a charge date after the day of the check, {date}.} other {# rows have charge dates after the day of the check, {date}.}} Check the year or the time zone.',
   'problems.tagKeysMerged':
     '{count, plural, one {# row has two tag keys that became one key, for example "Env" and "env".} other {# rows have two tag keys that became one key, for example "Env" and "env".}} The tool keeps the last value.',
-  'problems.rowsSkipped': '{count, plural, one {The row is skipped.} other {The rows are skipped.}}',
+  'problems.rowsSkipped': '{count, plural, one {The tool skips the row.} other {The tool skips the rows.}}',
   'problems.rowsCounted': '{count, plural, one {It still counts in all totals.} other {They still count in all totals.}}',
   'problems.downloadChanged': 'Download all changed rows',
   'problems.downloadRejected': 'Download rejected rows',
@@ -547,9 +547,9 @@ export const messages = {
     'The tool accepts CSV, compressed CSV (.csv.gz), and Parquet files. A folder becomes one import.',
   'flow.duplicate':
     'This file is already imported ({date}, {rows, plural, one {# row} other {# rows}}). Nothing new to add.',
-  'flow.waitingMatch': 'You started to import this file on {date}. It is waiting for its column match.',
-  'flow.waitingReview': 'You started to import this file on {date}. Its rows are checked and wait for your review.',
-  'flow.waitingCommit': 'This file is importing now. It started on {date}.',
+  'flow.waitingMatch': 'You started to import this file on {date}. It waits for its column match.',
+  'flow.waitingReview': 'You started to import this file on {date}. The tool checked its rows. They wait for your review.',
+  'flow.waitingCommit': 'The import of this file runs now. It started on {date}.',
   'flow.openImport': 'Open that import',
   'flow.chooseAnother': 'Choose another file',
   'flow.stateCancelled': 'This import was cancelled. The tool wrote nothing.',
@@ -560,9 +560,9 @@ export const messages = {
   'flow.seeFindings': 'See findings',
   'flow.newFindings': '{count, plural, =0 {No new findings.} one {# new finding.} other {# new findings.}}',
   'flow.findingsBack': '{count, plural, one {# finding is back.} other {# findings are back.}}',
-  'flow.findingsPending': 'Looking for new findings.',
+  'flow.findingsPending': 'The analysis searches for new findings.',
   'flow.failed': 'The import failed. The tool wrote nothing.',
-  'flow.importing': 'Importing the rows.',
+  'flow.importing': 'The tool imports the rows.',
 
   'mapping.title': 'Match columns',
   'mapping.profile': 'Saved profile:',
@@ -582,7 +582,7 @@ export const messages = {
   'mapping.constantLabel': '{field} for all rows',
   'mapping.empty': '(empty)',
   'mapping.dateFormat': 'Date format: {format}',
-  'mapping.tagColumns': 'Columns whose names start with "tag:" are always read as tags.',
+  'mapping.tagColumns': 'The tool always reads columns whose names start with "tag:" as tags.',
   'mapping.tagPrefix': 'Columns that start with…',
   'mapping.tagPrefixLabel': 'Start of the tag column names',
   'mapping.tagPrefixNone': 'No column starts with "{prefix}".',
@@ -622,7 +622,7 @@ export const messages = {
   'mapping.help.tags': 'Needed for views by team or environment.',
   'mapping.help.chargeType': 'The tool guesses from the sign.',
   'mapping.help.costKind': 'Every row is an actual cost from a bill.',
-  'mapping.help.effectiveCost': 'Purchases will not be spread.',
+  'mapping.help.effectiveCost': 'The tool will not spread purchases.',
   'mapping.help.timeZone': 'Daily totals use this time zone.',
   'mapping.help.chargeEnd': 'The tool uses the start plus one day.',
   'mapping.help.listCost': 'Savings estimates can use it as a price.',
@@ -657,14 +657,14 @@ export const messages = {
   'review.notChecked': 'The rows are not checked yet.',
   'review.ready': '{count, plural, one {# row is ready to import.} other {# rows are ready to import.}}',
   'review.errors':
-    '{count, plural, one {# row has errors and will be skipped.} other {# rows have errors and will be skipped.}}',
+    '{count, plural, one {# row has errors. The tool will skip it.} other {# rows have errors. The tool will skip them.}}',
   'review.duplicates':
-    '{count, plural, one {# row is already in the workspace and will be skipped.} other {# rows are already in the workspace and will be skipped.}}',
+    '{count, plural, one {# row is already in the workspace. The tool will skip it.} other {# rows are already in the workspace. The tool will skip them.}}',
   'review.duplicatesReplaced':
-    '{count, plural, one {# row is already in the workspace. This row is imported again with the replacement.} other {# rows are already in the workspace. These rows are imported again with the replacement.}}',
+    '{count, plural, one {# row is already in the workspace. The replacement imports this row again.} other {# rows are already in the workspace. The replacement imports these rows again.}}',
   'review.chargeTypeNotInFile':
     'Charge type is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.',
-  'review.currencies': '{count} currencies found: {currencies}. They stay separate.',
+  'review.currencies': 'The file has {count} currencies: {currencies}. They stay separate.',
   'review.changed':
     '{count, plural, one {# row changed since the last import of {months}.} other {# rows changed since the last import of {months}.}}',
   'review.restateQuestion': 'Cloud providers sometimes restate past charges. What should happen?',

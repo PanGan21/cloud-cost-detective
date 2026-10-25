@@ -1863,7 +1863,7 @@ The import flow is a real sequence, so it shows numbered steps. It opens as a fu
 > This file is already imported (Oct 2, 12,402 rows). Nothing new to add.
 > [Open that import]  [Choose another file]
 
-If the earlier import is not finished, the flow says where it waits instead. An example is "This file is waiting for its column match", with the action "Continue import".
+If the earlier import is not finished, the flow says where it waits instead. An example is "It waits for its column match", with the action "Continue import".
 
 **Step 2: Match columns.** The tool proposes a match for each field. The user only fixes what is wrong.
 
@@ -1912,8 +1912,9 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 │                                                                              │
 │ 12,402 rows are ready to import.                                             │
 │                                                                              │
-│ 3 rows have errors and will be skipped.                         Show rows ▾  │
-│ 1,204 rows are already in the workspace and will be skipped.    Show rows ▾  │
+│ 3 rows have errors. The tool will skip them.                    Show rows ▾  │
+│ 1,204 rows are already in the workspace. The tool will skip them.            │
+│                                                                 Show rows ▾  │
 │ 860 rows have no resource ID. They still count in all totals.   Show rows ▾  │
 │ The file has 2 currencies: USD, EUR. They stay separate.                     │
 │                                                                              │
@@ -2407,9 +2408,13 @@ Data answers "What data does the tool have, and where did it come from?".
 
 - **Import that does not exist.** An address with an unknown import ID shows "This import does not exist" and a link to Data.
 
-- While the coverage loads, the section shows gray bars in the form of the coverage rows. The sections "Imports" and "Mapping profiles" appear when all data of the page is available. Thus the content of the page does not move down.
-- Coverage gaps link to Explore so the user can see their effect. Each account shows its date range and its missing days, for example "3 days missing: Sep 4 to Sep 6". A date range stays on one line. The link opens Explore by day for the account. The period starts 7 days before the first missing day. It ends 7 days after the last missing day. It stays inside the dates of the account. If the workspace has more than one currency, each account shows its currencies, for example "Sep 1 to Sep 30 · EUR". The resource ID share links to the cost with no resource ID. The tag share links to the cost with no value for that tag. A line under the bars gives the first and the last date.
-- **Replaced imports.** A later import can replace the records of an import. Then the import list says so, for example "152 records replaced by billing-sep-restated.csv". The import detail links to the later import. Its list of source partitions shows "Replaced by billing-sep-restated.csv" for each partition that the later import replaced. "Skipped" counts only the rows that the commit did not write. A replace writes all rows of the replaced partitions, so they are not skipped.
+- While the coverage loads, the section shows gray bars in the form of the coverage rows. The sections "Imports" and "Mapping profiles" appear when all data of the page is available. Thus the content of the page does not move lower on the page.
+- Coverage gaps link to Explore so the user can see their effect. Each account shows its date range and its missing days, for example "3 days missing: Sep 4 to Sep 6". A date range stays on one line.
+
+  The link opens Explore by day for the account. The period starts 7 days before the first missing day. It ends 7 days after the last missing day. It stays inside the dates of the account.
+
+  If the workspace has more than one currency, each account shows its currencies, for example "Sep 1 to Sep 30 · EUR". The resource ID share links to the cost with no resource ID. The tag share links to the cost with no value for that tag. A line under the bars gives the first and the last date.
+- **Replaced imports.** A later import can replace the records of an import. Then the import list says so, for example "152 records replaced by billing-sep-restated.csv". The import detail links to the later import. Its list of source partitions shows "Replaced by billing-sep-restated.csv" for each partition that the later import replaced. "Skipped" counts only the rows that the commit did not write. A replace writes all rows of the replaced partitions, so the commit skips none of them.
 - **Earlier attempts.** Cancelled, failed, and deleted imports are under "Earlier attempts", which is closed at first.
 - **No data.** A workspace with no cost data shows "Import a billing file" and "Try the sample data". Findings and Reports show the same choices.
 
