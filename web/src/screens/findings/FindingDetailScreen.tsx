@@ -190,8 +190,6 @@ function FindingView({ finding }: { finding: FindingDetail }) {
   };
 
   const latest = latestReview(finding.history);
-  // The date is the time of the run that found the finding, not a date of the data, so the line names the run.
-  const foundRun = finding.history.find((entry) => entry.run?.kind === 'found')?.run?.run_id;
   return (
     <>
       <div className={styles.layout}>
@@ -200,16 +198,10 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             {finding.title}
           </h1>
           <p className={styles.meta}>
-            {foundRun === undefined
-              ? t('finding.subtitle', {
-                  rule: finding.rule_name,
-                  date: format.instantDate(finding.first_seen_at),
-                })
-              : t('finding.subtitleRun', {
-                  rule: finding.rule_name,
-                  date: format.instantDate(finding.first_seen_at),
-                  run: foundRun,
-                })}
+            {t('finding.subtitle', {
+              rule: finding.rule_name,
+              date: format.instantDate(finding.first_seen_at),
+            })}
             {finding.detection_state === 'no_longer_detected' && finding.no_longer_detected_at !== undefined
               ? ` ${finding.ended_by_limits === true ? t('finding.endedByLimits') : t('finding.notDetected', { date: format.instantDate(finding.no_longer_detected_at) })}`
               : ''}
@@ -336,7 +328,9 @@ interface ReviewActionsProps {
 }
 
 // The actions keep their order for every status, so nothing moves after a review. Acknowledge is the one primary
-// action of an open finding. A reviewed finding has "Reopen" in that place, and the note of its review below the actions.
+// action of an open finding. A reviewed finding has "Reopen" in that place. "Dismiss" and "Mark resolved" share one
+// grid cell with the note of the review, and the cell keeps the height of the choices after they hide. Only a
+// dismissal note with more lines than the choices makes the cell taller and moves what is below it by those lines.
 function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onReopen }: ReviewActionsProps) {
   const t = useT();
   const open = finding.status === 'open';
@@ -367,25 +361,23 @@ function ReviewActions({ ref, finding, latest, suppressions, busy, onReview, onR
           {t('finding.reopen')}
         </button>
       )}
-      {reviewable ? <DismissMenu disabled={busy} onDismiss={onReview} /> : null}
-      {reviewable ? (
-        <button
-          type="button"
-          className="link-button"
-          aria-disabled={busy}
-          onClick={() => {
-            onReview({ action: 'resolve' });
-          }}
-        >
-          {t('finding.resolve')}
-        </button>
-      ) : null}
-      <AskAboutThis />
-      {open || latest === undefined ? null : (
-        <div className={styles.review}>
-          <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />
+      <div className={styles.shared}>
+        <div className={cx(styles.choices, !reviewable && styles.detailHidden)} aria-hidden={!reviewable} inert={!reviewable}>
+          <DismissMenu disabled={busy} onDismiss={onReview} />
+          <button
+            type="button"
+            className="link-button"
+            aria-disabled={busy}
+            onClick={() => {
+              onReview({ action: 'resolve' });
+            }}
+          >
+            {t('finding.resolve')}
+          </button>
         </div>
-      )}
+        {open || latest === undefined ? null : <ReviewNote finding={finding} latest={latest} suppressions={suppressions} />}
+      </div>
+      <AskAboutThis />
     </div>
   );
 }
@@ -401,19 +393,19 @@ function AskAboutThis() {
   );
 }
 
-// "Dismissed on Oct 17: expected cost." and, for a dismissal that hides future findings, until when.
+// The line under the title already says the status and its date, so the note says only the reason of a dismissal and,
+// for a dismissal that hides future findings, until when.
 function ReviewNote({ finding, latest, suppressions }: { finding: FindingDetail; latest: ReviewEvent; suppressions: readonly Suppression[] }) {
   const t = useT();
   const format = useFormat();
-  const date = format.instantDate(latest.at);
   const suppression = suppressions.find((item) => item.id === latest.suppression_id);
   const reason = reasonText(latest, t);
-  if (finding.status !== 'dismissed' || reason === undefined) return <p>{t('finding.state', { status: finding.status, date })}</p>;
+  if (finding.status !== 'dismissed' || reason === undefined) return null;
   return (
-    <>
-      <p>{endSentence(t('finding.dismissedWith', { date, reason }))}</p>
+    <div className={styles.review}>
+      <p>{endSentence(t('finding.reason', { reason }))}</p>
       {suppression === undefined ? null : <p className="small-note">{hiddenText(suppression, t, format)}</p>}
-    </>
+    </div>
   );
 }
 

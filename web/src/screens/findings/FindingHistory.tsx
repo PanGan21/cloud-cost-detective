@@ -34,7 +34,50 @@ function reviewText(event: ReviewEvent, suppressions: readonly Suppression[], t:
       hidden: hiddenText(suppression, t, format),
     });
   }
-  return event.undone_at === undefined ? text : t('finding.history.undone', { text, date: format.instantDate(event.undone_at) });
+  return text;
+}
+
+interface Row {
+  entry: FindingHistoryEntry;
+  index: number;
+  text: string;
+  // The review actions on this row that the user undid: one, or more in a row with the same text.
+  undone: number;
+}
+
+// Review actions that the user undid are noise when they repeat, so undone actions in a row with the same text become
+// one line with a count, for example "Acknowledged (2 times, each undone, last on Oct 12)".
+function historyRows(
+  history: readonly FindingHistoryEntry[],
+  suppressions: readonly Suppression[],
+  endedByLimits: boolean,
+  t: Translate,
+  format: Formatters,
+): Row[] {
+  const lastEnd = history.findLastIndex((entry) => entry.run?.kind === 'no_longer_detected');
+  const rows: Row[] = [];
+  history.forEach((entry, index) => {
+    const { run, review } = entry;
+    let text = '';
+    if (run !== undefined) text = runText(run, t, endedByLimits && index === lastEnd);
+    if (review !== undefined) text = reviewText(review, suppressions, t, format);
+    const undone = review?.undone_at === undefined ? 0 : 1;
+    const last = rows.at(-1);
+    if (undone === 1 && last !== undefined && last.undone > 0 && last.text === text) {
+      rows[rows.length - 1] = { entry, index, text, undone: last.undone + 1 };
+      return;
+    }
+    rows.push({ entry, index, text, undone });
+  });
+  return rows;
+}
+
+function rowText(row: Row, t: Translate, format: Formatters): string {
+  const undoneAt = row.entry.review?.undone_at;
+  if (row.undone === 0 || undoneAt === undefined) return row.text;
+  const date = format.instantDate(undoneAt);
+  if (row.undone === 1) return t('finding.history.undone', { text: row.text, date });
+  return t('finding.history.undoneRepeated', { text: row.text, count: row.undone, date });
 }
 
 // The changes of the analysis runs and the review actions, oldest first. The latest review action can be undone here.
@@ -51,16 +94,14 @@ export function FindingHistory({ history, suppressions, endedByLimits, busy, onU
   const t = useT();
   const format = useFormat();
   const undoable = latestReview(history);
-  const lastEnd = history.findLastIndex((entry) => entry.run?.kind === 'no_longer_detected');
   return (
     <ol className={styles.history}>
-      {history.map((entry, index) => (
-        <li key={entry.review?.id ?? `${entry.at}:${String(index)}`} className={styles.historyEntry}>
-          <span className={styles.historyDate}>{format.instantDate(entry.at)}</span>
+      {historyRows(history, suppressions, endedByLimits, t, format).map((row) => (
+        <li key={row.entry.review?.id ?? `${row.entry.at}:${String(row.index)}`} className={styles.historyEntry}>
+          <span className={styles.historyDate}>{format.instantDate(row.entry.at)}</span>
           <span>
-            {entry.run === undefined ? null : runText(entry.run, t, endedByLimits && index === lastEnd)}
-            {entry.review === undefined ? null : reviewText(entry.review, suppressions, t, format)}
-            {entry.review !== undefined && entry.review.id === undoable?.id ? (
+            {rowText(row, t, format)}
+            {row.entry.review !== undefined && row.entry.review.id === undoable?.id ? (
               <>
                 {' '}
                 <button
@@ -68,7 +109,7 @@ export function FindingHistory({ history, suppressions, endedByLimits, busy, onU
                   className="link-button"
                   aria-disabled={busy}
                   onClick={() => {
-                    if (entry.review !== undefined) onUndo(entry.review.id);
+                    if (row.entry.review !== undefined) onUndo(row.entry.review.id);
                   }}
                 >
                   {t('common.undo')}

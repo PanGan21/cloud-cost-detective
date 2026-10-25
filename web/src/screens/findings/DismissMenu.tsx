@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import type { DismissReason, ReviewRequest, SuppressionDuration } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import type { MessageId } from '../../i18n/messages.ts';
@@ -44,6 +44,19 @@ function DismissForm({ disabled, onDismiss }: { disabled: boolean; onDismiss: (r
   const noteError = noteMissing && noteInvalid;
   const blocked = disabled || reason === undefined || noteInvalid;
   const days = DURATIONS.find((item) => item.value === duration)?.days;
+  const form = useRef<HTMLFormElement>(null);
+  // On a short screen the menu can open past the bottom edge, so an open menu scrolls into view with its Dismiss button.
+  useEffect(() => {
+    const menuElement = form.current?.closest('details');
+    if (menuElement === null || menuElement === undefined) return;
+    const onToggle = () => {
+      if (menuElement.open) form.current?.scrollIntoView({ block: 'nearest' });
+    };
+    menuElement.addEventListener('toggle', onToggle);
+    return () => {
+      menuElement.removeEventListener('toggle', onToggle);
+    };
+  }, []);
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
@@ -57,7 +70,7 @@ function DismissForm({ disabled, onDismiss }: { disabled: boolean; onDismiss: (r
   };
 
   return (
-    <form className={styles.dismissForm} onSubmit={submit} noValidate>
+    <form ref={form} className={styles.dismissForm} onSubmit={submit} noValidate>
       <fieldset className={styles.fieldset}>
         <legend>{t('dismiss.reason')}</legend>
         {REASONS.map((item) => (

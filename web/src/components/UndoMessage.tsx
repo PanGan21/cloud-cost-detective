@@ -15,9 +15,10 @@ export function UndoMessage({ message, onUndo, onTimeout, attempt = 0 }: { messa
   const announce = useAnnounce();
   // The action often removes the control that had focus, so focus goes to "Undo". Its description reads the message.
   // This message takes the place of an earlier status message, such as "Undone.", so the two never show together.
+  // The message is fixed on the screen, so it is always in view. A plain focus() can still scroll the page.
   useEffect(() => {
     announce('');
-    undo.current?.focus();
+    undo.current?.focus({ preventScroll: true });
   }, [announce]);
   useEffect(() => {
     timeout.current = onTimeout;

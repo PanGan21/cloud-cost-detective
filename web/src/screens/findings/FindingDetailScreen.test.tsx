@@ -284,8 +284,10 @@ test('a resolved finding shows its review in the margin, and "Reopen" reverses i
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   const actions = await screen.findByRole('complementary', { name: 'Review' });
-  expect(within(actions).getByText('Resolved on Oct 12, 2026.')).toBeDefined();
-  expect(within(actions).queryByText('Dismiss…')).toBeNull();
+  // The line under the title says the status and its date, so the margin does not say it again.
+  expect(screen.getByText('Resolved on Oct 12, 2026.', { selector: 'header p' })).toBeDefined();
+  expect(within(actions).queryByText('Resolved on Oct 12, 2026.')).toBeNull();
+  expect(within(actions).queryByRole('button', { name: 'Mark resolved' })).toBeNull();
   await userEvent.click(within(actions).getByRole('button', { name: 'Reopen' }));
   expect(undo).toHaveBeenCalledWith(spikeDetail.key, 'rev-1');
   expect(await screen.findByText('Reopened.')).toBeDefined();
@@ -350,7 +352,8 @@ test('a dismissed finding shows the reason and until when future findings are hi
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   const actions = await screen.findByRole('complementary', { name: 'Review' });
-  expect(within(actions).getByText('Dismissed on Oct 12, 2026: expected cost.')).toBeDefined();
+  expect(screen.getByText('Dismissed on Oct 12, 2026.', { selector: 'header p' })).toBeDefined();
+  expect(within(actions).getByText('Reason: expected cost.')).toBeDefined();
   expect(await within(actions).findByText('Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
   expect(within(actions).getByRole('button', { name: 'Reopen' })).toBeDefined();
   expect(screen.getByText('Dismissed: expected cost. Future findings for this scope are hidden until Jan 15, 2027.')).toBeDefined();
@@ -516,13 +519,20 @@ test('a finding that ended after new limits says so', async () => {
   expect(screen.queryByText(/Not detected since/)).toBeNull();
 });
 
-test('the note of a review comes after the actions, so the actions do not move', async () => {
-  vi.spyOn(api, 'finding').mockResolvedValue(reviewed('acknowledged', reviewEvent({})));
+test('the note of a review comes after the first action, so the actions do not move', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(reviewed('dismissed', reviewEvent({ action: 'dismiss', reason: 'expected' })));
   renderWithApp(<FindingDetailScreen />, { path: PATH });
   const actions = await screen.findByRole('complementary', { name: 'Review' });
   const reopen = within(actions).getByRole('button', { name: 'Reopen' });
-  const note = within(actions).getByText(/^Acknowledged on/);
+  const note = within(actions).getByText('Reason: expected cost.');
   expect(reopen.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('the status and its date show once, under the title', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(reviewed('acknowledged', reviewEvent({})));
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  await screen.findByRole('complementary', { name: 'Review' });
+  expect(screen.getAllByText(/Acknowledged on Oct 12, 2026/)).toHaveLength(1);
 });
 
 test('a note that ends with its own punctuation gets no second period', async () => {
@@ -535,7 +545,7 @@ test('a note that ends with its own punctuation gets no second period', async ()
   renderWithApp(<FindingDetailScreen />, { path: PATH });
 
   const actions = await screen.findByRole('complementary', { name: 'Review' });
-  expect(within(actions).getByText('Dismissed on Oct 12, 2026: Approved by finance.')).toBeDefined();
+  expect(within(actions).getByText('Reason: Approved by finance.')).toBeDefined();
 });
 
 test('"Reopen" offers an undo that dismisses again with the same reason, note, and suppression', async () => {
@@ -717,9 +727,9 @@ test('a one-time event that reaches the last day with data does not say that it 
   expect(await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === '+64.00 USD, one-time')).toBeDefined();
 });
 
-test('the subtitle names the analysis run that found the finding', async () => {
+test('the subtitle gives the date of the analysis run that found the finding', async () => {
   renderWithApp(<FindingDetailScreen />, { path: PATH });
-  expect(await screen.findByText('Spikes rule. Found on Oct 2, 2026 by analysis run 14.')).toBeDefined();
+  expect(await screen.findByText('Spikes rule. Found on Oct 2, 2026.')).toBeDefined();
 });
 
 test('a finding that ended because of the limits says which run ended it', async () => {
@@ -738,4 +748,23 @@ test('a finding that ended because of the limits says which run ended it', async
   });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
   expect(await screen.findByText('Ended by analysis run 17: It no longer passes the limits you set.')).toBeDefined();
+});
+
+test('undone review actions in a row become one line in the history', async () => {
+  const undone = (id: string, at: string) => ({ at, review: reviewEvent({ id, at, undone_at: at }) });
+  vi.spyOn(api, 'finding').mockResolvedValue({
+    ...spikeDetail,
+    history: [...spikeDetail.history, undone('rev-1', '2026-10-12T08:00:00Z'), undone('rev-2', '2026-10-12T08:01:00Z'), undone('rev-3', '2026-10-12T08:02:00Z')],
+  });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText('Acknowledged (3 times, each undone, last on Oct 12, 2026)')).toBeDefined();
+  expect(screen.queryByText(/^Acknowledged \(undone on/)).toBeNull();
+});
+
+test('the chart keeps its place while it loads, so the facts below do not move', async () => {
+  vi.spyOn(api, 'trend').mockReturnValue(new Promise(() => undefined));
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  await screen.findByRole('heading', { name: 'What we saw' });
+  const loading = screen.getByText('Loading…');
+  expect(loading.parentElement?.className).toMatch(/chartLoading/);
 });

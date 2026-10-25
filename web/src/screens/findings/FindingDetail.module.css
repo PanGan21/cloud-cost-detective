@@ -42,15 +42,32 @@
 }
 
 /* The menu label and the link button are at least 24 px tall, the minimum target size (section 13.8). */
-.actions > details > summary,
-.actions > .link-button {
+.actions details > summary,
+.actions .link-button {
   display: inline-flex;
   align-items: center;
   min-height: 24px;
 }
 
+/* "Dismiss" with "Mark resolved", and the note of the review, in one cell. The hidden one keeps its height. */
+.shared {
+  display: grid;
+}
+
+.shared > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.choices {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
 .review {
   display: grid;
+  align-content: start;
   gap: var(--space-2);
 }
 
@@ -71,6 +88,11 @@
   font-size: 16px;
   line-height: 24px;
   font-weight: 600;
+}
+
+/* The height of a trend chart with one series: its caption, plot, axis, and "Show as table". */
+.chartLoading {
+  min-height: 358px;
 }
 
 .facts {
@@ -239,7 +261,8 @@
     top: auto;
   }
 
-  .actions > details {
+  .shared,
+  .choices > details {
     justify-self: stretch;
   }
 }

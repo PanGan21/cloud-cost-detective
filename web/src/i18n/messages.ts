@@ -757,7 +757,6 @@ export const messages = {
 
   'finding.back': '‹ Findings',
   'finding.subtitle': '{rule} rule. Found on {date}.',
-  'finding.subtitleRun': '{rule} rule. Found on {date} by analysis run {run}.',
   'finding.state':
     '{status, select, acknowledged {Acknowledged on {date}.} dismissed {Dismissed on {date}.} resolved {Resolved on {date}.} other {Open.}}',
   'finding.stateNoDate': '{status, select, acknowledged {Acknowledged.} dismissed {Dismissed.} resolved {Resolved.} other {Open.}}',
@@ -781,7 +780,7 @@ export const messages = {
     'This finding changed in another window. It is now {status, select, acknowledged {acknowledged} dismissed {dismissed} resolved {resolved} other {open}}.',
   'finding.noCostDays':
     '{newCost, select, true {No cost in these {days, plural, one {# day} other {# days}}. This is why the cost is new.} other {No cost in these {days, plural, one {# day} other {# days}}.}}',
-  'finding.dismissedWith': 'Dismissed on {date}: {reason}',
+  'finding.reason': 'Reason: {reason}',
   'finding.hidden': 'Future findings for this scope are hidden.',
   'finding.hiddenUntil': 'Future findings for this scope are hidden until {date}.',
   'finding.hiddenNoExpiry': 'Future findings for this scope are hidden. The suppression does not expire.',
@@ -821,6 +820,7 @@ export const messages = {
   'finding.history.dismissed': 'Dismissed: {reason}',
   'finding.history.hidden': '{text} {hidden}',
   'finding.history.undone': '{text} (undone on {date})',
+  'finding.history.undoneRepeated': '{text} ({count, plural, other {# times}}, each undone, last on {date})',
 
   'dismiss.reason': 'Why dismiss this finding?',
   'dismiss.reason.option':

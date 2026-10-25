@@ -10,18 +10,22 @@ import { useT } from '../../i18n/t.ts';
 import type { RecordsTarget } from '../../state/records.ts';
 import { pickGroup } from '../overview/model.ts';
 import { chartMark, trendRequestOf } from './evidence.ts';
+import styles from './FindingDetail.module.css';
 
 // The trend of the observation, with the evidence of the finding marked by the highlighter and its evidence number.
 export function FindingChart({ finding }: { finding: FindingDetail }) {
   const request = trendRequestOf(finding.observation.chart);
   const trend = useAnalytics('trend', api.trend, request);
   if (request === undefined) return null;
-  return (
-    <>
-      <QueryStatus query={trend} />
-      {trend.data === undefined ? null : <Chart finding={finding} request={request} response={trend.data} />}
-    </>
-  );
+  // The loading line keeps the height of a chart, so the facts below do not move when the chart comes in.
+  if (trend.data === undefined) {
+    return (
+      <div className={styles.chartLoading}>
+        <QueryStatus query={trend} />
+      </div>
+    );
+  }
+  return <Chart finding={finding} request={request} response={trend.data} />;
 }
 
 // The usual cost of one bucket. A baseline of zero lies on the axis, so it needs no line.

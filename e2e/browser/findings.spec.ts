@@ -238,7 +238,8 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await submit.click();
   const status = page.getByRole('status').filter({ hasText: 'Dismissed.' });
   await expect(status).toBeVisible();
-  await expect(page.getByText(/^Dismissed on .+: expected cost\.$/)).toBeVisible();
+  await expect(page.getByText(/^Dismissed on .+\.$/)).toBeVisible();
+  await expect(page.getByText('Reason: expected cost.')).toBeVisible();
   await expect(page.getByText(/^Future findings for this scope are hidden until .+\.$/).first()).toBeVisible();
   await expect(findingsLink).toContainText('(3)');
   await status.getByRole('button', { name: 'Undo' }).click();
