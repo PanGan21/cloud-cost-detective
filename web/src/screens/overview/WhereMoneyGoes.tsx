@@ -28,13 +28,13 @@ export function WhereMoneyGoes({ state }: { state: OverviewState }) {
         <AppLink href={exploreHref(state, [])}>{t('overview.exploreAll')}</AppLink>
       </div>
       {dimensions.map((dimension, index) => (
-        <ShareRow key={dimension} state={state} dimension={dimension} isTag={tagKey !== undefined && index === dimensions.length - 1} />
+        <ShareRow key={dimension} state={state} dimension={dimension} isTag={tagKey !== undefined && index === dimensions.length - 1} first={index === 0} />
       ))}
     </section>
   );
 }
 
-function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension: string; isTag: boolean }) {
+function ShareRow({ state, dimension, isTag, first }: { state: OverviewState; dimension: string; isTag: boolean; first: boolean }) {
   const t = useT();
   const format = useFormat();
   const request: BreakdownRequest = {
@@ -47,7 +47,8 @@ function ShareRow({ state, dimension, isTag }: { state: OverviewState; dimension
   const breakdown = useAnalytics('breakdown', api.breakdown, request, true);
   if (breakdown.isPending || breakdown.isError) return <LoadingSlot query={breakdown} className={styles.shareLoading} />;
   const group = pickGroup(breakdown.data.groups, state.currency);
-  if (group === undefined) return null;
+  // With no cost in the period, all rows are empty, so the first one says what to do.
+  if (group === undefined) return first ? <p>{t('overview.noShares', { currency: state.currency, period: format.period(state.period) })}</p> : null;
   const tagged = isTag ? taggedShare(group.rows) : undefined;
   const bar = (
     <ShareBar

@@ -22,10 +22,10 @@
 }
 
 /* The sentence and the notes keep the room of their longest text at the width of the page, counted in lines,
-   so a new answer never moves the bridge below them. The sentence uses the full width, so a wide page needs
-   only two lines. The media rules at the end of the file give the counts of narrower pages. */
+   so a new answer never moves the bridge below them. A sentence with a long name or an explanation takes three
+   lines also on a wide page. The media rules at the end of the file give the counts of narrower pages. */
 .answerSentence {
-  min-height: 2lh;
+  min-height: 3lh;
   max-width: 30em;
   font-size: 40px;
   line-height: 50px;
@@ -161,12 +161,6 @@
 }
 
 /* The longest answers of each width, in lines of the sentence and of the notes. */
-@media (max-width: 1199px) {
-  .answerSentence {
-    min-height: 3lh;
-  }
-}
-
 @media (max-width: 1023px) {
   .answerNotes {
     min-height: 2lh;
@@ -207,4 +201,32 @@
   .answerNotes {
     min-height: 4lh;
   }
+}
+
+/* With the list cost, a note about the costs with no list cost can come with the answer, so the notes keep one more line. */
+.listMeasure .answerNotes {
+  min-height: 2lh;
+}
+
+@media (max-width: 1023px) {
+  .listMeasure .answerNotes {
+    min-height: 3lh;
+  }
+}
+
+@media (max-width: 639px) {
+  .listMeasure .answerNotes {
+    min-height: 4lh;
+  }
+}
+
+@media (max-width: 389px) {
+  .listMeasure .answerNotes {
+    min-height: 5lh;
+  }
+}
+
+/* A question that cannot have a bridge note closes its empty room. */
+.noNotes .bridgeNote {
+  display: none;
 }

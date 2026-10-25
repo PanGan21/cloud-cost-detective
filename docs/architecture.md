@@ -1952,18 +1952,21 @@ If the earlier period has no data, the sentence says "There is no data for May. 
 - A click on the row name opens Explore, filtered to that contributor and the two periods.
 - Below the chart, a "Show as table" control shows the same values as a table. Screen readers use this table, and users can copy it.
 - The bars always show totals. If a period has days with no data, a note above the bars says so. An example is "The bars show totals. October has data on 10 of 31 days."
+- A month that is not complete compares its settled days with the same days of the earlier month. An example is October 1 to 8 and September 1 to 8. The caption names these days. A note says why: "October is not complete, so the bars compare its first 8 days with the same days of September." The answer sentence still compares the daily averages of the whole months.
 - If the two periods have data on a different share of their days, the totals do not compare. The changes then have no `up` and `down` colors. The note adds "Thus the bars have no up or down colors."
-- A value is "New" only when the earlier period has data on all its days. A value is "Removed" only when the later period has data on all its days. Otherwise a missing day can hold the cost of the value.
+- A value is "New" only when the earlier period has data on all its days. A value is "Removed" only when the later period has data on all its days. Otherwise a missing day can hold the cost of the value. The same rule applies to each account of the currency. An account with no data on some days of a period gets a note, for example "kunde-österreich has no data for August."
 
 **What to look at next.** The top three open findings by priority. Each row opens the finding detail.
 
-**Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
+**Where the money goes.** Share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. With no cost in the period, the section says so and asks the user to choose another month. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
 
 **Daily cost.** The daily trend shows the same last 90 days as Explore. They end at the reference date. The provisional days come after them with the provisional mark from section 13.3.2, and the caption counts them.
 
 **Period.** The Overview opens on the newest month with data on all of its days up to the reference date. If no month is complete, it opens on the month of the reference date. A month in the address after the data end date also opens this month.
 
 **Multiple currencies.** The Overview shows the main currency (the one with the most cost). A line at the bottom links to the overview of each other currency.
+
+**Address.** The address can name a currency and a comparison month. A currency that the workspace does not have gives the main currency and a note. Upper case and lower case are the same. A comparison month that is not before the period gives the month before the period and a note.
 
 #### 13.5.4 Explore
 
