@@ -194,9 +194,9 @@ func remainingFindings(cmd *cobra.Command, c *client, q url.Values, first api.Fi
 }
 
 var impactWords = map[domain.ImpactLabel]string{
-	domain.ImpactIfItContinues:  "if it continues",
+	domain.ImpactIfItContinues:  "a month if it continues",
 	domain.ImpactOneTime:        "one-time",
-	domain.ImpactAddedEachMonth: "more each month at this rate",
+	domain.ImpactAddedEachMonth: "more each month than 6 weeks ago",
 	domain.ImpactEachMonth:      "each month",
 }
 

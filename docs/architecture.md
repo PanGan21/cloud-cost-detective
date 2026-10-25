@@ -590,11 +590,11 @@ Each finding has one impact value in its currency. The impact uses the same unit
 
 | Rule | Impact | Label in the UI |
 |---|---|---|
-| `anomaly.spike`, `anomaly.usage_change` | If the last 3 settled days stay above the limit: average daily excess × 30.44. Else: the total excess cost of the event. | "if it continues" or "one-time" |
-| `anomaly.new_cost` | Average daily cost of the last 7 settled days × 30.44 | "if it continues" |
-| `anomaly.sustained_growth` | (Current daily cost − daily cost 6 weeks ago) × 30.44 | "more each month at this rate" |
-| `anomaly.period_change` | Daily average difference × 30.44 | "if it continues" |
-| `anomaly.unit_rate_change` | Rate difference × quantity of the last 30 days | "if it continues" |
+| `anomaly.spike`, `anomaly.usage_change` | If the last 3 settled days stay above the limit: average daily excess × 30.44. Else: the total excess cost of the event. | "a month if it continues" or "one-time" |
+| `anomaly.new_cost` | Average daily cost of the last 7 settled days × 30.44 | "a month if it continues" |
+| `anomaly.sustained_growth` | (Current daily cost − daily cost 6 weeks ago) × 30.44 | "more each month than 6 weeks ago" |
+| `anomaly.period_change` | Daily average difference × 30.44 | "a month if it continues" |
+| `anomaly.unit_rate_change` | Rate difference × quantity of the last 30 days | "a month if it continues" |
 | `anomaly.off_schedule` | Daily cost outside the schedule × 30.44 | "each month" |
 | Optimization rules | The expected value of the savings estimate (section 5.5) | "potential savings" |
 
@@ -699,9 +699,9 @@ confidence_factor: high 1.0, medium 0.6, low 0.3
 risk_factor:       low 1.0,  medium 0.9, high 0.8
 ```
 
-The impact is the impact of the finding (section 5.4.4). The list has two groups. First come the findings whose cost continues. Then come the events that ended more than 30 days before the reference date of the account of the finding.
+The impact is the impact of the finding (section 5.4.4). The list has two groups. First come the findings whose cost continues and the events that ended in the last 30 days. Then come the events that ended more than 30 days before the reference date of the account of the finding.
 
-The tool counts the 30 days up to the reference date of the account of the finding. An event that ended 30 days before that date stays in the first group. An event that ended 31 days before it goes to the second group. This rule applies to each event, also to an event with the label "if it continues". Inside each group, the priority sorts the findings. Thus a cost that continues always ranks above an event that ended.
+The tool counts the 30 days up to the reference date of the account of the finding. An event that ended 30 days before that date stays in the first group. An event that ended 31 days before it goes to the second group. This rule applies to each event, also to an event with the label "a month if it continues". Inside each group, the priority sorts the findings. Thus a cost that continues always ranks above an event that ended.
 
 The risk is the risk of the change, not of the cost. Thus it lowers the priority less than a low confidence.
 
@@ -2010,7 +2010,7 @@ The Findings list answers "What should we investigate or change next?".
 │ [ Open 9 ] [ Acknowledged 2 ] [ Dismissed 4 ] [ Resolved 1 ] [ Ended 2 ]     │
 │ Type: [ All ▾ ]  Confidence: [ Any ▾ ]  Currency: [ USD ▾ ]                  │
 │                                                                              │
-│    Finding                          Impact a month   Confidence  Change risk │
+│    Finding                          Impact           Confidence  Change risk │
 │ 1  Object Storage grew 42 % in 3 weeks   120–310 USD      Medium      Low    │
 │ 2  Instance api-7 may be oversized       ≈ 90–150 USD     Medium      Medium │
 │ 3  New service: Vector DB, 190 USD       +190 USD cost    High        –      │
@@ -2022,7 +2022,7 @@ The Findings list answers "What should we investigate or change next?".
 ```
 
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
-- "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue come first. Events that ended more than 30 days ago come after them. In each group: monthly impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
+- "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
 - The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
 - The potential savings total counts each resource one time.
 - Anomaly findings show a cost increase, not savings. Their impact column shows the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26".
@@ -2105,7 +2105,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 - **Chart period.** The chart starts at the start of the baseline, so that it shows the baseline and the finding. If the rule gives a usual cost for one bar, the chart shows a dashed line at that value.
 - **How we estimated this.** The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default". The user can change an assumption inside its allowed range. The estimate then updates at once, and the finding records the change. "Reset" deletes the change.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
-- **Impact.** The impact line shows the label from section 5.4.4, for example "if it continues" or "one-time".
+- **Impact.** The impact line shows the label from section 5.4.4, for example "a month if it continues" or "one-time".
 - **Confidence and risk** are words with a reason, never color alone.
 - **Next steps** use the template for the cloud provider of the scope. If no template exists, the steps are generic, and the page says so.
 - **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The reason "Expected cost" also asks for a duration: 30 days, 90 days (default), or no expiry. The note explains the effect: "Future findings from this rule for this scope stay hidden for 90 days. You can still see them in the Dismissed list."

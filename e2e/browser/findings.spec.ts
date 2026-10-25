@@ -301,7 +301,7 @@ test('"How we rank these" opens over the list and closes', async ({ page }) => {
     const before = await tabs.boundingBox();
 
     await summary.click();
-    await expect(page.getByText('Costs that continue come first. Events that ended more than 30 days ago come after them. In each group: monthly impact, reduced for lower confidence and higher change risk.')).toBeVisible();
+    await expect(page.getByText('Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk.')).toBeVisible();
     expect(await tabs.boundingBox(), `tabs at ${String(width)} px`).toEqual(before);
     await shot(page, `rank-open-${String(width)}`);
     await page.keyboard.press('Escape');

@@ -171,13 +171,13 @@ func plainDecimal(d domain.Decimal) string {
 }
 
 var impactWords = map[domain.ImpactLabel]string{
-	domain.ImpactIfItContinues:  "if it continues",
+	domain.ImpactIfItContinues:  "a month if it continues",
 	domain.ImpactOneTime:        "one-time",
-	domain.ImpactAddedEachMonth: "more each month at this rate",
+	domain.ImpactAddedEachMonth: "more each month than 6 weeks ago",
 	domain.ImpactEachMonth:      "each month",
 }
 
-// impactText is the impact of an anomaly finding, for example "+190.00 USD, if it continues".
+// impactText is the impact of an anomaly finding, for example "+190.00 USD, a month if it continues".
 func impactText(f Finding) string {
 	return changeText(f.Impact) + ", " + impactWords[f.ImpactLabel]
 }

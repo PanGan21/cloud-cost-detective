@@ -643,7 +643,7 @@ export const messages = {
   'confidence.word': '{value, select, high {High} medium {Medium} low {Low} other {{value}}}',
   'risk.word': '{value, select, low {Low} medium {Medium} high {High} other {{value}}}',
   'impact.label':
-    '{label, select, if_it_continues {a month if it continues} one_time {one-time} added_each_month {more each month at this rate} each_month {each month} other {{label}}}',
+    '{label, select, if_it_continues {a month if it continues} one_time {one-time} added_each_month {more each month than 6 weeks ago} each_month {each month} other {{label}}}',
   'impact.oneTimeEnded': 'one-time, ended {date}',
   'impact.value': '{amount}, {label}',
   'scope.all': 'All costs',
@@ -664,9 +664,9 @@ export const messages = {
     '{count, plural, =0 {No open findings in {currency}.} one {# open finding in {currency}.} other {# open findings in {currency}.}}',
   'findings.howWeRank': 'How we rank these',
   'findings.rankText':
-    'Costs that continue come first. Events that ended more than 30 days ago come after them. In each group: monthly impact, reduced for lower confidence and higher change risk.',
+    'Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group: the impact, reduced for lower confidence and higher change risk.',
   'findings.rankFormula':
-    'In each group, priority = monthly impact × confidence factor × change risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Change risk: low 1.0, medium 0.9, high 0.8.',
+    'In each group, priority = impact × confidence factor × change risk factor. Confidence: high 1.0, medium 0.6, low 0.3. Change risk: low 1.0, medium 0.9, high 0.8.',
   'findings.rankCurrency': 'Findings in different currencies have separate ranks.',
   'findings.lists': 'Finding lists',
   'findings.tab': '{tab, select, open {Open} acknowledged {Acknowledged} dismissed {Dismissed} resolved {Resolved} ended {Ended} other {{tab}}}',
@@ -683,7 +683,7 @@ export const messages = {
   'findings.group': 'Findings in {currency}',
   'findings.column.rank': 'Rank',
   'findings.column.finding': 'Finding',
-  'findings.column.impact': 'Impact a month',
+  'findings.column.impact': 'Impact',
   'findings.column.confidence': 'Confidence',
   'findings.column.risk': 'Change risk',
   'findings.endedSince': 'Not detected since {date}',

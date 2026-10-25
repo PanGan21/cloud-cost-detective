@@ -909,7 +909,7 @@ func TestReportTextsReadWell(t *testing.T) {
 	md := plain(string(renderMarkdown(s)))
 	for _, want := range []*regexp.Regexp{
 		regexp.MustCompile(`\| Net cost \| [\d,.]+ USD \| [\d,.]+ USD \| [+−]?[\d,.]+ USD \([+−][\d.]+ %\) \|`),
-		regexp.MustCompile(`, if it continues \([\d.]+ % of the September 2026 total\) \|`),
+		regexp.MustCompile(`, a month if it continues \([\d.]+ % of the September 2026 total\) \|`),
 		regexp.MustCompile(`\*\*Investigate( \(generic steps\))?\*\*`),
 	} {
 		if !want.MatchString(md) {

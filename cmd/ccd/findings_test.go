@@ -43,7 +43,8 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 		t.Fatalf("got %d findings, want 4", list.Total)
 	}
 	out, err = cli("findings")
-	if err != nil || !strings.Contains(out, "Data Transfer cost in prod-main spiked on Aug 26") || !strings.Contains(out, "one-time") {
+	if err != nil || !strings.Contains(out, "Data Transfer cost in prod-main spiked on Aug 26") || !strings.Contains(out, "one-time") ||
+		!strings.Contains(out, "a month if it continues") || !strings.Contains(out, "more each month than 6 weeks ago") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	if _, err := cli("findings", "--fail-on", "confidence>=high and impact>=100"); exitCode(err) != exitFailOn {

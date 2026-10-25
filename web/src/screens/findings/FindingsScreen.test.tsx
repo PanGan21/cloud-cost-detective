@@ -49,7 +49,7 @@ test('ranks open findings with impact, confidence, and risk as words', async () 
     within(screen.getByRole('table'))
       .getAllByRole('columnheader')
       .map((cell) => cell.textContent),
-  ).toEqual(['Rank', 'Finding', 'Impact a month', 'Confidence', 'Change risk']);
+  ).toEqual(['Rank', 'Finding', 'Impact', 'Confidence', 'Change risk']);
   expect(
     screen
       .getByRole('link', {
@@ -80,7 +80,7 @@ test('explains the rank formula in plain words', async () => {
   await userEvent.click(label);
   expect(
     screen.getByText(
-      /^Costs that continue come first\. Events that ended more than 30 days ago come after them\. In each group: monthly impact/,
+      /^Costs that continue, and events that ended in the last 30 days, come first\. Events that ended more than 30 days ago come after them\. In each group: the impact/,
     ),
   ).toBeDefined();
   const popover = label.closest('details');
