@@ -943,7 +943,9 @@ The assistant does not stream the answer text. Answer validation needs the full 
 
 - The original question, the exact request bodies, the response bodies, and the validated answer.
 - The evidence index, the status, and the validation result.
-- In `validation_result`: the question as it was sent, and the question type. Also the error of a question with no answer.
+- In `validation_result`: the question as it was sent, the question type, and the periods of the data. Also the error of a question with no answer.
+
+`GET /ai/log/{id}` also returns `shown_answer` and `shown_evidence`. They have the real names, the same as the Ask panel. The AI log view shows them with evidence links. The request bodies keep the stand-in names that were sent.
 
 The request bodies are redacted, and the log never stores headers. A question that the AI provider fails writes a row with the status `failed`. A question that the user stops after the first request writes a row with the status `cancelled`. Thus the log shows what was sent. A question that the user stops before the first request writes no row.
 

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { useAiLog, useAiLogEntry } from '../../api/queries.ts';
+import { useAiLog, useAiLogEntry, useAiStatus, useWorkspace } from '../../api/queries.ts';
 import type { AiLogSummary } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { useScreenTitle } from '../../components/AppShellPage.ts';
@@ -7,7 +7,8 @@ import { QueryStatus } from '../../components/ProblemNote.tsx';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAskOverlay } from '../../state/ask.ts';
-import { AnswerSections } from '../../components/ask/AnswerView.tsx';
+import { AnswerSections, Chips, DataUsed } from '../../components/ask/AnswerView.tsx';
+import { useEvidenceActions } from '../../components/ask/useEvidenceActions.ts';
 import { hasUnmatched } from '../../components/ask/askText.ts';
 import styles from './AiLog.module.css';
 
@@ -35,9 +36,38 @@ export function AiLogScreen() {
   );
 }
 
+// The next step depends on what is missing: data to ask about, then a ready assistant.
 function EmptyLog() {
   const t = useT();
   const ask = useAskOverlay();
+  const workspace = useWorkspace();
+  const status = useAiStatus();
+  // The step shows once both are known, so it does not change under the pointer.
+  if (workspace.isPending || status.isPending) return null;
+  if (workspace.data?.empty === true) {
+    return (
+      <div className={styles.empty}>
+        <p>{t('aiLog.emptyNoData')}</p>
+        <p>
+          <AppLink href="/import" className="button">
+            {t('aiLog.import')}
+          </AppLink>
+        </p>
+      </div>
+    );
+  }
+  if (status.data?.ready === false) {
+    return (
+      <div className={styles.empty}>
+        <p>{t('aiLog.emptyNoAi')}</p>
+        <p>
+          <AppLink href="/settings#ai" className="button">
+            {t('aiLog.setUp')}
+          </AppLink>
+        </p>
+      </div>
+    );
+  }
   return (
     <div className={styles.empty}>
       <p>{t('aiLog.empty')}</p>
@@ -84,16 +114,21 @@ function EntryDetail({ id }: { id: string }) {
   const t = useT();
   const format = useFormat();
   const entry = useAiLogEntry(id);
+  const actions = useEvidenceActions();
   const [raw, setRaw] = useState(false);
   if (entry.data === undefined) return <QueryStatus query={entry} />;
   const data = entry.data;
   const validation = data.validation_result;
+  // The readable answer has the real names, as in the Ask panel. The requests below show the stand-in names that were sent.
+  const answer = data.shown_answer ?? data.answer;
+  const evidence = new Map(data.shown_evidence.map((item) => [item.id, item]));
   return (
     <div className={styles.detail}>
-      {data.answer === undefined ? null : (
+      {validation?.periods === undefined ? null : <DataUsed periods={validation.periods} />}
+      {answer === undefined ? null : (
         <div className={styles.answer}>
-          <AnswerSections answer={data.answer} chips={(ids) => (ids.length === 0 ? null : <span className="small-note">{` ${ids.join(', ')}`}</span>)} />
-          {hasUnmatched(data.answer) ? <p className="small-note">{t('ask.notInEvidenceLegend')}</p> : null}
+          <AnswerSections answer={answer} chips={(ids) => <Chips ids={ids} evidence={evidence} actions={actions} />} />
+          {hasUnmatched(answer) ? <p className="small-note">{t('ask.notInEvidenceLegend')}</p> : null}
         </div>
       )}
       {validation === undefined ? null : (

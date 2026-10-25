@@ -1051,6 +1051,10 @@ export const messages = {
   'aiLog.help': 'Each question and each AI paragraph of a report, newest first, with exactly what went to the AI provider and what came back. The log never stores the API key.',
   'aiLog.empty': 'The AI log is empty. Questions that you ask in the Ask panel appear here.',
   'aiLog.ask': 'Ask a question',
+  'aiLog.emptyNoData': 'The AI log is empty. Import billing data first. Then questions that you ask in the Ask panel appear here.',
+  'aiLog.emptyNoAi': 'The AI log is empty. Set up AI first. Then questions that you ask in the Ask panel appear here.',
+  'aiLog.setUp': 'Set up AI',
+  'aiLog.import': 'Import a billing file',
   'aiLog.meta':
     '{source, select, report {Report paragraph} other {Question}}, {where}, {status, select, answered {answered} invalid {no valid answer} cancelled {stopped, part of the question was already sent} other {failed}}, {time}',
   'aiLog.local': 'on this computer',
