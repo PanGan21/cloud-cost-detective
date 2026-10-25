@@ -283,7 +283,7 @@ describe('the app', () => {
   test('shows what to look at next, and marks the contributor that a finding explains', async () => {
     serve(FULL);
     renderApp('/');
-    const next = await screen.findByRole('heading', { name: 'What to look at next' });
+    const next = await screen.findByRole('heading', { name: 'What to check next' });
     const section = next.closest('section') ?? document.body;
     expect(
       await within(section).findByRole('link', {
@@ -307,7 +307,7 @@ describe('the app', () => {
     const other = (n: number) => ({ ...spikeSummary, key: `anomaly.spike.${String(n)}`, title: `Spike ${String(n)}` });
     serve({ ...FULL, 'GET /findings': findingList([other(1), other(2), other(3), newCostSummary]) });
     renderApp('/');
-    const next = await screen.findByRole('heading', { name: 'What to look at next' });
+    const next = await screen.findByRole('heading', { name: 'What to check next' });
     const section = next.closest('section') ?? document.body;
     expect(await within(section).findByRole('link', { name: 'Spike 3' })).toBeDefined();
     expect(within(section).queryByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeNull();

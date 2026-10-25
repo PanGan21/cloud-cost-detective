@@ -737,7 +737,9 @@ The tool starts an analysis run after each import, after each deletion of an imp
 The reports component makes a report from a snapshot of findings and analytics results.
 
 - **Inputs.** A report has a period, a comparison period, and a set of finding statuses. The default period is the last full month. The default comparison period has the same number of whole months just before the period. For a period that is not whole months, it has the same number of days just before the period. The default statuses are open, acknowledged, and resolved. A report covers all accounts of the workspace and uses effective cost. It shows each currency separately.
-- **Findings of the period.** A report covers its period. It includes the findings with the selected statuses whose event days overlap the period. A continuous finding has no event days. The report includes it if its detection span overlaps the period. The detection span starts at the lookback window of the analysis run that first found the finding. It ends at the reference date of the run that last found it. The report does not include the other findings. The method appendix gives their number. "What to look at first" uses the same findings.
+- **Findings of the period.** A report covers its period. It includes the findings with the selected statuses whose event days overlap the period. A continuous finding has no event days. The report includes it if its detection span overlaps the period.
+
+  The detection span starts at the lookback window of the analysis run that first found the finding. It ends at the reference date of the run that last found it. The report does not include the other findings. The method appendix gives their number. "What to check next" uses the same findings.
 - **Period with no data.** The tool does not store a report for a period with no cost data. The API answers 409 with "No cost data in January 2025.", and the CLI stops with exit code 2. The preview shows the period and the words "No data in January 2025.".
 
 - **Formats.** The reports component makes four formats:
@@ -748,7 +750,7 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **Contents.** A report contains these sections, in this sequence:
   - The title, the comparison period, and the days with data of the period. For example, "Data: Oct 1 to Oct 10, 2026, 2 accounts." If the comparison period has no data, the line says so.
   - One answer for each currency, with the same rules and words as the Overview. For example, "You spent 370.57 EUR in September 2026. That is 10.58 EUR less than August 2026 (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease." The main currency comes first, the same as on the Overview.
-  - "What to look at first": the largest change of each currency. A short table then shows the top five findings with their impact, confidence, and status.
+  - "What to check next": the largest change of each currency. A short table then shows the top five findings with their impact, confidence, and status.
   - Spend summary for each currency.
   - The facts about the report: scope, measure, reference date, statuses, and the analysis run.
   - Daily cost for each currency.
@@ -759,8 +761,12 @@ The reports component makes a report from a snapshot of findings and analytics r
   - The finding keys, if the report is not redacted.
   - A method appendix.
 - **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts. The bridge chart has the same shape as the bridge chart on the Overview. Sometimes the changes are small compared with the totals. The bars then do not start at zero, and a note says so.
-- **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the daily averages of the days with data. The daily averages do not include the provisional days, the same as on the Overview. The answer gives the days with data. An example is "You spent 1,384.91 USD in October 2026 so far (Oct 1 to 10).". The notes name the period that has days with no data. The report then has no largest change and no impact share. "What to look at first" says why it has no largest change. A note above the bridge chart says that the bars show totals. In Markdown, the note says that the amounts are totals. The changes then have neutral colors, because a smaller total of fewer days is not a saving.
-- **Days with no data.** The daily chart has no bar for a day with no data. The table of the day says "No data". A day before the first date has no data. A missing day of the workspace also has no data. The daily table stops at the data end date, because the later days are still to come. The section then says one time where the data ends, for example "Data ends Oct 10, 2026.".
+- **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the daily averages of the days with data. The daily averages do not include the provisional days, the same as on the Overview. The answer gives the days with data. An example is "You spent 1,384.91 USD in October 2026 so far (Oct 1 to 10).". The notes name the period that has days with no data.
+
+  The report then has no largest change and no impact share. "What to check next" says why it has no largest change. A note above the bridge chart says that the bars show totals. In Markdown, the note says that the amounts are totals. The changes then have neutral colors, because a smaller total of fewer days is not a saving.
+- **Days with no data.** The daily chart has no bar for a day with no data. The table of the day says "No data". A day before the first date has no data. A missing day of the workspace also has no data.
+
+  The daily table stops at the data end date, because the later days are still to come. The section then says one time where the data ends, for example "Data ends Oct 10, 2026.".
 - **Comparison period with no data.** Each value is then new. Thus the report has no top changes and no bridge chart. The section says "No top changes: May 2026 has no data to compare with.". The spend summary shows "No data" for the comparison period, not 0.00.
 - **Valid periods.** The comparison period must end before the report period starts. The API answers 422 for a comparison period that is equal to the period, overlaps it, or comes after it. The CLI stops with exit code 1.
 - **Finding texts.** The impact of a finding that continues says "a month", for example "+191.77 USD, a month if it continues". For a continuous finding, the report gives the date of the analysis that found it, for example "By the analysis on Oct 25, 2026". If the period has no findings but other findings are outside the period, the Findings section says "No findings in this period."
@@ -783,8 +789,8 @@ The reports component makes a report from a snapshot of findings and analytics r
 
   The status "open" also selects the open findings that the latest run no longer detects. The report shows them as ended.
 - **Report contents in detail.** The top changes are the five largest changes by service, the same as the bridge chart on the Overview. The findings use the order of the Findings screen: by currency, then by priority. The section "Rules that did not run" also lists the rules that did not examine some data.
-- **Preview.** `POST /reports/preview` returns the start of the HTML report for the current choices. The start has the title, the answers, and "What to look at first". It also has the spend summary and the facts about the report. The preview has no export time. The preview stores nothing, also no pseudonyms. The UI shows it in a sandboxed frame.
-- **Delete and undo.** A delete marks the report as deleted. `POST /reports/{id}/restore` undoes the delete. Only the latest delete can be undone. The next delete of a report and the next server start (`ccd start`) delete the deleted reports permanently. A CLI command without a server keeps them.
+- **Preview.** `POST /reports/preview` returns the start of the HTML report for the current choices. The start has the title, the answers, and "What to check next". It also has the spend summary and the facts about the report. The preview has no export time. The preview stores nothing, also no pseudonyms. The UI shows it in a sandboxed frame.
+- **Delete and undo.** A delete marks the report as deleted. `POST /reports/{id}/restore` undoes the delete. The user can undo only the latest delete. The next delete of a report and the next server start (`ccd start`) delete the deleted reports permanently. A CLI command without a server keeps them.
 - **Redaction in detail.** Redaction collects the identifiers from three sources:
   - The account IDs, sub-account IDs, resource IDs, and resource names of all cost records, also the superseded records.
   - The account, sub-account, and resource values in the scopes of all findings. A reviewed finding stays after the deletion of its import, and its texts keep the IDs of the deleted data.
@@ -1591,7 +1597,7 @@ Each milestone gives a complete tool that people can use.
 | Milestone | Scope |
 |---|---|
 | M1: Billing analysis | Import of CSV, gzip, and Parquet files by upload or local path. Mapping, time zones, tags, validation, duplicates, and replacement. Jobs, the daily rollup, and the time rules. Analytics with the price and volume split. Sample data. Access token and host validation. Overview, Explore, and Data screens. CLI. |
-| M2: Findings | Anomaly rules with the history scan. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Findings screens, and "What to look at next" on the Overview. |
+| M2: Findings | Anomaly rules with the history scan. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Findings screens, and "What to check next" on the Overview. |
 | M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. Stored report snapshots, the Reports screen, and `ccd report`. No savings section until M5, and no AI text until M4. |
 | M4: AI assistant | Secret store and AI settings. AI provider adapter, capability test, tool and guided modes, redaction in both directions, consent, conversations, evidence preview, answer validation, and the AI log. Ask panel, `ccd ask`, `ccd ai`, and "Include AI explanations" in reports. The unit-cost and metric tools are part of M5. |
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, the savings component with user prices and assumption overrides, and measured savings. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
@@ -1618,7 +1624,7 @@ This section describes the web UI: the design direction, the design tokens, each
 
 1. How much they spent.
 2. What changed, and why.
-3. What to look at next.
+3. What to check next.
 
 After that, the user must be able to examine every number down to the billing rows that make it.
 
@@ -1969,7 +1975,7 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 │                                                                              │
 │ Credits and refunds this month: −142.00 USD. Net cost: 4,670.40 USD.         │
 │──────────────────────────────────────────────────────────────────────────────│
-│ What to look at next                                    See all 9 findings   │
+│ What to check next                                      See all 9 findings   │
 │                                                                              │
 │ Object Storage grew 42 % in 3 weeks     120–310 USD a month   Medium conf.   │
 │ New service: Vector DB, 190 USD         Cost increase          High conf.    │
@@ -2014,7 +2020,7 @@ If the earlier period has no data, the sentence says "There is no data for May. 
 - If the two periods have data on a different share of their days, the totals do not compare. The changes then have no `up` and `down` colors. The note adds "Thus the bars have no up or down colors."
 - A value is "New" only when the earlier period has data on all its days. A value is "Removed" only when the later period has data on all its days. Otherwise a missing day can hold the cost of the value. The same rule applies to each account of the currency. An account with no data on some days of a period gets a note, for example "kunde-österreich has no data for August."
 
-**What to look at next.** The top three open findings by priority. Each row opens the finding detail.
+**What to check next.** This section shows the top three open findings by priority. Each row opens the finding detail.
 
 **Where the money goes.** This section shows share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. With no cost in the period, the section says so and asks the user to choose another month. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
 

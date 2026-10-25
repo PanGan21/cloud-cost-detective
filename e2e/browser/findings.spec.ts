@@ -144,7 +144,7 @@ test('the sample gives the four findings', async ({ page }) => {
   expect(title('anomaly.unit_rate_change')).toMatch(/vm-standard-4/);
   expect(title('anomaly.sustained_growth')).toMatch(GROWTH);
 
-  await expect(page.getByRole('heading', { name: 'What to look at next' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What to check next' })).toBeVisible();
   const findingsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Findings/ });
   await expect(findingsLink).toContainText('(4)');
   await expect(findingsLink).toHaveAccessibleName(/4 open findings/);

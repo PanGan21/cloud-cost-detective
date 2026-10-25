@@ -171,7 +171,7 @@ func writeFocusMarkdown(line func(format string, args ...any), f focusView) {
 	if len(f.Drivers) == 0 && f.NoDriver == "" && len(f.Findings) == 0 {
 		return
 	}
-	line("\n## What to look at first")
+	line("\n## What to check next")
 	for _, d := range f.Drivers {
 		line("\n%s", md(d))
 	}

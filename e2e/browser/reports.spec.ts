@@ -141,7 +141,7 @@ test('the defaults, the preview, and an HTML export', async ({ page }) => {
   const { name, text } = await exportReport(page);
   expect(name).toBe('report-2026-09.html');
   expect(text).toContain('Cost report, September 2026');
-  expect(text).toContain('What to look at first');
+  expect(text).toContain('What to check next');
   // The plain report shows the account IDs, so the redacted test below checks real IDs.
   for (const id of await accountIds(page)) expect(text, `account ID ${id}`).toContain(id);
   await expect(page.getByText('Exported report-2026-09.html.')).toBeAttached();
