@@ -138,8 +138,16 @@ test('shows why an export failed and how to fix it', async () => {
   );
   await renderReady();
   await userEvent.click(await screen.findByRole('button', { name: 'Export report' }));
-  expect(await screen.findByText('The workspace has no cost data.')).toBeDefined();
+  expect(await screen.findByText('Not exported.')).toBeDefined();
+  expect(screen.getByText('The workspace has no cost data.')).toBeDefined();
   expect(screen.getByText('Import a billing file first.')).toBeDefined();
+});
+
+test('an export while the server is down says in the form that nothing was exported', async () => {
+  vi.spyOn(api, 'createReport').mockRejectedValue(new ApiError('network', 0));
+  await renderReady();
+  await userEvent.click(await screen.findByRole('button', { name: 'Export report' }));
+  expect(await screen.findByText('Not exported. The tool cannot reach its local server.')).toBeDefined();
 });
 
 test('lists earlier reports and downloads one again', async () => {

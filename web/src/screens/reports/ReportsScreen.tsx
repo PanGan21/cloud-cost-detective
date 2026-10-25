@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useAiStatus, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
+import { connectionProblemOf, keys, useAiStatus, useCoverage, useReportPreview, useReports, useWorkspace } from '../../api/queries.ts';
 import type { Coverage, Period, Report, ReportFormat, ReportPreview, ReportRequest, ReviewStatus } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
@@ -372,7 +372,7 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
           <button type="submit" className="button button-primary" aria-disabled={exporting || coverage === undefined}>
             {t('reports.export')}
           </button>
-          {error === null ? null : <ProblemNote error={error} />}
+          {error === null ? null : <ExportProblem error={error} />}
           {downloadError === null ? null : (
             <ProblemNote error={downloadError.failure} title={t('reports.downloadFailed', { name: downloadError.name })} />
           )}
@@ -387,6 +387,19 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
       />
     </div>
   );
+}
+
+// Says in the form that the export did not happen. The banner of the shell says why the server does not answer, so the form does not repeat the fix.
+function ExportProblem({ error }: { error: unknown }) {
+  const t = useT();
+  if (connectionProblemOf(error) === 'network') {
+    return (
+      <p className="field-error" role="alert">
+        {t('reports.notExported', { problem: t('problem.network') })}
+      </p>
+    );
+  }
+  return <ProblemNote error={error} title={t('reports.notExportedTitle')} />;
 }
 
 // "Include AI explanations" shows when the assistant is ready, and works once the endpoint has consent.

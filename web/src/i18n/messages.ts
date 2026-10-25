@@ -857,6 +857,7 @@ export const messages = {
   'reports.findingsHelp': 'The report lists the findings with these review statuses.',
   'reports.error.noStatus': 'Choose at least one review status.',
   'reports.notExported': 'Not exported. {problem}',
+  'reports.notExportedTitle': 'Not exported.',
   'reports.format': 'Format',
   'reports.format.html': 'HTML, prints to PDF',
   'reports.format.md': 'Markdown',
