@@ -179,7 +179,7 @@ func newFindingsCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&status, "status", string(domain.TabOpen), "the list to show: open, acknowledged, dismissed, resolved, or ended")
 	cmd.Flags().StringVar(&minConfidence, "min-confidence", "", "show only findings with this confidence or higher: high, medium, or low")
-	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100"`)
+	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100". savings>=N compares the expected savings of an optimization finding`)
 	cmd.AddCommand(newFindingShowCommand())
 	return cmd
 }
@@ -230,7 +230,11 @@ func printFinding(cmd *cobra.Command, f api.FindingDetail) {
 		}
 		_ = t.Flush()
 	}
-	fmt.Fprintf(out, "\nImpact: +%s, %s\n", money(f.Impact), impactWords[f.ImpactLabel])
+	if f.Savings != nil {
+		printSavings(out, *f.Savings)
+	} else {
+		fmt.Fprintf(out, "\nImpact: +%s, %s\n", money(f.Impact), impactWords[f.ImpactLabel])
+	}
 	printList(out, "Confidence: "+string(f.Confidence), f.ConfidenceReasons)
 	printList(out, "Change risk: "+string(f.Risk), f.RiskReasons)
 	if len(f.MissingData) > 0 {
@@ -281,6 +285,9 @@ func findingScopeText(s domain.Scope) string {
 }
 
 func historyText(h api.FindingHistoryEntry) string {
+	if h.Assumption != nil {
+		return h.Assumption.Note
+	}
 	if h.Run != nil {
 		text := fmt.Sprintf("Analysis run %d: %s", h.Run.RunID, h.Run.Kind)
 		if h.Run.Note != "" {
@@ -320,10 +327,11 @@ func remainingFindings(cmd *cobra.Command, c *client, q url.Values, first api.Fi
 }
 
 var impactWords = map[domain.ImpactLabel]string{
-	domain.ImpactIfItContinues:  "a month if it continues",
-	domain.ImpactOneTime:        "one-time",
-	domain.ImpactAddedEachMonth: "more each month than 6 weeks ago",
-	domain.ImpactEachMonth:      "each month",
+	domain.ImpactIfItContinues:    "a month if it continues",
+	domain.ImpactOneTime:          "one-time",
+	domain.ImpactAddedEachMonth:   "more each month than 6 weeks ago",
+	domain.ImpactEachMonth:        "each month",
+	domain.ImpactPotentialSavings: "potential savings",
 }
 
 func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingTab) error {
@@ -344,7 +352,7 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 	}
 	fmt.Fprintln(t, header)
 	for i, f := range list.Findings {
-		line := fmt.Sprintf("%d\t%s\t+%s, %s\t%s\t%s\t%s", i+1, f.Title, money(f.Impact), impactWords[f.ImpactLabel], f.Confidence, f.Risk, f.Key)
+		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s\t%s", i+1, f.Title, impactText(f), f.Confidence, f.Risk, f.Key)
 		if withReason {
 			line += "\t" + reasonText(f)
 		}
@@ -355,6 +363,11 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 	}
 	if list.Total > len(list.Findings) {
 		fmt.Fprintf(out, "The list shows %d of %d findings.\n", len(list.Findings), list.Total)
+	}
+	if tab == domain.TabOpen {
+		for _, t := range list.SavingsTotals {
+			fmt.Fprintln(out, totalText(t))
+		}
 	}
 	return nil
 }
@@ -389,7 +402,7 @@ type condition struct {
 	level     int
 }
 
-var conditionText = regexp.MustCompile(`^\s*(confidence|risk|impact|priority)\s*(>=|<=|==|!=|=|>|<)\s*(\S+)\s*$`)
+var conditionText = regexp.MustCompile(`^\s*(confidence|risk|impact|priority|savings)\s*(>=|<=|==|!=|=|>|<)\s*(\S+)\s*$`)
 
 // levels gives confidence and risk an order: low < medium < high.
 var levels = []string{"low", "medium", "high"}
@@ -403,7 +416,7 @@ func parseFailOn(text string) ([]condition, error) {
 	for _, part := range regexp.MustCompile(`(?i)\s+and\s+`).Split(strings.TrimSpace(text), -1) {
 		m := conditionText.FindStringSubmatch(part)
 		if m == nil {
-			return nil, fmt.Errorf("--fail-on: %q is not a condition: use confidence, risk, impact, or priority, an operator such as >=, and a value, for example \"impact>=100\"", part)
+			return nil, fmt.Errorf("--fail-on: %q is not a condition: use confidence, risk, impact, priority, or savings, an operator such as >=, and a value, for example \"impact>=100\"", part)
 		}
 		c := condition{field: m[1], op: m[2]}
 		switch c.field {
@@ -433,6 +446,12 @@ func (c condition) match(f api.FindingSummary) bool {
 		cmp = slices.Index(levels, string(f.Risk)) - c.level
 	case "impact":
 		cmp = f.Impact.Amount.CmpTo(c.value)
+	case "savings":
+		// Only an optimization finding with an estimate has expected savings.
+		if f.SavingsRange == nil || f.SavingsRange.Expected == nil {
+			return false
+		}
+		cmp = f.SavingsRange.Expected.Amount.CmpTo(c.value)
 	default:
 		cmp = f.Priority.CmpTo(c.value)
 	}
