@@ -76,6 +76,8 @@ type Queue struct {
 	wake    chan struct{}
 
 	saveMu sync.Mutex
+	// joinMu makes the calls of SubmitOrJoin take turns, so that two calls never add two waiting jobs.
+	joinMu sync.Mutex
 	ctx    context.Context
 	stop   context.CancelFunc
 	done   chan struct{}
@@ -117,6 +119,25 @@ func (q *Queue) Submit(ctx context.Context, kind domain.JobKind, importID string
 	default:
 	}
 	return j, nil
+}
+
+// SubmitOrJoin adds a job of the kind, unless a job of the kind waits in the
+// queue and has not started. It then returns that job, because the job reads
+// the data when it starts. Thus many quick changes give at most one running
+// and one waiting analysis run.
+func (q *Queue) SubmitOrJoin(ctx context.Context, kind domain.JobKind, fn Func) (storage.Job, error) {
+	q.joinMu.Lock()
+	defer q.joinMu.Unlock()
+	q.mu.Lock()
+	for _, e := range q.pending {
+		if e.job.Kind == kind && !e.cancelled {
+			j := e.job
+			q.mu.Unlock()
+			return j, nil
+		}
+	}
+	q.mu.Unlock()
+	return q.Submit(ctx, kind, "", fn)
 }
 
 // Get returns a job.

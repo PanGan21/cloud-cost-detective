@@ -148,9 +148,10 @@ func (s *server) startAnalysisRun(ctx context.Context, _ *struct{}) (*jobAccepte
 	return accepted202(j), nil
 }
 
-// submitAnalysis starts an analysis run job.
+// submitAnalysis starts an analysis run job, or returns the analysis run that
+// waits in the queue and has not started. That run reads the new data too.
 func (s *server) submitAnalysis(ctx context.Context) (storage.Job, error) {
-	return s.Jobs.Submit(ctx, domain.JobAnalysisRun, "", func(ctx context.Context, r *jobs.Run) error {
+	return s.Jobs.SubmitOrJoin(ctx, domain.JobAnalysisRun, func(ctx context.Context, r *jobs.Run) error {
 		_, err := s.Findings.Analyze(ctx, r.ID(), r.Progress)
 		return err
 	})

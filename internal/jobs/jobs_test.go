@@ -201,3 +201,62 @@ func TestEndedJobIsNotActiveForItsImport(t *testing.T) {
 		t.Fatalf("job %s has ended, but it is still active for its import", id)
 	}
 }
+
+// Quick changes give at most one running and one waiting analysis run.
+func TestSubmitOrJoinReusesTheWaitingJob(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := context.Background()
+	started, release := make(chan struct{}), make(chan struct{})
+	block := func(context.Context, *Run) error {
+		started <- struct{}{}
+		<-release
+		return nil
+	}
+	nothing := func(context.Context, *Run) error { return nil }
+	running, err := q.SubmitOrJoin(ctx, domain.JobAnalysisRun, block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	// A change while a run is running: one new waiting run.
+	first, err := q.SubmitOrJoin(ctx, domain.JobAnalysisRun, nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == running.ID || first.Status != domain.JobQueued {
+		t.Fatalf("got %+v, want a new queued job", first)
+	}
+	// A second change: the same waiting run.
+	second, err := q.SubmitOrJoin(ctx, domain.JobAnalysisRun, nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID {
+		t.Fatalf("got job %s, want the waiting job %s", second.ID, first.ID)
+	}
+	// A job of another kind does not join.
+	other, err := q.SubmitOrJoin(ctx, domain.JobImportValidate, nothing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.ID == first.ID {
+		t.Fatal("a job of another kind joined the analysis run")
+	}
+	close(release)
+	if j := wait(t, q, second.ID); j.Status != domain.JobSucceeded {
+		t.Fatalf("got %+v", j)
+	}
+	list, err := q.List(ctx, nil, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, j := range list {
+		if j.Kind == domain.JobAnalysisRun {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("got %d analysis runs, want 2", n)
+	}
+}
