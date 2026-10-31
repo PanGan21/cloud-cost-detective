@@ -917,7 +917,7 @@ Each tool result includes the percentages and differences that analytics already
 
 - A result gives each ratio as a percent with 1 decimal place. Analytics gives ratios as fractions, so the tool changes them.
 - A result gives each amount as a decimal string with its currency code. The string has the minor units of its currency (section 10.3).
-- Each result row and each evidence item of a finding gets an E-ID. The E-ID is unique in the conversation. The evidence IDs of findings repeat across findings, so the assistant does not use them.
+- Each result row and each evidence item of a finding gets an E-ID. The E-ID is unique in the conversation. Two rows of one question with the same label and the same query get the same E-ID. Thus `compare_periods` and `get_top_contributors` do not repeat an evidence item. The evidence IDs of findings repeat across findings, so the assistant does not use them.
 - Each finding gets an F-ID.
 - The model never sees finding keys, import IDs, file names, or source rows.
 

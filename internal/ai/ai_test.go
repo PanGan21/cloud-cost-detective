@@ -375,6 +375,49 @@ func TestPriorityQuestionGetsFindings(t *testing.T) {
 	}
 }
 
+// compare_periods and get_top_contributors read the same totals and rows, so their rows share the E-IDs.
+func TestIncreaseEvidenceDoesNotRepeat(t *testing.T) {
+	w := sampleWorkspace(t)
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	var compared, contributors []string
+	fake.Push(aitest.Step{Reply: func(body []byte) aitest.Step {
+		for _, r := range aitest.Evidence(body)["evidence"].(map[string]any)["results"].([]any) {
+			call := r.(map[string]any)
+			result := call["result"].(map[string]any)
+			ids := func(field string) (out []string) {
+				for _, row := range result[field].([]any) {
+					out = append(out, row.(map[string]any)["id"].(string))
+				}
+				return out
+			}
+			switch call["tool"] {
+			case "compare_periods":
+				compared = append(ids("totals"), ids("rows")...)
+			case "get_top_contributors":
+				contributors = append(ids("totals"), ids("contributors")...)
+			}
+		}
+		return aitest.Text(aitest.Answer("Cost changed.", "E1"))
+	}})
+	res, _ := w.ask(t, AskRequest{Question: "Why did costs change last month?"})
+	if res.QuestionType != QuestionIncrease || len(contributors) == 0 {
+		t.Fatalf("got type %s with contributors %v", res.QuestionType, contributors)
+	}
+	for _, id := range contributors {
+		if !slices.Contains(compared, id) {
+			t.Fatalf("the contributor %s repeats a row of compare_periods with a new ID: %v and %v", id, compared, contributors)
+		}
+	}
+	labels := map[string]bool{}
+	for _, e := range res.Evidence {
+		if labels[e.Label] {
+			t.Fatalf("the evidence repeats %q", e.Label)
+		}
+		labels[e.Label] = true
+	}
+}
+
 // After a 401 with a stored key, the fix names the key. With no key, the fix asks for one.
 func TestRefusedKeyFix(t *testing.T) {
 	w := newWorkspace(t)

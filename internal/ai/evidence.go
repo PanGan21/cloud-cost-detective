@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"strconv"
@@ -39,13 +40,26 @@ func newEvidenceIndex(earlier [][]Evidence) *evidenceIndex {
 	return ix
 }
 
-// add gives a new E-ID to one evidence item.
+// add gives a new E-ID to one evidence item. An item with the same label and query as an earlier item
+// of the question keeps the ID of that item, so two tools that read the same records do not repeat the evidence.
 func (ix *evidenceIndex) add(label, value string, ref *domain.QueryRef) string {
+	for _, e := range ix.items {
+		if e.Label == label && sameQuery(e.QueryRef, ref) {
+			return e.ID
+		}
+	}
 	id := "E" + strconv.Itoa(ix.nextE)
 	ix.nextE++
 	ix.known[id] = true
 	ix.items = append(ix.items, Evidence{ID: id, Label: label, Value: value, QueryRef: ref})
 	return id
+}
+
+func sameQuery(a, b *domain.QueryRef) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Function == b.Function && bytes.Equal(a.Params, b.Params)
 }
 
 // finding returns the F-ID of a finding. A finding keeps its F-ID for the whole conversation.
