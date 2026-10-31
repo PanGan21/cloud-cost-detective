@@ -59,6 +59,22 @@ export function supportedLocale(preference: string, fallback: string): string {
   }
 }
 
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+const BYTE_STEP = 1000;
+
+// A size in bytes with decimal units, the same as the savings formulas, for example "5.1 TB". 1 KB is 1,000 bytes (section 5.1.9).
+export function formatBytes(locale: string, value: string): string {
+  let size = Number(decimalLiteral(value));
+  let unit = 0;
+  while (Math.abs(size) >= BYTE_STEP && unit < BYTE_UNITS.length - 1) {
+    size /= BYTE_STEP;
+    unit += 1;
+  }
+  const digits = unit === 0 ? 0 : 1;
+  const number = new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(size);
+  return withUnit(number, BYTE_UNITS[unit] ?? 'B');
+}
+
 // A no-break space keeps a number and its unit on one line.
 export function withUnit(number: string, unit: string): string {
   return unit === '' ? number : `${number}\u00a0${unit}`;

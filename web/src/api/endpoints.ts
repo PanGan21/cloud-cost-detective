@@ -11,6 +11,24 @@ import type {
   AiSettingsResponse,
   AiStatus,
   AnalysisRunList,
+  AssumptionResult,
+  BillingResourceList,
+  IdentityChange,
+  IdentityLinkList,
+  IdentityPattern,
+  IdentityUpdate,
+  InventoryRecordList,
+  MetricDailyRequest,
+  MetricDailyResponse,
+  MetricSamplesRequest,
+  MetricSamplesResponse,
+  PatternList,
+  PatternPreview,
+  PatternUpdate,
+  PriceChange,
+  PriceList,
+  UnlinkedAliasList,
+  UserPriceRequest,
   BreakdownRequest,
   BreakdownResponse,
   CommitRequest,
@@ -102,6 +120,11 @@ export const api = {
   records: (request: RecordsRequest) => apiJson<RecordsResponse>('POST', '/query/records', request),
   downloadRecords: (request: RecordsCSVRequest) =>
     apiDownload('POST', '/query/records.csv', 'cost-records.csv', request),
+  metricDaily: (request: MetricDailyRequest) => apiJson<MetricDailyResponse>('POST', '/query/metric-daily', request),
+  metricSamples: (request: MetricSamplesRequest) => apiJson<MetricSamplesResponse>('POST', '/query/metric-samples', request),
+  downloadMetricSamples: (request: MetricSamplesRequest) =>
+    apiDownload('POST', '/query/metric-samples.csv', 'metric-samples.csv', request),
+  inventoryRecords: (resource: string) => apiJson<InventoryRecordList>('POST', '/query/inventory-records', { resource }),
 
   views: () => apiJson<SavedViewList>('GET', '/views'),
   createView: (request: SavedViewRequest) => apiJson<SavedView>('POST', '/views', request),
@@ -120,6 +143,24 @@ export const api = {
     apiJson<ReviewResult>('POST', `/findings/${id(key)}/review`, request),
   undoReview: (key: string, eventId: string) =>
     apiJson<FindingDetail>('DELETE', `/findings/${id(key)}/review/${id(eventId)}`),
+  setAssumption: (key: string, assumptionId: string, value: string) =>
+    apiJson<AssumptionResult>('PUT', `/findings/${id(key)}/assumptions/${id(assumptionId)}`, { value }),
+  resetAssumption: (key: string, assumptionId: string) =>
+    apiJson<AssumptionResult>('DELETE', `/findings/${id(key)}/assumptions/${id(assumptionId)}`),
+
+  unlinkedAliases: () => apiJson<UnlinkedAliasList>('GET', '/resources/unlinked'),
+  identityLinks: () => apiJson<IdentityLinkList>('GET', '/resources/identity'),
+  updateIdentity: (changes: IdentityChange[]) => apiJson<IdentityUpdate>('PUT', '/resources/identity', { changes }),
+  billingResources: (search: string, limit: number) =>
+    apiJson<BillingResourceList>('GET', `/resources/billing?${new URLSearchParams({ search, limit: String(limit) }).toString()}`),
+  patterns: () => apiJson<PatternList>('GET', '/resources/patterns'),
+  updatePatterns: (patterns: IdentityPattern[]) => apiJson<PatternUpdate>('PUT', '/resources/patterns', { patterns }),
+  previewPattern: (pattern: IdentityPattern) => apiJson<PatternPreview>('POST', '/resources/patterns/preview', pattern),
+
+  prices: () => apiJson<PriceList>('GET', '/prices'),
+  createPrice: (request: UserPriceRequest) => apiJson<PriceChange>('POST', '/prices', request),
+  updatePrice: (priceId: string, request: UserPriceRequest) => apiJson<PriceChange>('PUT', `/prices/${id(priceId)}`, request),
+  deletePrice: (priceId: string) => apiJson<PriceChange>('DELETE', `/prices/${id(priceId)}`),
 
   suppressions: () => apiJson<SuppressionList>('GET', '/suppressions'),
   deleteSuppression: (suppressionId: string) => apiNoContent('DELETE', `/suppressions/${id(suppressionId)}`),

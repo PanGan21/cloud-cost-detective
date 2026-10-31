@@ -33,6 +33,13 @@ export const keys = {
   finding: (key: string) => ['findings', 'detail', key] as const,
   rules: ['rules'] as const,
   suppressions: ['suppressions'] as const,
+  prices: ['prices'] as const,
+  resources: ['resources'] as const,
+  unlinkedAliases: ['resources', 'unlinked'] as const,
+  identityLinks: ['resources', 'identity'] as const,
+  patterns: ['resources', 'patterns'] as const,
+  billingResources: (search: string) => ['resources', 'billing', search] as const,
+  patternPreview: (pattern: unknown) => ['resources', 'preview', pattern] as const,
   analysisRuns: ['analysis-runs'] as const,
   reports: ['reports', 'list'] as const,
   reportPreview: (request: ReportRequest | undefined) => ['reports', 'preview', request] as const,
@@ -173,6 +180,34 @@ export function useRules() {
 
 export function useSuppressions() {
   return useQuery({ queryKey: keys.suppressions, queryFn: api.suppressions });
+}
+
+export function usePrices() {
+  return useQuery({ queryKey: keys.prices, queryFn: api.prices });
+}
+
+export function useUnlinkedAliases() {
+  return useQuery({ queryKey: keys.unlinkedAliases, queryFn: api.unlinkedAliases });
+}
+
+export function useIdentityLinks() {
+  return useQuery({ queryKey: keys.identityLinks, queryFn: api.identityLinks });
+}
+
+export function usePatterns() {
+  return useQuery({ queryKey: keys.patterns, queryFn: api.patterns });
+}
+
+const BILLING_RESOURCE_LIMIT = 20;
+
+// The previous rows stay while a new search loads, so the list of the picker does not collapse.
+export function useBillingResources(search: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.billingResources(search),
+    queryFn: () => api.billingResources(search, BILLING_RESOURCE_LIMIT),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 export function useLatestAnalysisRun() {
