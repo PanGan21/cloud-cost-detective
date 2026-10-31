@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // render makes the file of a report in a format.
@@ -260,8 +261,8 @@ func renderCSV(s Snapshot) ([]byte, error) {
 		}
 		row := []string{
 			strconv.Itoa(f.Rank), cell(f.Title), cell(f.RuleName), string(f.Status), string(f.DetectionState), cell(reviewText(f)),
-			s.Period.From.String(), s.Period.To.String(), string(f.Impact.Currency), plainDecimal(f.Impact.Amount),
-			string(f.ImpactLabel), plainDecimal(f.Priority), string(f.Confidence), string(f.Risk), dateCell(f.EventStart),
+			s.Period.From.String(), s.Period.To.String(), string(f.Impact.Currency), savings.Plain(f.Impact.Amount),
+			string(f.ImpactLabel), savings.Plain(f.Priority), string(f.Confidence), string(f.Risk), dateCell(f.EventStart),
 			dateCell(f.EventEnd), f.FirstSeenAt.Format("2006-01-02"), cell(scopeText(f.Scope)), cell(f.Observation.Summary),
 			cell(f.WhyItMatters), cell(strings.Join(evidence, "; ")), cell(strings.Join(f.MissingData, "; ")),
 			cell(strings.Join(f.NextSteps.Investigate, "; ")), cell(strings.Join(f.NextSteps.Change, "; ")), cell(f.Key),

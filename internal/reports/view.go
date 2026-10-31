@@ -8,6 +8,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // view is a snapshot with all values as text, for the HTML and Markdown
@@ -469,7 +470,7 @@ func dailyViewOf(g analytics.TrendGroup, cov Coverage) dailyView {
 	if hi > 0 {
 		hi = niceCeil(hi)
 		grid, _ := domain.ParseMoney(strconv.FormatFloat(hi, 'f', -1, 64), string(g.Currency))
-		v.Grid = domain.Grouped(plainDecimal(grid.Amount), minus) + nbsp + string(g.Currency)
+		v.Grid = domain.Grouped(savings.Plain(grid.Amount), minus) + nbsp + string(g.Currency)
 	}
 	if hi == lo {
 		hi = lo + 1

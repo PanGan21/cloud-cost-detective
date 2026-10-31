@@ -10,6 +10,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // The texts of this file follow the number rules of the app (section 10.3):
@@ -160,16 +161,7 @@ func numberText(d domain.Decimal, unit string) string {
 	if m := rateUnit.FindStringSubmatch(unit); m != nil {
 		return domain.Grouped(d.Round(max(4, domain.Currency(m[1]).MinorUnits())).String(), minus)
 	}
-	return domain.Grouped(plainDecimal(d.Round(4)), minus)
-}
-
-// plainDecimal is a decimal with no zeros at the end of its fraction, for example "77.274".
-func plainDecimal(d domain.Decimal) string {
-	text := d.String()
-	if strings.Contains(text, ".") {
-		text = strings.TrimSuffix(strings.TrimRight(text, "0"), ".")
-	}
-	return text
+	return domain.Grouped(savings.Plain(d.Round(4)), minus)
 }
 
 var impactWords = map[domain.ImpactLabel]string{

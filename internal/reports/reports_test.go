@@ -22,6 +22,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/sample"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -619,8 +620,8 @@ func TestNumberText(t *testing.T) {
 		{valueText(domain.ObservedValue{Number: ratio("12.5000000000"), Unit: "times"}), "12.5 times"},
 		{valueText(domain.ObservedValue{Number: ratio("1200.0000000000"), Unit: "GB"}), "1,200 GB"},
 		{valueText(domain.ObservedValue{Number: ratio("0.23"), Unit: "USD per hour"}), "0.2300 USD per hour"},
-		{plainDecimal(domain.MustDecimal("77.2740000000")), "77.274"},
-		{plainDecimal(domain.MustDecimal("100.0000000000")), "100"},
+		{savings.Plain(domain.MustDecimal("77.2740000000")), "77.274"},
+		{savings.Plain(domain.MustDecimal("100.0000000000")), "100"},
 	}
 	if moneyText(domain.MustMoney("1", "USD")) != "1.00\u00a0USD" || percentText(ratio("0.5")) != "+50.0\u00a0%" {
 		t.Error("an amount and its unit can wrap apart")

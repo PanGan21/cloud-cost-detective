@@ -3,9 +3,9 @@ package rules
 import (
 	"fmt"
 	"strings"
-	"unicode"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // moneyText shows an amount rounded to the minor units of its currency, with
@@ -63,30 +63,7 @@ func singularUnit(unit string) string { return unitWords(unit, true) }
 // quantity: "Hours" gives "hours".
 func lowerUnit(unit string) string { return unitWords(unit, false) }
 
-func unitWords(unit string, singular bool) string {
-	words := strings.Fields(unit)
-	for i, w := range words {
-		if !plainWord(w) {
-			continue
-		}
-		w = strings.ToLower(w)
-		if singular && len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
-			w = w[:len(w)-1]
-		}
-		words[i] = w
-	}
-	return strings.Join(words, " ")
-}
-
-// plainWord reports whether w has only letters and no capital after the first letter.
-func plainWord(w string) bool {
-	for i, r := range w {
-		if !unicode.IsLetter(r) || (i > 0 && unicode.IsUpper(r)) {
-			return false
-		}
-	}
-	return w != ""
-}
+func unitWords(unit string, singular bool) string { return savings.UnitWords(unit, singular) }
 
 // timesText shows a score in times of the usual variation: whole times from 10 up, else with 1 decimal place.
 func timesText(v domain.Decimal) string { return roundTimes(v).String() }
