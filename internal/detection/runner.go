@@ -32,10 +32,14 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 			total++
 		}
 	}
+	rc.RuleParams = make(map[string]Params, len(sorted))
+	for _, r := range sorted {
+		rc.RuleParams[r.ID()] = Values(r, settings[r.ID()])
+	}
 	out := make([]Outcome, 0, len(sorted))
 	done := 0
 	for _, r := range sorted {
-		params := Values(r, settings[r.ID()])
+		params := withReadLimits(r, Values(r, settings[r.ID()]), rc.RuleParams)
 		if !settings[r.ID()].Enabled {
 			out = append(out, Outcome{Rule: r, Params: params, Result: Result{Status: domain.RuleTurnedOff, Reason: TurnedOffText}})
 			continue
@@ -54,6 +58,28 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 	return out, nil
 }
 
+// LimitsReader is a rule that also reads limits of other rules: the parameter names by rule ID. Those limits
+// are part of its own limits, so that a change of them ends its findings with the flag ended_by_limits (section 5.6).
+type LimitsReader interface {
+	ReadsLimitsOf() map[string][]string
+}
+
+// withReadLimits adds the limits of the other rules that r reads, as "<rule ID>.<name>".
+func withReadLimits(r Rule, params Params, all map[string]Params) Params {
+	lr, ok := r.(LimitsReader)
+	if !ok {
+		return params
+	}
+	for id, names := range lr.ReadsLimitsOf() {
+		for _, name := range names {
+			if v, ok := all[id][name]; ok {
+				params[id+"."+name] = v
+			}
+		}
+	}
+	return params
+}
+
 func evaluate(ctx context.Context, r Rule, rc RuleContext, params Params) (Result, error) {
 	var missing []domain.DataNeed
 	for _, n := range r.Requires() {
@@ -62,7 +88,7 @@ func evaluate(ctx context.Context, r Rule, rc RuleContext, params Params) (Resul
 		}
 	}
 	if len(missing) > 0 {
-		return Result{Status: domain.RuleMissingData, Needs: missing, Reason: needsText(missing)}, nil
+		return MissingData(r, missing), nil
 	}
 	rc.Params = params
 	res, err := r.Evaluate(ctx, rc)
@@ -155,6 +181,28 @@ var needWords = map[domain.DataNeed]string{
 	domain.NeedConsumedQuantity: "usage quantities (the ConsumedQuantity column)",
 	domain.NeedHourlyCost:       "hourly cost data",
 	domain.NeedSchedule:         "a schedule of working hours",
+}
+
+// optimizeNeedTexts are the reasons of the needs of the optimization rules (section 5.4.3, data needs).
+var optimizeNeedTexts = map[domain.DataNeed]string{
+	domain.NeedResourceID:      "Needs billing data with resource IDs.",
+	domain.NeedInventory:       "Needs an inventory file.",
+	domain.NeedMetricCPU:       "Needs CPU metrics.",
+	domain.NeedMetricStorage:   "Needs storage size metrics.",
+	domain.NeedMetricGPU:       "Needs GPU metrics.",
+	domain.NeedMetricInference: "Needs request or token metrics.",
+	domain.NeedIdentityLinks:   "Needs metrics or inventory with a link to the bill.",
+	domain.NeedKubernetes:      "Needs Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors.",
+}
+
+// MissingData is the result of a rule whose data is not available. An
+// optimization rule names only its first missing need, in the order of its
+// needs. Other rules name all missing needs.
+func MissingData(r Rule, missing []domain.DataNeed) Result {
+	if t, err := domain.FindingTypeOf(r.ID()); err == nil && t == domain.FindingOptimize {
+		return Result{Status: domain.RuleMissingData, Needs: missing[:1], Reason: optimizeNeedTexts[missing[0]]}
+	}
+	return Result{Status: domain.RuleMissingData, Needs: missing, Reason: needsText(missing)}
 }
 
 func needsText(needs []domain.DataNeed) string {

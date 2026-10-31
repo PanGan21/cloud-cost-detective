@@ -463,7 +463,7 @@ func findingOf(rank int, d findings.Detail) Finding {
 		Impact: f.Impact, ImpactLabel: f.ImpactLabel, Priority: f.Priority, Confidence: f.Confidence,
 		ConfidenceReasons: f.ConfidenceReasons, Risk: f.Risk, RiskReasons: f.RiskReasons, Observation: f.Observation,
 		WhyItMatters: f.WhyItMatters, Evidence: f.Evidence, MissingData: f.MissingData, NextSteps: f.NextSteps,
-		Review: reviewOf(d.Reviews),
+		Review: reviewOf(d.Reviews), Savings: savingsOf(f.Savings),
 	}
 }
 

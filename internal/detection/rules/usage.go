@@ -135,8 +135,8 @@ func (usageChange) draft(g group, e event) (draft, error) {
 		Summary: fmt.Sprintf("Usage of %s in %s was %s %s %s. The usual usage %s is %s %s. The extra usage cost about %s.",
 			g.subject(), g.account(), quantityText(e.value), unit, fullSpanText(p), usualWords(p),
 			quantityText(e.usual), unit, moneyText(g.money(e.excess))),
-		Observed: numberValue(e.value, unit), Baseline: numberValue(e.usual, unit),
-		Difference: numberValue(e.value.Sub(e.usual), unit), ChangeRatio: ratio(e.usual, e.value),
+		Observed: numberValue(e.value, unit), Baseline: ptr(numberValue(e.usual, unit)),
+		Difference: ptr(numberValue(e.value.Sub(e.usual), unit)), ChangeRatio: ratio(e.usual, e.value),
 		Period: p, BaselinePeriod: baselinePeriod(d, e.first), Method: spikeMethod(e.first, "daily usage"),
 		Chart: rf.trend(g.query, chart, domain.GrainDay),
 	}

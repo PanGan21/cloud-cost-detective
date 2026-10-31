@@ -63,6 +63,8 @@ rect.down { fill: var(--down); }
 .wf-amount.total { color: var(--ink); }
 .wf-track { height: 24px; }
 .wf-join { stroke: var(--graphite); stroke-width: 1; }
+.saving { margin: 16px 0; }
+.formula { font-family: var(--font-mono); font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .finding { margin: 24px 0; padding-top: 4px; border-top: 1px solid var(--rule); }
 .finding h3 { margin-top: 8px; font-size: 18px; line-height: 26px; }
 .summary { font-size: 14px; line-height: 20px; }

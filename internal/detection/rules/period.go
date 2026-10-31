@@ -214,8 +214,8 @@ func (periodChange) draft(g group, ch change, top analytics.ContributorsResponse
 	dr.observation = domain.Observation{
 		Summary: fmt.Sprintf("The daily average %s in %s was %s in %s, against %s in %s.", what, g.account(),
 			moneyText(g.money(ch.avgB)), c.name, moneyText(g.money(ch.avgA)), c.nameA),
-		Observed: moneyValue(g.money(ch.avgB)), Baseline: moneyValue(g.money(ch.avgA)),
-		Difference: moneyValue(g.money(ch.avgB.Sub(ch.avgA))), ChangeRatio: &rel,
+		Observed: moneyValue(g.money(ch.avgB)), Baseline: ptr(moneyValue(g.money(ch.avgA))),
+		Difference: ptr(moneyValue(g.money(ch.avgB.Sub(ch.avgA)))), ChangeRatio: &rel,
 		Period: b, BaselinePeriod: &c.a, Method: method,
 		Chart: rf.trend(g.query, domain.Period{From: c.a.From, To: b.To}, domain.GrainDay), ChartBaseline: ptr(g.money(ch.avgA)),
 	}

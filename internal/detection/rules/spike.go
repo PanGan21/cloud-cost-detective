@@ -286,8 +286,8 @@ func (spike) draft(g group, e event, sp spends) (draft, error) {
 		Summary: fmt.Sprintf("%s in %s was %s %s. The usual cost %s is %s, so the increase is %s.",
 			what, g.account(), moneyText(g.money(e.value)), fullSpanText(p), usualWords(p),
 			moneyText(g.money(e.usual)), moneyText(g.money(e.excess))),
-		Observed: moneyValue(g.money(e.value)), Baseline: moneyValue(g.money(e.usual)),
-		Difference: moneyValue(g.money(e.value.Sub(e.usual))), ChangeRatio: ratio(e.usual, e.value),
+		Observed: moneyValue(g.money(e.value)), Baseline: ptr(moneyValue(g.money(e.usual))),
+		Difference: ptr(moneyValue(g.money(e.value.Sub(e.usual)))), ChangeRatio: ratio(e.usual, e.value),
 		Period: p, BaselinePeriod: baselinePeriod(d, e.first), Method: spikeMethod(e.first, "daily cost"),
 		Chart: rf.trend(g.query, chart, domain.GrainDay), ChartBaseline: ptr(g.money(e.dailyUsual())),
 	}

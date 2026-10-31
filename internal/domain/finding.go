@@ -47,10 +47,22 @@ const (
 	NeedConsumedQuantity DataNeed = "consumed_quantity"
 	NeedHourlyCost       DataNeed = "hourly_cost"
 	NeedSchedule         DataNeed = "schedule"
+	// The needs of the optimization rules (section 5.4.3), in the order that picks the line of a rule that did not run.
+	NeedResourceID      DataNeed = "resource_id"
+	NeedInventory       DataNeed = "inventory"
+	NeedMetricCPU       DataNeed = "metric_cpu"
+	NeedMetricStorage   DataNeed = "metric_storage"
+	NeedMetricGPU       DataNeed = "metric_gpu"
+	NeedMetricInference DataNeed = "metric_inference"
+	NeedIdentityLinks   DataNeed = "identity_links"
+	NeedKubernetes      DataNeed = "kubernetes"
 )
 
 func (DataNeed) Values() []DataNeed {
-	return []DataNeed{NeedCostDaily, NeedConsumedQuantity, NeedHourlyCost, NeedSchedule}
+	return []DataNeed{
+		NeedCostDaily, NeedConsumedQuantity, NeedHourlyCost, NeedSchedule, NeedResourceID, NeedInventory, NeedMetricCPU,
+		NeedMetricStorage, NeedMetricGPU, NeedMetricInference, NeedIdentityLinks, NeedKubernetes,
+	}
 }
 func (n DataNeed) Valid() bool { return slices.Contains(n.Values(), n) }
 
@@ -75,13 +87,16 @@ func (ParamUnit) Values() []ParamUnit {
 }
 func (u ParamUnit) Valid() bool { return slices.Contains(u.Values(), u) }
 
-// FindingType is the family of the rule that made a finding. Optimization
-// findings come with milestone M5.
+// FindingType is the family of the rule that made a finding. An anomaly is a
+// cost increase. An optimization finding is a potential saving with a savings estimate.
 type FindingType string
 
-const FindingAnomaly FindingType = "anomaly"
+const (
+	FindingAnomaly  FindingType = "anomaly"
+	FindingOptimize FindingType = "optimize"
+)
 
-func (FindingType) Values() []FindingType { return []FindingType{FindingAnomaly} }
+func (FindingType) Values() []FindingType { return []FindingType{FindingAnomaly, FindingOptimize} }
 func (t FindingType) Valid() bool         { return slices.Contains(t.Values(), t) }
 
 // FindingTypeOf returns the type of the findings of a rule, from the first part of its ID.
@@ -228,10 +243,12 @@ const (
 	ImpactOneTime        ImpactLabel = "one_time"
 	ImpactAddedEachMonth ImpactLabel = "added_each_month"
 	ImpactEachMonth      ImpactLabel = "each_month"
+	// ImpactPotentialSavings is the expected value of the savings estimate of an optimization finding.
+	ImpactPotentialSavings ImpactLabel = "potential_savings"
 )
 
 func (ImpactLabel) Values() []ImpactLabel {
-	return []ImpactLabel{ImpactIfItContinues, ImpactOneTime, ImpactAddedEachMonth, ImpactEachMonth}
+	return []ImpactLabel{ImpactIfItContinues, ImpactOneTime, ImpactAddedEachMonth, ImpactEachMonth, ImpactPotentialSavings}
 }
 func (l ImpactLabel) Valid() bool { return slices.Contains(l.Values(), l) }
 
@@ -245,10 +262,17 @@ const (
 	EventNoLongerDetected FindingEventKind = "no_longer_detected"
 	EventDetectedAgain    FindingEventKind = "detected_again"
 	EventSuppressed       FindingEventKind = "suppressed"
+	// EventAssumptionChanged is a change of an assumption of a savings estimate by the user. It has the run that last found the finding.
+	EventAssumptionChanged FindingEventKind = "assumption_changed"
+	// EventMeasured is a new result of the measured savings of a resolved finding.
+	EventMeasured FindingEventKind = "measured"
 )
 
 func (FindingEventKind) Values() []FindingEventKind {
-	return []FindingEventKind{EventFound, EventUpdated, EventRuleUpdated, EventNoLongerDetected, EventDetectedAgain, EventSuppressed}
+	return []FindingEventKind{
+		EventFound, EventUpdated, EventRuleUpdated, EventNoLongerDetected, EventDetectedAgain, EventSuppressed,
+		EventAssumptionChanged, EventMeasured,
+	}
 }
 func (k FindingEventKind) Valid() bool { return slices.Contains(k.Values(), k) }
 
@@ -264,16 +288,17 @@ type ObservedValue struct {
 
 // Observation is what a rule saw: the observed value, the baseline, and the difference.
 type Observation struct {
-	Summary        string        `json:"summary" doc:"The \"What we saw\" text: one or two plain sentences with the numbers in them."`
-	Observed       ObservedValue `json:"observed" doc:"The value in the period of the finding."`
-	Baseline       ObservedValue `json:"baseline" doc:"The value that the rule expected."`
-	Difference     ObservedValue `json:"difference" doc:"Observed minus baseline."`
-	ChangeRatio    *Decimal      `json:"change_ratio,omitempty" doc:"Difference divided by baseline, for example \"0.42\" for +42 %. Absent when the baseline is zero."`
-	Period         Period        `json:"period" doc:"The days that the observed value covers."`
-	BaselinePeriod *Period       `json:"baseline_period,omitempty" doc:"The days that the baseline covers."`
-	Method         string        `json:"method" doc:"The detection method in plain words, for example \"Daily cost compared with the 28 days before\"."`
-	Chart          *QueryRef     `json:"chart,omitempty" doc:"The trend query of the chart. The chart marks the period of the finding."`
-	ChartBaseline  *Money        `json:"chart_baseline,omitempty" doc:"The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level."`
+	Summary        string         `json:"summary" doc:"The \"What we saw\" text: one or two plain sentences with the numbers in them."`
+	Observed       ObservedValue  `json:"observed" doc:"The value in the period of the finding."`
+	Baseline       *ObservedValue `json:"baseline,omitempty" doc:"The value that the rule expected. Absent when the observation has no usual level to compare with, for example an unattached volume."`
+	Difference     *ObservedValue `json:"difference,omitempty" doc:"Observed minus baseline. Absent when baseline is absent."`
+	ChangeRatio    *Decimal       `json:"change_ratio,omitempty" doc:"Difference divided by baseline, for example \"0.42\" for +42 %. Absent when the baseline is zero."`
+	Period         Period         `json:"period" doc:"The days that the observed value covers."`
+	BaselinePeriod *Period        `json:"baseline_period,omitempty" doc:"The days that the baseline covers."`
+	Method         string         `json:"method" doc:"The detection method in plain words, for example \"Daily cost compared with the 28 days before\"."`
+	Chart          *QueryRef      `json:"chart,omitempty" doc:"The trend query of the chart. The chart marks the period of the finding."`
+	ChartBaseline  *Money         `json:"chart_baseline,omitempty" doc:"The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level."`
+	ChartLimit     *ObservedValue `json:"chart_limit,omitempty" doc:"The limit of an optimization rule, for a dashed line on a metric chart, for example 5 %. Absent when the chart has no limit."`
 }
 
 // EvidenceItem is one fact that supports a finding.

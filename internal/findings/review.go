@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -101,7 +102,17 @@ func (s *Service) Review(ctx context.Context, key string, req ReviewRequest) (st
 		}
 		e.SuppressionID = sup.ID
 	}
-	if err := s.store.SaveReview(ctx, e, target, sup); err != nil {
+	// A resolve records the resolve date. Each analysis run then measures the savings (section 5.5).
+	var measured *savings.Measurement
+	if target == domain.ReviewResolved && f.Savings != nil {
+		r, err := s.resolveDate(ctx, now)
+		if err != nil {
+			return storage.ReviewEvent{}, err
+		}
+		m := savings.Waiting(r)
+		measured = &m
+	}
+	if err := s.store.SaveReview(ctx, e, target, sup, measured); err != nil {
 		return storage.ReviewEvent{}, err
 	}
 	return e, nil

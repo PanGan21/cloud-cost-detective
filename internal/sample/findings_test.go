@@ -26,6 +26,13 @@ type expectedFinding struct {
 	RateBefore string                     `yaml:"rate_before"`
 	RateAfter  string                     `yaml:"rate_after"`
 	Needs      []string                   `yaml:"needs"`
+	Title      string                     `yaml:"title"`
+	Confidence string                     `yaml:"confidence"`
+	Savings    *struct {
+		Low      string `yaml:"low"`
+		Expected string `yaml:"expected"`
+		High     string `yaml:"high"`
+	} `yaml:"savings"`
 }
 
 type expectations struct {
@@ -104,12 +111,6 @@ func TestSampleFindingsMatchTheExpectations(t *testing.T) {
 	}
 	matched := map[string]bool{}
 	for _, e := range exp.Expected {
-		if !strings.HasPrefix(e.Rule, "anomaly.") {
-			if _, ran := status[e.Rule]; ran {
-				t.Errorf("rule %s comes with milestone M5, but it ran", e.Rule)
-			}
-			continue
-		}
 		if len(e.Needs) > 0 {
 			if status[e.Rule] != domain.RuleMissingData {
 				t.Errorf("%s: rule %s has status %s, want missing_data", e.Scenario, e.Rule, status[e.Rule])
@@ -153,6 +154,39 @@ func checkExpected(t *testing.T, e expectedFinding, f storage.Finding) {
 	}
 	if f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionActive || f.Impact.Amount.Sign() <= 0 {
 		t.Errorf("%s: got %+v", e.Scenario, f)
+	}
+	// A title keeps a number and its percent sign together with a no-break space. The file uses spaces.
+	if e.Title != "" && strings.ReplaceAll(f.Title, "\u00a0", " ") != e.Title {
+		t.Errorf("%s: got title %q, want %q", e.Scenario, f.Title, e.Title)
+	}
+	if e.Confidence != "" && string(f.Confidence) != e.Confidence {
+		t.Errorf("%s: got confidence %s, want %s: %v", e.Scenario, f.Confidence, e.Confidence, f.ConfidenceReasons)
+	}
+	checkSavings(t, e, f)
+}
+
+// checkSavings compares the savings range in the minor units of the currency.
+// An optimization finding always has an estimate, and an anomaly never has one.
+func checkSavings(t *testing.T, e expectedFinding, f storage.Finding) {
+	t.Helper()
+	optimize := strings.HasPrefix(e.Rule, "optimize.")
+	if (f.Savings != nil) != optimize {
+		t.Fatalf("%s: got savings %+v for rule %s", e.Scenario, f.Savings, e.Rule)
+	}
+	if e.Savings == nil {
+		return
+	}
+	est := f.Savings.Estimate
+	if !est.Estimated() {
+		t.Fatalf("%s: no estimate: %s", e.Scenario, est.Formula)
+	}
+	units := f.Impact.Currency.MinorUnits()
+	got := [3]string{est.Low.Round(units).String(), est.Expected.Round(units).String(), est.High.Round(units).String()}
+	if got != [3]string{e.Savings.Low, e.Savings.Expected, e.Savings.High} || f.ImpactLabel != domain.ImpactPotentialSavings {
+		t.Errorf("%s: got savings %v (%s), want %+v\n%s", e.Scenario, got, f.ImpactLabel, *e.Savings, est.Formula)
+	}
+	if f.Impact.Amount.CmpTo(*est.Expected) != 0 {
+		t.Errorf("%s: impact %s is not the expected savings %s", e.Scenario, f.Impact.Amount, est.Expected)
 	}
 }
 

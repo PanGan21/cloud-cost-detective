@@ -7,6 +7,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -55,10 +56,12 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 	evaluated := map[string]bool{}
 	params := map[string]detection.Params{}
 	versions := map[string]string{}
+	examined := map[string][]string{}
 	for _, o := range outcomes {
 		evaluated[o.Rule.ID()] = o.Result.Status == domain.RuleEvaluated
 		params[o.Rule.ID()] = o.Params
 		versions[o.Rule.ID()] = o.Rule.Version()
+		examined[o.Rule.ID()] = o.Result.Examined
 	}
 	outcomes, err := leaveOutKeptEvents(outcomes, current, evaluated)
 	if err != nil {
@@ -109,9 +112,19 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 	// A rule that did not run checked nothing, so its findings keep their
 	// state. A run on a workspace with no cost data ends all findings.
 	noData := run.ReferenceDate == nil
+	kept := map[string][]string{}
 	for _, f := range current {
 		unchanged := f.RuleVersion == versions[f.RuleID] && sameParams(f.Params, params[f.RuleID])
-		checked := noData || (evaluated[f.RuleID] && !(unchanged && outsideWindow(run, f)))
+		// An optimization rule examines only the resources with data that it can read, for example linked metrics.
+		// The findings of the other resources keep their state.
+		t, _ := domain.FindingTypeOf(f.RuleID)
+		resource := scopeValue(f.Scope, domain.DimensionResource)
+		skipped := t == domain.FindingOptimize && !slices.Contains(examined[f.RuleID], savings.ResourceKey(f.Scope)) &&
+			!slices.Contains(examined[f.RuleID], savings.AnyAccountKey(resource))
+		if skipped && evaluated[f.RuleID] && !seen[f.Key] && !slices.Contains(kept[f.RuleID], resource) {
+			kept[f.RuleID] = append(kept[f.RuleID], resource)
+		}
+		checked := noData || (evaluated[f.RuleID] && !skipped && !(unchanged && outsideWindow(run, f)))
 		if seen[f.Key] || f.DetectionState == domain.DetectionNoLongerDetected || !checked {
 			continue
 		}
@@ -123,7 +136,22 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 		}
 		c.Events = append(c.Events, event(run, f.Key, domain.EventNoLongerDetected, note))
 	}
+	for i, r := range c.Run.Rules {
+		if names := kept[r.RuleID]; len(names) > 0 {
+			slices.Sort(names)
+			c.Run.Rules[i].Notes = append(c.Run.Rules[i].Notes, keptNote(names))
+		}
+	}
 	return c, nil
+}
+
+// keptNote names the resources whose findings keep their state, because the rule could not examine them,
+// for example after their metrics lost the link to the bill (section 5.4.3, rule 5).
+func keptNote(names []string) string {
+	if len(names) == 1 {
+		return fmt.Sprintf("The rule could not examine %s, so its finding keeps its state.", names[0])
+	}
+	return fmt.Sprintf("The rule could not examine %d resources, so their findings keep their state: %s.", len(names), strings.Join(names, ", "))
 }
 
 // limitsNote is the history note of a finding that ended in a run with other limits.
@@ -222,8 +250,25 @@ func stored(run storage.AnalysisRun, o detection.Outcome, d detection.Finding) (
 		Impact: d.Impact, ImpactLabel: d.ImpactLabel, Priority: Priority(d.Impact.Amount, d.Confidence, d.Risk),
 		Status: domain.ReviewOpen, DetectionState: domain.DetectionActive,
 		FirstSeenRun: run.ID, LastSeenRun: run.ID, FirstSeenAt: run.FinishedAt, UpdatedAt: run.FinishedAt,
-		Evidence: d.Evidence,
+		Evidence: d.Evidence, Savings: savingsOf(d),
 	}, nil
+}
+
+func savingsOf(d detection.Finding) *storage.Savings {
+	if d.Savings == nil {
+		return nil
+	}
+	return &storage.Savings{Estimate: *d.Savings}
+}
+
+// scopeValue returns the value of a dimension filter with one value, or "".
+func scopeValue(s domain.Scope, d domain.Dimension) string {
+	for _, f := range s.Filters {
+		if f.Dimension == d && len(f.Values) == 1 {
+			return f.Values[0]
+		}
+	}
+	return ""
 }
 
 // found adds a new finding. A matching active suppression hides it as dismissed.
@@ -244,6 +289,9 @@ func found(run storage.AnalysisRun, f storage.Finding, sups []storage.Suppressio
 func reproduce(run storage.AnalysisRun, old, f storage.Finding) (storage.Finding, []storage.FindingEvent) {
 	f.Status, f.SuppressionID = old.Status, old.SuppressionID
 	f.FirstSeenRun, f.FirstSeenAt = old.FirstSeenRun, old.FirstSeenAt
+	if f.Savings != nil && old.Savings != nil {
+		f.Savings.Measured = old.Savings.Measured
+	}
 	var events []storage.FindingEvent
 	if old.DetectionState == domain.DetectionNoLongerDetected {
 		events = append(events, event(run, f.Key, domain.EventDetectedAgain, ""))
@@ -266,7 +314,11 @@ func reproduce(run storage.AnalysisRun, old, f storage.Finding) (storage.Finding
 func changeNote(old, f storage.Finding) string {
 	var parts []string
 	if a, b := old.Impact.Rounded(), f.Impact.Rounded(); a.CmpTo(b) != 0 || old.Impact.Currency != f.Impact.Currency {
-		parts = append(parts, fmt.Sprintf("The impact went from %s %s to %s %s.",
+		what := "The impact"
+		if f.ImpactLabel == domain.ImpactPotentialSavings {
+			what = "The expected savings"
+		}
+		parts = append(parts, fmt.Sprintf("%s went from %s %s to %s %s.", what,
 			domain.Grouped(a.String(), "-"), old.Impact.Currency, domain.Grouped(b.String(), "-"), f.Impact.Currency))
 	}
 	if old.EventEnd != nil && f.EventEnd != nil && old.EventEnd.Compare(*f.EventEnd) != 0 {

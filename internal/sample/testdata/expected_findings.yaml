@@ -1,6 +1,8 @@
 # Expected findings of the sample data set (section 7.1 of docs/architecture.md).
-# The rule tests of milestone 2 compare their results with this file.
-# The settle window is 2 days, so the reference date is 2026-10-08.
+# The rule tests compare their results with this file.
+# The settle window is 2 days, so the reference date is 2026-10-08. The
+# optimization rules examine the 30 days from 2026-09-09 to 2026-10-08.
+# A savings range is in the minor units of its currency: low, expected, and high, each month.
 data_set:
   first_date: 2026-06-13
   last_date: 2026-10-10
@@ -18,7 +20,11 @@ expected:
     rule: optimize.log_retention
     scope: {billing_account: prod-main, resource: logs-archive}
     currency: USD
-    needs: [metrics, inventory]
+    title: Logs in logs-archive may be kept too long
+    note: >-
+      The window costs 172.52 USD, so B is 175.05 USD. The newest stored size up to Oct 8 is 5.11 TB and grows
+      6 % each week. The logs grow about 31.0 GB each day. RetentionDays is empty, so the confidence is medium.
+    savings: {low: "39.77", expected: "79.54", high: "167.62"}
   - scenario: One-day spike in data transfer
     rule: anomaly.spike
     scope: {billing_account: prod-main, service: Data Transfer}
@@ -40,9 +46,17 @@ expected:
     rate_after: "0.2300"
   - scenario: GPU nodes idle at night
     rule: optimize.gpu_utilization
-    scope: {billing_account: prod-main, service: GPU Compute}
+    scope: {billing_account: prod-main, resource: gpu-node-1}
     currency: USD
-    needs: [metrics]
+    title: GPU gpu-node-1 is idle in 50 % of its hours
+    note: GPU utilization is below 5 % from 20:00 to 08:00 UTC. The window costs 792.00 USD, so B is 803.62 USD.
+    savings: {low: "160.72", expected: "321.45", high: "401.81"}
+  - scenario: GPU nodes idle at night
+    rule: optimize.gpu_utilization
+    scope: {billing_account: prod-main, resource: gpu-node-2}
+    currency: USD
+    title: GPU gpu-node-2 is idle in 50 % of its hours
+    savings: {low: "160.72", expected: "321.45", high: "401.81"}
   - scenario: GPU nodes idle at night
     rule: anomaly.off_schedule
     scope: {billing_account: prod-main, service: GPU Compute}
@@ -52,12 +66,37 @@ expected:
     rule: optimize.oversized
     scope: {billing_account: prod-main, resource: i-web-2}
     currency: USD
-    needs: [metrics]
-  - scenario: Volume with no attachment
+    title: Instance i-web-2 may be oversized
+    note: CPU p95 18 %, CPU maximum 45 %, and memory p95 30 %. The window costs 165.60 USD, so B is 168.03 USD.
+    savings: {low: "50.41", expected: "84.01", high: "84.01"}
+  - scenario: Server in EUR with a p95 CPU of 2 %
+    rule: optimize.idle_compute
+    scope: {billing_account: eu-prod, resource: i-eu-1}
+    currency: EUR
+    title: Server i-eu-1 may be idle
+    note: CPU p95 2 %, CPU maximum 9 %, and memory p95 12 %. The window costs 151.20 EUR, so B is 153.42 EUR.
+    savings: {low: "76.71", expected: "153.42", high: "153.42"}
+  - scenario: Volume with no attachment in 2 observations
     rule: optimize.unattached_storage
     scope: {billing_account: prod-main, resource: vol-orphan-1}
     currency: USD
-    needs: [inventory]
+    title: Volume vol-orphan-1 is not attached
+    confidence: high
+    note: The observations of Sep 24 and Oct 3 show no attachment. The window costs 20.00 USD, so B is 20.29 USD.
+    savings: {low: "10.15", expected: "20.29", high: "20.29"}
+  - scenario: Inference endpoint with 20 % fewer requests at the same cost
+    rule: optimize.inference_unit_cost
+    scope: {billing_account: prod-main, resource: "arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod"}
+    currency: USD
+    title: Cost per 1 million tokens of chat-prod rose 25 %
+    note: >-
+      The rule uses tokens. The earlier window has 288 million tokens and the current window 230.4 million, both
+      for 360.00 USD. The unit cost rises from 1.25 to 1.5625 USD for each 1 million tokens.
+    savings: {low: "36.53", expected: "73.06", high: "73.06"}
+  - scenario: Kubernetes requests
+    rule: optimize.k8s_requests
+    currency: USD
+    needs: [kubernetes]
 
 # The expected links of the sample metrics and inventory (section 5.1.10). The
 # sample adds the pattern from *:9100 to * for metrics.

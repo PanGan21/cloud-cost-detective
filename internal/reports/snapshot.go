@@ -9,7 +9,10 @@ import (
 
 // snapshotVersion changes when the form of Snapshot changes, so that a
 // renderer can read stored snapshots of each version.
-const snapshotVersion = 1
+const snapshotVersion = 2
+
+// savingsVersion is the first snapshot version with a savings section (milestone M5).
+const savingsVersion = 2
 
 // Snapshot holds all numbers and texts of a report at the time of export
 // (section 5.7). Each format renders it, and the JSON format is the snapshot itself.
@@ -121,6 +124,8 @@ type Finding struct {
 	NextSteps          domain.NextSteps      `json:"next_steps"`
 	// Review is the latest review action that is not undone. Absent for a finding with none.
 	Review *Review `json:"review,omitempty"`
+	// Savings is the full savings estimate of an optimization finding. Absent for anomalies.
+	Savings *Savings `json:"savings,omitempty"`
 }
 
 // Review is a review action of the user.

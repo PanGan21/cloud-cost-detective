@@ -51,7 +51,7 @@ func TestNextStepsKeepLineBreaksOfBillingValuesInOneStep(t *testing.T) {
 
 func TestEachRuleThatMakesFindingsHasValidTemplates(t *testing.T) {
 	for _, r := range All() {
-		if r.ID() == "anomaly.off_schedule" {
+		if r.ID() == "anomaly.off_schedule" || r.ID() == "optimize.k8s_requests" {
 			continue
 		}
 		files, err := fs.Glob(templates, "templates/"+r.ID()+"/*.md")

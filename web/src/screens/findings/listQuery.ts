@@ -1,8 +1,10 @@
-import type { Confidence, FindingsQuery, FindingTab, FindingType } from '../../api/types.ts';
+import type { Confidence, FindingsQuery, FindingTab } from '../../api/types.ts';
 import { firstValue, type RawSearch } from '../../state/url.ts';
 import { FINDING_TABS } from './findingText.ts';
 
-export const FINDING_TYPES: readonly FindingType[] = ['anomaly'];
+// Cost increases come from the anomaly rules, potential savings from the optimization rules (section 13.5.5).
+export const FINDING_TYPES = ['increase', 'savings'] as const satisfies readonly NonNullable<FindingsQuery['type']>[];
+type FindingTypeFilter = (typeof FINDING_TYPES)[number];
 // "low or higher" is every finding, so the filter offers only the two levels that remove findings.
 export const CONFIDENCE_FILTERS = ['medium', 'high'] as const satisfies readonly Confidence[];
 const CURRENCY = /^[A-Z]{3}$/;
@@ -10,7 +12,7 @@ const CURRENCY = /^[A-Z]{3}$/;
 // The Findings list in the URL: /findings?status=&type=&confidence=&currency= (section 13.9.2).
 export interface FindingsListState {
   tab: FindingTab;
-  type: FindingType | undefined;
+  type: FindingTypeFilter | undefined;
   confidence: Confidence | undefined;
   currency: string | undefined;
 }

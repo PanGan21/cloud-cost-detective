@@ -324,6 +324,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/findings/{key}/assumptions/{assumption_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an assumption of a savings estimate
+         * @description Stores the value for the finding. The answer has the new estimate, impact, and priority at once. A value outside the allowed range gives 422.
+         */
+        put: operations["change-assumption"];
+        post?: never;
+        /**
+         * Reset an assumption
+         * @description Deletes the value of the user, so that the estimate uses the default again. The answer has the new estimate, impact, and priority.
+         */
+        delete: operations["reset-assumption"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/findings/{key}/review": {
         parameters: {
             query?: never;
@@ -740,6 +764,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List prices
+         * @description The unit prices that the user entered for savings estimates.
+         */
+        get: operations["list-prices"];
+        put?: never;
+        /**
+         * Add a price
+         * @description Adds a unit price and starts an analysis run. A second price with the same provider, SKU or type, region, unit, and currency gives 409.
+         */
+        post: operations["create-price"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/prices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a price
+         * @description Replaces a price and starts an analysis run.
+         */
+        put: operations["update-price"];
+        post?: never;
+        /**
+         * Delete a price
+         * @description Deletes a price and starts an analysis run.
+         */
+        delete: operations["delete-price"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/query/breakdown": {
         parameters: {
             query?: never;
@@ -814,6 +886,26 @@ export interface paths {
          * @description The inventory records of all aliases of one billing resource, the newest first, with the source file and the source row.
          */
         post: operations["query-inventory-records"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/query/metric-daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Daily metric of a resource
+         * @description The p95, the maximum, and the average of the samples of each day, for the chart of an optimization finding. The observation.chart of the finding has this query.
+         */
+        post: operations["query-metric-daily"];
         delete?: never;
         options?: never;
         head?: never;
@@ -954,6 +1046,26 @@ export interface paths {
          * @description Cost for each day, week, or month, optionally split by the top values of a dimension. Provisional buckets have a flag.
          */
         post: operations["query-trend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/query/unit-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cost for each unit
+         * @description The cost for each unit of a driver in each currency. Only days with cost and driver values count. Without such days, not_available says why.
+         */
+        post: operations["query-unit-cost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1606,6 +1718,38 @@ export interface components {
              */
             tested_at?: string;
         };
+        Assumption: {
+            /** @description The currency of a value with the unit money, for example a price for each unit. */
+            currency?: components["schemas"]["Currency"];
+            /** @description The default value. Empty for an observed value. */
+            default: string;
+            /** @description The stable ID of the assumption, for example "keep_logs_days". */
+            id: string;
+            /** @description The highest allowed value. Absent for observed values and text. */
+            max?: components["schemas"]["Decimal"];
+            /** @description The lowest allowed value. Absent for observed values and text. */
+            min?: components["schemas"]["Decimal"];
+            source: components["schemas"]["Source"];
+            /** @description The name of the assumption, for example "Keep logs for". */
+            text: string;
+            unit: components["schemas"]["Unit"];
+            /** @description The value: a decimal for percent, days, bytes, number, and money, else free text. */
+            value: string;
+        };
+        AssumptionChange: {
+            /** @description The change in plain words, with the name of the assumption, the old value, and the new value. */
+            note: string;
+        };
+        AssumptionRequest: {
+            /** @description A decimal for percent and days, for example "30", or a name for text, for example "vm-standard-2". */
+            value: string;
+        };
+        AssumptionResult: {
+            /** @description The expected value of the new estimate. */
+            impact: components["schemas"]["Money"];
+            priority: components["schemas"]["Decimal"];
+            savings: components["schemas"]["Savings"];
+        };
         /** @enum {string} */
         BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone" | "Timestamp" | "MetricName" | "Value" | "Unit" | "Labels" | "ResourceType" | "ObservedAt" | "State" | "AttachedTo" | "Size" | "SizeUnit" | "InstanceType" | "RetentionDays";
         BillingResource: {
@@ -1989,7 +2133,7 @@ export interface components {
             relative_change?: components["schemas"]["Decimal"];
         };
         /** @enum {string} */
-        DataNeed: "cost_daily" | "consumed_quantity" | "hourly_cost" | "schedule";
+        DataNeed: "cost_daily" | "consumed_quantity" | "hourly_cost" | "schedule" | "resource_id" | "inventory" | "metric_cpu" | "metric_storage" | "metric_gpu" | "metric_inference" | "identity_links" | "kubernetes";
         DataPeriod: {
             /** @description The earlier period of a comparison. Absent when the evidence has only the one period. */
             compared_with?: components["schemas"]["Period"];
@@ -2156,6 +2300,10 @@ export interface components {
             rule_name: string;
             /** @description The rule version that last updated the finding. */
             rule_version: string;
+            /** @description The savings estimate of an optimization finding, with its formula, assumptions, and measured savings. Absent for anomalies. */
+            savings?: components["schemas"]["Savings"];
+            /** @description The savings range of an optimization finding. Absent for anomalies. */
+            savings_range?: components["schemas"]["SavingsRange"];
             /** @description The costs that the finding is about. */
             scope: components["schemas"]["Scope"];
             /** @description The review status. It belongs to the user. */
@@ -2174,8 +2322,10 @@ export interface components {
             why_it_matters: string;
         };
         /** @enum {string} */
-        FindingEventKind: "found" | "updated" | "rule_updated" | "no_longer_detected" | "detected_again" | "suppressed";
+        FindingEventKind: "found" | "updated" | "rule_updated" | "no_longer_detected" | "detected_again" | "suppressed" | "assumption_changed" | "measured";
         FindingHistoryEntry: {
+            /** @description A change of an assumption of the savings estimate by the user. */
+            assumption?: components["schemas"]["AssumptionChange"];
             /** Format: date-time */
             at: string;
             /** @description A review action of the user. */
@@ -2190,6 +2340,8 @@ export interface components {
             currencies: components["schemas"]["Currency"][];
             /** @description At most limit findings, after the offset. */
             findings: components["schemas"]["FindingSummary"][];
+            /** @description The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one. */
+            savings_totals: components["schemas"]["SavingsTotal"][];
             /**
              * Format: int64
              * @description All findings that match the filters, before the offset and the limit.
@@ -2235,6 +2387,8 @@ export interface components {
             review?: components["schemas"]["ReviewEvent"];
             risk: components["schemas"]["Risk"];
             rule_id: string;
+            /** @description The savings range of an optimization finding. Absent for anomalies. */
+            savings_range?: components["schemas"]["SavingsRange"];
             /** @description The costs that the finding is about. */
             scope: components["schemas"]["Scope"];
             /** @description The review status. It belongs to the user. */
@@ -2253,7 +2407,9 @@ export interface components {
         /** @enum {string} */
         FindingTab: "open" | "acknowledged" | "dismissed" | "resolved" | "ended";
         /** @enum {string} */
-        FindingType: "anomaly";
+        FindingType: "anomaly" | "optimize";
+        /** @enum {string} */
+        FindingTypeFilter: "increase" | "savings";
         /** @enum {string} */
         Grain: "day" | "week" | "month";
         IdentityPattern: {
@@ -2272,7 +2428,7 @@ export interface components {
             patterns: components["schemas"]["IdentityPattern"][];
         };
         /** @enum {string} */
-        ImpactLabel: "if_it_continues" | "one_time" | "added_each_month" | "each_month";
+        ImpactLabel: "if_it_continues" | "one_time" | "added_each_month" | "each_month" | "potential_savings";
         ImportDetail: {
             /** @description The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation. */
             charge_period?: components["schemas"]["Period"];
@@ -2638,10 +2794,85 @@ export interface components {
         MatchMethod: "exact" | "suffix" | "name" | "pattern" | "manual" | "none" | "none_manual";
         /** @enum {string} */
         Measure: "effective" | "billed" | "list";
+        MeasuredSavings: {
+            /** @description R + 7 to R + 36. */
+            after: components["schemas"]["Period"];
+            /** @description R − 30 to R − 1. */
+            before: components["schemas"]["Period"];
+            /** @description For example "Usage grew 12 % in the same period". */
+            caveats: string[];
+            /** @description high, lowered one level for each caveat. Only for measured. */
+            confidence?: components["schemas"]["Confidence"];
+            /** Format: date-time */
+            measured_at?: string;
+            /** @description The last day of the after window. The measurement needs complete data up to this day. */
+            needs_data_to: components["schemas"]["Date"];
+            /** @description Why the savings are not measurable. */
+            reason?: string;
+            /** @description The resolve date R in the reporting time zone. */
+            resolved_on: components["schemas"]["Date"];
+            status: components["schemas"]["MeasuredStatus"];
+            /** @description The unit of value_per_unit. */
+            unit?: string;
+            /** @description The monthly saving: (cost before ÷ 30 − cost after ÷ 30) × 30.44. Only for measured. */
+            value?: components["schemas"]["Money"];
+            /** @description The saving from the change of the rate for each unit. It ignores the change in usage. */
+            value_per_unit?: components["schemas"]["Money"];
+        };
+        /** @enum {string} */
+        MeasuredStatus: "waiting" | "measured" | "not_measurable";
         MetricCount: {
             metric_name: string;
             /** Format: int64 */
             samples: number;
+        };
+        /** @enum {string} */
+        MetricDailyKind: "levels" | "total" | "idle_share";
+        MetricDailyPoint: {
+            /**
+             * Format: double
+             * @description Only for the kind levels.
+             */
+            average?: number;
+            date: components["schemas"]["Date"];
+            /** @description The idle hours of the day as a percent of its hours with samples. Only for the kind idle_share. */
+            idle_share?: components["schemas"]["Decimal"];
+            /**
+             * Format: double
+             * @description Only for the kind levels.
+             */
+            max?: number;
+            /**
+             * Format: double
+             * @description The nearest-rank 95th percentile of the samples of the day. Only for the kind levels.
+             */
+            p95?: number;
+            /** Format: int64 */
+            samples: number;
+            /**
+             * Format: double
+             * @description The sum of the samples of the day. Only for the kind total.
+             */
+            total?: number;
+        };
+        MetricDailyRequest: {
+            /** @description When set, each point is the share of the hours with samples whose average is below this value, in percent. The chart of optimize.gpu_utilization uses it. */
+            idle_below?: components["schemas"]["Decimal"];
+            /** @description The metric name, for example cpu_utilization_pct. */
+            metric: string;
+            /** @description The days in the time zone of the billing records of the resource (section 5.1.8). */
+            period: components["schemas"]["Period"];
+            /** @description The billing resource ID. */
+            resource: string;
+        };
+        MetricDailyResponse: {
+            /** @description levels for a gauge metric, total for a count metric, and idle_share when the request has idle_below. */
+            kind: components["schemas"]["MetricDailyKind"];
+            /** @description One point for each day with samples, oldest first. A day with no samples has no point. */
+            points: components["schemas"]["MetricDailyPoint"][];
+            query_ref: components["schemas"]["QueryRef"];
+            /** @description The unit of the values, for example percent, bytes, or requests. For idle_share it is percent. */
+            unit: string;
         };
         MetricSample: {
             /** @description The name of the resource in the metrics file. */
@@ -2792,8 +3023,8 @@ export interface components {
             investigate: string[];
         };
         Observation: {
-            /** @description The value that the rule expected. */
-            baseline: components["schemas"]["ObservedValue"];
+            /** @description The value that the rule expected. Absent when the observation has no usual level to compare with, for example an unattached volume. */
+            baseline?: components["schemas"]["ObservedValue"];
             /** @description The days that the baseline covers. */
             baseline_period?: components["schemas"]["Period"];
             /** @description Difference divided by baseline, for example "0.42" for +42 %. Absent when the baseline is zero. */
@@ -2802,8 +3033,10 @@ export interface components {
             chart?: components["schemas"]["QueryRef"];
             /** @description The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level. */
             chart_baseline?: components["schemas"]["Money"];
-            /** @description Observed minus baseline. */
-            difference: components["schemas"]["ObservedValue"];
+            /** @description The limit of an optimization rule, for a dashed line on a metric chart, for example 5 %. Absent when the chart has no limit. */
+            chart_limit?: components["schemas"]["ObservedValue"];
+            /** @description Observed minus baseline. Absent when baseline is absent. */
+            difference?: components["schemas"]["ObservedValue"];
             /** @description The detection method in plain words, for example "Daily cost compared with the 28 days before". */
             method: string;
             /** @description The value in the period of the finding. */
@@ -2852,6 +3085,42 @@ export interface components {
              */
             provisional_days: number;
         };
+        Price: {
+            /** @description The price for each unit. More than 0. */
+            amount: components["schemas"]["Money"];
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            note?: string;
+            /** @description The cloud provider, as in the bill. */
+            provider: string;
+            /** @description Absent for a price that applies to all regions. A price with the region wins. */
+            region_id?: string;
+            /** @description The SKU ID or the instance type. The comparison is case-sensitive. */
+            sku_or_type: string;
+            /** @description The consumed unit, for example Hours. The comparison ignores case and the spaces at the ends. */
+            unit: string;
+        };
+        PriceChange: {
+            /** @description The analysis run that the change started. Absent when the workspace has no data. */
+            job?: components["schemas"]["Job"];
+            /** @description The saved price. Absent after a delete. */
+            price?: components["schemas"]["Price"];
+        };
+        PriceList: {
+            prices: components["schemas"]["Price"][];
+        };
+        PriceRequest: {
+            amount: components["schemas"]["Money"];
+            note?: string;
+            provider: string;
+            /** @description Absent or empty for all regions. */
+            region_id?: string;
+            sku_or_type: string;
+            unit: string;
+        };
+        /** @enum {string} */
+        PriceSource: "observed_unit_rate" | "user_price" | "list_cost" | "none";
         PriceVolumeSplit: {
             available: boolean;
             /** @description The change from SKUs that exist in only one period. Only when available is true. */
@@ -2911,7 +3180,7 @@ export interface components {
         /** @enum {string} */
         ProblemLevel: "error" | "warning" | "info";
         /** @enum {string} */
-        QueryFunction: "summary" | "breakdown" | "trend" | "compare" | "contributors" | "records" | "metric_samples" | "inventory_records" | "metric_summary";
+        QueryFunction: "summary" | "breakdown" | "trend" | "compare" | "contributors" | "records" | "metric_samples" | "inventory_records" | "unit_cost" | "metric_summary" | "metric_daily";
         QueryRef: {
             /** @description The analytics function. */
             function: components["schemas"]["QueryFunction"];
@@ -3233,6 +3502,56 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        Savings: {
+            /** @description The assumptions that the user can change, then the observed values. */
+            assumptions: components["schemas"]["Assumption"][];
+            /** @description The current monthly cost of the resource. */
+            baseline_cost: components["schemas"]["Money"];
+            /** @description The expected monthly savings. The impact of the finding. Absent when the price source is none. */
+            expected?: components["schemas"]["Money"];
+            /** @description The formula with each input value and the reason for each fixed factor, one line for each step. "Savings not estimated: no price data" when the price source is none. */
+            formula: string;
+            /** @description The high end of the range. Absent when the price source is none. */
+            high?: components["schemas"]["Money"];
+            /** @description The low end of the monthly cost that the change may avoid. Absent when the price source is none. */
+            low?: components["schemas"]["Money"];
+            /** @description Absent until the user resolves the finding. */
+            measured?: components["schemas"]["MeasuredSavings"];
+            price_source: components["schemas"]["PriceSource"];
+            /** @description The SKU or the type and its rate, for example "vm-standard-2 at 0.1150 USD per hour". */
+            price_source_detail?: string;
+            /** @description measured when the measured savings of a resolved finding exist. */
+            status: components["schemas"]["Status"];
+            /** @description The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. Only for optimize.oversized. */
+            type_suggestions?: string[];
+        };
+        SavingsRange: {
+            expected?: components["schemas"]["Money"];
+            high?: components["schemas"]["Money"];
+            /** @description Absent when the price source is none. */
+            low?: components["schemas"]["Money"];
+            /** @description Absent until the user resolves the finding. */
+            measured_status?: components["schemas"]["MeasuredStatus"];
+            measured_value?: components["schemas"]["Money"];
+            price_source: components["schemas"]["PriceSource"];
+        };
+        SavingsTotal: {
+            currency: components["schemas"]["Currency"];
+            /**
+             * Format: int64
+             * @description The open, active findings in the total.
+             */
+            findings_counted: number;
+            /** @description The sum of the high values. */
+            high: components["schemas"]["Money"];
+            /** @description The sum of the low values. Each resource counts one time. */
+            low: components["schemas"]["Money"];
+            /**
+             * Format: int64
+             * @description The open, active optimization findings with no estimate.
+             */
+            not_estimated: number;
+        };
         Scope: {
             /** @description The cost kinds to keep. Empty keeps all cost kinds. */
             cost_kinds?: components["schemas"]["CostKind"][];
@@ -3300,6 +3619,8 @@ export interface components {
              */
             upload_limit_bytes: number;
         };
+        /** @enum {string} */
+        Source: "observed" | "user_setting" | "default";
         SourceColumn: {
             name: string;
             /** @description Up to 3 values from the first rows. */
@@ -3339,6 +3660,8 @@ export interface components {
         };
         /** @enum {string} */
         SplitUnavailableReason: "no_quantity" | "unit_mismatch" | "credits";
+        /** @enum {string} */
+        Status: "potential" | "measured";
         SummaryGroup: {
             cost_kind: components["schemas"]["CostKind"];
             /** @description Charges with the category credit. Usually negative. */
@@ -3490,6 +3813,37 @@ export interface components {
             key?: components["schemas"]["DimensionKey"];
             /** @description One point for each bucket of the period, in time order, also for buckets with no cost. */
             points: components["schemas"]["TrendPoint"][];
+        };
+        /** @enum {string} */
+        Unit: "percent" | "days" | "text" | "bytes" | "number" | "money";
+        UnitCostGroup: {
+            /** @description The usage cost of the days used. */
+            cost: components["schemas"]["Money"];
+            currency: components["schemas"]["Currency"];
+            /**
+             * Format: int64
+             * @description The days with cost and driver values. Only these days count.
+             */
+            days_used: number;
+            driver_total: components["schemas"]["Decimal"];
+            /** @description The scale of the unit cost as text, for example "per 1,000 requests". */
+            scale: string;
+            /** @description The cost for each scale unit of the driver. */
+            unit_cost: components["schemas"]["Money"];
+        };
+        UnitCostRequest: {
+            /** @description inference_requests, inference_tokens, or quantity:<consumed unit>, for example quantity:Hours. */
+            driver: string;
+            period: components["schemas"]["Period"];
+            /** @description The records to include. An empty scope includes all active records. */
+            scope?: components["schemas"]["Scope"];
+        };
+        UnitCostResponse: {
+            groups: components["schemas"]["UnitCostGroup"][];
+            /** @description Why no day has cost and driver values. Absent when groups has rows. */
+            not_available?: string;
+            period: components["schemas"]["PeriodStatus"];
+            query_ref: components["schemas"]["QueryRef"];
         };
         UnlinkedAlias: {
             alias: string;
@@ -4490,8 +4844,8 @@ export interface operations {
             query?: {
                 /** @description The list to show. */
                 status?: components["schemas"]["FindingTab"];
-                /** @description Only findings of this type. Absent gives all types. */
-                type?: components["schemas"]["FindingType"];
+                /** @description increase: only cost increases (anomaly rules). savings: only potential savings (optimization rules). Absent gives all types. */
+                type?: components["schemas"]["FindingTypeFilter"];
                 /** @description Only findings with this confidence or higher. Absent gives all. */
                 min_confidence?: components["schemas"]["Confidence"];
                 /** @description Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3. */
@@ -4563,6 +4917,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "change-assumption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The finding key. A key that names no finding, or an anomaly finding, gives 404. */
+                key: string;
+                /** @description The ID of the assumption, for example keep_logs_days. */
+                assumption_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssumptionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssumptionResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "reset-assumption": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The finding key. A key that names no finding, or an anomaly finding, gives 404. */
+                key: string;
+                assumption_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssumptionResult"];
                 };
             };
             /** @description Not Found */
@@ -6089,6 +6568,224 @@ export interface operations {
             };
         };
     };
+    "list-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceChange"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "update-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceChange"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceChange"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "query-breakdown": {
         parameters: {
             query?: never;
@@ -6262,6 +6959,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryRecordsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "query-metric-daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricDailyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricDailyResponse"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -6621,6 +7369,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrendResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "query-unit-cost": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnitCostRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnitCostResponse"];
                 };
             };
             /** @description Unprocessable Entity */

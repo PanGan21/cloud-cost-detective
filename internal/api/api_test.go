@@ -289,6 +289,7 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-unlinked-resources", "list-resource-links", "change-resource-links", "list-billing-resources",
 		"list-identity-patterns", "replace-identity-patterns", "preview-identity-pattern",
 		"query-metric-summary", "query-metric-samples", "export-metric-samples-csv", "query-inventory-records",
+		"change-assumption", "reset-assumption", "list-prices", "create-price", "update-price", "delete-price", "query-unit-cost", "query-metric-daily",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {

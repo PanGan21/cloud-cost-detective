@@ -175,7 +175,7 @@ func (newCost) draft(g group, first, accountStart int) (draft, error) {
 		Summary: fmt.Sprintf("%s in %s had no cost before %s. Since then it cost %s, about %s each day in the last %s.",
 			g.subject(), g.account(), fullDayText(p.From), moneyText(g.money(total)), moneyText(g.money(daily)),
 			plural(last-from+1, "day")),
-		Observed: moneyValue(g.money(total)), Baseline: moneyValue(g.money(zero)), Difference: moneyValue(g.money(total)),
+		Observed: moneyValue(g.money(total)), Baseline: ptr(moneyValue(g.money(zero))), Difference: ptr(moneyValue(g.money(total))),
 		Period: d.period(first, last), BaselinePeriod: ptr(d.period(accountStart, first-1)),
 		Method: "First day with cost inside the lookback window", Chart: rf.trend(g.query, chart, domain.GrainDay),
 	}

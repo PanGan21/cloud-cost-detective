@@ -25,12 +25,15 @@ func TestAnalysisOnAnEmptyWorkspace(t *testing.T) {
 	ids := make([]string, len(rules.Rules))
 	for i, r := range rules.Rules {
 		ids[i] = r.ID
-		if !r.Enabled || r.LastRun != nil || r.Type != domain.FindingAnomaly || len(r.Requires) == 0 {
+		family, _, _ := strings.Cut(r.ID, ".")
+		if !r.Enabled || r.LastRun != nil || string(r.Type) != family || len(r.Requires) == 0 {
 			t.Errorf("rule %s: got %+v", r.ID, r)
 		}
 	}
 	want := []string{"anomaly.new_cost", "anomaly.off_schedule", "anomaly.period_change", "anomaly.spike",
-		"anomaly.sustained_growth", "anomaly.unit_rate_change", "anomaly.usage_change"}
+		"anomaly.sustained_growth", "anomaly.unit_rate_change", "anomaly.usage_change", "optimize.gpu_utilization",
+		"optimize.idle_compute", "optimize.inference_unit_cost", "optimize.k8s_requests", "optimize.log_retention",
+		"optimize.oversized", "optimize.unattached_storage"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("got rules %v, want %v", ids, want)
 	}
@@ -136,12 +139,12 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 	}
 	r := runs.Runs[0]
 	if r.ID != 1 || r.JobID == "" || r.FinishedAt == nil || r.ReferenceDate == nil || r.ReferenceDate.String() != "2026-10-08" ||
-		r.Lookback == nil || r.Lookback.From.String() != "2026-07-11" || r.Coverage.DataDays != 120 || len(r.Rules) != 7 {
+		r.Lookback == nil || r.Lookback.From.String() != "2026-07-11" || r.Coverage.DataDays != 120 || len(r.Rules) != 14 {
 		t.Fatalf("got run %+v", r)
 	}
 	for _, rr := range r.Rules {
 		want := domain.RuleEvaluated
-		if rr.RuleID == "anomaly.off_schedule" {
+		if rr.RuleID == "anomaly.off_schedule" || rr.RuleID == "optimize.k8s_requests" {
 			want = domain.RuleMissingData
 		}
 		if rr.Status != want || rr.RunID != 1 {
@@ -149,13 +152,15 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 		}
 	}
 
-	var list FindingList
-	s.json(t, http.MethodGet, "/api/v1/findings", nil, http.StatusOK, &list)
-	if list.Total != 4 || list.Counts.Open != 4 || !slices.Equal(list.Currencies, []domain.Currency{"USD"}) {
-		t.Fatalf("got %d findings, counts %+v, currencies %v", list.Total, list.Counts, list.Currencies)
+	var all FindingList
+	s.json(t, http.MethodGet, "/api/v1/findings", nil, http.StatusOK, &all)
+	if all.Total != 11 || all.Counts.Open != 11 || !slices.Equal(all.Currencies, []domain.Currency{"USD", "EUR"}) {
+		t.Fatalf("got %d findings, counts %+v, currencies %v", all.Total, all.Counts, all.Currencies)
 	}
+	var list FindingList
+	s.json(t, http.MethodGet, "/api/v1/findings?type=increase", nil, http.StatusOK, &list)
 	keyPattern := regexp.MustCompile(domain.FindingKeyPattern)
-	for _, f := range list.Findings {
+	for _, f := range all.Findings {
 		if !keyPattern.MatchString(f.Key) || f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionActive {
 			t.Errorf("finding %+v", f)
 		}
@@ -164,14 +169,35 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 	var order []string
 	for _, f := range list.Findings {
 		order = append(order, f.RuleID)
+		if f.SavingsRange != nil {
+			t.Errorf("the anomaly %s has savings", f.RuleID)
+		}
 	}
 	if want := []string{"anomaly.new_cost", "anomaly.unit_rate_change", "anomaly.sustained_growth", "anomaly.spike"}; !slices.Equal(order, want) {
 		t.Errorf("got the order %v, want %v", order, want)
 	}
 	var top FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?status=open&currency=USD&limit=3", nil, http.StatusOK, &top)
-	if len(top.Findings) != 3 || top.Total != 4 || top.Findings[0].Key != list.Findings[0].Key {
+	if len(top.Findings) != 3 || top.Total != 10 || top.Findings[0].Key != all.Findings[0].Key {
 		t.Fatalf("top 3: got %d of %d", len(top.Findings), top.Total)
+	}
+	var saved FindingList
+	s.json(t, http.MethodGet, "/api/v1/findings?type=savings", nil, http.StatusOK, &saved)
+	if saved.Total != 7 {
+		t.Fatalf("got %d optimization findings", saved.Total)
+	}
+	for _, f := range saved.Findings {
+		if f.SavingsRange == nil || f.SavingsRange.Expected == nil || f.ImpactLabel != domain.ImpactPotentialSavings ||
+			f.Impact.Amount.CmpTo(f.SavingsRange.Expected.Amount) != 0 {
+			t.Errorf("finding %s: got %+v", f.Title, f.SavingsRange)
+		}
+	}
+	// Each resource counts one time, and the currencies stay apart, the main currency first.
+	totals := saved.SavingsTotals
+	if len(totals) != 2 || totals[0].Currency != "USD" || totals[0].Low.Rounded().String() != "458.30" ||
+		totals[0].High.Rounded().String() != "1148.60" || totals[0].FindingsCounted != 6 || totals[1].Currency != "EUR" ||
+		totals[1].Low.Rounded().String() != "76.71" || totals[1].High.Rounded().String() != "153.42" {
+		t.Errorf("got totals %+v", totals)
 	}
 }
 
@@ -197,8 +223,8 @@ func TestDeletingAllDataEndsTheFindings(t *testing.T) {
 	var open, ended FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?status=open", nil, http.StatusOK, &open)
 	s.json(t, http.MethodGet, "/api/v1/findings?status=ended", nil, http.StatusOK, &ended)
-	if open.Total != 0 || ended.Total != 4 {
-		t.Fatalf("got %d open and %d ended findings, want 0 and 4", open.Total, ended.Total)
+	if open.Total != 0 || ended.Total != 11 {
+		t.Fatalf("got %d open and %d ended findings, want 0 and 11", open.Total, ended.Total)
 	}
 	for _, f := range ended.Findings {
 		if f.DetectionState != domain.DetectionNoLongerDetected {

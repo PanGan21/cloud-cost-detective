@@ -35,6 +35,7 @@ type FindingSummary struct {
 	UpdatedAt          time.Time             `json:"updated_at" doc:"When an analysis run last changed the finding."`
 	Suppression        *Suppression          `json:"suppression,omitempty" doc:"The suppression that hid the finding. The row shows it with its expiry date."`
 	Review             *ReviewEvent          `json:"review,omitempty" doc:"The latest review action that is not undone, for example the dismissal with its reason. Absent when the finding has none."`
+	SavingsRange       *SavingsRange         `json:"savings_range,omitempty" doc:"The savings range of an optimization finding. Absent for anomalies."`
 }
 
 // FindingDetail is one finding with everything that the finding page shows.
@@ -51,13 +52,20 @@ type FindingDetail struct {
 	MissingData       []string                  `json:"missing_data" doc:"Data that would increase confidence."`
 	NextSteps         domain.NextSteps          `json:"next_steps"`
 	History           []FindingHistoryEntry     `json:"history" doc:"The changes from analysis runs and the review actions, oldest first."`
+	Savings           *Savings                  `json:"savings,omitempty" doc:"The savings estimate of an optimization finding, with its formula, assumptions, and measured savings. Absent for anomalies."`
 }
 
 // FindingHistoryEntry is one line of the history of a finding. Exactly one of Run and Review is set.
 type FindingHistoryEntry struct {
-	At     time.Time         `json:"at"`
-	Run    *FindingRunChange `json:"run,omitempty" doc:"A change that an analysis run made."`
-	Review *ReviewEvent      `json:"review,omitempty" doc:"A review action of the user."`
+	At         time.Time         `json:"at"`
+	Run        *FindingRunChange `json:"run,omitempty" doc:"A change that an analysis run made."`
+	Review     *ReviewEvent      `json:"review,omitempty" doc:"A review action of the user."`
+	Assumption *AssumptionChange `json:"assumption,omitempty" doc:"A change of an assumption of the savings estimate by the user."`
+}
+
+// AssumptionChange is a change of an assumption by the user, as one line of the history.
+type AssumptionChange struct {
+	Note string `json:"note" doc:"The change in plain words, with the name of the assumption, the old value, and the new value."`
 }
 
 // FindingRunChange is a change that an analysis run made to a finding.
@@ -91,10 +99,11 @@ type FindingCounts struct {
 
 // FindingList is one list of findings, sorted by currency and then by priority, highest first.
 type FindingList struct {
-	Findings   []FindingSummary  `json:"findings" doc:"At most limit findings, after the offset."`
-	Total      int               `json:"total" minimum:"0" doc:"All findings that match the filters, before the offset and the limit."`
-	Counts     FindingCounts     `json:"counts" doc:"The findings in each list that match the type, confidence, and currency filters."`
-	Currencies []domain.Currency `json:"currencies" doc:"The currencies of all findings, for the currency filter."`
+	Findings      []FindingSummary  `json:"findings" doc:"At most limit findings, after the offset."`
+	Total         int               `json:"total" minimum:"0" doc:"All findings that match the filters, before the offset and the limit."`
+	Counts        FindingCounts     `json:"counts" doc:"The findings in each list that match the type, confidence, and currency filters."`
+	Currencies    []domain.Currency `json:"currencies" doc:"The currencies of all findings, for the currency filter."`
+	SavingsTotals []SavingsTotal    `json:"savings_totals" doc:"The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one."`
 }
 
 // ReviewRequest is one review action.
@@ -135,12 +144,12 @@ type findingPath struct {
 }
 
 type listFindingsInput struct {
-	Status        domain.FindingTab  `query:"status" default:"open" doc:"The list to show."`
-	Type          domain.FindingType `query:"type" doc:"Only findings of this type. Absent gives all types."`
-	MinConfidence domain.Confidence  `query:"min_confidence" doc:"Only findings with this confidence or higher. Absent gives all."`
-	Currency      domain.Currency    `query:"currency" doc:"Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3."`
-	Limit         int                `query:"limit" default:"100" minimum:"1" maximum:"500"`
-	Offset        int                `query:"offset" default:"0" minimum:"0" doc:"Skips this many findings of the list, for the next page."`
+	Status        domain.FindingTab `query:"status" default:"open" doc:"The list to show."`
+	Type          FindingTypeFilter `query:"type" doc:"increase: only cost increases (anomaly rules). savings: only potential savings (optimization rules). Absent gives all types."`
+	MinConfidence domain.Confidence `query:"min_confidence" doc:"Only findings with this confidence or higher. Absent gives all."`
+	Currency      domain.Currency   `query:"currency" doc:"Only findings in this currency. Absent gives all currencies. The Overview asks for the open findings of one currency with limit 3."`
+	Limit         int               `query:"limit" default:"100" minimum:"1" maximum:"500"`
+	Offset        int               `query:"offset" default:"0" minimum:"0" doc:"Skips this many findings of the list, for the next page."`
 }
 
 type reviewInput struct {
@@ -196,13 +205,14 @@ func registerFindings(api huma.API, s *server) {
 
 func (s *server) listFindings(ctx context.Context, in *listFindingsInput) (*findingListOutput, error) {
 	list, err := s.Findings.List(ctx, findings.Filter{
-		Tab: in.Status, Type: in.Type, MinConfidence: in.MinConfidence, Currency: in.Currency, Limit: in.Limit, Offset: in.Offset,
+		Tab: in.Status, Type: in.Type.findingType(), MinConfidence: in.MinConfidence, Currency: in.Currency, Limit: in.Limit, Offset: in.Offset,
 	})
 	if err != nil {
 		return nil, problemOf(err)
 	}
 	out := FindingList{
 		Findings: make([]FindingSummary, len(list.Findings)), Total: list.Total, Currencies: list.Currencies,
+		SavingsTotals: totalsOf(list.SavingsTotals),
 		Counts: FindingCounts{
 			Open: list.Counts[domain.TabOpen], Acknowledged: list.Counts[domain.TabAcknowledged],
 			Dismissed: list.Counts[domain.TabDismissed], Resolved: list.Counts[domain.TabResolved], Ended: list.Counts[domain.TabEnded],
@@ -233,7 +243,7 @@ func summaryOf(f storage.Finding, sup *findings.SuppressionInfo, review *storage
 		Key: f.Key, RuleID: f.RuleID, Type: t, Title: f.Title, Scope: f.Scope, EventStart: f.EventStart, EventEnd: f.EventEnd,
 		Impact: f.Impact, ImpactLabel: f.ImpactLabel, Priority: f.Priority, Confidence: f.Confidence, Risk: f.Risk,
 		Status: f.Status, DetectionState: f.DetectionState, NoLongerDetectedAt: f.NoLongerDetectedAt, EndedByLimits: f.EndedByLimits,
-		FirstSeenAt: f.FirstSeenAt, UpdatedAt: f.UpdatedAt,
+		FirstSeenAt: f.FirstSeenAt, UpdatedAt: f.UpdatedAt, SavingsRange: rangeOf(f.Savings),
 	}
 	if sup != nil {
 		v := suppressionOf(*sup)
@@ -264,6 +274,7 @@ func detailOf(d findings.Detail) (FindingDetail, error) {
 		FindingSummary: summary, RuleVersion: f.RuleVersion, RuleName: d.RuleName, Observation: f.Observation,
 		WhyItMatters: f.WhyItMatters, Evidence: f.Evidence, Params: f.Params, ConfidenceReasons: f.ConfidenceReasons,
 		RiskReasons: f.RiskReasons, MissingData: f.MissingData, NextSteps: f.NextSteps, History: history(d),
+		Savings: savingsOf(f.Savings),
 	}
 	return out, nil
 }
@@ -282,6 +293,10 @@ func latestReview(reviews []storage.ReviewEvent) *storage.ReviewEvent {
 func history(d findings.Detail) []FindingHistoryEntry {
 	out := make([]FindingHistoryEntry, 0, len(d.Runs)+len(d.Reviews))
 	for _, e := range d.Runs {
+		if e.Kind == domain.EventAssumptionChanged {
+			out = append(out, FindingHistoryEntry{At: e.At, Assumption: &AssumptionChange{Note: e.Note}})
+			continue
+		}
 		out = append(out, FindingHistoryEntry{At: e.At, Run: &FindingRunChange{
 			RunID: e.RunID, Kind: e.Kind, Note: e.Note, FromVersion: e.FromVersion, ToVersion: e.ToVersion,
 		}})
@@ -308,6 +323,11 @@ func (s *server) findingOutput(ctx context.Context, key string) (*findingOutput,
 	detail, err := detailOf(d)
 	if err != nil {
 		return nil, problemOf(err)
+	}
+	if detail.Savings != nil {
+		if detail.Savings.TypeSuggestions, err = s.Findings.TypeSuggestions(ctx, d.Finding); err != nil {
+			return nil, problemOf(err)
+		}
 	}
 	return &findingOutput{Body: detail}, nil
 }

@@ -43,8 +43,9 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := decodeJSON[api.FindingList](t, out)
-	if list.Total != 4 {
-		t.Fatalf("got %d findings, want 4", list.Total)
+	// 4 anomaly findings and 7 optimization findings (section 7.1).
+	if list.Total != 11 {
+		t.Fatalf("got %d findings, want 11", list.Total)
 	}
 	out, err = cli("findings")
 	if err != nil || !strings.Contains(out, "Data Transfer cost in prod-main spiked on Aug 26") || !strings.Contains(out, "one-time") ||
@@ -130,7 +131,7 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run := decodeJSON[api.AnalysisRun](t, out); run.ID != 3 || len(run.Rules) != 7 {
+	if run := decodeJSON[api.AnalysisRun](t, out); run.ID != 3 || len(run.Rules) != 14 {
 		t.Fatalf("got run %+v", run)
 	}
 	// The sample has 120 days of data, and the rules examine the 90 days of the lookback window.

@@ -74,12 +74,15 @@ const (
 	QueryMetricSamples    QueryFunction = "metric_samples"
 	QueryMetricSummary    QueryFunction = "metric_summary"
 	QueryInventoryRecords QueryFunction = "inventory_records"
+	QueryUnitCost         QueryFunction = "unit_cost"
+	// QueryMetricDaily is the daily p95 and maximum of one metric of one resource, for the chart of an optimization finding.
+	QueryMetricDaily QueryFunction = "metric_daily"
 )
 
 func (QueryFunction) Values() []QueryFunction {
 	return []QueryFunction{
 		QuerySummary, QueryBreakdown, QueryTrend, QueryCompare, QueryContributors, QueryRecords, QueryMetricSamples,
-		QueryInventoryRecords, QueryMetricSummary,
+		QueryInventoryRecords, QueryUnitCost, QueryMetricSummary, QueryMetricDaily,
 	}
 }
 func (f QueryFunction) Valid() bool { return slices.Contains(f.Values(), f) }

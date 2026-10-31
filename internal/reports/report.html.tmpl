@@ -38,7 +38,7 @@
 <p class="note">{{.NoDriver}}</p>
 {{- end}}
 {{- if .Findings}}
-<div class="table-wrap"><table class="stack">
+<div class="table-wrap" tabindex="0"><table class="stack">
 <thead><tr><th scope="col">Finding</th><th scope="col">Impact</th><th scope="col">Confidence</th><th scope="col">Status</th></tr></thead>
 <tbody>
 {{- range .Findings}}
@@ -56,7 +56,7 @@
 <h2>Spend summary</h2>
 {{- range .Spend}}
 <h3>{{.Name}}</h3>
-<div class="table-wrap"><table class="stack">
+<div class="table-wrap" tabindex="0"><table class="stack">
 <thead><tr><th scope="col"><span class="visually-hidden">Amount</span></th><th scope="col" class="num">Period</th><th scope="col" class="num">Compared with</th><th scope="col" class="num">Change</th></tr></thead>
 <tbody>
 {{- range .Rows}}
@@ -124,7 +124,7 @@
 <figcaption>The bars do not start at zero, so the changes are easier to see.</figcaption>
 {{- end}}
 </figure>
-<div class="table-wrap"><table class="stack">
+<div class="table-wrap" tabindex="0"><table class="stack">
 <thead><tr><th scope="col">{{$.ChangeByLabel}}</th><th scope="col" class="num">Before</th><th scope="col" class="num">After</th><th scope="col" class="num">Change</th><th scope="col">Usage and price</th></tr></thead>
 <tbody>
 {{- range .Rows}}
@@ -152,7 +152,7 @@
 <p>{{.Why}}</p>
 {{- if .Evidence}}
 <h4>Evidence</h4>
-<div class="table-wrap"><table class="evidence">
+<div class="table-wrap" tabindex="0"><table class="evidence">
 <tbody>
 {{- range .Evidence}}
 <tr><td><span class="mark">{{.ID}}</span></td><td>{{.Label}}</td><td class="amount">{{.Value}}</td></tr>
@@ -183,6 +183,28 @@
 </section>
 {{- else}}
 <p>{{$.NoFindings}}</p>
+{{- end}}
+
+{{- if .ShowSavings}}
+
+<h2>Savings</h2>
+<p class="note">{{.SavingsNote}}</p>
+{{- range .Savings}}
+<h3>{{.Name}}</h3>
+<p>{{.Total}}</p>
+{{- range .Rows}}
+<section class="saving">
+<h4>{{.Title}}</h4>
+<p>{{if .RangeAmount}}<span class="amount">{{.RangeAmount}}</span> {{end}}{{.RangeWords}}. {{.Price}}.</p>
+<pre class="formula">{{range $i, $l := .Formula}}{{if $i}}
+{{end}}{{$l}}{{end}}</pre>
+<ul>{{range .Assumptions}}<li>{{.}}</li>{{end}}</ul>
+{{- if .Measured}}
+<p class="note">{{.Measured}}</p>
+{{- end}}
+</section>
+{{- end}}
+{{- end}}
 {{- end}}
 
 <h2>Rules that did not run</h2>

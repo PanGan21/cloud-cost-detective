@@ -148,6 +148,9 @@ func renderMarkdown(s Snapshot) []byte {
 	for _, f := range v.Findings {
 		writeFindingMarkdown(line, f)
 	}
+	if v.ShowSavings {
+		writeSavingsMarkdown(line, v)
+	}
 	line("\n## Rules that did not run\n")
 	if len(v.Rules) == 0 {
 		line("All rules ran on all data.")
@@ -226,6 +229,28 @@ func writeFindingMarkdown(line func(format string, args ...any), f findingView) 
 	list("**Change"+generic+"**", f.Change, true)
 }
 
+func writeSavingsMarkdown(line func(format string, args ...any), v view) {
+	line("\n## Savings\n\n%s", md(v.SavingsNote))
+	for _, p := range v.Savings {
+		line("\n### %s\n\n%s", md(p.Name), md(p.Total))
+		for _, r := range p.Rows {
+			line("\n#### %s\n\n%s. %s.\n\n"+codeFence+"text\n%s\n"+codeFence+"\n", md(r.Title), md(r.Range), md(r.Price), fenced(strings.Join(r.Formula, "\n")))
+			for _, a := range r.Assumptions {
+				line("- %s", md(a))
+			}
+			if r.Measured != "" {
+				line("\n%s", md(r.Measured))
+			}
+		}
+	}
+}
+
+// codeFence starts and ends a code block in Markdown.
+const codeFence = "```"
+
+// fenced makes a text safe inside a code block: no line of it can end the block.
+func fenced(s string) string { return strings.ReplaceAll(s, codeFence, "'''") }
+
 // withNote adds a note in brackets to a value, for example "−10.58 EUR (−2.8 %)", so that the two do not run together.
 func withNote(value, note string) string {
 	if note == "" {
@@ -234,11 +259,12 @@ func withNote(value, note string) string {
 	return value + " (" + note + ")"
 }
 
-// csvColumns are the columns of the CSV report. rank, impact, and priority are numbers.
+// csvColumns are the columns of the CSV report. rank, impact, priority, and the savings amounts are numbers.
 var csvColumns = []string{
 	"rank", "title", "rule", "status", "detection_state", "review", "period_from", "period_to", "currency", "impact",
 	"impact_label", "priority", "confidence", "risk", "event_start", "event_end", "first_seen", "where", "what_we_saw",
 	"why_it_matters", "evidence", "missing_data", "investigate_steps", "change_steps", "key",
+	"savings_low", "savings_expected", "savings_high", "price_source", "measured_savings", "measured_status",
 }
 
 // utf8BOM starts the CSV file, so that a spreadsheet such as Excel reads it as UTF-8.
@@ -267,6 +293,7 @@ func renderCSV(s Snapshot) ([]byte, error) {
 			cell(f.WhyItMatters), cell(strings.Join(evidence, "; ")), cell(strings.Join(f.MissingData, "; ")),
 			cell(strings.Join(f.NextSteps.Investigate, "; ")), cell(strings.Join(f.NextSteps.Change, "; ")), cell(f.Key),
 		}
+		row = append(row, savingsCells(f)...)
 		if err := w.Write(row); err != nil {
 			return nil, err
 		}

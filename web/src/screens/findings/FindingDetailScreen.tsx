@@ -435,16 +435,26 @@ function Observation({ finding }: { finding: FindingDetail }) {
         <ObservedText value={observation.observed} />
         <span className={styles.factNote}>{format.period(observation.period)}</span>
       </dd>
-      <dt>{t('finding.baseline')}</dt>
-      <dd>
-        <ObservedText value={observation.baseline} />
-        {observation.baseline_period === undefined ? null : <span className={styles.factNote}>{format.period(observation.baseline_period)}</span>}
-      </dd>
-      <dt>{t('finding.difference')}</dt>
-      <dd>
-        <ObservedText value={observation.difference} signed />
-        {observation.change_ratio === undefined ? null : ` (${format.percent(observation.change_ratio, true)})`}
-      </dd>
+      {/* Some optimization findings, such as an unattached volume, have no baseline and no difference. */}
+      {observation.baseline === undefined ? null : (
+        <>
+          <dt>{t('finding.baseline')}</dt>
+          <dd>
+            <ObservedText value={observation.baseline} />
+            {observation.baseline_period === undefined ? null : <span className={styles.factNote}>{format.period(observation.baseline_period)}</span>}
+          </dd>
+        </>
+      )}
+      {observation.difference === undefined ? null : (
+        <>
+          <dt>{t('finding.difference')}</dt>
+          <dd>
+            {/* An optimization finding is no cost increase, so its difference shows as the server sends it, with no "+" and no red. */}
+            <ObservedText value={observation.difference} signed={finding.type !== 'optimize'} />
+            {observation.change_ratio === undefined ? null : ` (${format.percent(observation.change_ratio, true)})`}
+          </dd>
+        </>
+      )}
       <dt>{t('finding.method')}</dt>
       <dd>{observation.method}</dd>
     </dl>

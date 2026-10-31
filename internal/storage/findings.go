@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // AnalysisRun is one row of the analysis_run table.
@@ -98,6 +99,8 @@ type Finding struct {
 	UpdatedAt     time.Time
 	// Evidence is empty except in the result of GetFinding.
 	Evidence []domain.EvidenceItem
+	// Savings is set for an optimization finding with a savings estimate.
+	Savings *Savings
 }
 
 // FindingEvent is a change that an analysis run made to a finding.
@@ -155,6 +158,8 @@ type AnalysisChanges struct {
 	Ended   []EndedFinding
 	Deleted []string
 	Events  []FindingEvent
+	// Measured holds the new measured savings of resolved findings, by finding key.
+	Measured map[string]savings.Measurement
 }
 
 // EndedFinding is a finding that an analysis run no longer detects.
@@ -197,6 +202,11 @@ func (s *Store) SaveAnalysis(ctx context.Context, c AnalysisChanges) error {
 				return err
 			}
 		}
+		for key, m := range c.Measured {
+			if err := setMeasured(ctx, tx, key, &m); err != nil {
+				return err
+			}
+		}
 		for _, e := range c.Events {
 			_, err := tx.ExecContext(ctx, "INSERT INTO finding_event VALUES (?, ?, ?, ?, ?, ?, ?)",
 				e.FindingKey, e.RunID, e.At, string(e.Kind), nullString(e.Note), nullString(e.FromVersion), nullString(e.ToVersion))
@@ -213,7 +223,8 @@ func (s *Store) SaveAnalysis(ctx context.Context, c AnalysisChanges) error {
 func deleteFinding(ctx context.Context, tx *sql.Tx, key string) error {
 	for _, q := range []string{
 		`DELETE FROM finding WHERE "key" = ?`, "DELETE FROM evidence_item WHERE finding_key = ?",
-		"DELETE FROM finding_event WHERE finding_key = ?",
+		"DELETE FROM finding_event WHERE finding_key = ?", "DELETE FROM savings_estimate WHERE finding_key = ?",
+		"DELETE FROM assumption_override WHERE finding_key = ?",
 	} {
 		if _, err := tx.ExecContext(ctx, q, key); err != nil {
 			return fmt.Errorf("delete finding %s: %w", key, err)
@@ -270,7 +281,13 @@ func upsertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			return err
 		}
 	}
-	return nil
+	if f.Savings == nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM savings_estimate WHERE finding_key = ?", f.Key); err != nil {
+			return fmt.Errorf("save finding %s: %w", f.Key, err)
+		}
+		return nil
+	}
+	return writeSavings(ctx, tx, f.Key, *f.Savings)
 }
 
 func insertEvidence(ctx context.Context, tx *sql.Tx, key string, position int, e domain.EvidenceItem) error {
@@ -374,7 +391,19 @@ func (s *Store) Findings(ctx context.Context) ([]Finding, error) {
 		}
 		out = append(out, f)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list findings: %w", err)
+	}
+	all, err := savingsRows(ctx, s.db, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if sv, ok := all[out[i].Key]; ok {
+			out[i].Savings = &sv
+		}
+	}
+	return out, nil
 }
 
 // GetFinding returns one finding with its evidence, or ErrNotFound.
@@ -388,6 +417,13 @@ func (s *Store) GetFinding(ctx context.Context, key string) (Finding, error) {
 	}
 	if f.Evidence, err = s.evidence(ctx, key); err != nil {
 		return Finding{}, err
+	}
+	all, err := savingsIn(ctx, s.db, key)
+	if err != nil {
+		return Finding{}, err
+	}
+	if sv, ok := all[key]; ok {
+		f.Savings = &sv
 	}
 	return f, nil
 }
@@ -517,7 +553,8 @@ func (s *Store) reviewEvents(ctx context.Context, query string, args ...any) ([]
 // suppression that hid it. It also writes the review event and the suppression
 // that the action made. It does this in one transaction. The review event
 // keeps the old link, so that an undo can restore it.
-func (s *Store) SaveReview(ctx context.Context, e ReviewEvent, status domain.ReviewStatus, sup *Suppression) error {
+// measured is the waiting measurement of a resolve of a finding with an estimate, or nil.
+func (s *Store) SaveReview(ctx context.Context, e ReviewEvent, status domain.ReviewStatus, sup *Suppression, measured *savings.Measurement) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO review_event VALUES (?, ?, ?, ?, ?, ?, ?, ?,
 			(SELECT suppression_id FROM finding WHERE "key" = ?), NULL,
@@ -532,6 +569,10 @@ func (s *Store) SaveReview(ctx context.Context, e ReviewEvent, status domain.Rev
 			return fmt.Errorf("review finding %s: %w", e.FindingKey, err)
 		}
 		if err := requireOne(res, "finding", e.FindingKey); err != nil {
+			return err
+		}
+		// Measured savings exist only while the finding stays resolved (section 5.5).
+		if err := setMeasured(ctx, tx, e.FindingKey, measured); err != nil {
 			return err
 		}
 		if sup != nil {
@@ -573,6 +614,11 @@ func (s *Store) UndoReview(ctx context.Context, e ReviewEvent, at time.Time) err
 		if _, err := tx.ExecContext(ctx, `UPDATE finding SET status = ?, suppression_id = ? WHERE "key" = ?`,
 			string(status), nullString(supID), e.FindingKey); err != nil {
 			return fmt.Errorf("undo review action %s: %w", e.ID, err)
+		}
+		if status != domain.ReviewResolved {
+			if err := setMeasured(ctx, tx, e.FindingKey, nil); err != nil {
+				return err
+			}
 		}
 		if e.SuppressionID == "" {
 			return nil

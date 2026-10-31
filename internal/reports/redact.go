@@ -64,8 +64,10 @@ func walkFinding(f *Finding, fn func(string) string) error {
 	walkScope(&f.Scope, fn)
 	o := &f.Observation
 	o.Summary, o.Method = fn(o.Summary), fn(o.Method)
-	for _, v := range []*domain.ObservedValue{&o.Observed, &o.Baseline, &o.Difference} {
-		walkValue(v, fn)
+	for _, v := range []*domain.ObservedValue{&o.Observed, o.Baseline, o.Difference} {
+		if v != nil {
+			walkValue(v, fn)
+		}
 	}
 	if err := walkQueryRef(o.Chart, fn); err != nil {
 		return err
@@ -84,6 +86,7 @@ func walkFinding(f *Finding, fn func(string) string) error {
 	if f.Review != nil {
 		f.Review.Note = fn(f.Review.Note)
 	}
+	walkSavings(f.Savings, fn)
 	for _, list := range [][]string{f.ConfidenceReasons, f.RiskReasons, f.MissingData, f.NextSteps.Investigate, f.NextSteps.Change} {
 		walkList(list, fn)
 	}

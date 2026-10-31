@@ -216,7 +216,7 @@ func (unitRateChange) draft(g group, start, end int, before, minChange domain.De
 		Summary: fmt.Sprintf("%s in %s cost %s on the %s with the new price %s. In the %d days before, it cost %s.",
 			g.subject(), g.account(), rateText(after, g.currency(), unit), plural(held, "day"), fullSpanText(p), rateBaseline,
 			rateText(before, g.currency(), unit)),
-		Observed: rateValue(after), Baseline: rateValue(before), Difference: rateValue(after.Sub(before)), ChangeRatio: &rel,
+		Observed: rateValue(after), Baseline: ptr(rateValue(before)), Difference: ptr(rateValue(after.Sub(before))), ChangeRatio: &rel,
 		Period: p, BaselinePeriod: &base,
 		Method: fmt.Sprintf("Effective cost for each unit in each %d-day window against the %d days before that window. "+
 			"The change lasts while the cost for each unit of each day stays above the limit.", rateWindow, rateBaseline),

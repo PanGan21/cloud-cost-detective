@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -35,6 +36,8 @@ type List struct {
 	Suppressions map[string]SuppressionInfo
 	// Reviews holds the latest review action that is not undone of the findings of the list, by finding key.
 	Reviews map[string]storage.ReviewEvent
+	// SavingsTotals are the potential savings totals of the open, active optimization findings in each currency (section 5.5).
+	SavingsTotals []savings.Total
 }
 
 // SuppressionInfo is a suppression with the names that the UI shows.
@@ -99,6 +102,8 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 		return List{}, err
 	}
 	slices.SortFunc(out.Currencies, byCurrency)
+	out.SavingsTotals = slices.DeleteFunc(Totals(all), func(t savings.Total) bool { return f.Currency != "" && t.Currency != f.Currency })
+	slices.SortStableFunc(out.SavingsTotals, func(a, b savings.Total) int { return byCurrency(a.Currency, b.Currency) })
 	order, err := s.ranking(ctx, byCurrency)
 	if err != nil {
 		return List{}, err

@@ -7,6 +7,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // Rule is a deterministic function that reads data and makes zero or more findings.
@@ -48,8 +49,11 @@ type RuleContext struct {
 	// of each account ends at the reference date of the account.
 	LookbackDays int
 	Params       Params
-	Analytics    *analytics.Engine
-	Available    []domain.DataNeed
+	// RuleParams holds the parameter values of each rule of the run, by rule ID, also of the rules that are off.
+	// A rule can read the limits of another rule, for example optimize.oversized reads optimize.idle_compute.
+	RuleParams map[string]Params
+	Analytics  *analytics.Engine
+	Available  []domain.DataNeed
 }
 
 // Span returns the days from the first date of all accounts to the latest
@@ -103,6 +107,9 @@ type Result struct {
 	HistoryDays         int
 	RequiredHistoryDays int
 	Findings            []Finding
+	// Examined are the resource IDs that an evaluated optimization rule examined. A finding of a
+	// resource that the rule did not examine keeps its detection state (section 5.4.3, rule 5).
+	Examined []string
 }
 
 // NotEnoughHistory is the result of a rule that needs more days of data.
@@ -136,6 +143,9 @@ type Finding struct {
 	// event. The runner omits this finding when one of them is in the
 	// run and shares a day with it.
 	SameEventAs []Ref
+	// Savings is the estimate of an optimization finding with the default
+	// assumptions. The findings component applies the overrides of the user.
+	Savings *savings.Estimate
 }
 
 // Ref names the finding of a rule on a scope.

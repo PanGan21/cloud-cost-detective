@@ -95,8 +95,11 @@ func TestFindingTypeOf(t *testing.T) {
 	if got, err := FindingTypeOf("anomaly.spike"); err != nil || got != FindingAnomaly {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	if _, err := FindingTypeOf("optimize.idle_compute"); err == nil {
-		t.Fatal("want an error for a type that M2 does not have")
+	if got, err := FindingTypeOf("optimize.idle_compute"); err != nil || got != FindingOptimize {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := FindingTypeOf("budget.over"); err == nil {
+		t.Fatal("want an error for a type that the tool does not have")
 	}
 }
 

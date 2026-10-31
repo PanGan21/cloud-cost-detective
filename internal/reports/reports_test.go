@@ -784,7 +784,7 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 	if got := plain(v.Focus.Drivers[0]); got != "The largest change in USD: Vector DB is new and adds 100.80 USD." {
 		t.Errorf("got driver %q", got)
 	}
-	if len(v.Focus.Findings) != len(s.Findings) || v.Focus.Findings[0].Rank != 1 {
+	if len(v.Focus.Findings) != min(len(s.Findings), focusCount) || v.Focus.Findings[0].Rank != 1 {
 		t.Errorf("got focus %+v", v.Focus.Findings)
 	}
 
@@ -1082,5 +1082,58 @@ func TestAnswerSharesItsCasesWithTheOverview(t *testing.T) {
 		if got := plain(answerOf(s, g, &changes).Text); !strings.HasSuffix(got, want) {
 			t.Errorf("%s: got %q, want the end %q", c.Name, got, want)
 		}
+	}
+}
+
+func TestSavingsSection(t *testing.T) {
+	w := sampleWorkspace(t)
+	r := w.create(t, Options{Format: domain.ReportMarkdown})
+	s := snapshotOf(t, r)
+	i := slices.IndexFunc(s.Findings, func(f Finding) bool { return f.RuleID == "optimize.oversized" })
+	if i < 0 || s.Findings[i].Savings == nil || s.Findings[i].Savings.Expected == nil || s.Findings[i].Savings.Formula == "" {
+		t.Fatalf("the report has no estimate of the oversized finding: %+v", s.Findings)
+	}
+	md := string(w.download(t, r.ID).Body)
+	for _, want := range []string{
+		"## Savings", "Estimates from the analysis on", "### USD", "### EUR", "Potential savings: 458.30–1,148.60",
+		"Potential savings: 76.71–153.42", "From your bill", "Keep logs for: 90 days (default)",
+	} {
+		if !strings.Contains(plain(md), want) {
+			t.Errorf("the Markdown report has no %q", want)
+		}
+	}
+	html := string(w.download(t, w.create(t, Options{Format: domain.ReportHTML}).ID).Body)
+	if !strings.Contains(html, "<h2>Savings</h2>") {
+		t.Error("the HTML report has no savings section")
+	}
+	// Only the amounts of a range use the mono type.
+	if !strings.Contains(plain(html), `<span class="amount">160.72–401.81 USD</span> a month, potential.`) {
+		t.Error("the range of the HTML report does not keep its words out of the amount")
+	}
+	rows, err := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(w.download(t, w.create(t, Options{Format: domain.ReportCSV}).ID).Body), utf8BOM))).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	col := slices.Index(rows[0], "savings_expected")
+	src := slices.Index(rows[0], "price_source")
+	if col < 0 || src < 0 || slices.Index(rows[0], "measured_status") != len(rows[0])-1 {
+		t.Fatalf("got columns %v", rows[0])
+	}
+	estimated := 0
+	for _, row := range rows[1:] {
+		if row[col] != "" {
+			estimated++
+			if _, err := domain.ParseDecimal(row[col]); err != nil || row[src] != "observed_unit_rate" {
+				t.Errorf("got %q and %q", row[col], row[src])
+			}
+		}
+	}
+	if estimated == 0 {
+		t.Error("no CSV row has savings")
+	}
+	// A snapshot of version 1 is from before milestone M5, so it has no savings section.
+	s.Version = 1
+	if strings.Contains(string(render1(t, s, domain.ReportMarkdown)), "## Savings") {
+		t.Error("an old report got a savings section")
 	}
 }

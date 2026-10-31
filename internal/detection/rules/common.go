@@ -11,11 +11,15 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
-// All returns the built-in rules of milestone M2. Optimization rules come with milestone M5.
+// All returns the built-in anomaly rules and optimization rules.
 func All() []detection.Rule {
-	return []detection.Rule{spike{}, newCost{}, sustainedGrowth{}, periodChange{}, usageChange{}, unitRateChange{}, offSchedule{}}
+	return []detection.Rule{
+		spike{}, newCost{}, sustainedGrowth{}, periodChange{}, usageChange{}, unitRateChange{}, offSchedule{},
+		idleCompute{}, oversized{}, unattachedStorage{}, logRetention{}, gpuUtilization{}, inferenceUnitCost{}, k8sRequests{},
+	}
 }
 
 var (
@@ -77,8 +81,10 @@ const scale = 10
 // or "all costs" for an account. The next steps use it inside a sentence.
 func (g group) subject() string {
 	switch {
-	case slices.Contains(g.dims, domain.DimensionResource):
+	case slices.Contains(g.dims, domain.DimensionResource) && slices.Contains(g.dims, domain.DimensionService):
 		return g.value(domain.DimensionResource) + " (" + g.value(domain.DimensionService) + ")"
+	case slices.Contains(g.dims, domain.DimensionResource):
+		return g.value(domain.DimensionResource)
 	case slices.Contains(g.dims, domain.DimensionService):
 		return g.value(domain.DimensionService)
 	case slices.Contains(g.dims, domain.DimensionSKU):
@@ -425,6 +431,8 @@ type draft struct {
 	riskPeriod domain.Period
 	baseRisk   domain.Risk
 	riskReason string
+	// savings is the estimate of an optimization finding.
+	savings *savings.Estimate
 }
 
 // productionTags are the tag keys and values that mark production costs.
@@ -444,10 +452,10 @@ func finish(ctx context.Context, rc detection.RuleContext, ruleID string, d draf
 		return detection.Finding{}, err
 	}
 	f := detection.Finding{
-		Scope: d.group.scope, Title: d.title, Observation: d.observation, WhyItMatters: d.why, Evidence: d.evidence,
+		Scope: d.group.scope, Title: titleText(d.title), Observation: d.observation, WhyItMatters: d.why, Evidence: d.evidence,
 		Impact: d.impact, ImpactLabel: d.label, Confidence: confidenceOf(len(d.lower)),
 		ConfidenceReasons: append([]string{d.strength}, d.lower...), Risk: risk, RiskReasons: riskReasons,
-		MissingData: d.missingData, NextSteps: steps,
+		MissingData: d.missingData, NextSteps: steps, Savings: d.savings,
 	}
 	if f.MissingData == nil {
 		f.MissingData = []string{}
@@ -501,3 +509,6 @@ func riskOf(ctx context.Context, rc detection.RuleContext, d draft) (domain.Risk
 	reasons = append(reasons, fmt.Sprintf("The costs have the tag value %q, so a change can affect production.", values[i]))
 	return risk, reasons, nil
 }
+
+// titleText keeps a number and its percent sign together, with a no-break space, because the UI shows a title as a heading.
+func titleText(title string) string { return strings.ReplaceAll(title, " %", "\u00a0%") }

@@ -2,13 +2,13 @@ import { expect, test } from 'vitest';
 import { listSearch, parseListState, toFindingsQuery } from './listQuery.ts';
 
 test('reads the list from the URL and ignores values that it does not know', () => {
-  expect(parseListState({ status: 'ended', confidence: 'medium', currency: 'EUR', type: 'anomaly' })).toEqual({
+  expect(parseListState({ status: 'ended', confidence: 'medium', currency: 'EUR', type: 'savings' })).toEqual({
     tab: 'ended',
-    type: 'anomaly',
+    type: 'savings',
     confidence: 'medium',
     currency: 'EUR',
   });
-  expect(parseListState({ status: 'closed', confidence: 'low', currency: 'euro', type: 'savings' })).toEqual({
+  expect(parseListState({ status: 'closed', confidence: 'low', currency: 'euro', type: 'anomaly' })).toEqual({
     tab: 'open',
     type: undefined,
     confidence: undefined,

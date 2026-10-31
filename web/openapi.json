@@ -647,6 +647,102 @@
         ],
         "type": "object"
       },
+      "Assumption": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency",
+            "description": "The currency of a value with the unit money, for example a price for each unit."
+          },
+          "default": {
+            "description": "The default value. Empty for an observed value.",
+            "type": "string"
+          },
+          "id": {
+            "description": "The stable ID of the assumption, for example \"keep_logs_days\".",
+            "type": "string"
+          },
+          "max": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The highest allowed value. Absent for observed values and text."
+          },
+          "min": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The lowest allowed value. Absent for observed values and text."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "text": {
+            "description": "The name of the assumption, for example \"Keep logs for\".",
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "value": {
+            "description": "The value: a decimal for percent, days, bytes, number, and money, else free text.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "value",
+          "unit",
+          "default",
+          "source"
+        ],
+        "type": "object"
+      },
+      "AssumptionChange": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "description": "The change in plain words, with the name of the assumption, the old value, and the new value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
+      "AssumptionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "description": "A decimal for percent and days, for example \"30\", or a name for text, for example \"vm-standard-2\".",
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "AssumptionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "impact": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The expected value of the new estimate."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "savings": {
+            "$ref": "#/components/schemas/Savings"
+          }
+        },
+        "required": [
+          "savings",
+          "impact",
+          "priority"
+        ],
+        "type": "object"
+      },
       "BillingField": {
         "enum": [
           "ChargePeriodStart",
@@ -1753,7 +1849,15 @@
           "cost_daily",
           "consumed_quantity",
           "hourly_cost",
-          "schedule"
+          "schedule",
+          "resource_id",
+          "inventory",
+          "metric_cpu",
+          "metric_storage",
+          "metric_gpu",
+          "metric_inference",
+          "identity_links",
+          "kubernetes"
         ],
         "type": "string"
       },
@@ -2141,6 +2245,14 @@
             "description": "The rule version that last updated the finding.",
             "type": "string"
           },
+          "savings": {
+            "$ref": "#/components/schemas/Savings",
+            "description": "The savings estimate of an optimization finding, with its formula, assumptions, and measured savings. Absent for anomalies."
+          },
+          "savings_range": {
+            "$ref": "#/components/schemas/SavingsRange",
+            "description": "The savings range of an optimization finding. Absent for anomalies."
+          },
           "scope": {
             "$ref": "#/components/schemas/Scope",
             "description": "The costs that the finding is about."
@@ -2206,13 +2318,19 @@
           "rule_updated",
           "no_longer_detected",
           "detected_again",
-          "suppressed"
+          "suppressed",
+          "assumption_changed",
+          "measured"
         ],
         "type": "string"
       },
       "FindingHistoryEntry": {
         "additionalProperties": false,
         "properties": {
+          "assumption": {
+            "$ref": "#/components/schemas/AssumptionChange",
+            "description": "A change of an assumption of the savings estimate by the user."
+          },
           "at": {
             "format": "date-time",
             "type": "string"
@@ -2252,6 +2370,13 @@
             },
             "type": "array"
           },
+          "savings_totals": {
+            "description": "The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one.",
+            "items": {
+              "$ref": "#/components/schemas/SavingsTotal"
+            },
+            "type": "array"
+          },
           "total": {
             "description": "All findings that match the filters, before the offset and the limit.",
             "format": "int64",
@@ -2263,7 +2388,8 @@
           "findings",
           "total",
           "counts",
-          "currencies"
+          "currencies",
+          "savings_totals"
         ],
         "type": "object"
       },
@@ -2353,6 +2479,10 @@
           "rule_id": {
             "type": "string"
           },
+          "savings_range": {
+            "$ref": "#/components/schemas/SavingsRange",
+            "description": "The savings range of an optimization finding. Absent for anomalies."
+          },
           "scope": {
             "$ref": "#/components/schemas/Scope",
             "description": "The costs that the finding is about."
@@ -2408,7 +2538,15 @@
       },
       "FindingType": {
         "enum": [
-          "anomaly"
+          "anomaly",
+          "optimize"
+        ],
+        "type": "string"
+      },
+      "FindingTypeFilter": {
+        "enum": [
+          "increase",
+          "savings"
         ],
         "type": "string"
       },
@@ -2484,7 +2622,8 @@
           "if_it_continues",
           "one_time",
           "added_each_month",
-          "each_month"
+          "each_month",
+          "potential_savings"
         ],
         "type": "string"
       },
@@ -3562,6 +3701,78 @@
         ],
         "type": "string"
       },
+      "MeasuredSavings": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/Period",
+            "description": "R + 7 to R + 36."
+          },
+          "before": {
+            "$ref": "#/components/schemas/Period",
+            "description": "R − 30 to R − 1."
+          },
+          "caveats": {
+            "description": "For example \"Usage grew 12 % in the same period\".",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "confidence": {
+            "$ref": "#/components/schemas/Confidence",
+            "description": "high, lowered one level for each caveat. Only for measured."
+          },
+          "measured_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "needs_data_to": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The last day of the after window. The measurement needs complete data up to this day."
+          },
+          "reason": {
+            "description": "Why the savings are not measurable.",
+            "type": "string"
+          },
+          "resolved_on": {
+            "$ref": "#/components/schemas/Date",
+            "description": "The resolve date R in the reporting time zone."
+          },
+          "status": {
+            "$ref": "#/components/schemas/MeasuredStatus"
+          },
+          "unit": {
+            "description": "The unit of value_per_unit.",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The monthly saving: (cost before ÷ 30 − cost after ÷ 30) × 30.44. Only for measured."
+          },
+          "value_per_unit": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The saving from the change of the rate for each unit. It ignores the change in usage."
+          }
+        },
+        "required": [
+          "status",
+          "resolved_on",
+          "before",
+          "after",
+          "needs_data_to",
+          "caveats"
+        ],
+        "type": "object"
+      },
+      "MeasuredStatus": {
+        "enum": [
+          "waiting",
+          "measured",
+          "not_measurable"
+        ],
+        "type": "string"
+      },
       "MetricCount": {
         "additionalProperties": false,
         "properties": {
@@ -3577,6 +3788,115 @@
         "required": [
           "metric_name",
           "samples"
+        ],
+        "type": "object"
+      },
+      "MetricDailyKind": {
+        "enum": [
+          "levels",
+          "total",
+          "idle_share"
+        ],
+        "type": "string"
+      },
+      "MetricDailyPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "description": "Only for the kind levels.",
+            "format": "double",
+            "type": "number"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Date"
+          },
+          "idle_share": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "The idle hours of the day as a percent of its hours with samples. Only for the kind idle_share."
+          },
+          "max": {
+            "description": "Only for the kind levels.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95": {
+            "description": "The nearest-rank 95th percentile of the samples of the day. Only for the kind levels.",
+            "format": "double",
+            "type": "number"
+          },
+          "samples": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "total": {
+            "description": "The sum of the samples of the day. Only for the kind total.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "date",
+          "samples"
+        ],
+        "type": "object"
+      },
+      "MetricDailyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "idle_below": {
+            "$ref": "#/components/schemas/Decimal",
+            "description": "When set, each point is the share of the hours with samples whose average is below this value, in percent. The chart of optimize.gpu_utilization uses it."
+          },
+          "metric": {
+            "description": "The metric name, for example cpu_utilization_pct.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days in the time zone of the billing records of the resource (section 5.1.8)."
+          },
+          "resource": {
+            "description": "The billing resource ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "metric",
+          "period"
+        ],
+        "type": "object"
+      },
+      "MetricDailyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/MetricDailyKind",
+            "description": "levels for a gauge metric, total for a count metric, and idle_share when the request has idle_below."
+          },
+          "points": {
+            "description": "One point for each day with samples, oldest first. A day with no samples has no point.",
+            "items": {
+              "$ref": "#/components/schemas/MetricDailyPoint"
+            },
+            "type": "array"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "unit": {
+            "description": "The unit of the values, for example percent, bytes, or requests. For idle_share it is percent.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_ref",
+          "kind",
+          "unit",
+          "points"
         ],
         "type": "object"
       },
@@ -3958,7 +4278,7 @@
         "properties": {
           "baseline": {
             "$ref": "#/components/schemas/ObservedValue",
-            "description": "The value that the rule expected."
+            "description": "The value that the rule expected. Absent when the observation has no usual level to compare with, for example an unattached volume."
           },
           "baseline_period": {
             "$ref": "#/components/schemas/Period",
@@ -3976,9 +4296,13 @@
             "$ref": "#/components/schemas/Money",
             "description": "The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level."
           },
+          "chart_limit": {
+            "$ref": "#/components/schemas/ObservedValue",
+            "description": "The limit of an optimization rule, for a dashed line on a metric chart, for example 5 %. Absent when the chart has no limit."
+          },
           "difference": {
             "$ref": "#/components/schemas/ObservedValue",
-            "description": "Observed minus baseline."
+            "description": "Observed minus baseline. Absent when baseline is absent."
           },
           "method": {
             "description": "The detection method in plain words, for example \"Daily cost compared with the 28 days before\".",
@@ -4000,8 +4324,6 @@
         "required": [
           "summary",
           "observed",
-          "baseline",
-          "difference",
           "period",
           "method"
         ],
@@ -4108,6 +4430,127 @@
           "partial"
         ],
         "type": "object"
+      },
+      "Price": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The price for each unit. More than 0."
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "The cloud provider, as in the bill.",
+            "type": "string"
+          },
+          "region_id": {
+            "description": "Absent for a price that applies to all regions. A price with the region wins.",
+            "type": "string"
+          },
+          "sku_or_type": {
+            "description": "The SKU ID or the instance type. The comparison is case-sensitive.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "The consumed unit, for example Hours. The comparison ignores case and the spaces at the ends.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "sku_or_type",
+          "unit",
+          "amount",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "PriceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The analysis run that the change started. Absent when the workspace has no data."
+          },
+          "price": {
+            "$ref": "#/components/schemas/Price",
+            "description": "The saved price. Absent after a delete."
+          }
+        },
+        "type": "object"
+      },
+      "PriceList": {
+        "additionalProperties": false,
+        "properties": {
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/Price"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "prices"
+        ],
+        "type": "object"
+      },
+      "PriceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "note": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "provider": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "region_id": {
+            "description": "Absent or empty for all regions.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "sku_or_type": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "sku_or_type",
+          "unit",
+          "amount"
+        ],
+        "type": "object"
+      },
+      "PriceSource": {
+        "enum": [
+          "observed_unit_rate",
+          "user_price",
+          "list_cost",
+          "none"
+        ],
+        "type": "string"
       },
       "PriceVolumeSplit": {
         "additionalProperties": false,
@@ -4276,7 +4719,9 @@
           "records",
           "metric_samples",
           "inventory_records",
-          "metric_summary"
+          "unit_cost",
+          "metric_summary",
+          "metric_daily"
         ],
         "type": "string"
       },
@@ -5191,6 +5636,133 @@
         ],
         "type": "object"
       },
+      "Savings": {
+        "additionalProperties": false,
+        "properties": {
+          "assumptions": {
+            "description": "The assumptions that the user can change, then the observed values.",
+            "items": {
+              "$ref": "#/components/schemas/Assumption"
+            },
+            "type": "array"
+          },
+          "baseline_cost": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The current monthly cost of the resource."
+          },
+          "expected": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The expected monthly savings. The impact of the finding. Absent when the price source is none."
+          },
+          "formula": {
+            "description": "The formula with each input value and the reason for each fixed factor, one line for each step. \"Savings not estimated: no price data\" when the price source is none.",
+            "type": "string"
+          },
+          "high": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The high end of the range. Absent when the price source is none."
+          },
+          "low": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The low end of the monthly cost that the change may avoid. Absent when the price source is none."
+          },
+          "measured": {
+            "$ref": "#/components/schemas/MeasuredSavings",
+            "description": "Absent until the user resolves the finding."
+          },
+          "price_source": {
+            "$ref": "#/components/schemas/PriceSource"
+          },
+          "price_source_detail": {
+            "description": "The SKU or the type and its rate, for example \"vm-standard-2 at 0.1150 USD per hour\".",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status",
+            "description": "measured when the measured savings of a resolved finding exist."
+          },
+          "type_suggestions": {
+            "description": "The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. Only for optimize.oversized.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "baseline_cost",
+          "formula",
+          "assumptions",
+          "price_source",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SavingsRange": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "high": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "low": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Absent when the price source is none."
+          },
+          "measured_status": {
+            "$ref": "#/components/schemas/MeasuredStatus",
+            "description": "Absent until the user resolves the finding."
+          },
+          "measured_value": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "price_source": {
+            "$ref": "#/components/schemas/PriceSource"
+          }
+        },
+        "required": [
+          "price_source"
+        ],
+        "type": "object"
+      },
+      "SavingsTotal": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "findings_counted": {
+            "description": "The open, active findings in the total.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "high": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The sum of the high values."
+          },
+          "low": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The sum of the low values. Each resource counts one time."
+          },
+          "not_estimated": {
+            "description": "The open, active optimization findings with no estimate.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "currency",
+          "low",
+          "high",
+          "findings_counted",
+          "not_estimated"
+        ],
+        "type": "object"
+      },
       "Scope": {
         "additionalProperties": false,
         "properties": {
@@ -5347,6 +5919,14 @@
         ],
         "type": "object"
       },
+      "Source": {
+        "enum": [
+          "observed",
+          "user_setting",
+          "default"
+        ],
+        "type": "string"
+      },
       "SourceColumn": {
         "additionalProperties": false,
         "properties": {
@@ -5458,6 +6038,13 @@
           "no_quantity",
           "unit_mismatch",
           "credits"
+        ],
+        "type": "string"
+      },
+      "Status": {
+        "enum": [
+          "potential",
+          "measured"
         ],
         "type": "string"
       },
@@ -5879,6 +6466,104 @@
         },
         "required": [
           "points"
+        ],
+        "type": "object"
+      },
+      "Unit": {
+        "enum": [
+          "percent",
+          "days",
+          "text",
+          "bytes",
+          "number",
+          "money"
+        ],
+        "type": "string"
+      },
+      "UnitCostGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The usage cost of the days used."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "days_used": {
+            "description": "The days with cost and driver values. Only these days count.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "driver_total": {
+            "$ref": "#/components/schemas/Decimal"
+          },
+          "scale": {
+            "description": "The scale of the unit cost as text, for example \"per 1,000 requests\".",
+            "type": "string"
+          },
+          "unit_cost": {
+            "$ref": "#/components/schemas/Money",
+            "description": "The cost for each scale unit of the driver."
+          }
+        },
+        "required": [
+          "currency",
+          "cost",
+          "driver_total",
+          "unit_cost",
+          "scale",
+          "days_used"
+        ],
+        "type": "object"
+      },
+      "UnitCostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "driver": {
+            "description": "inference_requests, inference_tokens, or quantity:\u003cconsumed unit\u003e, for example quantity:Hours.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The records to include. An empty scope includes all active records."
+          }
+        },
+        "required": [
+          "period",
+          "driver"
+        ],
+        "type": "object"
+      },
+      "UnitCostResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/UnitCostGroup"
+            },
+            "type": "array"
+          },
+          "not_available": {
+            "description": "Why no day has cost and driver values. Absent when groups has rows.",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodStatus"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          }
+        },
+        "required": [
+          "query_ref",
+          "period",
+          "groups"
         ],
         "type": "object"
       },
@@ -7238,13 +7923,13 @@
             }
           },
           {
-            "description": "Only findings of this type. Absent gives all types.",
+            "description": "increase: only cost increases (anomaly rules). savings: only potential savings (optimization rules). Absent gives all types.",
             "explode": false,
             "in": "query",
             "name": "type",
             "schema": {
-              "$ref": "#/components/schemas/FindingType",
-              "description": "Only findings of this type. Absent gives all types."
+              "$ref": "#/components/schemas/FindingTypeFilter",
+              "description": "increase: only cost increases (anomaly rules). savings: only potential savings (optimization rules). Absent gives all types."
             }
           },
           {
@@ -7410,6 +8095,180 @@
           }
         },
         "summary": "Get a finding",
+        "tags": [
+          "Findings"
+        ]
+      }
+    },
+    "/api/v1/findings/{key}/assumptions/{assumption_id}": {
+      "delete": {
+        "description": "Deletes the value of the user, so that the estimate uses the default again. The answer has the new estimate, impact, and priority.",
+        "operationId": "reset-assumption",
+        "parameters": [
+          {
+            "description": "The finding key. A key that names no finding, or an anomaly finding, gives 404.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The finding key. A key that names no finding, or an anomaly finding, gives 404.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assumption_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssumptionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reset an assumption",
+        "tags": [
+          "Findings"
+        ]
+      },
+      "put": {
+        "description": "Stores the value for the finding. The answer has the new estimate, impact, and priority at once. A value outside the allowed range gives 422.",
+        "operationId": "change-assumption",
+        "parameters": [
+          {
+            "description": "The finding key. A key that names no finding, or an anomaly finding, gives 404.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The finding key. A key that names no finding, or an anomaly finding, gives 404.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The ID of the assumption, for example keep_logs_days.",
+            "in": "path",
+            "name": "assumption_id",
+            "required": true,
+            "schema": {
+              "description": "The ID of the assumption, for example keep_logs_days.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssumptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssumptionResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change an assumption of a savings estimate",
         "tags": [
           "Findings"
         ]
@@ -9311,6 +10170,270 @@
         ]
       }
     },
+    "/api/v1/prices": {
+      "get": {
+        "description": "The unit prices that the user entered for savings estimates.",
+        "operationId": "list-prices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List prices",
+        "tags": [
+          "Prices"
+        ]
+      },
+      "post": {
+        "description": "Adds a unit price and starts an analysis run. A second price with the same provider, SKU or type, region, unit, and currency gives 409.",
+        "operationId": "create-price",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChange"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a price",
+        "tags": [
+          "Prices"
+        ]
+      }
+    },
+    "/api/v1/prices/{id}": {
+      "delete": {
+        "description": "Deletes a price and starts an analysis run.",
+        "operationId": "delete-price",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChange"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a price",
+        "tags": [
+          "Prices"
+        ]
+      },
+      "put": {
+        "description": "Replaces a price and starts an analysis run.",
+        "operationId": "update-price",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChange"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a price",
+        "tags": [
+          "Prices"
+        ]
+      }
+    },
     "/api/v1/query/breakdown": {
       "post": {
         "description": "Cost for each value of one dimension. One \"other\" row holds the values below the top N. The \"missing\" row holds the cost with no value.",
@@ -9554,6 +10677,68 @@
           }
         },
         "summary": "List the inventory records of a resource",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/metric-daily": {
+      "post": {
+        "description": "The p95, the maximum, and the average of the samples of each day, for the chart of an optimization finding. The observation.chart of the finding has this query.",
+        "operationId": "query-metric-daily",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricDailyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricDailyResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Daily metric of a resource",
         "tags": [
           "Analytics"
         ]
@@ -10002,6 +11187,68 @@
           }
         },
         "summary": "Cost over time",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/unit-cost": {
+      "post": {
+        "description": "The cost for each unit of a driver in each currency. Only days with cost and driver values count. Without such days, not_available says why.",
+        "operationId": "query-unit-cost",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitCostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitCostResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Cost for each unit",
         "tags": [
           "Analytics"
         ]

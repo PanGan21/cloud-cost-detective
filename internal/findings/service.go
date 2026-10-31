@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -83,6 +84,9 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
+	if err := s.applyOverrides(ctx, outcomes); err != nil {
+		return storage.AnalysisRun{}, err
+	}
 	progress(90, "Saving the findings")
 	return s.save(ctx, storage.AnalysisRun{
 		JobID: jobID, StartedAt: started, ReferenceDate: &ref, LookbackDays: lookback, EngineVersion: s.version,
@@ -113,7 +117,8 @@ func runAccounts(accounts []detection.AccountCoverage) []storage.RunAccount {
 	return out
 }
 
-// save gives the run its ID and writes it with the findings of its outcomes.
+// save gives the run its ID and writes it with the findings of its outcomes
+// and the measured savings of the resolved findings.
 func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []detection.Outcome) (storage.AnalysisRun, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,14 +143,17 @@ func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
+	if err := s.addMeasurements(ctx, &changes, current); err != nil {
+		return storage.AnalysisRun{}, err
+	}
 	if err := s.store.SaveAnalysis(ctx, changes); err != nil {
 		return storage.AnalysisRun{}, err
 	}
 	return changes.Run, nil
 }
 
-// available returns the data needs that the workspace has. Hourly costs and
-// schedules do not exist yet.
+// available returns the data needs that the workspace has. Hourly costs,
+// schedules, and Kubernetes data do not exist yet.
 func (s *Service) available(ctx context.Context) ([]domain.DataNeed, error) {
 	out := []domain.DataNeed{domain.NeedCostDaily}
 	quantity, err := s.engine.HasQuantity(ctx)
@@ -155,6 +163,24 @@ func (s *Service) available(ctx context.Context) ([]domain.DataNeed, error) {
 	if quantity {
 		out = append(out, domain.NeedConsumedQuantity)
 	}
+	n, err := s.engine.Needs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	has := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(m string) bool { return slices.Contains(n.Metrics, m) })
+	}
+	for need, ok := range map[domain.DataNeed]bool{
+		domain.NeedResourceID: n.ResourceIDs, domain.NeedInventory: n.Inventory, domain.NeedMetricCPU: has(domain.MetricCPU),
+		domain.NeedMetricStorage: has(domain.MetricStorageUsed), domain.NeedMetricGPU: has(domain.MetricGPU),
+		domain.NeedMetricInference: has(domain.MetricInferenceReqs, domain.MetricInferenceToks),
+		domain.NeedIdentityLinks:   len(n.LinkedMetrics) > 0 || n.LinkedInventory,
+	} {
+		if ok {
+			out = append(out, need)
+		}
+	}
+	slices.Sort(out)
 	return out, nil
 }
 

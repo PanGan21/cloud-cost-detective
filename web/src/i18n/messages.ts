@@ -713,7 +713,7 @@ export const messages = {
   'findings.filters': 'Filters',
   'findings.type': 'Type',
   'findings.type.all': 'All',
-  'findings.type.value': '{type, select, anomaly {Anomalies} other {{type}}}',
+  'findings.type.value': '{type, select, increase {Cost increases} savings {Potential savings} other {{type}}}',
   'findings.confidence': 'Confidence',
   'findings.confidence.any': 'Any',
   'findings.confidence.medium': 'Medium or higher',

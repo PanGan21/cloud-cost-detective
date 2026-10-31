@@ -171,8 +171,12 @@ var impactWords = map[domain.ImpactLabel]string{
 	domain.ImpactEachMonth:      "each month",
 }
 
-// impactText is the impact of an anomaly finding, for example "+190.00 USD, a month if it continues".
+// impactText is the impact of an anomaly finding, for example "+190.00 USD, a month if it continues", or
+// the savings range of an optimization finding.
 func impactText(f Finding) string {
+	if f.Savings != nil {
+		return rangeText(f.Savings)
+	}
 	return changeText(f.Impact) + ", " + impactWords[f.ImpactLabel]
 }
 

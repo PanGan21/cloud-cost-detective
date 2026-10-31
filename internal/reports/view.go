@@ -36,8 +36,13 @@ type view struct {
 	// NoFindings says why the report has no findings.
 	NoFindings string
 	Rules      []ruleView
-	Keys       []fact
-	Method     []string
+	// ShowSavings is true from snapshot version 2 (milestone M5). An older report has no savings section.
+	ShowSavings bool
+	Savings     []savingsView
+	// SavingsNote says that the estimates come from the latest analysis, or that the report has none.
+	SavingsNote string
+	Keys        []fact
+	Method      []string
 	// AINote is the note of a preview with AI explanations.
 	AINote string
 }
@@ -206,6 +211,10 @@ func viewOf(s Snapshot, preview bool) view {
 			v.Keys = append(v.Keys, fact{strconv.Itoa(f.Rank) + ". " + f.Title, f.Key})
 		}
 	}
+	if s.Version >= savingsVersion {
+		v.ShowSavings = true
+		v.Savings, v.SavingsNote = savingsSection(s)
+	}
 	for _, r := range s.RulesNotRun {
 		text := strings.TrimSpace(r.Reason + " " + strings.Join(r.Notes, " "))
 		if r.Status == domain.RuleEvaluated {
@@ -347,7 +356,7 @@ func driverText(s Snapshot, g analytics.ContributorsGroup, label string) string 
 
 // impactShare is a monthly impact as a part of the total of a one-month period, for example "4.5 % of the September 2026 total".
 func impactShare(s Snapshot, f Finding) string {
-	if f.ImpactLabel == domain.ImpactOneTime || !wholeMonth(s.Period) || partial(s) {
+	if f.ImpactLabel == domain.ImpactOneTime || f.Savings != nil || !wholeMonth(s.Period) || partial(s) {
 		return ""
 	}
 	for _, g := range s.Spend {
