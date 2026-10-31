@@ -168,3 +168,36 @@ func TestSubscribeGetsProgressAndTheFinalState(t *testing.T) {
 		t.Fatalf("got %+v", last)
 	}
 }
+
+// A job that has ended no longer works on its import, also while the queue
+// still saves its final state. Else a commit right after a validation gets 409.
+func TestEndedJobIsNotActiveForItsImport(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := context.Background()
+	j, err := q.Submit(ctx, domain.JobImportValidate, "imp-1", func(context.Context, *Run) error {
+		// The final save waits until the test lets it go.
+		q.saveMu.Lock()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.saveMu.Unlock()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		got, err := q.Get(ctx, j.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status.Done() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the job did not end: %+v", got)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if id, busy := q.ActiveForImport("imp-1"); busy {
+		t.Fatalf("job %s has ended, but it is still active for its import", id)
+	}
+}

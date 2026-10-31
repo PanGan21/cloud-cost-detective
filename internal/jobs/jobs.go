@@ -151,11 +151,12 @@ func (q *Queue) List(ctx context.Context, statuses []domain.JobStatus, limit int
 }
 
 // ActiveForImport returns the queued or running job of an import, if there is one.
+// A job that has ended stays live until the queue saves it, so its status decides.
 func (q *Queue) ActiveForImport(importID string) (string, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	for id, e := range q.live {
-		if e.job.ImportID == importID {
+		if e.job.ImportID == importID && !e.job.Status.Done() {
 			return id, true
 		}
 	}
