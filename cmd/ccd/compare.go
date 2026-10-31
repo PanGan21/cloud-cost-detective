@@ -96,12 +96,13 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 			// The averages do not include the provisional days (section 5.3.4, rule 8).
 			switch days := pa.ProvisionalDays + pb.ProvisionalDays; {
 			case days == 1:
-				fmt.Fprintln(out, "The averages do not include the provisional day, which can still change.")
+				fmt.Fprintln(out, "The averages do not include the last day, which can still change.")
 			case days > 1:
-				fmt.Fprintf(out, "The averages do not include the %d provisional days, which can still change.\n", days)
+				fmt.Fprintf(out, "The averages do not include the last %d days, which can still change.\n", days)
 			}
 		case !partial && a.Days() != b.Days():
-			fmt.Fprintf(out, "Each day: %s, then %s. Change %s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(v.DailyAverageChange))
+			fmt.Fprintf(out, "Each day: %s, then %s. Change %s%s.\n", money(v.DailyAverageA), money(v.DailyAverageB), money(v.DailyAverageChange),
+				changeRatio(v.DailyAverageA, v.DailyAverageRelativeChange))
 		}
 		missingListNote(out, g.MissingListCostA, "The earlier period: ")
 		missingListNote(out, g.MissingListCostB, "The later period: ")
@@ -124,8 +125,9 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 }
 
 // changeRatio shows the relative change in parentheses. Without an earlier amount there is no ratio, and a cost is new.
+// An earlier amount below zero gives a percent with no clear meaning, so the line has no percent, as in the report.
 func changeRatio(a domain.Money, ratio *domain.Decimal) string {
-	if ratio != nil {
+	if ratio != nil && a.Amount.Sign() > 0 {
 		return " (" + percent(ratio) + ")"
 	}
 	if a.Amount.IsZero() {

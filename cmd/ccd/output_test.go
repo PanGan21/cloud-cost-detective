@@ -31,6 +31,7 @@ func TestChangeRatioSaysNewWithoutAnEarlierAmount(t *testing.T) {
 		{"100", &ratio, " (27.4 %)"},
 		{"0", nil, " (new)"},
 		{"12.5", nil, ""},
+		{"-100", &ratio, ""},
 	} {
 		if got := changeRatio(domain.MustMoney(tc.a, "EUR"), tc.ratio); got != tc.want {
 			t.Errorf("changeRatio(%s) = %q, want %q", tc.a, got, tc.want)

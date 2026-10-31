@@ -56,7 +56,8 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-09", "--to", "2026-10")
-	if err != nil || !strings.Contains(out, "The averages do not include the 2 provisional days, which can still change.") {
+	if err != nil || !strings.Contains(out, "Each day with data: 141.58 USD, then 145.16 USD. Change 3.57 USD (2.5 %).") ||
+		!strings.Contains(out, "The averages do not include the last 2 days, which can still change.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-08", "--to", "2026-09", "--by", "service")
@@ -76,7 +77,7 @@ func TestCompareShowsTheExactChangeRoundedAsTheUIDoes(t *testing.T) {
 	}
 	// The daily averages are 12.2950 and 12.3524 EUR. They show as 12.30 and 12.35, but the exact change 0.0573 shows as 0.06.
 	out, err := run(t, ctx, "compare", "--workspace", ws, "--from", "2026-08", "--to", "2026-09")
-	if err != nil || !strings.Contains(out, "Each day: 12.30 EUR, then 12.35 EUR. Change 0.06 EUR.") {
+	if err != nil || !strings.Contains(out, "Each day: 12.30 EUR, then 12.35 EUR. Change 0.06 EUR (0.5 %).") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	// October is not complete, so the changes compare its settled days with the same days of September, as the UI does.
