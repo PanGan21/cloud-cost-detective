@@ -13,7 +13,7 @@ Each term below has one meaning in this document and in the code.
 | Workspace | One local folder that holds one database file, the import archive, and the server file. |
 | Source file | A billing, metrics, or inventory file that the user gives to the tool. |
 | Import | One run of the import pipeline on one source file or one folder of source files. Each import has an ID. |
-| Mapping profile | A saved set of rules that maps the columns of a source file to the fields of the cost record. |
+| Mapping profile | A saved set of rules that maps the columns of a source file to the fields of a cost record, a metric sample, or an inventory record. |
 | Cost record | One normalized row of billing data. The schema is in section 6. |
 | Cloud provider | A company that sells cloud infrastructure, for example AWS, Azure, or Google Cloud. |
 | AI provider | A service that runs a language model, on this computer or hosted. "The model" in this document always means this language model. |
@@ -31,6 +31,11 @@ Each term below has one meaning in this document and in the code.
 | Metric sample | One measured value for one resource at one time, for example CPU utilization. |
 | Inventory record | One observed configuration of one resource, for example "volume vol-1 is not attached". |
 | Resource identity | The link between a billing resource ID and the names that metrics and inventory use for the same resource. |
+| Alias | The name of a resource in a metrics or inventory file, for example `i-web-2:9100`. Resource identity links each alias to one billing resource ID or to none. |
+| Gauge metric | A metric whose sample is a level at one time, for example CPU utilization in percent. |
+| Count metric | A metric whose sample is the number of new events since the previous sample of the same series, for example requests. |
+| Observation window | The days that an optimization rule examines. The default is the 30 days that end at the reference date of the account of the resource. |
+| Resolve date | The calendar date of "Mark resolved" in the reporting time zone. Measured savings start from this date. |
 | Scope | A set of filters that selects cost records, for example "service = Object Storage, account = prod". |
 | Daily rollup | A table with the daily sums of active records. Analytics reads it for daily, weekly, and monthly results. |
 | Data end date | The newest charge date of an active record. A charge that is longer than one day counts with its first day only. |
@@ -204,7 +209,7 @@ stateDiagram-v2
     committed --> deleted: user deletes import
 ```
 
-- Validated rows wait in the `staged_row` table until the commit or the cancellation.
+- Validated rows wait in the `staged_row` table until the commit or the cancellation. Metric samples wait in `staged_metric`, and inventory records wait in `staged_inventory`.
 - The user can leave an import in the `received`, `mapped`, or `validated` state and continue later.
 - At each server start, storage finds imports that stayed in these three states for more than 7 days. Storage deletes these imports and their staged rows.
 
@@ -364,25 +369,131 @@ After the deletion, a new analysis run starts. Thus an import and then its delet
 
 #### 5.1.8 Metrics format
 
-Optimization rules need usage metrics. Before connectors exist, the user can import a generic metrics file. Its columns are `ResourceId`, `Timestamp`, `MetricName`, `Value`, `Unit`, and optional `Labels`. The tool documents a fixed list of metric names, for example `cpu_utilization_pct`, `memory_used_bytes`, `gpu_utilization_pct`, `k8s_cpu_request_cores`, `inference_requests`, and `inference_tokens`. The same import pipeline applies to metrics files.
+Optimization rules need usage metrics. Before connectors exist (milestone M6), the user imports a generic metrics file. The import pipeline of section 5.1 applies, with the rules of this section.
+
+**File type.** Each import has a kind: `billing`, `metrics`, or `inventory`. Ingestion detects the kind from the header row. The comparison of the names ignores case.
+
+1. A header with `MetricName` and `Value` is a metrics file.
+2. A header with `ResourceType` or `ObservedAt` is an inventory file.
+3. Each other header is a billing file.
+
+A mapping profile has a kind too. The default kind is `billing`, so older profile files stay valid. When the user selects a profile, its kind wins. Step 2 of the import flow shows the kind, and the user can change it (section 13.5.2). The CLI option `--kind` sets it. The built-in profiles "Generic metrics" and "Generic inventory" use UTC.
+
+**Columns.**
+
+| Column | Required | Notes |
+|---|---|---|
+| `ResourceId` | Yes | The alias of the resource, for example `i-web-2:9100`. Section 5.1.10 links it to a billing resource ID. |
+| `Timestamp` | Yes | ISO 8601 date-time. A value with no offset uses the source time zone of the import (section 5.1.4). A date with no time is an error. |
+| `MetricName` | Yes | A name from the list below. Ingestion also keeps other names. |
+| `Value` | Yes | Decimal number. The decimal separator of the mapping applies. |
+| `Unit` | No | If it is set, it must be the unit of the metric name. |
+| `Labels` | No | The same format as `Tags` (section 5.1.5). Labels never go to the AI provider and never go in reports. |
+
+**Metric names.** Each name has one fixed unit and one type.
+
+| Metric name | Unit | Type | Rules that use it |
+|---|---|---|---|
+| `cpu_utilization_pct` | percent, 0 to 100 | gauge | `optimize.idle_compute`, `optimize.oversized` |
+| `memory_utilization_pct` | percent, 0 to 100 | gauge | `optimize.idle_compute`, `optimize.oversized` |
+| `gpu_utilization_pct` | percent, 0 to 100 | gauge | `optimize.gpu_utilization` |
+| `storage_used_bytes` | bytes | gauge | `optimize.log_retention` |
+| `log_ingested_bytes` | bytes | count | `optimize.log_retention` |
+| `inference_requests` | requests | count | `optimize.inference_unit_cost`, `unit_cost` |
+| `inference_tokens` | tokens | count | `optimize.inference_unit_cost`, `unit_cost` |
+
+Milestone M6 adds the Kubernetes metric names with the Kubernetes connector.
+
+- **Units.** The comparison of `Unit` ignores case and the spaces at the ends. These aliases are valid: `%`, `pct`, and `percent` for percent. `B`, `byte`, and `bytes` are valid for bytes. `request`, `requests`, `token`, and `tokens` are also valid. Ingestion does not convert units. Each other unit is an error, for example "Use percent for cpu_utilization_pct. The tool does not convert units."
+- **Gauge and count.** A gauge sample is the level at its time. A count sample is the number of new events since the previous sample of the same series. A series is one alias, one metric name, and one set of labels. Thus the sum of the count samples in a period is the count of the period. A Prometheus counter only increases, so export `increase(...)` for each step, not the raw counter.
+- **Other metric names.** Ingestion keeps a sample with a name that is not on the list. The validation summary gives one information line, for example "120 samples have metric names that no rule uses: disk_io, net_rx." `metric_summary` can read these samples. Their unit is the `Unit` value of the samples.
+- **Resolution.** The tool keeps each sample and does not reduce the data. An export with a step of 5 minutes or 1 hour is enough for all rules. If samples are more than 1 hour apart, the summary says "Samples are more than 1 hour apart. Coverage counts whole hours."
+
+**Validation.** The levels are the same as in section 5.1.6.
+
+| Problem | Level | Action |
+|---|---|---|
+| Required field is empty | Error | Ingestion rejects the row. |
+| Value is not a number | Error | Ingestion rejects the row. |
+| Timestamp is not valid or has no time | Error | Ingestion rejects the row. The message is "Metric samples need a time." |
+| A count metric has a negative value | Error | Ingestion rejects the row. |
+| The unit is not the unit of the metric name | Error | Ingestion rejects the row. |
+| A percent value is below 0 or above 100 | Warning | Ingestion keeps the row and the value. |
+| Timestamp is after the day of the validation | Warning | Ingestion keeps the row. |
+| Metric name is not on the list | Information | Ingestion keeps the row. |
+| Alias has no link to a billing resource | Information | Ingestion keeps the row. The line is "6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import." |
+| Sample is outside the dates of the billing data | Information | Ingestion keeps the row. |
+
+**Duplicates.** Metrics have no source partitions and no conflict question. The row key of a sample is the alias, the metric name, the timestamp, and the sorted labels. The import fingerprint stops an exact re-import (section 5.1.7). A sample with the row key of a sample in the workspace is a duplicate, and ingestion skips it. If the value differs, step 3 says "1,200 samples differ from samples already in the workspace. The tool keeps the earlier values." The deletion of an import deletes only its own samples.
+
+**Day and hour of a sample.** A daily result puts a sample on a calendar day. The day uses the source time zone of the billing records of the linked resource. If these records use more than one time zone, the day uses UTC. Thus metric days and charge dates agree, and no UI setting changes a result. Coverage and idle hours use whole UTC hours.
+
+**Effect on dates.** Metrics and inventory never change the data end date, the reference date, or the provisional days. Rule windows end at the reference date of the billing account of the linked resource.
+
+**Staging.** Validated samples wait in `staged_metric` with the source file, the source row, the result, and the problems. Thus the rejected-rows CSV and the provenance work the same as for billing.
 
 #### 5.1.9 Inventory format
 
-Some rules need the configuration of a resource, for example the attachment state of a volume. The user can import a generic inventory file. Its columns are `ResourceId`, `ResourceType`, `State`, `AttachedTo`, `Size`, `SizeUnit`, `InstanceType`, `RetentionDays`, `Labels`, and `ObservedAt`. Connectors make the same records later.
+Some rules need the configuration of a resource, for example the attachment state of a volume. The user imports a generic inventory file. Connectors make the same records later.
+
+| Column | Required | Notes |
+|---|---|---|
+| `ResourceId` | Yes | The alias of the resource. |
+| `ResourceType` | Yes | `instance`, `volume`, `bucket`, `log_group`, `gpu_node`, or `other`. Each other value becomes `other`, with an information line. |
+| `ObservedAt` | Yes | ISO 8601 date or date-time. A date is the start of that day in the source time zone. |
+| `State` | No | Free text. Ingestion stores it in lowercase. |
+| `AttachedTo` | No | The alias of the resource that uses the volume. For a volume, an empty value means "not attached". |
+| `Size` | No | Decimal number. |
+| `SizeUnit` | No | `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, or `TiB`. A `Size` needs it. Ingestion stores the size in bytes. `KB` is 1,000 bytes, and `KiB` is 1,024 bytes. |
+| `InstanceType` | No | For example `vm-standard-4`. |
+| `RetentionDays` | No | Whole number, 0 or more. Empty means "not known". 0 means "never expires". |
+| `Labels` | No | The same format as `Tags` (section 5.1.5). |
+
+**Validation.** These problems are errors:
+
+- A required field is empty.
+- `ObservedAt` or `RetentionDays` is not valid.
+- `Size` is not a number.
+- `SizeUnit` is missing or unknown.
+
+An `ObservedAt` after the day of the validation is a warning. An unknown `ResourceType` and an alias with no link are information.
+
+**Records over time.** The row key of a record is the alias and `ObservedAt`. A record with the row key of a record in the workspace is a duplicate. Ingestion skips it and keeps the earlier values, the same as for metrics. Validated records wait in `staged_inventory`.
+
+Rules use the newest record of each resource, whatever its date. This record can be newer than the reference date, because billing data often arrives days later. The evidence gives the observation date.
 
 #### 5.1.10 Resource identity
 
-Metrics and inventory often use other names than the billing data. For example, Prometheus uses `instance="10.0.3.4:9100"` and the bill uses an ARN. Rules can use a metric sample only when it has a link to a billing resource ID.
+Metrics and inventory often use other names than the billing data. For example, Prometheus uses `instance="10.0.3.4:9100"`, and the bill uses an ARN. Rules use a metric sample or an inventory record only when its alias has a link to a billing resource ID.
 
-Ingestion makes links with these match methods, in this order:
+The candidates are the resource IDs and the resource names of the active cost records of all accounts. The match methods run in this order. The first method that gives exactly one billing resource wins:
 
-1. **Exact.** The metric resource ID equals the billing resource ID.
-2. **Suffix.** The billing resource ID ends with the metric resource ID, for example an ARN that ends with `i-07c2...`.
-3. **Name.** The metric resource ID equals the billing resource name.
-4. **Pattern.** A user pattern in the mapping profile changes the metric ID into a billing ID.
-5. **Manual.** The user selects the billing resource in the UI.
+1. **Exact.** The alias equals a billing resource ID.
+2. **Suffix.** A billing resource ID ends with the alias, and the character before the alias is `/` or `:`. For example, `chat-prod` matches `arn:...:endpoint/chat-prod`.
+3. **Name.** The alias equals a billing resource name.
+4. **Pattern.** A pattern changes the alias into a billing resource ID. The result must then match by method 1 or 2.
 
-The `resource_identity` table stores each link with its match method. The Data screen lists the metric resources that have no link. Rules list unlinked resources under "Missing data".
+A manual decision of the user wins over these methods. It is a link to one billing resource (`manual`) or "no link" (`none_manual`). "No link" stops a wrong automatic link.
+
+**Ambiguous matches.** A method that gives 2 or more billing resources gives no link, and the next method runs. If no method gives exactly one, the alias has no link. The `reason` gives the cause, for example "Matches 3 billing resources", and `candidates` lists them.
+
+**Patterns.** A pattern has a source (`metrics` or `inventory`), a "from" text, and a "to" text. Each text has exactly one `*`.
+
+- The `*` of "from" matches any text. The "to" text puts that text in the place of its `*`.
+- From `*:9100` to `*` changes `i-web-2:9100` into `i-web-2`.
+- From `*` to `arn:aws:ec2:us-east-1:111122223333:instance/*` adds an ARN prefix.
+- Patterns apply in their order. The first pattern whose result matches wins.
+- The setting `identity_patterns` of the workspace stores the patterns. Thus a pattern applies to all imports of its source.
+
+A pattern cannot find an instance ID from an IP address. For such an alias, the user makes a manual link, or exports the metrics with the instance ID as `ResourceId`.
+
+**When matching runs.** Matching runs after each commit or deletion of an import, and after each change to the links or the patterns. It runs before the analysis run that follows. It calculates all automatic links again, and manual decisions stay. Thus the order of the imports does not change the links.
+
+**More than one alias.** A billing resource can have more than one alias, for example a node exporter alias and a GPU exporter alias. Rules use the samples of all its aliases as one set.
+
+**Accounts.** A link goes to a resource ID. If one resource ID has cost in 2 accounts, each account gets its own finding with the same samples.
+
+The `resource_identity` table stores one row for each alias. The match methods are `exact`, `suffix`, `name`, `pattern`, `manual`, `none` (no match), and `none_manual`. The Resource matching screen lists the aliases with no link (section 13.5.9). Each rule note gives the number of aliases with no link that the rule could not use.
 
 ### 5.2 Storage
 
@@ -401,6 +512,8 @@ Storage owns the DuckDB database file and all schema migrations. Other component
 4. If a different process holds the lock, the CLI stops with exit code 3. The message is "Another ccd process uses this workspace".
 
 **Daily rollup.** The `daily_cost` table holds the daily sums of active records. Its columns are the charge date, the main dimensions, and the eight most used tag keys. It also holds the sums of billed cost, effective cost, list cost, and consumed quantity. Ingestion updates it in the commit transaction. Storage rebuilds it for affected source partitions after each deletion or replacement.
+
+**Metrics tables.** The migration `0008_metrics.sql` adds the metrics, inventory, identity, and savings tables of section 6. These tables have no primary key, the same as the other tables. DuckDB changes an UPDATE of a list column in an indexed table into a DELETE and an INSERT. The commit writes the metric samples in the order of the alias, the metric name, and the time. Thus DuckDB can skip blocks that a query does not need.
 
 ### 5.3 Analytics
 
@@ -427,10 +540,12 @@ The cost kind is a separate axis. Each result keeps `actual`, `estimated`, and `
 | `trend(scope, period, measure, grain)` | Cost for each day, week, or month. Provisional days have a flag. A week is an ISO week (Monday to Sunday). With "rolling weeks", a week is 7 days from the first day of the period. Rules use rolling weeks to show the weeks that they sum. The option `values` names the series of a split in place of the top N. |
 | `compare(scope, period_a, period_b, measure, dimension)` | For each period: total, day count, and daily average. Then absolute difference, relative difference, daily average difference, and share of the total change. The rows are the top N values by the larger of their two period amounts, sorted by the size of the change. The totals and the rows also have the daily averages over the settled days with data (rule 8 of section 5.3.4). |
 | `contributors(scope, period_a, period_b, measure)` | The changes of the largest absolute size across all dimensions, sorted, with the price and volume split (section 5.3.5). |
-| `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. |
+| `coverage(scope)` | First date, data end date, reference date, missing days, accounts, currencies, time zones, and the percent of cost with resource IDs and tags. Also the number of linked resources with samples, the first and the last sample, the newest inventory observation, and the number of aliases with no link. |
 | `records(scope, period, limit)` | The active cost records that make a number, with import ID and source row. Each record also has its cost inside the period, so the sum of the records is equal to the number. |
-| `unit_cost(scope, period, driver)` | Cost per unit of a driver. A driver is a consumed quantity or a metric, for example cost per 1,000 tokens. |
-| `metric_summary(resource, metric, period)` | Average, p50, p95, maximum, sample count, and the percent of the period with samples. |
+| `unit_cost(scope, period, driver)` | Cost for each unit of a driver, one row for each currency. The driver is `quantity:<consumed unit>`, `inference_requests`, or `inference_tokens`. For a metric, the cost is the usage cost of the linked billing resources in the scope. The driver is the sum of the samples of their aliases on the same days (section 5.1.8). Only days with cost and samples count, and the result gives their number. The scale is fixed: per 1,000 requests, per 1 million tokens, or per 1 unit of a quantity. The result gives the scale as text. If no day has cost and samples, the result is "not available" with the reason. |
+| `metric_summary(resource, metric, period)` | For one billing resource ID: average, p50, p95, maximum, sample count, the percent of whole hours with samples, the first and the last sample, and the aliases that it used. Percentiles use the nearest rank (`quantile_disc`) on all samples of the period. The samples of all aliases and labels are one set. |
+| `metric_samples(resource, metric, period, limit)` | The samples that make a metric number, with the alias, the source file, and the source row. |
+| `inventory_records(resource)` | The inventory records of a resource, the newest first, with the source file and the source row. |
 
 Each function accepts the option `tag_values = as_charged | latest`. The default is `as_charged`.
 
@@ -580,24 +695,100 @@ The data end date of an account is the newest charge date of its records. A long
 
 These rules need metric samples or inventory records with resource identity links. If the data is missing, the status is `missing_data`. The UI then tells the user which data would let the rule run.
 
-| Rule ID | Kind | It detects | Evidence it needs |
-|---|---|---|---|
-| `optimize.idle_compute` | continuous | Compute with sustained low utilization | Daily cost by resource. CPU and memory metrics for 14 or more days, with p95 and maximum values. |
-| `optimize.oversized` | continuous | Instances that may be too large | Same as above, plus the instance type from inventory and a price source. |
-| `optimize.unattached_storage` | continuous | Storage volumes with no attachment | Volume cost and the attachment state from inventory. |
-| `optimize.log_retention` | continuous | Log storage that grows faster than log ingestion | Logging cost by week, stored bytes, and the retention setting from inventory if available. |
-| `optimize.k8s_requests` | continuous | Kubernetes requests much higher than usage | Requests and p95 usage for each workload, plus allocated cost from OpenCost or a metrics file. |
-| `optimize.gpu_utilization` | continuous | GPU workloads with low utilization | GPU cost and GPU utilization metrics. |
-| `optimize.inference_unit_cost` | continuous | AI inference with a high cost per request or per token | `unit_cost` with the driver `inference_requests` or `inference_tokens`. |
+| Rule ID | Name in the UI | Kind | It detects | Data needs | Base risk |
+|---|---|---|---|---|---|
+| `optimize.idle_compute` | Idle compute | continuous | Compute with sustained low utilization | `resource_id`, `metric_cpu`, `identity_links` | medium |
+| `optimize.oversized` | Oversized instances | continuous | Instances that may be too large | `resource_id`, `metric_cpu`, `identity_links` | medium |
+| `optimize.unattached_storage` | Unattached storage | continuous | Volumes with no attachment | `resource_id`, `inventory`, `identity_links` | high |
+| `optimize.log_retention` | Log retention | continuous | Log storage that keeps logs longer than needed | `resource_id`, `inventory`, `metric_storage`, `identity_links` | medium |
+| `optimize.gpu_utilization` | Idle GPUs | continuous | GPU resources that are idle for many hours | `resource_id`, `metric_gpu`, `identity_links` | medium |
+| `optimize.inference_unit_cost` | Inference unit cost | continuous | AI inference whose cost for each request or token rose | `resource_id`, `metric_inference`, `identity_links` | low |
+| `optimize.k8s_requests` | Kubernetes requests | continuous | Kubernetes requests much higher than usage. The rule starts in milestone M6. | `kubernetes` | – |
 
-Low utilization alone never makes a high-confidence finding. Each optimization rule examines these points before it sets confidence:
+**Data needs.** If a need is not available, the status is `missing_data`. The first need of the rule that is not available, in the order of this table, gives the line in "Rules that did not run" (section 13.5.5). The line has the form "<Name in the UI>: <text>", for example "Idle compute: needs CPU metrics. [Import a metrics file]".
 
-1. Peak usage (p95 and maximum), not only the average.
-2. The length of the observation window.
-3. The percent of the window with metric samples.
-4. Tags that show production, redundancy, or disaster recovery, for example `env=prod` or `role=standby`.
+| Need | Available when | Text and action |
+|---|---|---|
+| `resource_id` | Some usage cost has a resource ID. | "needs billing data with resource IDs." [Import a billing file] |
+| `inventory` | The workspace has inventory records. | "needs an inventory file." [Import an inventory file] |
+| `metric_cpu` | The workspace has `cpu_utilization_pct` samples. | "needs CPU metrics." [Import a metrics file] |
+| `metric_storage` | The workspace has `storage_used_bytes` samples. | "needs storage size metrics." [Import a metrics file] |
+| `metric_gpu` | The workspace has `gpu_utilization_pct` samples. | "needs GPU metrics." [Import a metrics file] |
+| `metric_inference` | The workspace has `inference_requests` or `inference_tokens` samples. | "needs request or token metrics." [Import a metrics file] |
+| `identity_links` | An alias of the needed data has a link to a billing resource. | "needs metrics or inventory with a link to the bill." [Match resources] |
+| `kubernetes` | Never in milestone M5. | "needs Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors." |
 
-If a point is unknown, the finding lists it under "Missing data". The confidence then decreases.
+**Rules for all optimization rules.**
+
+1. **Observation window.** The window is the 30 days that end at the reference date of the account of the resource. A rule examines a resource only when its samples cover 14 or more days of the window. Else the rule omits the resource and gives a note. Examples are "Metrics for 3 resources end before Sep 24. Import newer metrics." and "2 resources have samples on fewer than 14 days." If the rule can examine no resource, its status is `not_enough_history`.
+2. **Cost of a resource.** The cost is the effective cost of the `usage` rows of the resource ID. It uses the account and the currency of these rows (section 5.4.2). The baseline cost is the cost of the window × 30.44 ÷ 30. With fewer days of cost, analytics scales the cost to 30.44 days, with the label "scaled from N days" (section 5.3.4, rule 6). A resource with no cost in the window gets no finding.
+3. **Minimum savings.** Each rule has the limit "Minimum savings", by default 5 currency units a month. If the expected savings are below it, the rule makes no finding. The check uses the default values of the assumptions. Thus an assumption override never removes a finding (section 5.5).
+4. **GPU resources.** Only `optimize.gpu_utilization` examines a resource with `gpu_utilization_pct` samples.
+5. **Omitted resources.** A finding whose resource the rule omitted keeps its detection state (section 5.6). The rule note names these resources.
+
+**Confidence.** Low utilization alone never makes a high-confidence finding. A utilization rule starts at `high`. It lowers the confidence one level for each point below, to a minimum of `low`. The finding lists each point in its confidence reasons, and a missing value also under "Missing data".
+
+1. **Peak usage.** The rules always use p95 and the maximum. `optimize.idle_compute` and `optimize.oversized` also need memory. With no memory samples, "Memory metrics of i-web-2" goes under "Missing data".
+2. **Window length.** The resource has samples on fewer than 30 days of the window.
+3. **Coverage.** Fewer than 90 % of the hours of the window have samples.
+4. **Tags.** The resource has no tags, or a tag shows redundancy. A redundancy tag has the key `role`, `purpose`, or `tier`, and the value `standby`, `replica`, `dr`, `failover`, `backup`, or `ha`. The reason is "The tool cannot tell if i-web-2 is a standby."
+
+A production tag does not change the confidence. It raises the risk (section 5.6). Points 1 to 4 apply to `optimize.idle_compute`, `optimize.oversized`, and `optimize.gpu_utilization`. The other rules give their own points below.
+
+**`optimize.idle_compute`.**
+
+- Scope: one billing resource with CPU samples and no GPU samples.
+- Condition: the CPU p95 is below 5 %, and the CPU maximum is below 20 %. When memory samples exist, the memory p95 is also below 20 %.
+- Limits: "CPU p95 limit" 5 %, "CPU maximum limit" 20 %, "Memory p95 limit" 20 %, "Minimum days with samples" 14, and "Minimum savings" 5.
+- Title: "Server i-eu-1 may be idle".
+- Evidence: CPU p95 and maximum, memory p95, the baseline cost, and the tags.
+
+**`optimize.oversized`.**
+
+- Scope: one billing resource with CPU samples and no GPU samples, which the idle condition does not match. Thus one resource gets at most one of the two findings.
+- Condition: the CPU p95 is 40 % or less, and the CPU maximum is 80 % or less. When memory samples exist, the memory p95 is also 40 % or less. A size of one half then keeps the p95 at 80 % or less.
+- The rule reads the instance type from the newest inventory record. Without it, the rule still makes the finding. "The instance type of i-web-2" goes under "Missing data", and the confidence decreases one more level.
+- Limits: "CPU p95 limit" 40 %, "CPU maximum limit" 80 %, "Memory p95 limit" 40 %, "Minimum days with samples" 14, and "Minimum savings" 5.
+- Title: "Instance i-web-2 may be oversized".
+
+**`optimize.unattached_storage`.**
+
+- Condition: the newest inventory record of the resource has `ResourceType` `volume` and an empty `AttachedTo`. The volume also has usage cost in the 7 days that end at the reference date.
+- Confidence: `high` when an earlier record also shows no attachment. That record is 7 or more days before the newest record, and no record between them shows an attachment. Else `medium`, with the reason "One inventory observation on Oct 3." The utilization points do not apply. The reasons say "The rule uses the inventory, not metrics."
+- Limits: "Minimum savings" 5.
+- Title: "Volume vol-orphan-1 is not attached".
+- The first step to change is "Take a snapshot before you delete the volume."
+
+**`optimize.log_retention`.**
+
+- Log storage: an inventory record with `ResourceType` `log_group`, or with `ResourceType` `bucket` and the label `purpose=logs`. The rule makes no guess from names.
+- Stored size: each week is 7 days, and the last week ends at the reference date. The size of a week is the average of the `storage_used_bytes` samples in that week. The rule omits a resource with no samples in one of the last 7 weeks.
+- Condition: the stored size rises in 4 or more of the last 6 changes from week to week. Also, `RetentionDays` is empty, 0, or more than the assumption "Keep logs for" (section 5.5). If `RetentionDays` is set and is not more than that value, the rule makes no finding.
+- Confidence: starts at `high`. An empty `RetentionDays` lowers it one level, with "The retention setting of logs-archive" under "Missing data". No `log_ingested_bytes` samples lower it one level, with "The daily log volume of logs-archive" under "Missing data".
+- Limits: "Weeks with growth" 4 and "Minimum savings" 5.
+- Title: "Logs in logs-archive may be kept too long".
+
+**`optimize.gpu_utilization`.**
+
+- Scope: one billing resource with GPU samples. Each GPU resource gets its own finding.
+- An idle hour is a whole UTC hour with a low GPU average. The average of the GPU samples of the resource in that hour is below the "Idle GPU limit".
+- Condition: the idle hours are at least the "Minimum idle share" of the hours with samples in the window.
+- Limits: "Idle GPU limit" 10 %, "Minimum idle share" 30 %, "Minimum days with samples" 14, and "Minimum savings" 5.
+- Title: "GPU gpu-node-1 is idle in 50 % of its hours". The title does not say "at night", because that needs a time zone and a schedule.
+- Evidence: the idle share, the hour-of-day profile, and the baseline cost. The profile uses the time zone of the days of the resource (section 5.1.8).
+
+**`optimize.inference_unit_cost`.** The rule compares a resource with its own history. It uses no benchmark prices.
+
+- Scope: one billing resource with `inference_requests` or `inference_tokens` samples. If both exist, the rule uses tokens.
+- Windows: the current window is the 30 days that end at the reference date. The earlier window is the 30 days before it. The rule uses only the days with cost and samples. The unit cost of a window is the cost of these days ÷ the sum of their samples.
+- Each window needs 14 or more days with cost and samples. Else the rule omits the resource.
+- Condition: the current unit cost is at least the earlier unit cost × (1 + the "Minimum rise").
+- Confidence: starts at `high`. Each window with fewer than 28 days with cost and samples lowers it one level.
+- Limits: "Minimum rise" 20 %, "Minimum days with samples" 14, and "Minimum savings" 5.
+- Title: "Cost per 1,000 requests of chat-prod rose 25 %". For tokens, the scale is per 1 million tokens.
+- An `anomaly.unit_rate_change` finding can show a price rise of a SKU of the same resource. Both findings stay. The totals never add them, because one is a cost increase and one is a potential saving.
+
+**`optimize.k8s_requests`.** The rule starts in milestone M6, with the Kubernetes and OpenCost connectors. In milestone M5, the rule exists and its status is always `missing_data`, with the line of the need `kubernetes`.
 
 #### 5.4.4 Impact
 
@@ -611,24 +802,47 @@ Each finding has one impact value in its currency. The impact uses the same unit
 | `anomaly.period_change` | Daily average difference × 30.44 | "a month if it continues" |
 | `anomaly.unit_rate_change` | Rate difference × quantity of the last 30 days | "a month if it continues" |
 | `anomaly.off_schedule` | Daily cost outside the schedule × 30.44 | "each month" |
-| Optimization rules | The expected value of the savings estimate (section 5.5) | "potential savings" |
+| Optimization rules | The expected value of the savings estimate (section 5.5). The impact is empty when the price source is `none`. | "potential savings" |
 
-Anomaly impacts are cost increases. Optimization impacts are possible savings. The UI never adds the two types into one total.
+Anomaly impacts are cost increases. Optimization impacts are possible savings. The UI never adds the two types into one total. Anomaly findings never have a savings estimate.
 
 ### 5.5 Savings
 
-The savings component calculates a savings estimate for each finding that can have one. A language model never makes or changes a savings estimate.
+The savings component calculates a savings estimate for each optimization finding. Anomaly findings never get one. A language model never makes or changes a savings estimate.
 
 Each savings estimate contains these fields:
 
 | Field | Meaning |
 |---|---|
-| `baseline_cost` | The current monthly cost of the scope, from analytics. |
+| `baseline_cost` | The current monthly cost of the scope, from analytics (section 5.4.3). |
 | `avoidable_low`, `avoidable_expected`, `avoidable_high` | The range of monthly cost that the change may avoid. |
-| `formula` | The formula as text, with each input value. |
-| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, an allowed range, and a source: `observed`, `user_setting`, or `default`. |
+| `formula` | The formula as text, with each input value and the reason for each fixed factor. |
+| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, a unit (`percent`, `days`, or `text`), an allowed range, and a source: `observed`, `user_setting`, or `default`. |
 | `price_source` | `observed_unit_rate`, `list_cost`, `user_price`, or `none`. |
+| `price_source_detail` | The SKU or the type and its rate, for example "vm-standard-2 at 0.1150 USD an hour". |
 | `status` | `potential` or `measured`. |
+
+**Formulas.** B is the baseline cost. Each rule uses these formulas. A fixed factor is part of the formula and has its reason in the formula text.
+
+| Rule | Expected | Low | High | Assumptions that the user can change |
+|---|---|---|---|---|
+| `optimize.idle_compute` | B × s | B × 0.5 ("A smaller server stays") | B | s, "Share of the cost that stops": default 100 %, allowed 50 to 100 % |
+| `optimize.oversized` | B × (1 − p) | expected × 0.6 ("Prices of sizes are not always linear") | expected | t, "Smaller size": default 50 % of the current size, allowed 25 to 75 %. "Smaller type": text, empty by default. |
+| `optimize.unattached_storage` | B | B × (1 − n) ("A snapshot of the data stays") | B | n, "Snapshot cost": default 50 % of the volume cost, allowed 0 to 100 % |
+| `optimize.log_retention` | B × max(0, 1 − I × T ÷ S) | expected × 0.5 ("Some old logs are still needed") | B × max(0, 1 − I × 7 ÷ S) (logs kept for 7 days) | T, "Keep logs for": default 90 days, allowed 7 to 3650 days |
+| `optimize.gpu_utilization` | B × h × d | expected × 0.5 ("Some idle hours must stay") | B × h | d, "Idle hours that can stop": default 80 %, allowed 10 to 100 % |
+| `optimize.inference_unit_cost` | (u1 − u0) × V | expected × 0.5 ("Part of the rise may be needed") | expected | None |
+
+- **Oversized.** p is the price ratio. By default, p = t, because the price is linear in the size. When the user names a smaller type, the tool finds its price per unit in this order:
+  1. The observed rate of that SKU in the bill in the window. The rows must have the account, region, currency, and consumed unit of the resource.
+  2. A user price (see below).
+
+  Then p = the price of the type ÷ the current rate of the resource. The current rate is the cost ÷ the consumed quantity of the resource in the window. If the resource has no consumed quantity in one unit, or no price exists, the estimate uses t. The formula then says why, for example "No price for vm-standard-2. The estimate uses the smaller size." The value of p is at most 1.
+- **Log retention.** S is the newest `storage_used_bytes` sample up to the end of the reference date. I is the daily log volume: the sum of the `log_ingested_bytes` samples of the window ÷ the days with samples. With no such samples, I is the Theil-Sen slope of the daily stored size in the window. This is correct when no logs expire now. The estimate then lists the assumption "No logs expire now", with the source `observed`.
+- **Idle GPUs.** h is the observed share of idle hours (section 5.4.3).
+- **Inference unit cost.** u1 and u0 are the unit costs of the current and the earlier window. V is the monthly volume: the sum of the samples on the days used × 30.44 ÷ the number of these days.
+- **Observed values.** The assumptions also list each observed input with the source `observed`. Examples are the CPU p95 and the stored size. The user cannot change an observed value.
+- **Order.** The tool keeps low ≤ expected ≤ high ≤ B. A value outside this order becomes the nearest limit.
 
 Example: `optimize.oversized` on a resource that costs 300 USD each month.
 
@@ -647,23 +861,45 @@ Savings rules obey these limits:
 1. The avoidable amount is never more than the baseline cost.
 2. If the price source is `none`, the expected value is empty. The finding then says "Savings not estimated: no price data".
 3. The tool never adds savings in different currencies.
-4. The total "potential savings" in the UI counts each resource one time. If two findings apply to the same resource, the total uses the larger estimate only.
+4. The potential savings total counts each resource one time (see below).
 
-**User prices.** The user can enter unit prices in the `user_price` table. Each price has a cloud provider, a SKU or instance type, a unit, an amount, and a currency. A savings estimate uses a user price only when no observed unit rate exists.
+**Price sources.** The tool uses the first price source that exists, in this order: `observed_unit_rate`, `user_price`, `list_cost`, and `none`. The rules of milestone M5 start from the cost of the resource in the bill. Thus their price source is `observed_unit_rate`, or `user_price` for a smaller type of `optimize.oversized`. `list_cost` and `none` are for rules that estimate a resource with no rows in the bill, for example YAML rules (milestone M7).
 
-**Assumption overrides.** The user can change the value of an assumption inside its allowed range. The `assumption_override` table stores the change. The savings component then calculates the estimate again. The source of the assumption becomes `user_setting`. Overrides stay for later analysis runs.
+**Potential savings total.** For each currency, the UI and the reports show the sum of the low values and the sum of the high values. The total counts only the findings with the review status `open`, the detection state `active`, and an estimate. Each resource counts one time. If two findings have the same resource, the total uses the finding with the larger expected value. A tie goes to the rule ID that sorts first. A finding with no estimate is not in the total, and the line gives their number, for example "3 findings are not estimated."
 
-**Measured savings.** When the user marks a finding as resolved, the tool records the date R. It then calculates measured savings with this method:
+**User prices.** The user can enter unit prices in the `user_price` table. Each price has a cloud provider, a SKU or instance type, an optional region, a unit, an amount, a currency, and an optional note. A savings estimate uses a user price only when no observed unit rate exists.
 
-1. The "before" window is the 30 days before R. The "after" window starts 7 days after R and is 30 days long. The 7 days let the change take effect.
-2. The calculation waits until the after window ends on or before the reference date.
-3. Both windows must have full data and no provisional days. Else the result is "not measurable" with the reason.
-4. The raw result is (daily average before − daily average after) × 30.44.
-5. The tool also calculates the result for each unit, if both windows have a consumed quantity or a driver metric. This result ignores the effect of usage growth.
-6. The result lists other events in the same scope and windows. Examples are other resolved findings, `anomaly.unit_rate_change` events, and coverage gaps.
-7. The result has a confidence. Each item in step 6 lowers it one level.
+A price applies when all these conditions are true:
 
-The UI shows measured savings with the label "measured" and with the items from step 6. The UI never shows potential savings as measured savings.
+1. The cloud provider is the same.
+2. `sku_or_type` equals the SKU ID or the instance type. The comparison is case-sensitive.
+3. The unit equals the consumed unit after the tool removes the spaces at the ends and changes both to lowercase.
+4. The currency is the currency of the finding. A price in another currency never applies. The formula then says "Your price for vm-standard-2 is in EUR. This cost is in USD."
+5. The region is the region of the resource or empty. A price with the region wins over a price with no region.
+
+The amount is more than 0. Two prices with the same provider, SKU or type, region, unit, and currency are not allowed. Each save, change, or delete of a price starts an analysis run.
+
+**Assumption overrides.** The user can change the value of an assumption inside its allowed range. The `assumption_override` table stores the change for the finding. The source of the assumption becomes `user_setting`.
+
+- The API request calculates the estimate, the impact, and the priority again at once. It does not wait for an analysis run.
+- The finding history gets a line, for example "Changed "Keep logs for" from 90 to 30 days."
+- "Reset" deletes the override, and the estimate uses the default again.
+- Each later analysis run applies the stored overrides.
+- An override never removes a finding, because the "Minimum savings" check uses the default values (section 5.4.3).
+- After a new rule version, an override stays with its assumption ID. If the new version has no such ID, the tool ignores the override and keeps it. If the value is outside the new range, the estimate uses the nearest limit. The formula then says "Your value 4000 is above the limit 3650. The estimate uses 3650."
+
+**Measured savings.** Only findings with a savings estimate get measured savings. Anomaly findings do not. When the user marks a finding as resolved, the tool records the resolve date R (section 1). It then calculates measured savings with this method:
+
+1. The "before" window is the 30 days from R − 30 to R − 1. The "after" window is the 30 days from R + 7 to R + 36. The 7 days let the change take effect.
+2. Each analysis run calculates the measurement when the after window ends on or before the reference date of the account. Until then, the status is `waiting`. The UI says "Measured savings need complete data up to Dec 6, 2026." The date is R + 36.
+3. The scope is the resource of the finding, in its account and currency, with the cost of section 5.4.3. Both windows need data of the account on all days, with no missing and no provisional days. Else the status is `not_measurable`, with the reason. An example is "prod-main has no data on 3 days of the after window." A resource with no cost in the after window has a cost of 0 there. This is the expected result of a deletion.
+4. The raw result is (cost before ÷ 30 − cost after ÷ 30) × 30.44.
+5. The tool also calculates the result for each unit when both windows have one consumed unit. For `optimize.inference_unit_cost`, the unit is the driver metric. The result is (rate before − rate after) × quantity after ÷ 30 × 30.44, and a rate is the cost ÷ the quantity. This result ignores the effect of a change in usage.
+6. The result lists these caveats. Another finding of the same resource has a resolve date inside the windows. An `anomaly.unit_rate_change` event of a SKU of the resource overlaps the windows. The usage quantity changed by 10 % or more between the windows, for example "Usage grew 12 % in the same period".
+7. The result has a confidence. It starts at `high`, and each caveat lowers it one level, to a minimum of `low`.
+8. Each analysis run calculates the measurement again while the finding stays resolved. Thus a later import of the same days can change it. The history records each change of the value. "Undo" of the resolve, or "Reopen", deletes the measurement. A new resolve sets a new R.
+
+The status is `waiting`, `measured`, or `not_measurable`. The UI shows measured savings with the label "measured" and with the caveats. The UI never shows potential savings as measured savings.
 
 ### 5.6 Findings
 
@@ -701,14 +937,16 @@ A rule must keep its key format across versions. A change to the key format need
 
    An event can end before the lookback window of its account in the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days.
 
+   An optimization rule can omit a resource, for example after the deletion of a metrics import (section 5.4.3). A finding of that resource then keeps its detection state, because the rule did not examine the resource.
+
    The finding ends if the data no longer covers the event. It also ends if the run used a different rule version or different limits. A run on a workspace with no cost data ends all findings.
    - The finding records the limits that the rule used. If the run that ends a finding used other limits, the finding gets the flag `ended_by_limits`. Only the limits that both runs have count. A limit that a new rule version adds is not a change. The UI then says "Ended: no longer passes the limits you set" and not "Not detected since". The tool cannot tell if new data also changed the result, so the text names only the limits.
 3. Open findings with the state `no_longer_detected` move to a separate list. They do not count in the open total.
 4. If a later run reproduces the finding, the state becomes `active` again, and the history shows it.
 
-**Confidence.** A rule calculates confidence from the evidence. It starts at `high`. Each item of missing data or each short history lowers it one level. The finding lists each reason.
+**Confidence.** A rule calculates confidence from the evidence. It starts at `high`. Each item of missing data or each short history lowers it one level. The finding lists each reason. Section 5.4.3 gives the points of the optimization rules.
 
-**Risk.** Each rule has a base risk. A production tag raises the risk one level. A rule that suggests deletion has a base risk of `medium` or higher.
+**Risk.** Each rule has a base risk. A production tag raises the risk one level, to a maximum of `high`. A production tag has the key `env` or `environment` and the value `prod` or `production`. A rule that suggests deletion has a base risk of `medium` or higher.
 
 **Priority.** The findings component sorts open, active findings by a priority score. The formula is public and the UI shows it.
 
@@ -724,7 +962,7 @@ The tool counts the 30 days up to the reference date of the account of the findi
 
 The risk is the risk of the change, not of the cost. Thus it lowers the priority less than a low confidence.
 
-A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by baseline cost. Findings in different currencies sort inside each currency group. The group of the main currency comes first. The main currency is the currency with the most cost. The other groups follow in the order of their cost.
+A finding with no impact value (for example "Savings not estimated") has a priority of 0. Findings with the same priority sort by impact, then by finding key. Findings in different currencies sort inside each currency group. The group of the main currency comes first. The main currency is the currency with the most cost. The other groups follow in the order of their cost.
 
 **Review.** The user can acknowledge, dismiss, or resolve a finding. A dismissal needs a reason: `expected`, `not_relevant`, `false_positive`, or a free text. The user can undo each review action.
 
@@ -736,7 +974,7 @@ The user can undo the delete. The undo restores the suppression with its expiry 
 
 **Analysis runs.** Each analysis run stores the reference date, the rule IDs, the rule versions, the parameters, and the data coverage. A finding links to the analysis run that last updated it. If a rule version changes, the finding history shows the change. Thus the user can reproduce each result.
 
-The tool starts an analysis run after each import, after each deletion of an import, and after each change to rule settings. The user can also start one from the UI or the CLI.
+The tool starts an analysis run after each import, after each deletion of an import, and after each change to rule settings. It also starts one after each change to user prices, resource links, or patterns. The user can also start one from the UI or the CLI.
 
 ### 5.7 Reports
 
@@ -762,10 +1000,17 @@ The reports component makes a report from a snapshot of findings and analytics r
   - Daily cost for each currency.
   - The top changes with the price and volume split. The split names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. An example is "without usage quantity +25.00 USD (credits have no usage quantity)".
   - The sorted findings with evidence.
-  - The savings estimates with formulas and assumptions, and the measured savings. This section starts in milestone M5. Before M5, a report has no savings section.
+  - The savings estimates with formulas and assumptions, and the measured savings. This section starts in milestone M5. Before M5, a report has no savings section. See "Savings section" below.
   - The rules that did not run, and the reasons.
   - The finding keys, if the report is not redacted.
   - A method appendix.
+- **Savings section.** The section has one part for each currency, with the findings of the report that have an estimate:
+  - The potential savings total of section 5.5, for these findings.
+  - A table with the finding, the range, the price source, the formula, and the assumptions with their sources.
+  - The measured savings of each resolved finding, with its caveats. Else the line says "Not measured yet: needs data up to Dec 6, 2026." or "Not measurable: <reason>".
+
+  The estimates come from the latest analysis run, not from the report period. The section says so, for example "Estimates from the analysis on Oct 25, 2026." With no such findings, the section says "No savings estimates in this report."
+- **Savings in CSV and JSON.** CSV adds the columns `savings_low`, `savings_expected`, `savings_high`, `price_source`, `measured_savings`, and `measured_status`. They are plain decimals, the same as the other number columns. JSON adds the full savings estimate of each finding.
 - **Charts.** The HTML report has two charts: the daily cost of the period, and the top changes as a bridge chart. The Markdown report shows the same data as tables. CSV and JSON have no charts. The bridge chart has the same shape as the bridge chart on the Overview. Sometimes the changes are small compared with the totals. The bars then do not start at zero, and a note says so.
 - **Periods with missing days.** If a period has days with no data, the totals do not compare. The answer and the spend summary then compare the daily averages of the days with data. The daily averages do not include the provisional days, the same as on the Overview. The answer gives the days with data. An example is "You spent 1,384.91 USD in October 2026 so far (Oct 1 to 10).". The notes name the period that has days with no data.
 
@@ -801,8 +1046,9 @@ The reports component makes a report from a snapshot of findings and analytics r
   - The account IDs, sub-account IDs, resource IDs, and resource names of all cost records, also the superseded records.
   - The account, sub-account, and resource values in the scopes of all findings. A reviewed finding stays after the deletion of its import, and its texts keep the IDs of the deleted data.
   - All real values in the `pseudonym` table.
+  - The aliases of `resource_identity`, the aliases of the metric samples and the inventory records, and the `AttachedTo` values. Their kind is `resource`. Labels never go in a report.
 
-  Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes.
+  Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes. It also includes the formulas and the assumption texts of the savings section.
 - **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters.
 
   Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
@@ -874,8 +1120,8 @@ In guided mode, a deterministic classifier puts each question into one of eight 
 | Rule | Question type | Match | Evidence |
 |---|---|---|---|
 | 1 | Finding | The user asks on a finding page. | `get_finding` for the finding on the screen |
-| 2 | Savings | save, saving, cheaper, reduce, waste | `list_findings` with the open findings by priority, at most 10 |
-| 3 | Unit cost | per unit, per request, per token, unit cost | No model call in M4. The fixed answer is "Unit cost needs metrics data. This comes in a later version." |
+| 2 | Savings | save, saving, cheaper, reduce, waste | `list_findings` with the open findings by priority, at most 10. Each row has the savings range, the price source, and the measured value. |
+| 3 | Unit cost | per unit, per request, per token, unit cost | `get_unit_cost` for the last full month and for the month before. "per token" selects `inference_tokens`. Each other match selects `inference_requests`. With no samples of the driver, the assistant calls no model. The fixed answer is "Unit cost needs a metrics file with inference_requests or inference_tokens." |
 | 4 | Missing data | missing, gap, coverage, complete, not checked | `get_coverage` |
 | 5 | Increase | increase, rise, rose, up, grow, spike, jump, change, drop, decrease, why | `compare_periods` by the dimension, `get_top_contributors` with a limit of 5, and the top 5 open findings |
 | 6 | Priority | look at first, check first, start with, priority, should I look, should I check | `get_summary` and the top 5 open findings |
@@ -899,11 +1145,13 @@ The language model cannot read the database. It can only call a fixed set of rea
 | `get_trend` | `analytics.trend` | `period`, `grain` (`day`, `week`, or `month`), optional `scope` | At most 50 points, each with an amount and a provisional flag |
 | `compare_periods` | `analytics.compare` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `top_n` up to 20 | Totals, daily averages, change, change in percent, share of change, and data-day averages |
 | `get_top_contributors` | `analytics.contributors` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `limit` up to 10 | Changes with the price and volume split, with `without_quantity` and its reason |
-| `list_findings` | `findings.list` | Optional `status` (default `open`), optional `currency`, `limit` up to 10 | F-IDs with title, rule, impact and impact label, confidence, risk, status, event dates, and redacted scope |
-| `get_finding` | `findings.get` | `finding` (an F-ID) | Observation, evidence as E-IDs, missing data, and next steps |
+| `list_findings` | `findings.list` | Optional `status` (default `open`), optional `currency`, `limit` up to 10 | F-IDs with title, rule, impact and impact label, confidence, risk, status, event dates, and redacted scope. An optimization finding also has the savings range, the price source, and the measured value. |
+| `get_finding` | `findings.get` | `finding` (an F-ID) | Observation, evidence as E-IDs, missing data, and next steps. For an optimization finding, also the savings range, the formula, the assumptions, and the measured savings, each as an E-ID. |
 | `get_coverage` | `analytics.coverage` | None | Dates, reference date, missing days, accounts, currencies, resource-ID share, and the shares of the allowed tag keys. Also the rules that did not run, with their reasons. |
+| `get_unit_cost` | `analytics.unit_cost` | `period`, `driver` (`inference_requests`, `inference_tokens`, or `quantity:<unit>`), optional `scope` | For each currency: the cost, the driver total, the unit cost with its scale text, the days used, and the period status |
+| `get_metric_summary` | `analytics.metric_summary` | `resource` (a pseudonym when sharing is off), `metric` (a name of section 5.1.8), `period` | Average, p50, p95, maximum, sample count, and the percent of hours with samples, each with its unit |
 
-`get_unit_cost` and `get_metric_summary` are part of milestone M5, with the metrics data.
+The plain labels of the two metrics tools in the consent sheet are "Cost for each unit" and "Usage metrics of a resource".
 
 A scope filter can also use the dimension `currency`, with ISO 4217 codes as values. Without a dimension, `get_top_contributors` does not include the changes of tag keys that are not on the allowlist. The rules store the dimension of the largest change in its query.
 
@@ -937,7 +1185,7 @@ Redaction works in both directions. Reports and the AI assistant use the same re
 **Data to the AI provider.** Before data goes to the AI provider, the redaction step applies the privacy settings. Both sharing switches are off by default.
 
 1. Account IDs and sub-account IDs become pseudonyms, for example `account-1`. If "Share account IDs" is on, they go as they are.
-2. Resource IDs and resource names become pseudonyms, for example `resource-17`. If "Share resource IDs and names" is on, they go as they are.
+2. Resource IDs and resource names become pseudonyms, for example `resource-17`. If "Share resource IDs and names" is on, they go as they are. Aliases and `AttachedTo` values are resource identifiers too (section 5.7). Metric and inventory labels never go to the AI provider.
 3. Only tag keys on the allowlist go to the AI provider. The default allowlist is `env`, `environment`, `team`, `project`, `app`, and `application`. The comparison ignores case. The values of an allowed key get the identifier scan of section 5.7. A tool call with a tag key that is not on the list gets the error "This tag key is not shared with the AI provider."
 4. Cloud providers, service categories, services, regions, SKUs, and charge categories go to the AI provider as they are. Each such string also gets the identifier scan.
 5. Finding texts get the same identifier scan as reports.
@@ -1242,6 +1490,8 @@ erDiagram
     IMPORT ||--o{ INVENTORY_RECORD : contains
     IMPORT ||--o{ IMPORT_EVENT : has
     IMPORT ||--o{ STAGED_ROW : stages
+    IMPORT ||--o{ STAGED_METRIC : stages
+    IMPORT ||--o{ STAGED_INVENTORY : stages
     IMPORT ||--o{ COST_RECORD : supersedes
     MAPPING_PROFILE ||--o{ IMPORT : "used by"
     RESOURCE_IDENTITY }o--|| COST_RECORD : "links to resource of"
@@ -1263,15 +1513,17 @@ erDiagram
 | `mapping_profile` | `id`, `name`, `version`, `built_in`, `definition` (YAML text) |
 | `cost_record` | Identity: `id`, `import_id`, `source_row`, `row_key`, `row_fingerprint`, `line_item_id`, `occurrence`, `superseded_by_import`. Account: `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`. Time: `charge_period_start`, `charge_period_end`, `charge_date`. Dimensions: `service_category`, `service_name`, `resource_id`, `resource_name`, `region_id`, `sku_id`, `sku_price_id`, `pricing_category`. Usage: `consumed_quantity`, `consumed_unit`. Charge: `charge_category`, `charge_frequency`, `charge_frequency_inferred`, `cost_kind`. Amounts: `billed_cost`, `effective_cost`, `list_cost`, `currency`. Other: `tags` (MAP), `tags_raw` (MAP), `missing_fields` (LIST). |
 | `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
-| `metric_sample` | `import_id`, `resource_id`, `ts`, `metric_name`, `value`, `unit`, `labels` (MAP) |
-| `inventory_record` | `import_id`, `resource_id`, `resource_type`, `state`, `attached_to`, `size`, `size_unit`, `instance_type`, `retention_days`, `labels` (MAP), `observed_at` |
-| `resource_identity` | `alias`, `alias_source` (metrics, inventory, or a connector ID), `billing_resource_id`, `match_method`, `created_at` |
+| `staged_metric` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
+| `staged_inventory` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
+| `metric_sample` | `import_id`, `source_file`, `source_row`, `alias`, `ts`, `metric_name`, `value` (DOUBLE), `unit`, `labels` (MAP) |
+| `inventory_record` | `import_id`, `source_file`, `source_row`, `alias`, `resource_type`, `state`, `attached_to`, `size_bytes`, `instance_type`, `retention_days`, `labels` (MAP), `observed_at` |
+| `resource_identity` | `alias_source` (metrics, inventory, or a connector ID), `alias`, `billing_resource_id`, `match_method`, `reason`, `candidates` (JSON), `updated_at`. The key is `alias_source` and `alias`. |
 | `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
 | `finding` | `key`, `rule_id`, `rule_version`, `scope` (JSON), `event_start`, `event_end`, `title`, `observation` (JSON), `confidence`, `confidence_reasons`, `risk`, `risk_reasons`, `missing_data`, `next_steps`, `currency`, `impact`, `impact_label`, `priority`, `status`, `detection_state`, `no_longer_detected_at`, `ended_by_limits`, `suppression_id`, `first_seen_run`, `last_seen_run` |
 | `evidence_item` | `finding_key`, `evidence_id`, `label`, `value`, `unit`, `query_ref` (JSON), `value_is_total`, `no_records_expected` |
-| `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `status`, `measured_value`, `measured_value_per_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
-| `assumption_override` | `finding_key`, `assumption_id`, `value`, `created_at` |
-| `user_price` | `id`, `provider`, `sku_or_type`, `unit`, `amount`, `currency`, `note` |
+| `savings_estimate` | `finding_key`, `baseline_cost`, `avoidable_low`, `avoidable_expected`, `avoidable_high`, `formula`, `assumptions` (JSON), `price_source`, `price_source_detail`, `status`, `resolved_on`, `before_from`, `before_to`, `after_from`, `after_to`, `measured_status` (waiting, measured, or not_measurable), `measured_reason`, `measured_value`, `measured_value_per_unit`, `measured_unit`, `measured_confidence`, `measured_caveats` (JSON), `measured_at` |
+| `assumption_override` | `finding_key`, `assumption_id`, `value` (text), `created_at` |
+| `user_price` | `id`, `provider`, `sku_or_type`, `region_id` (NULL for all regions), `unit`, `amount`, `currency`, `note`, `created_at` |
 | `review_event` | `finding_key`, `at`, `action`, `reason`, `note`, `undone_at` |
 | `suppression` | `id`, `rule_id`, `scope_key`, `reason`, `created_at`, `expires_at`, `source_finding_key`, `deleted_at`, `reopened_keys` (JSON) |
 | `saved_view` | `id`, `name`, `query` (JSON), `created_at` |
@@ -1288,6 +1540,8 @@ erDiagram
 
 The migration `0007_ai.sql` adds the AI tables and `report.ai_text`. The `pseudonym` table does not change. The `setting` table holds the AI settings under the key `ai` (section 5.8.1) and the accepted endpoints under the key `ai_consent` (section 5.8.3).
 
+The migration `0008_metrics.sql` adds these tables: `staged_metric`, `staged_inventory`, `metric_sample`, `inventory_record`, `resource_identity`, `savings_estimate`, `assumption_override`, and `user_price` (section 5.2). `metric_sample.value` is a DOUBLE, because metrics are not money. Percentiles use `quantile_disc`, so the results stay exact. The `setting` table holds the identity patterns under the key `identity_patterns` (section 5.1.10).
+
 ## 7. Main data flows
 
 ### 7.1 First run with sample data
@@ -1300,25 +1554,43 @@ The migration `0007_ai.sql` adds the AI tables and `report.ai_text`. The `pseudo
 6. A job imports the synthetic data set.
 7. Detection runs. The UI shows the overview with findings.
 
-**Sample data set.** The generator is deterministic. It uses a fixed random seed. The tests use the same data set. It has 120 days, 2 billing accounts, 2 currencies (USD and EUR), 14 services, a metrics file, and an inventory file. It contains these planted scenarios:
+**Sample data set.** The generator is deterministic. It uses a fixed random seed. The tests use the same data set. It has 120 days, 2 billing accounts, 2 currencies (USD and EUR), 15 services, a metrics file, and an inventory file. It contains these planted scenarios:
 
 | Scenario | Expected result |
 |---|---|
-| Log bucket in Object Storage grows each week | `anomaly.sustained_growth` and `optimize.log_retention` |
+| Log bucket in Object Storage grows each week and has no retention setting | `anomaly.sustained_growth` (no savings estimate) and `optimize.log_retention` on `logs-archive` |
 | One-day spike in data transfer | `anomaly.spike`, one-time impact |
 | New Vector DB service in the last month | `anomaly.new_cost` |
 | Price per unit of one SKU increases 15 % | `anomaly.unit_rate_change` |
 | Annual commitment purchase on day 40 | No anomaly, because effective cost spreads it |
 | Support fee on the first day of each month | No anomaly, because it is recurring |
 | Lower cost on weekends | No anomaly |
-| GPU nodes idle at night | `optimize.gpu_utilization` and `anomaly.off_schedule` |
-| Instance with a p95 CPU of 18 % | `optimize.oversized` |
-| Volume with no attachment | `optimize.unattached_storage` |
-| Metrics with Prometheus-style instance names | Resource identity with the suffix and pattern methods |
+| GPU nodes idle at night | `optimize.gpu_utilization`, one finding for `gpu-node-1` and one for `gpu-node-2`. `anomaly.off_schedule` needs hourly cost and a schedule, so its status is `missing_data`. |
+| Instance with a p95 CPU of 18 % | `optimize.oversized` on `i-web-2` |
+| Server in EUR with a p95 CPU of 2 % | `optimize.idle_compute` on `i-eu-1`. The potential savings totals then show 2 currencies. |
+| Volume with no attachment in 2 observations | `optimize.unattached_storage` on `vol-orphan-1`, confidence `high` |
+| Inference endpoint with 20 % fewer requests at the same cost | `optimize.inference_unit_cost` on `chat-prod`, unit cost +25 % |
+| Metrics with Prometheus-style instance names | Resource identity: 3 pattern links, 1 suffix link, the exact links, and 1 alias with no link |
+| Kubernetes requests | Not in the sample. `optimize.k8s_requests` has the status `missing_data` until milestone M6. |
 | Second September file with 18 restated rows | Conflict and replacement flow |
 | Last 2 days with partial data | Provisional days, no anomaly |
 
 The file `expected_findings.yaml` lists the expected findings. The rule tests compare the results with this file.
+
+**Sample metrics and inventory (milestone M5).** The sample import adds these items:
+
+1. **Inference endpoint.** Milestone M5 adds one usage series to the billing data. The account is `prod-main`, and the service is `AI Inference`. The resource ID is `arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod`. The SKU is `endpoint-hours`, with 24 hours each day at 0.5000 USD an hour and the tags `env=prod;team=ml`. All other billing rows stay the same. This series changes the golden totals of the sample from milestones M1 to M4. The commit that adds the series also updates these goldens.
+2. **`sample-metrics.csv`.** One sample each hour, for the 70 days that end at the last date of the data:
+   - `i-web-1:9100`: CPU p95 about 55 % and memory p95 about 60 %. No finding.
+   - `i-web-2:9100`: CPU p95 18 %, CPU maximum 45 %, and memory p95 30 %.
+   - `i-eu-1:9100`: CPU p95 2 %, CPU maximum 9 %, and memory p95 12 %.
+   - `gpu-node-1` and `gpu-node-2`: GPU utilization below 5 % from 20:00 to 08:00 UTC, and about 70 % at other hours.
+   - `logs-archive`: `storage_used_bytes` that grows 6 % each week, and `log_ingested_bytes`.
+   - `chat-prod`: `inference_requests` and `inference_tokens`. The last 30 days have 20 % fewer requests and tokens than the 30 days before.
+   - `10.0.3.4:9100`: CPU samples. This alias has no link, so the manual flow has data.
+3. **`sample-inventory.csv`.** One observation on Sep 24 and one on Oct 3. `vol-orphan-1` is a volume with no `AttachedTo`. `vol-db-1` is a volume attached to `i-db-host`. `i-web-2` is an instance with the type `vm-standard-4`. `logs-archive` is a bucket with the label `purpose=logs` and no `RetentionDays`.
+4. **Pattern.** The sample adds the pattern from `*:9100` to `*` for metrics. It links the 3 compute aliases. The alias `chat-prod` proves the suffix method, and the GPU aliases and `logs-archive` match exactly.
+5. **Expected findings.** `expected_findings.yaml` adds the M5 findings above with their savings ranges. It also adds the expected links: 3 pattern, 1 suffix, the exact links, and 1 alias with no link.
 
 ### 7.2 Import of a user file
 
@@ -1384,8 +1656,8 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Jobs | `GET /jobs`, `GET /jobs/{id}`, `GET /jobs/{id}/events`, `POST /jobs/{id}/cancel` |
 | Imports | `POST /imports`, `POST /imports/from-path`, `POST /imports/sample`, `GET /imports`, `GET /imports/{id}`, `POST /imports/{id}/mapping`, `POST /imports/{id}/validate`, `POST /imports/{id}/commit`, `POST /imports/{id}/cancel`, `DELETE /imports/{id}`, `GET /imports/{id}/rejected.csv`, `GET /imports/{id}/changed.csv` |
 | Mapping profiles | `GET /mappings`, `POST /mappings`, `PUT /mappings/{id}`, `DELETE /mappings/{id}`, `GET /mappings/{id}/export`, `POST /mappings/import` |
-| Resources | `GET /resources/unlinked`, `GET /resources/identity`, `PUT /resources/identity`, `DELETE /resources/identity/{alias}` |
-| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records`, `POST /query/records.csv`, `POST /query/unit-cost`, `POST /query/metric-summary` |
+| Resources | `GET /resources/unlinked`, `GET /resources/identity`, `PUT /resources/identity`, `GET /resources/billing`, `GET /resources/patterns`, `PUT /resources/patterns`, `POST /resources/patterns/preview` |
+| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records`, `POST /query/records.csv`, `POST /query/unit-cost`, `POST /query/metric-summary`, `POST /query/metric-samples`, `POST /query/metric-samples.csv`, `POST /query/inventory-records` |
 | Saved views | `GET /views`, `POST /views`, `PUT /views/{id}`, `DELETE /views/{id}` |
 | Analysis | `POST /analysis-runs`, `GET /analysis-runs`, `GET /rules`, `PUT /rules/{id}/params` |
 | Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
@@ -1399,6 +1671,20 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Sources (M8) | `GET /sources`, `POST /sources`, `PUT /sources/{id}`, `DELETE /sources/{id}`, `POST /sources/{id}/test`, `POST /sources/{id}/sync`, `GET /sources/{id}/setup` |
 
 The API has no endpoint that changes external systems.
+
+**Metrics, savings, and prices endpoints.**
+
+- `POST /imports` and `POST /imports/from-path` return the detected `kind` (section 5.1.8). `POST /imports/{id}/mapping` accepts `kind`. A new kind returns a new mapping proposal.
+- `GET /resources/unlinked` returns one row for each alias with no link. The fields are `alias_source`, `alias`, `samples`, `last_sample`, `match_method` (`none` or `none_manual`), `reason`, and `candidates`.
+- `GET /resources/identity` returns the links: `alias_source`, `alias`, `billing_resource_id`, and `match_method`.
+- `PUT /resources/identity` takes `{"changes": [{"alias_source", "alias", "method", "billing_resource_id"}]}`. The `method` is `manual` (with a billing resource ID), `none_manual` (no link), or `automatic` (deletes the manual decision). The answer gives the earlier state of each alias in the same form. The UI sends it back to undo the change. An unknown billing resource ID gives 422. The request starts matching and an analysis run, and returns the job ID.
+- `GET /resources/billing?search=&limit=` returns billing resource IDs and names for the manual link. Each row has the service, the account, and the cost of the last 30 days for each currency. The rows sort by cost, the largest first. The default limit is 20.
+- `GET /resources/patterns` and `PUT /resources/patterns` read and replace the full list of patterns. A text without exactly one `*` gives 422 with the fix "Use exactly one * in each text." `POST /resources/patterns/preview` takes one pattern. It returns the aliases that the pattern would link, each with its billing resource ID.
+- `POST /query/metric-samples` takes `resource`, `metric`, `period`, and `limit`. Each row has `ts`, `alias`, `metric_name`, `value`, `unit`, `labels`, `source_file`, and `source_row`. The `.csv` path gives the same rows as a file. `POST /query/inventory-records` takes `resource` and returns its records with the source file and row.
+- `GET /findings` adds `savings_totals`: one item for each currency, with `low`, `high`, `findings_counted`, and `not_estimated` (section 5.5). The filter `type` accepts `increase` and `savings`.
+- `GET /findings/{key}` adds `savings` for an optimization finding. It has `baseline_cost`, `low`, `expected`, `high`, `formula`, `assumptions`, `price_source`, `price_source_detail`, and `measured`. Each assumption has `id`, `text`, `value`, `unit`, `min`, `max`, `default`, and `source`. `measured` has `status`, `value`, `value_per_unit`, `unit`, `confidence`, `caveats`, `reason`, `needs_data_to`, and the two windows.
+- `PUT /findings/{key}/assumptions/{assumption_id}` takes `{"value": "30"}`. It returns the new `savings`, `impact`, and `priority` at once. A value outside the range gives 422 with the fix "Use a value from 7 to 3650." An anomaly finding gives 404. `DELETE` on the same path resets the assumption and returns the same fields.
+- `POST /prices` and `PUT /prices/{id}` take `provider`, `sku_or_type`, `region_id` (optional), `unit`, `amount` (a money object), and `note` (optional). A currency that is not ISO 4217, or an amount of 0 or less, gives 422. A second price with the same provider, SKU or type, region, unit, and currency gives 409. The fix is "Edit the price that exists." Each change starts an analysis run.
 
 **AI endpoints.**
 
@@ -1425,15 +1711,18 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | Command | Action |
 |---|---|
 | `ccd start [--host H] [--port P]` | Start the local server and open the browser. |
-| `ccd sample` | Import the synthetic sample data. |
-| `ccd import PATH [--mapping NAME] [--time-zone TZ] [--on-conflict replace\|skip\|cancel]` | Import a file or a folder. |
+| `ccd sample` | Import the synthetic sample data: the 2 billing files, the metrics file, and the inventory file (section 7.1). |
+| `ccd import PATH [--kind billing\|metrics\|inventory] [--mapping NAME] [--time-zone TZ] [--on-conflict replace\|skip\|cancel]` | Import a file or a folder. Without `--kind`, the command detects the kind from the header row (section 5.1.8). |
+| `ccd resources [unlinked\|linked\|link ALIAS BILLING_ID\|unlink ALIAS\|reset ALIAS] [--source metrics\|inventory]` | Show and change resource links. `unlink` stores "no link". `reset` deletes the manual decision, so the automatic methods apply again. The default source is `metrics`. |
+| `ccd resources patterns [list\|add FROM TO\|delete NUMBER] [--source metrics\|inventory]` | Show and change the identity patterns (section 5.1.10). `add` prints the aliases that the pattern links. |
+| `ccd prices [list\|add --provider P --sku S --unit U --amount A --currency C [--region R] [--note N]\|delete ID]` | Show and change user prices (section 5.5). |
 | `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. |
 | `ccd mappings [list\|export ID FILE\|import FILE]` | Manage mapping profiles. |
 | `ccd summary [--period P] [--by DIMENSION] [--measure M]` | Print a spend summary. |
 | `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. Each change is the exact difference, rounded (section 10.3). The price and volume split shows only when both periods have data on the same share of their days. This is the same as in the UI. It names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. If the later period is not complete, the changes use only its settled days and the same days of the earlier period. The command then shows the note of the report (section 13.5.8). A missing value has the words of the UI, for example "(no tag)" or "(no resource ID)". |
 | `ccd analyze` | Start an analysis run. The result gives the days of the lookback window that the rules examined and the days of data in all. |
 | `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. The impact has the label of section 5.4.4, for example "a month if it continues". |
-| `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. |
+| `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. An optimization finding also shows the savings range, the formula, the assumptions with their sources, and the measured savings. The command cannot change an assumption. The UI and the API can. |
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. `reopen` is the same as `undo`. A dismissal with the reason `expected` says until when future findings stay hidden. `--suppress` with another reason is a usage error. |
 | `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. The AI settings are not part of this command. |
@@ -1454,7 +1743,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | 2 | Data error, for example a file with no valid rows. |
 | 3 | Another process holds the workspace lock. |
 | 4 | The AI assistant gave no answer. Possible causes: AI is off, the model is not ready, consent is missing, the AI provider failed, or no answer is valid. |
-| 10 | A finding matched the `--fail-on` condition, for example `--fail-on "confidence>=high and impact>=100"`. |
+| 10 | A finding matched the `--fail-on` condition, for example `--fail-on "confidence>=high and impact>=100"`. The condition `savings>=N` compares the expected savings of an optimization finding. |
 
 ## 10. Cross-cutting rules
 
@@ -1508,7 +1797,9 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 2. Shown amounts use the minor units of ISO 4217 for each currency. For example, USD has 2 decimal places, JPY has 0, and BHD has 3. Percentages have 1 decimal place.
 3. The backend calculates totals from the exact values, not from the rounded values. A shown total can thus differ from the sum of its shown parts by one minor unit. The method appendix of each report gives this information.
 4. A change is the exact difference, rounded. It can differ by one minor unit from the difference of the rounded amounts. The CLI, the reports, and the UI use this rule.
-5. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
+5. A savings range shows both ends with the minor units of the currency, for example `120.00–310.00 USD a month, potential`.
+6. Metric values are not money. Percent metrics show 1 decimal place. Byte values show in GB or TB with 1 decimal place, for example "5.2 TB". A TB is 1,000 GB.
+7. The frontend never calculates money. It formats the decimal strings from the API. Charts change amounts to floating-point numbers only to draw the chart. Labels and tables use the decimal strings.
 
 ### 10.4 Correctness and testing
 
@@ -1525,14 +1816,27 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
    - A short history that must give `not_enough_history`.
    - The same data with two different run dates must give the same findings.
 4. **Sample data tests.** The results of the sample data set must match `expected_findings.yaml`.
-5. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost. They also show that no sum mixes currencies.
-6. **Time tests.** Tests use sources in UTC and in `America/Los_Angeles`, and periods across a daylight saving change.
-7. **AI tests.** The tests use a fake model server, not a live model. The fake is in `internal/ai/aitest` and is compatible with the OpenAI chat-completions format. It records each request and plays a script of responses. A script can contain text, tool calls, JSON that is not valid, a 401 answer, or a slow answer.
+5. **Savings tests.** Tests show that each estimate is less than or equal to the baseline cost. They also show that no sum mixes currencies. In milestone M5, these tests are added:
+   - A property test with random assumption values in their ranges shows 0 ≤ low ≤ expected ≤ high ≤ baseline.
+   - The potential savings total counts each resource one time and only open, active findings.
+   - An assumption override changes the estimate, the impact, and the priority at once, and never removes a finding.
+   - A user price applies only under the conditions of section 5.5.
+   - Measured savings: golden windows around R. Missing and provisional days give `not_measurable`. "Undo" of the resolve deletes the measurement. Anomaly findings get no measurement.
+6. **Optimization rule tests.** Each optimization rule has the four rule tests of item 3. Fewer than 14 days of samples give `not_enough_history`. A finding of a resource that the rule omitted keeps its detection state. `optimize.k8s_requests` always gives `missing_data` in milestone M5.
+7. **Metrics and identity tests.**
+   - A re-import of a metrics file and the deletion of an import never change the other samples.
+   - Unit errors, values that are not numbers, negative counts, and timestamps with no time give errors.
+   - A property test shows that the order of the imports (metrics first or billing first) gives the same links.
+   - An alias with 2 or more candidates gets no link. A suffix match needs `/` or `:` before the alias.
+   - Redaction: an alias with an IP address never reaches a recorded AI request. A redacted savings section has no real IDs.
+   - The fake model calls `get_unit_cost` and `get_metric_summary`. Guided mode answers the unit cost and savings types.
+8. **Time tests.** Tests use sources in UTC and in `America/Los_Angeles`, and periods across a daylight saving change.
+9. **AI tests.** The tests use a fake model server, not a live model. The fake is in `internal/ai/aitest` and is compatible with the OpenAI chat-completions format. It records each request and plays a script of responses. A script can contain text, tool calls, JSON that is not valid, a 401 answer, or a slow answer.
 
    With sharing off, a test makes sure that no recorded request contains a real account or resource ID. The Go end-to-end tests use the same fake, and the Playwright tests start a small Node fake.
-8. **Security tests.** Tests send requests with a wrong `Host` header and with no token. Tests export billing data that contains formulas and HTML. Tests run each connector guard against a write operation.
-9. **UI tests.** Playwright tests run the sample-data flow from first start to report export.
-10. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows.
+10. **Security tests.** Tests send requests with a wrong `Host` header and with no token. Tests export billing data that contains formulas and HTML. Tests run each connector guard against a write operation.
+11. **UI tests.** Playwright tests run the sample-data flow from first start to report export. In milestone M5, they also open an optimization finding, change an assumption, and see the new estimate. Then they add a price and link the alias with no link on the Resource matching screen.
+12. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows. A second data set has 10 million metric samples.
 
 ### 10.5 Performance targets
 
@@ -1542,6 +1846,8 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | Overview query on 5 million rows | Less than 1 second |
 | Explore query on a rollup tag key, 5 million rows | Less than 1 second |
 | Full analysis run on 5 million rows | Less than 20 seconds |
+| Import of 1 million metric samples | Less than 30 seconds |
+| Full analysis run with 10 million metric samples | Less than 20 seconds |
 
 The daily rollup makes these targets possible. A query that reads cost records directly has no target. The UI warns the user before such a query.
 
@@ -1606,8 +1912,8 @@ Each milestone gives a complete tool that people can use.
 | M2: Findings | Anomaly rules with the history scan. Findings with evidence, impact, confidence, risk, lifecycle, review, and suppressions. Findings screens, and "What to check next" on the Overview. |
 | M3: Reports | HTML, Markdown, CSV, and JSON reports with redaction and output safety. Stored report snapshots, the Reports screen, and `ccd report`. No savings section until M5, and no AI text until M4. |
 | M4: AI assistant | Secret store and AI settings. AI provider adapter, capability test, tool and guided modes, redaction in both directions, consent, conversations, evidence preview, answer validation, and the AI log. Ask panel, `ccd ask`, `ccd ai`, and "Include AI explanations" in reports. The unit-cost and metric tools are part of M5. |
-| M5: Metrics | Metrics and inventory import, resource identity, the optimization rules, the savings component with user prices and assumption overrides, and measured savings. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
-| M6: Connectors | Operation guard, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. |
+| M5: Metrics | Metrics and inventory import, resource identity, the optimization rules except `optimize.k8s_requests`, the savings component with user prices and assumption overrides, and measured savings. `optimize.k8s_requests` exists with the status `missing_data`, and its line names the Kubernetes and OpenCost connectors. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
+| M6: Connectors | Operation guard, Prometheus, Kubernetes, OpenCost, and Docker connectors, and the published permission policies. The Kubernetes metric names and the rule `optimize.k8s_requests`. |
 | M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
 | M8: Automatic billing sync | Setup helper for AWS, Azure, and Google Cloud. FOCUS export and AWS Cost and Usage Report readers for S3 and Azure Storage, and a BigQuery reader. `ccd sync`, the server schedule, and the Sources section in Settings and on the Data screen (section 5.12). Optional: quick start from cost APIs. |
 | Later | Budgets and notifications. Forecasts with ranges. Before-and-after comparisons. A Python SDK for connector programs, if users ask for it. Translations. Optional team hosting. Approval-based change workflows. |
@@ -1688,7 +1994,7 @@ The tool must never let an estimate look like an actual amount. The UI uses one 
 | Estimated cost | 45° hatch in `ink` | `≈ 310.00 USD est.` |
 | Allocated cost | Dotted outline, light fill | `1,200.00 USD alloc.` |
 | Provisional day | The normal fill at 45 % opacity with a dashed top edge | `96.10 USD provisional` |
-| Potential savings | Range bar with hatch | `120–310 USD a month, potential` |
+| Potential savings | Range bar with hatch | `120.00–310.00 USD a month, potential` |
 | Measured savings | Solid `down` fill | `214.00 USD a month, measured` |
 
 Every chart with more than one value type shows a legend with these marks.
@@ -1955,6 +2261,15 @@ At the end, a message says "Imported 12,402 rows. 3 new findings." with the acti
 
 - If the commit ends before the cancellation, the rows stay. The flow then says "The import finished before the tool could cancel it."
 
+**Metrics and inventory files.** The same four steps apply, with these differences:
+
+- **File type.** Step 2 shows "File type: [ Metrics ▾ ]" next to "Saved profile". The tool detects the type (section 5.1.8). A change of the type loads a new proposal. The selector keeps its place and its width, so a change does not move it.
+- **Fields.** Step 2 shows the fields of the type. For metrics: "Required: Resource, Time, Metric name, Value. Optional: Unit, Labels." For inventory: "Required: Resource, Resource type, Observed at." The other inventory fields are optional.
+- **Step 3 lines.** Examples are "84,000 samples are ready to import.", "6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import.", and "1,200 samples are already in the workspace. The tool will skip them." Metrics and inventory have no question about restated charges.
+- **Button.** The button names the count, for example "Import 84,000 samples" or "Import 1,920 records".
+- **Step 4.** The message is "Imported 84,000 samples. 2 new findings." If some aliases have no link, the message adds the action "Match resources".
+- The first start screen stays for billing files only.
+
 **Browser history.** The browser Back button goes to the previous step. When the user continues from step 2, the address of step 2 gets `step=match`. When the check of the rows ends, the flow adds a new address for step 3. Thus Back from step 3 opens step 2, and Forward opens step 3 again.
 
 #### 13.5.3 Overview
@@ -1983,9 +2298,9 @@ The Overview answers "Where is our money going?" and "What caused the change?". 
 │──────────────────────────────────────────────────────────────────────────────│
 │ What to check next                                      See all 9 findings   │
 │                                                                              │
-│ Object Storage grew 42 % in 3 weeks     120–310 USD a month   Medium conf.   │
-│ New service: Vector DB, 190 USD         Cost increase          High conf.    │
-│ GPU nodes idle at night                 Not estimated          Low conf.     │
+│ GPU gpu-node-1 is idle in 50 % of its hours   160.00–400.00 USD  High conf.  │
+│ New service: Vector DB, 190.00 USD            Cost increase      High conf.  │
+│ Logs in logs-archive-eu may be kept too long  95.75–395.96 USD   Medium conf.│
 │──────────────────────────────────────────────────────────────────────────────│
 │ Where the money goes                                     Explore all costs   │
 │                                                                              │
@@ -2105,16 +2420,21 @@ The Findings list answers "What should we investigate or change next?".
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Findings                                                                     │
-│ 9 open. Up to 430–780 USD a month in potential savings.  How we rank these ▾ │
+│ 9 open. Potential savings: 430.00–780.00 USD a month.    How we rank these ▾ │
 │                                                                              │
 │ [ Open 9 ] [ Acknowledged 2 ] [ Dismissed 4 ] [ Resolved 1 ] [ Ended 2 ]     │
 │ Type: [ All ▾ ]  Confidence: [ Any ▾ ]  Currency: [ USD ▾ ]                  │
 │                                                                              │
-│    Finding                          Impact           Confidence  Change risk │
-│ 1  Object Storage grew 42 % in 3 weeks   120–310 USD      Medium      Low    │
-│ 2  Instance api-7 may be oversized       ≈ 90–150 USD     Medium      Medium │
-│ 3  New service: Vector DB, 190 USD       +190 USD cost    High        –      │
-│ 4  GPU nodes idle at night               Not estimated    Low         Medium │
+│    Finding                         Impact            Confidence  Change risk │
+│ 1  GPU gpu-node-1 is idle in 50 %  160.00–400.00 USD High        High        │
+│    of its hours                                                              │
+│ 2  New service: Vector DB, 190.00  +190.00 USD       High        –           │
+│    USD                                                                       │
+│ 3  Logs in logs-archive-eu may be  95.75–395.96 USD  Medium      High        │
+│    kept too long                                                             │
+│ 4  Instance api-7 may be oversized 90.00–150.00 USD  Medium      Medium      │
+│ 5  Object Storage grew 42 % in 3   +124.00 USD       Medium      –           │
+│    weeks                                                                     │
 │ ...                                                                          │
 │                                                                              │
 │ ▸ 4 rules did not run. Add data to run them.                                 │
@@ -2124,7 +2444,9 @@ The Findings list answers "What should we investigate or change next?".
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
 - "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group, the tool sorts by the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
 - The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
-- The potential savings total counts each resource one time.
+- **Potential savings total.** The line under the title gives the total of section 5.5 for the shown currency. It counts each resource one time, and only open, active findings. Findings with no estimate add a note. An example is "3 findings are not estimated." With no optimization findings, the line shows only the open count. With more than one currency, each currency table has its own line.
+- **Type filter.** The values are "All", "Cost increases" (anomaly rules), and "Potential savings" (optimization rules). The address uses `type=increase` and `type=savings`.
+- **Long titles.** A title wraps to a second line. The other cells stay on the first line.
 - Anomaly findings show a cost increase, not savings. The column has the name "Impact", because it shows monthly amounts and one-time totals. Each cell shows its unit with the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26". The date of a label stays on one line.
 - **Currencies.** Each currency has its own table. The table of the main currency comes first (section 5.6).
 - **Loading.** The page shows the list, the tabs, and the filters when it knows that the workspace has cost data. The section "Rules that did not run" shows after the list. Thus no part of the page shows and then moves or disappears.
@@ -2137,7 +2459,8 @@ The Findings list answers "What should we investigate or change next?".
 - **New analysis runs.** A run can start in another tab or in the CLI. A visible tab asks for the latest analysis run every 15 seconds. When a new run ends, the tab gets the findings again. A tab also gets the findings again when it gets focus.
 - **Rules that did not run.** This section lists each rule with the status `turned_off`, `missing_data`, or `not_enough_history`. Each line says what data would let it run, with a direct action:
 
-  > Idle compute: needs CPU and memory metrics. [Import a metrics file]
+  > Idle compute: needs CPU metrics. [Import a metrics file]
+  > Log retention: needs metrics or inventory with a link to the bill. [Match resources]
   > Spending outside working hours: needs hourly data and a schedule. [Set a schedule]
   > Spikes: needs 14 days of history. You have 9.
 
@@ -2152,39 +2475,45 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ ‹ Findings                                                                   │
 │                                                                              │
-│ Object Storage grew 42 % in 3 weeks                    [ Acknowledge ]       │
-│ Sustained growth rule. First found Oct 2. Open.          Dismiss...          │
+│ Logs in logs-archive-eu may be kept too long           [ Acknowledge ]       │
+│ Log retention rule. First found Oct 2. Open.             Dismiss...          │
 │                                                          Mark resolved       │
 │                                                          Ask about this      │
 │ What we saw                                                                  │
-│ Weekly Object Storage cost rose from 291.00 USD to                           │
-│ 413.20 USD. It grew in 5 of the last 6 weeks.                                │
-│ [Chart: weekly cost, baseline band, growth weeks highlighted]                │
+│ Stored logs grew from 3.9 TB to 5.2 TB in 6 weeks.                           │
+│ They grew in 5 of the last 6 weeks. New logs arrive                          │
+│ at 31.0 GB each day. The inventory has no retention                          │
+│ setting for this bucket.                                                     │
+│ [Chart: daily stored size, growth weeks highlighted]                         │
 │                                                                              │
 │ Why it may matter                                                            │
 │ Storage cost often continues to grow until someone sets                      │
 │ a retention or lifecycle rule. At this rate it adds                          │
-│ about 25 USD each week.                                                      │
+│ about 25.00 USD each week.                                                   │
 │                                                                              │
 │ Evidence                                                                     │
-│ E1  Weekly cost, last 6 weeks       291.00 → 413.20 USD   See records        │
-│ E2  Largest resource growth         logs-archive-eu       See records        │
-│ E3  Growth rate (Theil-Sen slope)   +24.80 USD a week     See query          │
+│ E1  Stored size, last 6 weeks       3.9 → 5.2 TB          See samples        │
+│ E2  New logs each day               31.0 GB               See samples        │
+│ E3  Retention setting               Not in inventory      See record         │
+│ E4  Cost, last 30 days              413.20 USD            See records        │
 │                                                                              │
 │ How we estimated this                                                        │
-│  baseline_cost      = 413.20 USD a week  (observed)                          │
-│  avoidable_expected = ...                                                    │
+│  baseline_cost      = 413.20 USD a month  (observed)                         │
+│  avoidable_expected = 413.20 × (1 − 31.0 GB × 90 ÷ 5,200 GB)                 │
+│                     = 191.50 USD                                             │
 │  Assumptions                                                                 │
-│   Older logs are not needed after 90 days      Default     Change            │
-│   Storage price stays the same                 Observed                      │
-│  Potential savings  120 ────●──── 310 USD a month                            │
+│   Keep logs for                     90 days     Default     Change           │
+│   New logs each day                 31.0 GB     Observed                     │
+│  Price: from your bill                                                       │
+│  Potential savings  95.75 ────●──── 395.96 USD a month                       │
 │                                                                              │
 │ Confidence: Medium                                                           │
-│  The growth is steady (5 of 6 weeks). The tool cannot see the retention      │
-│  setting, so it cannot tell if the growth is planned.                        │
+│  Stored size grew in 5 of the last 6 weeks. The inventory has no             │
+│  retention setting, so the tool cannot tell if the growth is planned.        │
 │                                                                              │
-│ Risk: Low                                                                    │
-│  A retention rule deletes old objects. Make sure nothing reads them.         │
+│ Risk: High                                                                   │
+│  A retention rule deletes old logs. Make sure nothing reads them.            │
+│  The tag env=prod raises the risk.                                           │
 │                                                                              │
 │ Missing data                                                                 │
 │  The retention setting of logs-archive-eu.                                   │
@@ -2199,20 +2528,27 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 │                                                                              │
 │ History                                                                      │
 │  Oct 2   Found by analysis run 14                                            │
-│  Oct 9   Updated by analysis run 17: growth went from 38 % to 42 %           │
+│  Oct 9   Updated by analysis run 17: savings went from 172.10 to 191.50 USD  │
 │  Oct 12  Rule updated from version 1.2 to 1.3                                │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Evidence marks.** Each evidence item has a number (E1, E2, E3). The chart and the text mark the same data with `marker` and the same number.
 - **Chart period.** The chart starts at the start of the baseline, so that it shows the baseline and the finding. If the rule gives a usual cost for one bar, the chart shows a dashed line at that value. While the chart loads, its place has the height of a chart. Thus the facts below it do not move.
-- **How we estimated this.** The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default". The user can change an assumption inside its allowed range. The estimate then updates at once, and the finding records the change. "Reset" deletes the change.
+- **How we estimated this.** Only optimization findings have this section. The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default".
+  - "Change" opens a field in the same row, with the unit and the range, for example "Allowed: 7 to 3650 days". The row keeps its height, so nothing below it moves.
+  - "Save" sends the value. The range and the formula update at once, and the history gets a line. A value outside the range shows its error in the place of the range.
+  - "Reset" shows for a value with the source "Your setting". It deletes the change.
+  - "Smaller type" of an oversized finding is a text field. It suggests the SKUs of the bill and the types of the user prices.
+  - The price source shows in plain words: "Price: from your bill", "Price: your price for vm-standard-2", or "Price: list price in your bill".
+- **Metric evidence.** An evidence item from metrics has the action "See samples". It opens the records drawer with the samples: time, metric, value, source file, and row, with "Download CSV". An inventory item has the action "See record" and shows the record with its file and row.
+- **Chart of an optimization finding.** The chart shows the daily p95 and the daily maximum of the main metric. It covers the observation window. The limit of the rule is a dashed line. For log retention, the chart shows the daily stored size.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
 - **Impact.** The impact line shows the label from section 5.4.4, for example "a month if it continues" or "one-time".
 - **Confidence and risk** are words with a reason, never color alone.
 - **Next steps** use the template for the cloud provider of the scope. If no template exists, the steps are generic, and the page says so.
 - **Dismiss** opens a short menu with the reasons "Expected cost", "Not relevant", "Wrong finding", and "Other...". The reason "Expected cost" also asks for a duration: 30 days, 90 days (default), or no expiry. The note explains the effect: "Future findings from this rule for this scope stay hidden for 90 days. You can still see them in the Dismissed list."
-- **Mark resolved** records the date. The page then shows: "Measured savings appear 37 days after this date." After that, the impact line shows the measured value in `down` color. It also shows the value for each unit of usage and the caveats. An example caveat is "Usage grew 12 % in the same period". If the tool cannot measure the result, the line says why.
+- **Mark resolved** records the resolve date. On an optimization finding, the page then shows: "Measured savings need complete data up to Dec 6, 2026." The date is the resolve date plus 36 days (section 5.5). An anomaly finding shows no such line. After that, the impact line shows the measured value in `down` color. It also shows the value for each unit of usage and the caveats. An example caveat is "Usage grew 12 % in the same period". If the tool cannot measure the result, the line says why.
 - **Undo.** Each review action shows an "Undo" message for 10 seconds. The History section can also reverse each action.
 - **Review actions stay in place.** The first action is "Acknowledge" for an open finding and "Reopen" for a reviewed finding. The review status and its date, for example "Acknowledged on Oct 12.", show one time, on their own line under the title.
 
@@ -2328,7 +2664,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 
   In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
 
-- **Suggested questions.** The suggested questions are "Why did spending change last month?", "Which services explain the change?", "What should I check first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". Savings questions are part of milestone M5.
+- **Suggested questions.** The suggested questions are "Why did spending change last month?", "Which services explain the change?", "What should I check first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". From milestone M5, the list adds "Where can we save money?". On an optimization finding, the panel also offers "How did you estimate the savings?".
 - **Errors.** The error text is "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.
 
 #### 13.5.8 Reports
@@ -2407,7 +2743,10 @@ Data answers "What data does the tool have, and where did it come from?".
   - The records that a replacement superseded.
   - Rejected rows with reasons.
   - A link to Explore for that import.
-- **Resource matching** lists the metric and inventory resources with no link to a billing resource. The user selects the billing resource for each one, or adds a pattern to the mapping profile.
+- **Resource matching** opens the Resource matching screen (see below).
+- **Metrics coverage.** One line under the coverage bars gives the metrics and the inventory. An example is "Metrics: 220 resources, Sep 1 to Sep 30. Inventory: observed Oct 3." With none, the line says "No metrics or inventory yet. Optimization rules need them." with the action "Import a file".
+- **Metrics and inventory imports.** The "Period" column shows the dates of the samples or of the observations. "Rows" counts the samples or the records. The detail has no source partitions and no totals. It shows the count of samples for each metric name and the number of aliases with no link.
+- **Delete of a metrics or inventory import.** The dialog is "Delete metrics-sep.csv? This deletes 84,000 metric samples. Totals do not change. Findings update after the deletion." The dialog stays, because findings change.
 - **Sources (M8).** Each sync source shows its cloud provider and the result of the last sync. It also shows the times of the last and the next sync. The action "Sync now" starts a sync. A failed sync shows what happened and how to fix it.
 - **Delete unfinished import.** An import that is not committed has "Continue import" and "Delete import" in the import list and in its detail. "Delete import" cancels the import with no dialog, because it changes no totals.
 - **Delete import.** This is the only confirmation dialog in the tool:
@@ -2430,6 +2769,35 @@ Data answers "What data does the tool have, and where did it come from?".
 - **Earlier attempts.** Cancelled, failed, and deleted imports are under "Earlier attempts", which is closed at first.
 - **No data.** A workspace with no cost data shows "Import a billing file" and "Try the sample data". Findings and Reports show the same choices.
 
+**Resource matching screen** (`/data/resources`). The screen answers "Which metrics and inventory can the rules use?".
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ ‹ Data                                                                       │
+│                                                                              │
+│ Resource matching                                                            │
+│ 6 metric resources have no link to the bill. Rules cannot use them.          │
+│                                                                              │
+│ [ No link 6 ] [ Linked 214 ]                                 Add a pattern   │
+│                                                                              │
+│ Name           Source   Samples  Last seen  Reason         Billing resource  │
+│ 10.0.3.4:9100  metrics  1,680    Oct 10     No match       [ Choose...  ▾ ]  │
+│ 10.0.3.5:9100  metrics  1,680    Oct 10     No match       [ i-api-3    ▾ ]  │
+│ api-cache      metrics  720      Oct 9      Matches 2      [ Choose...  ▾ ]  │
+│ ...                                                                          │
+│                                                                              │
+│                                                          [ Save links (1) ]  │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **No link tab.** The tab has one row for each alias with no link. A row shows the name, the source, the sample count, the last sample, and the reason. The reasons are "No match", "Matches 2", and "Not linked by you". A click on "Matches 2" shows the candidates.
+- **Billing resource picker.** Each row has a picker with a search field. It lists the billing resources with the service and the account. The resource with the largest cost in the last 30 days comes first. The last item is "Not a billing resource".
+- **Save links.** A choice in a picker does not save it, so the rows do not move. "Save links (N)" is the one filled button of the screen. It saves all choices in one request. Then the message "Linked 3 resources. Findings update after the analysis." shows with "Undo". The saved rows then leave the table.
+- **Linked tab.** One row for each link: the name, the source, the billing resource, and the method. The method words are "Same ID", "End of ID", "Name", "Pattern", and "By you". "Unlink" stores "no link", and an undo message shows.
+- **Add a pattern.** The button opens a form in a panel. The fields are the source, "Name pattern" (for example `*:9100`), and "Billing ID pattern" (for example `*`). A preview under the fields says "This links 4 resources" and lists them. "Add pattern" saves it. The panel also lists the patterns with "Delete" for each one.
+- **No metrics.** With no metrics or inventory, the screen shows "No metrics or inventory yet. Import a file to match resources."
+- **No aliases without a link.** The No link tab then says "All resources have a link."
+
 #### 13.5.10 Settings
 
 Settings has one page with sections and a left list of anchors.
@@ -2437,11 +2805,11 @@ Settings has one page with sections and a left list of anchors.
 | Section | Contents |
 |---|---|
 | AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. What to share: "Share account IDs" (off), "Share resource IDs and names" (off), and tag keys (allowlist). "Ask before each new AI provider" (on). AI log: count, size, "View", and "Delete AI log". "View" opens `/settings/ai-log`. "Delete AI log" has an undo message, not a dialog. |
-| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If the user did not save the limits, the page asks before the user leaves it. |
+| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If the user did not save the limits, the page asks before the user leaves it. The optimization rules have the limits of section 5.4.3. "Kubernetes requests" shows "Comes with the Kubernetes connector." and has no switch. |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2048 MB). Each number field looks like a rule limit: a text field, its unit, and its default next to it. The default has no group separators, so the user can copy it into the field. The section has its own "Save data settings". |
 | Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
-| Prices | Optional unit prices for savings estimates when the bill has no unit rate. |
+| Prices | Optional unit prices for savings estimates when the bill has no unit rate. A table shows the provider, the SKU or instance type, the region, the unit, the amount with its currency, and the note. "Add price" opens a form in a panel. The provider and the SKU fields suggest values from the data. Each row has "Edit" and "Delete". A delete shows an undo message, not a dialog. The empty state says "No prices yet. Add a price when a finding says that savings are not estimated." |
 | Connections | Connectors (later milestone). Each connector shows the read permissions it needs before the user saves it. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
 | Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
@@ -2478,6 +2846,7 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 | Allocated cost | Cost that a tool split across workloads | Shared |
 | Provisional | A recent day that can still change | Incomplete, pending |
 | Potential savings | A savings estimate | Savings opportunity |
+| Link | The connection of an alias to a billing resource | Mapping, join |
 | Measured savings | The change in cost measured after a resolved finding | Verified, realized |
 | Ended | The tool no longer detects the condition of a finding | Closed, fixed |
 | Dismiss | Hide a finding with a reason | Ignore, archive |
@@ -2536,7 +2905,7 @@ A generator makes the API client from the OpenAPI schema of the server. All UI t
 |---|---|
 | `/` | Overview, or First start when the workspace is empty |
 | `/explore?measure=&by=&period=&grain=&compare=&filter=` | Explore |
-| `/findings?status=&type=&confidence=&currency=` | Findings list. The status values include `ended`. |
+| `/findings?status=&type=&confidence=&currency=` | Findings list. The status values include `ended`. The type values are `increase` and `savings`. |
 | `/findings/:key` | Finding detail |
 | `/reports` | Reports |
 | `/data` | Data |
@@ -2557,7 +2926,7 @@ The records drawer, the Ask panel, and the job details are URL state too. Their 
 | `EvidenceMark` | The highlighter mark with its number. It links evidence in text, charts, and lists. |
 | `QuerySentence` | The editable sentence of Explore. |
 | `BridgeChart` | The waterfall chart of the Overview. |
-| `RecordsDrawer` | Shows the cost records and provenance for a query reference. |
+| `RecordsDrawer` | Shows the cost records, the metric samples, or the inventory records, with provenance, for a query reference. |
 | `ConfidenceRisk` | Shows confidence and risk as words with reasons. |
 | `CoverageBar` | Shows the days with data for each account. |
 | `AskPanel` | The AI panel, its evidence preview, its progress steps, and its answer sections. |

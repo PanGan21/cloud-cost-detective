@@ -47,7 +47,7 @@ expected:
     rule: anomaly.off_schedule
     scope: {billing_account: prod-main, service: GPU Compute}
     currency: USD
-    needs: [metrics]
+    needs: [hourly_cost, schedule]
   - scenario: Instance with a p95 CPU of 18 %
     rule: optimize.oversized
     scope: {billing_account: prod-main, resource: i-web-2}
