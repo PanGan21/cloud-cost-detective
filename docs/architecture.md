@@ -417,6 +417,7 @@ Milestone M6 adds the Kubernetes metric names with the Kubernetes connector.
 | Value is not a number | Error | Ingestion rejects the row. |
 | Timestamp is not valid or has no time | Error | Ingestion rejects the row. The message is "Metric samples need a time." |
 | A count metric has a negative value | Error | Ingestion rejects the row. |
+| The absolute value is more than 10^15 (1,000,000,000,000,000) | Error | Ingestion rejects the row. The message is "The value is too large." |
 | The unit is not the unit of the metric name | Error | Ingestion rejects the row. |
 | A percent value is below 0 or above 100 | Warning | Ingestion keeps the row and the value. |
 | Timestamp is after the day of the validation | Warning | Ingestion keeps the row. |
@@ -724,7 +725,8 @@ These rules need metric samples or inventory records with resource identity link
 2. **Cost of a resource.** The cost is the effective cost of the `usage` rows of the resource ID. It uses the account and the currency of these rows (section 5.4.2). The baseline cost is the cost of the window × 30.44 ÷ 30. With fewer days of cost, analytics scales the cost to 30.44 days, with the label "scaled from N days" (section 5.3.4, rule 6). A resource with no cost in the window gets no finding.
 3. **Minimum savings.** Each rule has the limit "Minimum savings", by default 5 currency units a month. If the expected savings are below it, the rule makes no finding. The check uses the default values of the assumptions. Thus an assumption override never removes a finding (section 5.5).
 4. **GPU resources.** Only `optimize.gpu_utilization` examines a resource with `gpu_utilization_pct` samples.
-5. **Omitted resources.** A finding whose resource the rule omitted keeps its detection state (section 5.6). The rule note names these resources.
+5. **Omitted resources.** A finding whose resource the rule omitted keeps its detection state (section 5.6). The rule note names these resources. The rule also omits a resource with no data that it can read. An example is a resource whose metrics lost their link to the bill.
+6. **Names in texts.** The title and the texts of a finding use a short name of the resource. The short name is the resource name in the bill, if it is not the same as the resource ID. Else it is a linked alias that ends the resource ID after "/" or ":", for example `chat-prod` for `arn:...:endpoint/chat-prod`. Else it is the resource ID. The scope, the evidence queries, and the details keep the resource ID. Redaction gives a linked alias the pseudonym of its billing resource.
 
 **Confidence.** Low utilization alone never makes a high-confidence finding. A utilization rule starts at `high`. It lowers the confidence one level for each point below, to a minimum of `low`. The finding lists each point in its confidence reasons, and a missing value also under "Missing data".
 
@@ -745,7 +747,7 @@ A production tag does not change the confidence. It raises the risk (section 5.6
 
 **`optimize.oversized`.**
 
-- Scope: one billing resource with CPU samples and no GPU samples, which the idle condition does not match. Thus one resource gets at most one of the two findings.
+- Scope: one billing resource with CPU samples and no GPU samples, which the idle condition does not match. Thus one resource gets at most one of the two findings. The check uses the limits of `optimize.idle_compute` in the settings, also when that rule is off.
 - Condition: the CPU p95 is 40 % or less, and the CPU maximum is 80 % or less. When memory samples exist, the memory p95 is also 40 % or less. A size of one half then keeps the p95 at 80 % or less.
 - The rule reads the instance type from the newest inventory record. Without it, the rule still makes the finding. "The instance type of i-web-2" goes under "Missing data", and the confidence decreases one more level.
 - Limits: "CPU p95 limit" 40 %, "CPU maximum limit" 80 %, "Memory p95 limit" 40 %, "Minimum days with samples" 14, and "Minimum savings" 5.
@@ -817,7 +819,7 @@ Each savings estimate contains these fields:
 | `baseline_cost` | The current monthly cost of the scope, from analytics (section 5.4.3). |
 | `avoidable_low`, `avoidable_expected`, `avoidable_high` | The range of monthly cost that the change may avoid. |
 | `formula` | The formula as text, with each input value and the reason for each fixed factor. |
-| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, a unit (`percent`, `days`, or `text`), an allowed range, and a source: `observed`, `user_setting`, or `default`. |
+| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, a unit (`percent`, `days`, `text`, `bytes`, `number`, or `money` with a `currency`), an allowed range, and a source: `observed`, `user_setting`, or `default`. |
 | `price_source` | `observed_unit_rate`, `list_cost`, `user_price`, or `none`. |
 | `price_source_detail` | The SKU or the type and its rate, for example "vm-standard-2 at 0.1150 USD an hour". |
 | `status` | `potential` or `measured`. |
@@ -1515,7 +1517,7 @@ erDiagram
 | `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
 | `staged_metric` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
 | `staged_inventory` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
-| `metric_sample` | `import_id`, `source_file`, `source_row`, `alias`, `ts`, `metric_name`, `value` (DOUBLE), `unit`, `labels` (MAP) |
+| `metric_sample` | `import_id`, `source_file`, `source_row`, `alias`, `ts`, `metric_name`, `value` (DOUBLE), `unit`, `labels` (MAP), `label_key` (the sorted labels as text, for the row key) |
 | `inventory_record` | `import_id`, `source_file`, `source_row`, `alias`, `resource_type`, `state`, `attached_to`, `size_bytes`, `instance_type`, `retention_days`, `labels` (MAP), `observed_at` |
 | `resource_identity` | `alias_source` (metrics, inventory, or a connector ID), `alias`, `billing_resource_id`, `match_method`, `reason`, `candidates` (JSON), `updated_at`. The key is `alias_source` and `alias`. |
 | `analysis_run` | `id`, `started_at`, `reference_date`, `engine_version`, `rules` (JSON with ID, version, parameters, status), `coverage` (JSON) |
@@ -1657,7 +1659,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Imports | `POST /imports`, `POST /imports/from-path`, `POST /imports/sample`, `GET /imports`, `GET /imports/{id}`, `POST /imports/{id}/mapping`, `POST /imports/{id}/validate`, `POST /imports/{id}/commit`, `POST /imports/{id}/cancel`, `DELETE /imports/{id}`, `GET /imports/{id}/rejected.csv`, `GET /imports/{id}/changed.csv` |
 | Mapping profiles | `GET /mappings`, `POST /mappings`, `PUT /mappings/{id}`, `DELETE /mappings/{id}`, `GET /mappings/{id}/export`, `POST /mappings/import` |
 | Resources | `GET /resources/unlinked`, `GET /resources/identity`, `PUT /resources/identity`, `GET /resources/billing`, `GET /resources/patterns`, `PUT /resources/patterns`, `POST /resources/patterns/preview` |
-| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records`, `POST /query/records.csv`, `POST /query/unit-cost`, `POST /query/metric-summary`, `POST /query/metric-samples`, `POST /query/metric-samples.csv`, `POST /query/inventory-records` |
+| Analytics | `POST /query/summary`, `POST /query/breakdown`, `POST /query/trend`, `POST /query/compare`, `POST /query/contributors`, `POST /query/records`, `POST /query/records.csv`, `POST /query/unit-cost`, `POST /query/metric-summary`, `POST /query/metric-samples`, `POST /query/metric-samples.csv`, `POST /query/metric-daily`, `POST /query/inventory-records` |
 | Saved views | `GET /views`, `POST /views`, `PUT /views/{id}`, `DELETE /views/{id}` |
 | Analysis | `POST /analysis-runs`, `GET /analysis-runs`, `GET /rules`, `PUT /rules/{id}/params` |
 | Findings | `GET /findings`, `GET /findings/{key}`, `POST /findings/{key}/review`, `DELETE /findings/{key}/review/{event}`, `PUT /findings/{key}/assumptions/{assumption_id}`, `DELETE /findings/{key}/assumptions/{assumption_id}` |
@@ -1681,6 +1683,13 @@ The API has no endpoint that changes external systems.
 - `GET /resources/billing?search=&limit=` returns billing resource IDs and names for the manual link. Each row has the service, the account, and the cost of the last 30 days for each currency. The rows sort by cost, the largest first. The default limit is 20.
 - `GET /resources/patterns` and `PUT /resources/patterns` read and replace the full list of patterns. A text without exactly one `*` gives 422 with the fix "Use exactly one * in each text." `POST /resources/patterns/preview` takes one pattern. It returns the aliases that the pattern would link, each with its billing resource ID.
 - `POST /query/metric-samples` takes `resource`, `metric`, `period`, and `limit`. Each row has `ts`, `alias`, `metric_name`, `value`, `unit`, `labels`, `source_file`, and `source_row`. The `.csv` path gives the same rows as a file. `POST /query/inventory-records` takes `resource` and returns its records with the source file and row.
+- `POST /query/metric-daily` takes `resource`, `metric`, `period`, and the optional `idle_below`. It returns `kind`, `unit`, and one point for each day with samples. Each point has `date` and `samples`. The `kind` tells the other values of a point:
+  - `levels` for a gauge metric: `p95`, `max`, and `average`.
+  - `total` for a count metric: `total`, the sum of the samples of the day.
+  - `idle_share` for a request with `idle_below`: `idle_share`, the percent of the hours with samples whose average is below `idle_below`.
+
+  The `chart` of the observation of an optimization finding is this query. Its `chart_limit` is the limit of the rule (section 13.5.6).
+- `GET /findings/{key}` of an oversized finding also has `type_suggestions` in `savings`. These are the SKUs of the bill with the consumed unit of the resource, in the services of the resource. They also include the types of the user prices with that unit.
 - `GET /findings` adds `savings_totals`: one item for each currency, with `low`, `high`, `findings_counted`, and `not_estimated` (section 5.5). The filter `type` accepts `increase` and `savings`.
 - `GET /findings/{key}` adds `savings` for an optimization finding. It has `baseline_cost`, `low`, `expected`, `high`, `formula`, `assumptions`, `price_source`, `price_source_detail`, and `measured`. Each assumption has `id`, `text`, `value`, `unit`, `min`, `max`, `default`, and `source`. `measured` has `status`, `value`, `value_per_unit`, `unit`, `confidence`, `caveats`, `reason`, `needs_data_to`, and the two windows.
 - `PUT /findings/{key}/assumptions/{assumption_id}` takes `{"value": "30"}`. It returns the new `savings`, `impact`, and `priority` at once. A value outside the range gives 422 with the fix "Use a value from 7 to 3650." An anomaly finding gives 404. `DELETE` on the same path resets the assumption and returns the same fields.
@@ -2542,7 +2551,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
   - "Smaller type" of an oversized finding is a text field. It suggests the SKUs of the bill and the types of the user prices.
   - The price source shows in plain words: "Price: from your bill", "Price: your price for vm-standard-2", or "Price: list price in your bill".
 - **Metric evidence.** An evidence item from metrics has the action "See samples". It opens the records drawer with the samples: time, metric, value, source file, and row, with "Download CSV". An inventory item has the action "See record" and shows the record with its file and row.
-- **Chart of an optimization finding.** The chart shows the daily p95 and the daily maximum of the main metric. It covers the observation window. The limit of the rule is a dashed line. For log retention, the chart shows the daily stored size.
+- **Chart of an optimization finding.** The chart shows the daily p95 and the daily maximum of the main metric. It covers the observation window. The limit of the rule is a dashed line. For log retention, the chart shows the daily stored size. For idle GPUs, the chart shows the share of idle hours of each day. The "Minimum idle share" is the dashed line. For inference unit cost, the chart shows the daily total of requests or tokens of both windows, with no limit.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
 - **Impact.** The impact line shows the label from section 5.4.4, for example "a month if it continues" or "one-time".
 - **Confidence and risk** are words with a reason, never color alone.
