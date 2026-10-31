@@ -156,18 +156,26 @@
   max-width: 36rem;
 }
 
+/* On a narrow screen, the unit stays next to the input and a long unit wraps there. The default goes on its own line. */
 .paramInput {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2) var(--space-3);
+}
+
+.paramInput > :last-child {
+  grid-column: 1 / -1;
 }
 
 /* The input, the unit, and the default are columns, so the defaults align under each other. A long unit wraps in its column. */
 @media (min-width: 640px) {
   .paramInput {
-    display: grid;
     grid-template-columns: 8rem 12rem auto;
+  }
+
+  .paramInput > :last-child {
+    grid-column: auto;
   }
 }
 
