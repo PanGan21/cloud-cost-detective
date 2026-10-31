@@ -68,6 +68,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   const errors = (detail.validation?.problems ?? []).filter((problem) => problem.level === 'error');
   // A cancelled, failed, or deleted import wrote nothing that stays, so it has no counts and nothing to explore.
   const wroteNothing = WITHOUT_RECORDS.includes(detail.state);
+  const kind = detail.kind;
 
   // An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation.
   const discard = async () => {
@@ -145,11 +146,11 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <dd>{detail.source_time_zone ?? '–'}</dd>
         <dt>{detail.state === 'committed' || detail.state === 'deleted' ? t('importDetail.imported') : t('importDetail.started')}</dt>
         <dd>{format.instant(detail.created_at)}</dd>
-        <dt>{t('importDetail.period')}</dt>
+        <dt>{t('importDetail.periodKind', { kind })}</dt>
         <dd>
           {detail.charge_period === undefined || wroteNothing ? (
             '–'
-          ) : detail.state !== 'committed' ? (
+          ) : detail.state !== 'committed' || kind !== 'billing' ? (
             format.period(detail.charge_period)
           ) : (
             <>
@@ -165,19 +166,64 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
             </>
           )}
         </dd>
-        <dt>{t('importDetail.currencies')}</dt>
-        <dd>{detail.currencies.length === 0 ? '–' : format.list(detail.currencies)}</dd>
+        {kind === 'billing' ? (
+          <>
+            <dt>{t('importDetail.currencies')}</dt>
+            <dd>{detail.currencies.length === 0 ? '–' : format.list(detail.currencies)}</dd>
+          </>
+        ) : null}
         {wroteNothing ? null : (
           <>
             <dt>{t('importDetail.counts')}</dt>
             <dd>
-              {t('importDetail.countsText', {
-                records: detail.record_count,
-                fresh: detail.rows_new,
-                duplicate: detail.rows_duplicate,
-                conflict: detail.rows_conflict,
-                rejected: detail.rows_rejected,
-              })}
+              {kind === 'billing'
+                ? t('importDetail.countsText', {
+                    records: detail.record_count,
+                    fresh: detail.rows_new,
+                    duplicate: detail.rows_duplicate,
+                    conflict: detail.rows_conflict,
+                    rejected: detail.rows_rejected,
+                  })
+                : detail.state !== 'committed'
+                  ? // Before the commit, the import has no samples or records yet, only rows that are ready.
+                    t('review.ready', { kind, count: detail.rows_new })
+                  : t('importDetail.countsKind', {
+                      kind,
+                      records: detail.record_count,
+                      fresh: detail.rows_new,
+                      duplicate: detail.rows_duplicate,
+                      rejected: detail.rows_rejected,
+                    })}
+            </dd>
+          </>
+        )}
+        {(detail.metric_counts ?? []).length === 0 ? null : (
+          <>
+            <dt>{t('importDetail.metricCounts')}</dt>
+            <dd>
+              {/* Two columns: the metric name and its samples, with the numbers aligned to the right. */}
+              <ul className={styles.metricCounts}>
+                {(detail.metric_counts ?? []).map((item) => (
+                  <li key={item.metric_name}>
+                    <span className="mono">{item.metric_name}</span>
+                    <span>{t('importDetail.samples', { count: item.samples })}</span>
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+        {kind === 'billing' || detail.unlinked_aliases === undefined ? null : (
+          <>
+            <dt>{t('importDetail.unlinked')}</dt>
+            <dd>
+              {t('importDetail.unlinkedText', { count: detail.unlinked_aliases })}
+              {detail.unlinked_aliases > 0 ? (
+                <>
+                  {' '}
+                  <AppLink href="/data/resources">{t('flow.matchResources')}</AppLink>
+                </>
+              ) : null}
             </dd>
           </>
         )}
@@ -238,7 +284,11 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         <ol className={styles.events}>
           {detail.events.map((event) => (
             <li key={`${event.at}:${event.to_state}`}>
-              {format.instant(event.at)} {t(IMPORT_EVENT_LABELS[event.to_state])}
+              {/* A received event after another state is a change of the file type, and its note says so. */}
+              {format.instant(event.at)}{' '}
+              {event.to_state === 'received' && event.from_state !== undefined && event.note !== undefined
+                ? event.note
+                : t(IMPORT_EVENT_LABELS[event.to_state])}
               {/* Only a failure note tells the user something that the label does not. */}
               {event.to_state === 'failed' && event.note !== undefined ? ` ${event.note}` : ''}
             </li>
@@ -336,6 +386,7 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
   const periodName = period === undefined ? '' : period.to <= monthOf(period.from).to ? format.month(period.from) : format.period(period);
   const replaced = replacedList(detail, format, t);
   const totals = detail.totals.map((total) => <Amount key={`${total.currency}:${total.cost_kind}`} money={total.amount} kind={total.cost_kind} />);
+  const kind = detail.kind;
   const changes = (detail.delete_change ?? []).map((change) => (
     <Amount key={`${change.currency}:${change.cost_kind}`} money={change.amount} kind={change.cost_kind} signed />
   ));
@@ -355,7 +406,10 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
       }
     >
       <p>
-        {period === undefined || totals.length === 0 ? (
+        {kind !== 'billing' ? (
+          // Metrics and inventory have no cost, so their deletion changes no totals (section 13.5.9).
+          t('delete.textNoCost', { kind, count: detail.record_count })
+        ) : period === undefined || totals.length === 0 ? (
           t('delete.textNoTotals', { count: detail.record_count })
         ) : detail.superseded_records > 0 ? (
           // The restored records change the totals too, and only the server can calculate their sum.

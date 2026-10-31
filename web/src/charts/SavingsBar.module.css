@@ -1,0 +1,20 @@
+/* The hatched range of the potential savings, with the dot of the expected value on it. */
+.track {
+  position: relative;
+  display: block;
+  flex: 1 1 8rem;
+  max-width: 20rem;
+  height: 10px;
+  background: repeating-linear-gradient(45deg, var(--down) 0 2px, transparent 2px 5px);
+  border: 1px solid var(--down);
+}
+
+.dot {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--down);
+  transform: translate(-50%, -50%);
+}

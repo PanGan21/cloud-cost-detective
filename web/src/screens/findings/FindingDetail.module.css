@@ -289,3 +289,130 @@
     margin-bottom: var(--space-2);
   }
 }
+
+/* The formula keeps its lines and its spaces, so each input value stays under its name. */
+.formula {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+}
+
+.assumptions {
+  /* One width for the actions of all rows, so the columns of the rows line up. */
+  --assumption-actions: 7.5rem;
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--text-width);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each assumption is one row of fixed parts. The field takes the place of the value, so the row keeps its height. */
+.assumption,
+.assumptionForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(7rem, 1fr) minmax(8rem, 1fr) var(--assumption-actions);
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: 40px;
+}
+
+.assumptionForm {
+  grid-column: 2 / -1;
+  /* The columns of the row, so the field, the range, and the actions stay under the value, the source, and the actions. */
+  grid-template-columns: subgrid;
+}
+
+.assumptionField {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.numberInput,
+.typeInput {
+  height: 36px;
+}
+
+.numberInput {
+  width: 6rem;
+}
+
+.typeInput {
+  width: 100%;
+  min-width: 8rem;
+}
+
+.numberValue {
+  font-family: var(--font-mono);
+}
+
+.assumption > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assumptionSource {
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.assumptionActions {
+  display: inline-flex;
+  gap: var(--space-3);
+  justify-self: end;
+}
+
+.assumptionError {
+  grid-column: 1 / -1;
+}
+
+.range {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.rangeLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  width: 100%;
+}
+
+.measured {
+  display: grid;
+  gap: var(--space-1);
+}
+
+@media (max-width: 639px) {
+  /* The name has its own line. The value, or the open field, has a second line of the same height. */
+  .assumption,
+  .assumptionForm {
+    /* The value takes its own width, so a long number never runs into the source next to it. */
+    grid-template-columns: fit-content(60%) minmax(0, 1fr) var(--assumption-actions);
+    grid-template-rows: auto minmax(40px, auto);
+    column-gap: var(--space-4);
+    min-height: 0;
+  }
+
+  .assumptionText {
+    grid-column: 1 / -1;
+  }
+
+  .assumptionForm {
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    grid-template-rows: minmax(40px, auto);
+  }
+
+  .numberInput {
+    width: 4.5rem;
+  }
+}

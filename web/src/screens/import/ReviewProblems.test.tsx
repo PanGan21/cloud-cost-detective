@@ -409,4 +409,81 @@ describe('ReviewProblems, more lines', () => {
 
     expect(download).toHaveBeenCalledWith('imp-2');
   });
+
+  test('a metrics file counts samples, has no question about restated charges, and names the count on the button', async () => {
+    const metrics: ImportDetail = {
+      ...detail,
+      kind: 'metrics',
+      rows_new: 84000,
+      rows_duplicate: 1200,
+      rows_conflict: 0,
+      partitions: [],
+      validation: {
+        rows_ready: 84000,
+        currencies: [],
+        problems: [
+          {
+            code: 'alias_unlinked',
+            level: 'info',
+            field: 'ResourceId',
+            row_count: 1680,
+            examples: [],
+            message: '6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import.',
+          },
+        ],
+      },
+    };
+    renderWithApp(<ReviewProblems detail={metrics} onCommitting={() => undefined} onBack={() => undefined} onStale={() => undefined} />);
+    expect(await screen.findByText('84,000 samples are ready to import.')).toBeDefined();
+    // The server writes this line in full, with its own count.
+    expect(screen.getByText('6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import.')).toBeDefined();
+    expect(screen.getByText('1,200 samples are already in the workspace. The tool will skip them.')).toBeDefined();
+    expect(screen.queryByText(/restate/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Import 84,000 samples' })).toBeDefined();
+  });
+
+  test('an inventory file names records on the button', async () => {
+    const inventory: ImportDetail = {
+      ...detail,
+      kind: 'inventory',
+      rows_duplicate: 0,
+      rows_conflict: 0,
+      partitions: [],
+      validation: { rows_ready: 1920, currencies: [], problems: [] },
+    };
+    renderWithApp(<ReviewProblems detail={inventory} onCommitting={() => undefined} onBack={() => undefined} onStale={() => undefined} />);
+    expect(await screen.findByRole('button', { name: 'Import 1,920 records' })).toBeDefined();
+  });
+
+  test('a metric value that is too large says the allowed range, and the row is skipped', async () => {
+    const metrics: ImportDetail = {
+      ...detail,
+      kind: 'metrics',
+      rows_duplicate: 0,
+      rows_conflict: 0,
+      rows_rejected: 2,
+      partitions: [],
+      validation: {
+        rows_ready: 10,
+        currencies: [],
+        problems: [
+          {
+            code: 'value_too_large',
+            level: 'error',
+            field: 'Value',
+            row_count: 2,
+            examples: [{ source_row: 4, value: '1e30' }],
+            message: 'The value is too large. Use values from -1,000,000,000,000,000 to 1,000,000,000,000,000.',
+          },
+        ],
+      },
+    };
+    renderWithApp(<ReviewProblems detail={metrics} onCommitting={() => undefined} onBack={() => undefined} onStale={() => undefined} />);
+    expect(
+      await screen.findByText(
+        '2 rows have a value that is too large. Use values from −1,000,000,000,000,000 to 1,000,000,000,000,000. The tool skips the rows.',
+      ),
+    ).toBeDefined();
+  });
 });
+

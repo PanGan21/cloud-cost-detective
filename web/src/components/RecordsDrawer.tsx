@@ -4,17 +4,17 @@ import { api } from '../api/endpoints.ts';
 import type { CostKind, CostRecord, Measure, Money, Period, RecordsRequest } from '../api/types.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
-import { useAnnounce } from '../state/announce.ts';
+import { useDownload } from '../state/useDownload.ts';
 import { nextDimension } from '../state/dimensions.ts';
 import { DEFAULT_EXPLORE_QUERY, exploreSearch, type QueryFilter } from '../state/exploreQuery.ts';
 import { rangeToken } from '../state/periods.ts';
-import { decodeRecordsTarget, type RecordsTarget } from '../state/records.ts';
+import { decodeRecordsTarget, decodeSamplesTarget, type RecordsTarget } from '../state/records.ts';
 import { href, useOverlayParam } from '../state/url.ts';
 import { Amount } from './Amount.tsx';
 import { AppLink } from './AppLink.tsx';
 import { Drawer } from './Drawer.tsx';
-import { explainError } from './explainError.ts';
 import { ProblemNote } from './ProblemNote.tsx';
+import { SamplesPanel } from './SamplesPanel.tsx';
 import styles from './RecordsDrawer.module.css';
 import { cx } from './cx.ts';
 import { TableFrame } from './TableFrame.tsx';
@@ -63,17 +63,17 @@ function exploreHref(target: RecordsTarget, period: Period): string {
 
 export function RecordsDrawer() {
   const overlay = useOverlayParam('records');
-  const target = overlay.value === undefined ? undefined : decodeRecordsTarget(overlay.value);
   if (overlay.value === undefined) return null;
-  return <RecordsPanel key={overlay.value} target={target} onClose={overlay.close} />;
+  const samples = decodeSamplesTarget(overlay.value);
+  if (samples !== undefined) return <SamplesPanel key={overlay.value} target={samples} onClose={overlay.close} />;
+  return <RecordsPanel key={overlay.value} target={decodeRecordsTarget(overlay.value)} onClose={overlay.close} />;
 }
 
 function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; onClose: () => void }) {
   const t = useT();
   const format = useFormat();
-  const announce = useAnnounce();
   const [periodIndex, setPeriodIndex] = useState(0);
-  const [downloading, setDownloading] = useState(false);
+  const file = useDownload();
 
   if (target === undefined) {
     return (
@@ -90,18 +90,7 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
   const amountIsTotal = amount !== null && totals !== undefined && totals.some((total) => total.amount === amount.amount);
   const periodAmount = amountIsTotal ? totals[periodIndex] : undefined;
 
-  const download = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    try {
-      const name = await api.downloadRecords({ scope: target.scope, tag_values: target.tagValues, period });
-      announce(t('records.downloaded', { name }));
-    } catch (error) {
-      announce(explainError(error, t).detail);
-    } finally {
-      setDownloading(false);
-    }
-  };
+  const download = () => api.downloadRecords({ scope: target.scope, tag_values: target.tagValues, period });
 
   return (
     <Drawer
@@ -123,7 +112,7 @@ function RecordsPanel({ target, onClose }: { target: RecordsTarget | undefined; 
           </AppLink>
           {/* aria-disabled keeps focus on the button while it waits, so the drawer keeps its keys. */}
           {/* The file holds the records of the selected period, so the button names it when there are two. */}
-          <button type="button" className="button" onClick={() => void download()} aria-disabled={downloading}>
+          <button type="button" className="button" onClick={() => void file.download(download)} aria-disabled={file.downloading}>
             {target.periods.length > 1 ? t('records.downloadCsvFor', { period: format.period(period) }) : t('records.downloadCsv')}
           </button>
         </div>

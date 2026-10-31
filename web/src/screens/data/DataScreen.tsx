@@ -40,6 +40,9 @@ export function DataScreen() {
       {loaded ? (
         <>
           <ImportsSection />
+          {coverage.data !== undefined && hasObservations(coverage.data) ? (
+            <MatchingSection coverage={coverage.data} />
+          ) : null}
           <ProfilesSection />
         </>
       ) : null}
@@ -236,8 +239,58 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
         <p>{t('data.timeZones', { count: coverage.time_zones.length, zones: format.list(coverage.time_zones) })}</p>
       ) : null}
       {coverage.purchases_not_spread ? <p className="small-note">{t('data.purchasesNotSpread')}</p> : null}
+      <MetricsLine coverage={coverage} />
     </>
   );
+}
+
+// The aliases of the metrics and of the inventory, with and without a link.
+function aliasCounts(coverage: Coverage): { linked: number; unlinked: number } {
+  const { metrics, inventory } = coverage.metrics;
+  return { linked: metrics.linked + inventory.linked, unlinked: metrics.unlinked + inventory.unlinked };
+}
+
+function hasObservations(coverage: Coverage): boolean {
+  const { linked, unlinked } = aliasCounts(coverage);
+  return linked + unlinked > 0;
+}
+
+// The UTC date of an instant, the same day rule as the dates of a metrics or inventory import (section 5.1.8).
+function utcDate(instant: string): string {
+  return instant.slice(0, 10);
+}
+
+// "Metrics: 8 resources, Aug 2 to Oct 10, 2026. Inventory: 4 resources, observed Oct 3, 2026." (section 13.5.9).
+// The counts are the same resources that the Resource matching section counts.
+function MetricsLine({ coverage }: { coverage: Coverage }) {
+  const t = useT();
+  const format = useFormat();
+  const { metrics, inventory, first_sample: first, last_sample: last, newest_observation: observed } = coverage.metrics;
+  const metricResources = metrics.linked + metrics.unlinked;
+  const inventoryResources = inventory.linked + inventory.unlinked;
+  if (metricResources === 0 && inventoryResources === 0) {
+    return (
+      <p>
+        {t('data.noMetrics')} <AppLink href="/import">{t('data.importFile')}</AppLink>
+      </p>
+    );
+  }
+  const parts: string[] = [];
+  if (metricResources > 0) {
+    parts.push(
+      first === undefined || last === undefined
+        ? t('data.metricsNoDates', { count: metricResources })
+        : t('data.metrics', { count: metricResources, period: format.period({ from: utcDate(first), to: utcDate(last) }) }),
+    );
+  }
+  if (inventoryResources > 0) {
+    parts.push(
+      observed === undefined
+        ? t('data.inventoryNoDate', { count: inventoryResources })
+        : t('data.inventory', { count: inventoryResources, date: format.dateWithYear(utcDate(observed)) }),
+    );
+  }
+  return <p>{parts.join(' ')}</p>;
 }
 
 // A workspace with no cost data offers the ways to add data, like Findings and Reports do.
@@ -399,6 +452,22 @@ function ReplacedNote({ item }: { item: ImportSummary }) {
         names: format.list(replacements.map((replacement) => replacement.source_name)),
       })}
     </span>
+  );
+}
+
+// How many metric resources have a link to the bill, with the way to the Resource matching screen.
+function MatchingSection({ coverage }: { coverage: Coverage }) {
+  const t = useT();
+  return (
+    <section className="section" aria-labelledby="matching-heading">
+      <div className="section-header">
+        <h2 id="matching-heading" className="section-heading">
+          {t('data.matching')}
+        </h2>
+        <AppLink href="/data/resources">{t('flow.matchResources')}</AppLink>
+      </div>
+      <p>{t('data.matchingText', aliasCounts(coverage))}</p>
+    </section>
   );
 }
 

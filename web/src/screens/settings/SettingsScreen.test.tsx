@@ -23,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(api, 'workspace').mockResolvedValue({ name: 'demo', path: '/tmp/demo', version: '0.2.0', empty: false, local_path_imports: false });
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
   vi.spyOn(api, 'suppressions').mockResolvedValue({ suppressions: [] });
+  vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
   vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
 });
 

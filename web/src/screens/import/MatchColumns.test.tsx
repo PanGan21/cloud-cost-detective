@@ -395,4 +395,64 @@ describe('MatchColumns, usability', () => {
 
     expect(sku).toHaveProperty('value', 'column:sku_description');
   });
+
+  test('a metrics file shows its type and its own fields, and a missing field shows its error', async () => {
+    const metrics: ImportDetail = {
+      ...detail,
+      kind: 'metrics',
+      source_name: 'metrics-sep.csv',
+      columns: [
+        { name: 'ResourceId', samples: ['i-web-2:9100'] },
+        { name: 'Timestamp', samples: ['2026-09-01T00:00:00Z'] },
+        { name: 'MetricName', samples: ['cpu_utilization_pct'] },
+        { name: 'Value', samples: ['3.5'] },
+      ],
+      mapping: {
+        source_time_zone: 'UTC',
+        fields: [
+          { field: 'ResourceId', columns: ['ResourceId'] },
+          { field: 'Timestamp', columns: ['Timestamp'] },
+          { field: 'MetricName', columns: ['MetricName'] },
+        ],
+      },
+    };
+    const setMapping = vi.spyOn(api, 'setMapping');
+    await renderMatch(metrics);
+    expect(screen.getByLabelText<HTMLSelectElement>('File type:').value).toBe('metrics');
+    expect(screen.getByLabelText('Metric name')).toBeDefined();
+    expect(screen.getByLabelText('Labels')).toBeDefined();
+    expect(screen.queryByLabelText('Cost')).toBeNull();
+    expect(screen.queryByText('More fields')).toBeNull();
+    expect(screen.getByText('Times with no offset use this time zone.')).toBeDefined();
+    expect(screen.getByLabelText('Save as profile:').getAttribute('placeholder')).toBe('My metrics export');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByText('Choose the column that holds the value of each sample.')).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByLabelText('Value'));
+    expect(setMapping).not.toHaveBeenCalled();
+  });
+
+  test('a new file type asks the server for a new proposal', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue({ ...detail, kind: 'inventory' });
+    await renderMatch();
+    expect(screen.getByLabelText<HTMLSelectElement>('File type:').value).toBe('billing');
+    await userEvent.selectOptions(screen.getByLabelText('File type:'), 'Inventory');
+    expect(setMapping).toHaveBeenCalledWith('imp-1', { kind: 'inventory', mapping: { fields: [], source_time_zone: 'UTC' } });
+  });
+
+  test('the profile list shows only the profiles of the file type', async () => {
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [
+        { id: 'p1', name: 'Generic FOCUS', version: 1, built_in: true, mapping: { fields: [], source_time_zone: 'UTC' } },
+        { id: 'p2', name: 'Generic metrics', version: 1, built_in: true, mapping: { kind: 'metrics', fields: [], source_time_zone: 'UTC' } },
+      ],
+    });
+    renderWithApp(
+      <MatchColumns detail={{ ...detail, kind: 'metrics' }} savedProfile={undefined} onSaved={() => undefined} onValidating={() => undefined} onBack={() => undefined} />,
+    );
+    const profile = await screen.findByLabelText<HTMLSelectElement>('Saved profile:');
+    await screen.findByRole('option', { name: 'Generic metrics (built-in)' });
+    expect(Array.from(profile.options, (option) => option.textContent)).toEqual(['Detect automatically', 'Generic metrics (built-in)']);
+  });
 });
+

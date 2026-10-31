@@ -289,6 +289,61 @@ describe('ImportFlowScreen, usability', () => {
 
     expect(await screen.findByText('Imported 3 rows. No new findings.')).toBeDefined();
   });
+
+  test('a metrics import counts samples and offers to match the resources with no link', async () => {
+    vi.spyOn(api, 'import').mockResolvedValue({
+      ...validated,
+      kind: 'metrics',
+      state: 'committed',
+      record_count: 84000,
+      unlinked_aliases: 6,
+      events: [{ at: '2026-10-02T10:00:05Z', from_state: 'committing', to_state: 'committed' }],
+    });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'analysisRuns').mockResolvedValue({
+      runs: [{ id: 2, started_at: '2026-10-02T10:00:06Z', finished_at: '2026-10-02T10:00:07Z', engine_version: 'dev', coverage: { data_days: 30 }, rules: [], new_findings: 2 }],
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    expect(await screen.findByText('Imported 84,000 samples. 2 new findings.')).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
+  });
+});
+
+describe('ImportFlowScreen, file type', () => {
+  test('a new file type gives a new form, and the focus stays on the file type', async () => {
+    const received = earlierImport('received', 0);
+    vi.spyOn(api, 'import').mockResolvedValue(received);
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue({ ...received, kind: 'metrics', mapping: { kind: 'metrics', fields: [], source_time_zone: 'UTC' } });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+
+    await userEvent.selectOptions(await screen.findByLabelText('File type:'), 'Metrics');
+    expect(setMapping).toHaveBeenCalledWith('imp-1', { kind: 'metrics', mapping: { fields: [], source_time_zone: 'UTC' } });
+    expect(await screen.findByLabelText('Metric name')).toBeDefined();
+    expect(document.activeElement).toBe(screen.getByLabelText('File type:'));
+  });
+
+  test('a new file type with no detected profile selects the built-in profile of that type and keeps the note line', async () => {
+    const received = { ...earlierImport('received', 0), columns: [{ name: 'ResourceId', samples: ['vol-1'] }] };
+    vi.spyOn(api, 'import').mockResolvedValue(received);
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({
+      profiles: [{ id: 'p-inv', name: 'Generic inventory', version: 1, built_in: true, mapping: { kind: 'inventory', fields: [], source_time_zone: 'UTC' } }],
+    });
+    vi.spyOn(api, 'setMapping').mockResolvedValue({
+      ...received,
+      kind: 'inventory',
+      mapping: { kind: 'inventory', fields: [{ field: 'ResourceId', columns: ['ResourceId'] }], source_time_zone: 'UTC' },
+    });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+    await screen.findByRole('option', { name: 'Generic inventory (built-in)', hidden: true }).catch(() => undefined);
+    await userEvent.selectOptions(await screen.findByLabelText('File type:'), 'Inventory');
+    await screen.findByLabelText('Resource type');
+    expect(screen.getByLabelText<HTMLSelectElement>('Saved profile:').value).toBe('p-inv');
+    expect(screen.getByText('Picked because the column names match: ResourceId.')).toBeDefined();
+  });
 });
 
 describe('ImportFlowScreen, slow network and history', () => {

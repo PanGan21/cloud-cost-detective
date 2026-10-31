@@ -63,6 +63,7 @@
 
 .step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   padding: var(--space-5);
   background: var(--sheet);
@@ -111,6 +112,7 @@
 .fieldRow > :global(.select),
 .fieldRow > :global(.input) {
   width: 100%;
+  min-width: 0;
 }
 
 .fieldError {
@@ -174,6 +176,8 @@
 
 .stepFrame {
   display: grid;
+  /* The step never grows wider than the page, also with a long column name in a select. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
 }
 
@@ -252,7 +256,7 @@
   }
 
   .fieldRow {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     padding-bottom: var(--space-2);
   }
@@ -269,5 +273,37 @@
   /* In one column, a kept value space would be a gap between the select and the samples. */
   .valueSpace {
     display: none;
+  }
+}
+
+/* Fixed widths, so a new file type or a new profile name does not move the selectors. */
+.kindSelect {
+  width: 9rem;
+}
+
+.profileSelect {
+  width: 19rem;
+  max-width: 100%;
+}
+
+/* On a phone, the type and the profile have the width of the step, so a long profile name never widens the page. */
+@media (max-width: 639px) {
+  .matchHeader .inline {
+    width: 100%;
+  }
+
+  .profileSelect {
+    width: 100%;
+  }
+
+  /* The note can need two lines. It keeps them, so a new file type does not move the fields. */
+  .detectNote {
+    min-height: calc(2 * 18px);
+  }
+}
+
+@media (max-width: 379px) {
+  .detectNote {
+    min-height: calc(3 * 18px);
   }
 }

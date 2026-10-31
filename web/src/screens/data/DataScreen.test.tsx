@@ -234,3 +234,56 @@ describe('DataScreen, loading and currencies', () => {
     expect(screen.getByRole('heading', { name: 'Mapping profiles' })).toBeDefined();
   });
 });
+
+describe('DataScreen metrics', () => {
+  const coverage = {
+    ...emptyCoverage,
+    empty: false,
+    first_date: '2026-09-01',
+    data_end_date: '2026-09-30',
+    reference_date: '2026-09-28',
+    accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [], currencies: ['USD'] }],
+    currencies: [{ currency: 'USD', resource_id_share: '0.88', tag_shares: [] }],
+    time_zones: ['UTC'],
+  };
+
+  function renderData(extra: object) {
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue({ ...coverage, ...extra });
+    renderWithApp(<DataScreen />, { path: '/data' });
+  }
+
+  test('one line gives the metrics and the inventory, and a section links to resource matching', async () => {
+    renderData({
+      metrics: {
+        linked_resources: 210,
+        metrics: { linked: 214, unlinked: 6 },
+        inventory: { linked: 4, unlinked: 0 },
+        first_sample: '2026-09-01T00:00:00Z',
+        last_sample: '2026-09-30T23:00:00Z',
+        newest_observation: '2026-10-03T00:00:00Z',
+      },
+    });
+    // The dates are UTC dates, the same as the dates of the imports. The counts agree with Resource matching.
+    expect(await screen.findByText('Metrics: 220 resources, September 2026. Inventory: 4 resources, observed Oct 3, 2026.')).toBeDefined();
+    const matching = await screen.findByRole('region', { name: 'Resource matching' });
+    expect(within(matching).getByText('218 resources have a link. 6 have no link.')).toBeDefined();
+    expect(within(matching).getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
+  });
+
+  test('with no resources that lack a link, the matching line is one sentence', async () => {
+    renderData({
+      metrics: { linked_resources: 3, metrics: { linked: 3, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 }, first_sample: '2026-09-02T23:30:00Z', last_sample: '2026-09-03T01:00:00Z' },
+    });
+    expect(await screen.findByText('All 3 resources have a link.')).toBeDefined();
+    expect(screen.getByText('Metrics: 3 resources, Sep 2 to Sep 3, 2026.')).toBeDefined();
+  });
+
+  test('with no metrics or inventory, the line says that optimization rules need them', async () => {
+    renderData({});
+    expect(await screen.findByText(/No metrics or inventory yet\. Optimization rules need them\./)).toBeDefined();
+    expect(screen.queryByRole('region', { name: 'Resource matching' })).toBeNull();
+  });
+});
+

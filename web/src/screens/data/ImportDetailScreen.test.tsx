@@ -207,4 +207,65 @@ describe('ImportDetailScreen, partitions', () => {
     expect(link.getAttribute('href')).toBe('/data/imports/imp-9');
     expect(link.closest('td')?.textContent).toBe('Replaced by sep-restated.csv');
   });
+
+  test('a metrics import shows its samples for each metric and the resources with no link', async () => {
+    renderDetail(
+      anImport({
+        kind: 'metrics',
+        source_name: 'metrics-sep.csv',
+        record_count: 84000,
+        rows_new: 84000,
+        charge_period: { from: '2026-09-01', to: '2026-09-30' },
+        metric_counts: [
+          { metric_name: 'cpu_utilization_pct', samples: 42000 },
+          { metric_name: 'storage_used_bytes', samples: 42000 },
+        ],
+        unlinked_aliases: 6,
+      }),
+    );
+    expect(await screen.findByText('Sample dates')).toBeDefined();
+    expect(screen.getByText('84,000 samples. 84,000 new, 0 already in the workspace, 0 rejected.')).toBeDefined();
+    expect(screen.getByText('cpu_utilization_pct')).toBeDefined();
+    expect(screen.getAllByText('42,000 samples')).toHaveLength(2);
+    expect(screen.getByText(/6 resources have no link to the bill\. Rules cannot use them\./)).toBeDefined();
+    expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
+    expect(screen.queryByText('Currencies')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in Explore' })).toBeNull();
+  });
+
+  test('the delete dialog of a metrics import says that totals do not change', async () => {
+    renderDetail(anImport({ kind: 'metrics', source_name: 'metrics-sep.csv', record_count: 84000 }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete metrics-sep.csv?' });
+    expect(dialog.textContent).toContain('This deletes 84,000 metric samples. Totals do not change.');
+    expect(dialog.textContent).toContain('Findings update after the deletion.');
+  });
+
+  test('the delete dialog of an inventory import names its records', async () => {
+    renderDetail(anImport({ kind: 'inventory', source_name: 'inventory-oct.csv', record_count: 1920 }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    expect(screen.getByRole('dialog').textContent).toContain('This deletes 1,920 inventory records. Totals do not change.');
+  });
+
+  test('a metrics import that is not committed says how many samples are ready, not a count of zero', async () => {
+    renderDetail(anImport({ kind: 'metrics', state: 'validated', rows_new: 48, record_count: 0 }));
+    expect(await screen.findByText('48 samples are ready to import.')).toBeDefined();
+    expect(screen.queryByText(/^0 samples/)).toBeNull();
+  });
+
+  test('a change of the file type has its own line in the history', async () => {
+    renderDetail(
+      anImport({
+        kind: 'metrics',
+        state: 'received',
+        events: [
+          { at: '2026-10-02T10:00:00Z', to_state: 'received' },
+          { at: '2026-10-02T10:01:00Z', from_state: 'mapped', to_state: 'received', note: 'Changed the file type to metrics.' },
+        ],
+      }),
+    );
+    expect(await screen.findByText(/Changed the file type to metrics\./)).toBeDefined();
+    expect(screen.getAllByText(/Received the file\./)).toHaveLength(1);
+  });
 });
+

@@ -110,21 +110,15 @@
   color: var(--graphite);
 }
 
+/* On a phone, the title, the impact, and the confidence each have a line, so a long range never presses the words. */
 @media (max-width: 639px) {
   .nextRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .nextTitle {
-    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
   }
 
   .nextImpact {
     text-align: left;
-  }
-
-  .nextConfidence {
-    text-align: right;
   }
 }
 

@@ -5,6 +5,7 @@ import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { AiConversation, Job } from '../../api/types.ts';
 import { AI_OFF, aiStatus, answered, answerJob, conversation } from '../../test/ai.ts';
+import { retentionDetail } from '../../test/findings.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { RecordsDrawer } from '../RecordsDrawer.tsx';
 import { AskPanel } from './AskPanel.tsx';
@@ -79,7 +80,13 @@ test('the empty panel shows where questions go, the guided note, and the suggest
   renderPanel();
   expect(await screen.findByText('Hosted: api.example.com')).toBeDefined();
   expect(screen.getByText('This model cannot get data itself. The tool gives it the data for each type of question.')).toBeDefined();
-  for (const question of ['Why did spending change last month?', 'Which services explain the change?', 'What should I check first?', 'What data is missing?']) {
+  for (const question of [
+    'Why did spending change last month?',
+    'Which services explain the change?',
+    'What should I check first?',
+    'What data is missing?',
+    'Where can we save money?',
+  ]) {
     expect(screen.getByRole('button', { name: question })).toBeDefined();
   }
   await waitFor(() => {
@@ -585,3 +592,11 @@ test('a failed read of the job after Stop shows no error, because the stop worke
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+test('on an optimization finding, the panel also asks how the savings were estimated', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(retentionDetail);
+  renderPanel(`/findings/${retentionDetail.key}?ask=1`);
+  expect(await screen.findByRole('button', { name: 'How did you estimate the savings?' })).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Why did this happen?' })).toBeDefined();
+});
+

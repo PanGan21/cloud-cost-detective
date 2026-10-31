@@ -256,3 +256,14 @@
     text-align: right;
   }
 }
+
+.groupTotal {
+  margin: 0 0 var(--space-2);
+}
+
+/* On a phone, the total of a currency can need two lines. Its place keeps them, so a filter does not move the table. */
+@media (max-width: 639px) {
+  .groupTotal {
+    min-height: 2lh;
+  }
+}

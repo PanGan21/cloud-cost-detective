@@ -352,8 +352,12 @@ input[aria-disabled='true'] {
     border-bottom: 0;
   }
 
+  /* The label is plain text, also in a Mono cell, and keeps its width next to a long value. */
   .stack-table td[data-label]::before {
     content: attr(data-label);
+    flex: none;
+    font-family: var(--font-next);
+    white-space: nowrap;
     color: var(--graphite);
     text-align: left;
   }

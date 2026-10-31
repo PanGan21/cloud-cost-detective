@@ -49,7 +49,7 @@ export function scopeText(scope: Scope, t: Translate, format: Formatters): strin
   return parts.length === 0 ? t('scope.all') : format.list(parts, 'unit');
 }
 
-export type ImpactFinding = Pick<FindingSummary, 'impact' | 'impact_label' | 'event_start' | 'event_end'>;
+export type ImpactFinding = Pick<FindingSummary, 'type' | 'impact' | 'impact_label' | 'event_start' | 'event_end' | 'savings_range'>;
 
 // "one-time, ended Aug 26" for an event that ended before the last day with data. An event that reaches the last day
 // can still continue, so it keeps the plain label from section 5.4.4. The date never breaks over two lines.
@@ -114,6 +114,12 @@ export function repeatRequest(event: ReviewEvent, suppression: Suppression | und
 // A rule whose latest run skipped it, for example for missing data or because it is disabled.
 export function didNotRun(rule: Rule): rule is Rule & { last_run: RuleRun } {
   return rule.last_run !== undefined && rule.last_run.status !== 'evaluated';
+}
+
+// A rule note about aliases with no link to the bill gets the action "Match resources" (section 13.5.5). The server
+// writes these notes with the words "no link to the bill".
+export function aboutLinks(note: string): boolean {
+  return note.includes('no link to the bill');
 }
 
 // What the latest run of an enabled rule did not examine. Empty when it examined all data.

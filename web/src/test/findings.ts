@@ -1,4 +1,4 @@
-import type { Coverage, FindingDetail, FindingList, FindingSummary, Rule } from '../api/types.ts';
+import type { Coverage, FindingDetail, FindingList, FindingSummary, Rule, SavingsEstimate } from '../api/types.ts';
 
 export const usd = (amount: string) => ({ amount, currency: 'USD' });
 
@@ -147,4 +147,59 @@ export const findingsCoverage: Coverage = {
   purchases_not_spread: false,
   effective_cost_missing: false,
   metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
+};
+
+// An optimization finding with a savings estimate (sections 5.4.3 and 5.5).
+export const retentionSummary: FindingSummary = {
+  key: 'optimize.log_retention.0123456789abcdef',
+  rule_id: 'optimize.log_retention',
+  type: 'optimize',
+  title: 'Logs in logs-archive-eu may be kept too long',
+  scope: serviceScope('Object Storage'),
+  impact: usd('191.5000000000'),
+  impact_label: 'potential_savings',
+  priority: '103.4100000000',
+  confidence: 'medium',
+  risk: 'high',
+  status: 'open',
+  detection_state: 'active',
+  first_seen_at: '2026-10-02T09:12:00Z',
+  updated_at: '2026-10-09T09:12:00Z',
+  savings_range: { low: usd('95.7500000000'), expected: usd('191.5000000000'), high: usd('395.9600000000'), price_source: 'observed_unit_rate' },
+};
+
+export const retentionSavings: SavingsEstimate = {
+  baseline_cost: usd('413.2000000000'),
+  low: usd('95.7500000000'),
+  expected: usd('191.5000000000'),
+  high: usd('395.9600000000'),
+  formula: 'baseline_cost      = 413.20 USD a month  (observed)\navoidable_expected = 413.20 × (1 − 31.0 GB × 90 ÷ 5,200 GB)\n                   = 191.50 USD',
+  assumptions: [
+    { id: 'keep_days', text: 'Keep logs for', value: '90', unit: 'days', min: '7', max: '3650', default: '90', source: 'default' },
+    { id: 'daily_volume', text: 'New logs each day', value: '31', unit: 'text', default: '', source: 'observed' },
+  ],
+  price_source: 'observed_unit_rate',
+  price_source_detail: 'Object Storage STD at 0.0230 USD a GB-month',
+  status: 'potential',
+};
+
+export const retentionDetail: FindingDetail = {
+  ...spikeDetail,
+  ...retentionSummary,
+  rule_name: 'Log retention',
+  evidence: [
+    {
+      id: 'E1',
+      label: 'Stored size, last 6 weeks',
+      value: { number: '5.2', unit: 'TB' },
+      previous: { number: '3.9', unit: 'TB' },
+      query_ref: {
+        function: 'metric_samples',
+        params: { resource: 'logs-archive-eu', metric: 'storage_used_bytes', period: { from: '2026-08-28', to: '2026-10-08' }, limit: 100 },
+      },
+    },
+    { id: 'E2', label: 'Retention setting', value: { text: 'Not in inventory' }, query_ref: { function: 'inventory_records', params: { resource: 'logs-archive-eu' } } },
+  ],
+  params: {},
+  savings: retentionSavings,
 };

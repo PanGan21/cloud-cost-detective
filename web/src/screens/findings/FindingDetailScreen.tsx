@@ -23,10 +23,11 @@ import { encodeRecordsTarget } from '../../state/records.ts';
 import { useDeleteSuppression } from '../../state/useDeleteSuppression.ts';
 import { useOverlayParam, usePathname } from '../../state/url.ts';
 import { DismissMenu } from './DismissMenu.tsx';
-import { evidenceTarget, noCostDays } from './evidence.ts';
+import { evidenceTarget, noCostDays, samplesTarget } from './evidence.ts';
 import { FindingChart } from './FindingChart.tsx';
 import styles from './FindingDetail.module.css';
 import { FindingHistory } from './FindingHistory.tsx';
+import { MeasuredLine, SavingsSection } from './SavingsSection.tsx';
 import { ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import { endSentence, hiddenText, latestReview, reasonText, repeatRequest, scopeText } from './findingText.ts';
 
@@ -247,14 +248,27 @@ function FindingView({ finding }: { finding: FindingDetail }) {
 
           {finding.evidence.length === 0 ? null : <Evidence finding={finding} />}
 
-          <section className={styles.section} aria-labelledby="finding-impact">
-            <h2 id="finding-impact" className="section-heading">
-              {t('finding.impact')}
-            </h2>
-            <p className={styles.impact}>
-              <ImpactText finding={finding} />
-            </p>
-          </section>
+          {finding.savings === undefined ? null : <SavingsSection finding={finding} savings={finding.savings} />}
+
+          {/* "How we estimated this" gives the range of an optimization finding, so its Impact shows only a measurement.
+              The measurement belongs to the resolve, so a reopened finding has none (section 5.5). */}
+          {finding.type !== 'optimize' ? (
+            <section className={styles.section} aria-labelledby="finding-impact">
+              <h2 id="finding-impact" className="section-heading">
+                {t('finding.impact')}
+              </h2>
+              <p className={styles.impact}>
+                <ImpactText finding={finding} />
+              </p>
+            </section>
+          ) : finding.status === 'resolved' && finding.savings?.measured !== undefined ? (
+            <section className={styles.section} aria-labelledby="finding-impact">
+              <h2 id="finding-impact" className="section-heading">
+                {t('finding.impact')}
+              </h2>
+              <MeasuredLine measured={finding.savings.measured} />
+            </section>
+          ) : null}
 
           <section className={styles.section} aria-labelledby="finding-confidence">
             <h2 id="finding-confidence" className="section-heading">
@@ -418,6 +432,8 @@ function ObservedText({ value, signed = false }: { value: ObservedValue; signed?
   }
   if (value.number !== undefined) {
     const unit = value.unit ?? '';
+    // A size in bytes shows with a decimal unit, for example "5.1 TB".
+    if (unit === 'bytes') return <>{format.bytes(value.number)}</>;
     const currency = RATE_UNIT.exec(unit)?.[1];
     return <>{withUnit(currency === undefined ? format.decimal(value.number) : format.rate(value.number, currency), unit)}</>;
   }
@@ -480,7 +496,8 @@ function Evidence({ finding }: { finding: FindingDetail }) {
 function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDetail }) {
   const t = useT();
   const overlay = useOverlayParam('records');
-  const target = evidenceTarget(item, finding.title, t('records.usedForValue'));
+  const samples = samplesTarget(item, finding.title);
+  const target = samples === undefined ? evidenceTarget(item, finding.title, t('records.usedForValue')) : undefined;
   const days = noCostDays(item);
   const emptyText =
     days === undefined
@@ -489,7 +506,11 @@ function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDe
           days,
           newCost: String(finding.rule_id === NEW_COST_RULE),
         });
-  const encoded = target === undefined ? undefined : encodeRecordsTarget(emptyText === undefined ? target : { ...target, emptyText });
+  let encoded: string | undefined;
+  if (samples !== undefined) encoded = encodeRecordsTarget(samples);
+  else if (target !== undefined) encoded = encodeRecordsTarget(emptyText === undefined ? target : { ...target, emptyText });
+  // Metric evidence opens its samples, an inventory item its record, and a cost its records.
+  const action = samples === undefined ? t('finding.seeRecords') : samples.kind === 'metric_samples' ? t('finding.seeSamples') : t('finding.seeRecord');
   const value = <ObservedText value={item.value} />;
   return (
     <li className={styles.evidenceItem}>
@@ -497,7 +518,7 @@ function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDe
         <EvidenceMark
           label={item.id}
           href={encoded === undefined ? undefined : overlay.hrefFor(encoded)}
-          title={encoded === undefined ? undefined : `${item.id}: ${t('finding.seeRecords')}`}
+          title={encoded === undefined ? undefined : `${item.id}: ${action}`}
           onOpen={
             encoded === undefined
               ? undefined
@@ -521,7 +542,7 @@ function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDe
               overlay.open(encoded);
             }}
           >
-            {t('finding.seeRecords')}
+            {action}
           </a>
         ) : item.query_ref === undefined ? null : (
           <details className={styles.query}>
@@ -580,26 +601,30 @@ function NextSteps({ finding }: { finding: FindingDetail }) {
   );
 }
 
-// The limits that the rule used, with the labels and units of the rule settings.
+// The limits that the rule used, with the labels and units of the rule settings. A limit of another rule, such as the
+// idle limits that an oversized finding checks, has the key "<rule ID>.<limit>" and shows the name of that rule.
 function Limits({ finding }: { finding: FindingDetail }) {
   const t = useT();
   const format = useFormat();
-  const rules = useRules();
+  const rules = useRules().data?.rules ?? [];
   const entries = Object.entries(finding.params);
   if (entries.length === 0) return null;
-  const rule = rules.data?.rules.find((item) => item.id === finding.rule_id);
   return (
     <section className={styles.section} aria-labelledby="finding-limits">
       <h2 id="finding-limits" className="section-heading">
         {t('finding.limits')}
       </h2>
       <dl className={styles.facts}>
-        {entries.map(([name, value]) => {
+        {entries.map(([key, value]) => {
+          const other = rules.find((item) => key.startsWith(`${item.id}.`));
+          const rule = other ?? rules.find((item) => item.id === finding.rule_id);
+          const name = other === undefined ? key : key.slice(other.id.length + 1);
           const param = rule?.params.find((item) => item.name === name);
           const unit = param === undefined ? '' : t('param.unit', { unit: param.unit, currency: finding.impact.currency });
+          const label = param?.label ?? name;
           return (
-            <Fragment key={name}>
-              <dt>{param?.label ?? name}</dt>
+            <Fragment key={key}>
+              <dt>{other === undefined ? label : t('finding.otherRuleLimit', { rule: other.name, limit: label })}</dt>
               <dd>{withUnit(format.decimal(value), unit)}</dd>
             </Fragment>
           );

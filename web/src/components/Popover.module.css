@@ -1,0 +1,35 @@
+.label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The panel covers the rows below it, so the table does not move when it opens. */
+.panel {
+  position: fixed;
+  z-index: 20;
+  max-height: min(22rem, 60vh);
+  overflow-y: auto;
+  padding: var(--space-3);
+  background: var(--sheet);
+  border: 1px solid var(--rule);
+  box-shadow: var(--shadow);
+}
+
+.option {
+  display: grid;
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.option:hover {
+  background: var(--paper);
+}

@@ -11,10 +11,14 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
-import { didNotRun, ruleAnchor, skippedData } from '../findings/findingText.ts';
+import { aboutLinks, didNotRun, ruleAnchor, skippedData } from '../findings/findingText.ts';
+import { AppLink } from '../../components/AppLink.tsx';
 import styles from './Settings.module.css';
 
 type Values = Record<string, string>;
+
+// Rules that start with a connector of a later milestone. They have no switch until then (section 13.5.10).
+const CONNECTOR_RULES = ['optimize.k8s_requests'];
 
 // Only the limits that differ from their default go to the server, so a later default still applies to the others.
 function userValues(params: readonly RuleParam[], values: Values): Values {
@@ -113,6 +117,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
+  const connectorRule = CONNECTOR_RULES.includes(rule.id);
   // A row that disappears has no unsaved changes.
   useEffect(() => {
     onUnsaved(rule.id, changed);
@@ -161,41 +166,49 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
       <div className={styles.ruleHead}>
         {/* The note sits on the line of the name, so the switch of a rule does not move the rows below. */}
         <div className={styles.ruleTitle}>
-          <h3 id={nameId} className={styles.ruleName}>
+          <h3 id={nameId} className={styles.ruleName} tabIndex={-1}>
             {rule.name}
           </h3>
-          {rule.enabled ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
+          {rule.enabled || connectorRule ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
         </div>
-        <label className={styles.toggle}>
-          <input
-            type="checkbox"
-            checked={rule.enabled}
-            // The name of the switch is the rule name and its visible state, for example "Spikes Off".
-            aria-labelledby={`${nameId} ${stateId}`}
-            aria-describedby={descriptionId}
-            aria-disabled={saving}
-            onChange={() => {
-              void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
-            }}
-          />
-          <span id={stateId} className={styles.toggleState}>
-            {t('settings.ruleOn', { enabled: String(rule.enabled) })}
-          </span>
-        </label>
+        {connectorRule ? null : (
+          <label className={styles.toggle}>
+            <input
+              type="checkbox"
+              checked={rule.enabled}
+              // The name of the switch is the rule name and its visible state, for example "Spikes Off".
+              aria-labelledby={`${nameId} ${stateId}`}
+              aria-describedby={descriptionId}
+              aria-disabled={saving}
+              onChange={() => {
+                void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
+              }}
+            />
+            <span id={stateId} className={styles.toggleState}>
+              {t('settings.ruleOn', { enabled: String(rule.enabled) })}
+            </span>
+          </label>
+        )}
       </div>
       <p id={descriptionId} className="small-note">
         {rule.description}
       </p>
-      {/* The switch above already says that a rule is off. */}
-      {didNotRun(rule) && rule.last_run.status !== 'turned_off' && rule.last_run.reason !== undefined ? (
+      {/* The switch above already says that a rule is off. The description of a rule that waits for a connector says so. */}
+      {!connectorRule && didNotRun(rule) && rule.last_run.status !== 'turned_off' && rule.last_run.reason !== undefined ? (
         <p className="small-note">{t('settings.ruleDidNotRun', { reason: rule.last_run.reason })}</p>
       ) : null}
       {skippedData(rule).map((note) => (
         <p key={note} className={cx('small-note', styles.note)}>
           {note}
+          {aboutLinks(note) ? (
+            <>
+              {' '}
+              <AppLink href="/data/resources">{t('findings.notRun.match')}</AppLink>
+            </>
+          ) : null}
         </p>
       ))}
-      {rule.params.length === 0 ? null : (
+      {rule.params.length === 0 || connectorRule ? null : (
         <form className={styles.ruleForm} onSubmit={submit} noValidate>
           {rule.params.map((param) => (
             <ParamField

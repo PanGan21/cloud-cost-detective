@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useMappings } from '../../api/queries.ts';
-import type { BillingField, FieldMapping, ImportDetail, Mapping, SetMappingRequest } from '../../api/types.ts';
+import type { BillingField, FieldMapping, ImportDetail, ImportKind, Mapping, SetMappingRequest } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { isTimeZone, timeZoneNames } from '../../format/timeZones.ts';
@@ -14,15 +14,13 @@ import { COST_KINDS } from '../../state/exploreQuery.ts';
 import styles from './ImportFlow.module.css';
 import {
   ALL_FIELDS,
+  fieldGroups,
   fieldMapping,
   guessTagPrefix,
   hasValue,
   initialMapping,
   missingRequired,
-  MORE_FIELDS,
-  OPTIONAL_FIELDS,
   parsesAsTags,
-  REQUIRED_FIELDS,
   tagColumns,
   withFieldMapping,
   type FieldSpec,
@@ -87,10 +85,15 @@ interface MatchColumnsProps {
   onSaved: (profile: SavedProfile) => void;
   onValidating: (jobId: string) => void;
   onBack: () => void;
+  // A new file type gives a new form. It then puts the focus on the file type, where the user left it.
+  focusKind?: boolean;
+  onKindChanged?: () => void;
 }
 
+const KINDS: readonly ImportKind[] = ['billing', 'metrics', 'inventory'];
+
 // Step 2: the tool proposes a column for each field, and the user fixes only what is wrong.
-export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBack }: MatchColumnsProps) {
+export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBack, focusKind = false, onKindChanged }: MatchColumnsProps) {
   const t = useT();
   const format = useFormat();
   const client = useQueryClient();
@@ -101,10 +104,16 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     timeZoneError: useId(),
     decimal: useId(),
     saveAs: useId(),
+    kind: useId(),
   };
-  const proposed = initialMapping(detail.mapping);
+  const kind = detail.kind;
+  const groups = fieldGroups(kind);
+  const proposed = initialMapping(detail.mapping, kind);
   const [mapping, setMapping] = useState<Mapping>(proposed);
-  const [profileId, setProfileId] = useState(detail.mapping_profile_id ?? '');
+  // After a new file type, the built-in profile of that type is the choice when the proposal names no profile.
+  const builtIn = profiles.data?.profiles.find((profile) => profile.built_in && (profile.mapping.kind ?? 'billing') === kind);
+  const proposedProfile = detail.mapping_profile_id ?? (focusKind ? (builtIn?.id ?? '') : '');
+  const [profileId, setProfileId] = useState(proposedProfile);
   const [saveAs, setSaveAs] = useState(savedProfile?.name ?? '');
   const [showErrors, setShowErrors] = useState(false);
   // Counts the failed attempts to continue. Each one moves the focus to the first field with an error.
@@ -114,9 +123,14 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const [error, setError] = useState<unknown>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const [missingColumns, setMissingColumns] = useState<Map<BillingField, MissingColumn>>(new Map());
+  const [changingKind, setChangingKind] = useState(false);
+  const kindSelect = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (focusKind) kindSelect.current?.focus();
+  }, [focusKind]);
   const columnNames = detail.columns.map((column) => column.name);
 
-  const missing = missingRequired(mapping);
+  const missing = missingRequired(mapping, kind);
   const timeZoneValid = isTimeZone(mapping.source_time_zone);
   const tagPrefix = fieldMapping(mapping, 'Tags')?.column_prefix;
   const tagPrefixEmpty = tagPrefix !== undefined && tagPrefix.trim() === '';
@@ -124,6 +138,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   const fieldsValid = missing.length === 0 && timeZoneValid && !tagPrefixEmpty;
   // A file with neither a date nor a cost column that the tool knows is often not a bill.
   const notABill =
+    kind === 'billing' &&
     detail.state === 'received' &&
     !hasValue(fieldMapping(proposed, 'ChargePeriodStart')) &&
     !hasValue(fieldMapping(proposed, 'BilledCost'));
@@ -153,7 +168,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     const missing = new Map<BillingField, MissingColumn>();
     if (profile !== undefined && !detectedAgain) {
       const fitted = fitToFile(profile.mapping, columnNames);
-      next = initialMapping(fitted.mapping);
+      next = initialMapping(fitted.mapping, kind);
       for (const [field, column] of fitted.missing) missing.set(field, { profile: profile.name, column });
     }
     setMissingColumns(missing);
@@ -194,6 +209,22 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     }
   };
 
+  // A new file type loads a new proposal for the fields of that type (section 13.5.2).
+  const chooseKind = async (next: ImportKind) => {
+    if (changingKind || next === kind) return;
+    setChangingKind(true);
+    setError(null);
+    try {
+      const changed = await api.setMapping(detail.id, { kind: next, mapping: { fields: [], source_time_zone: mapping.source_time_zone } });
+      onKindChanged?.();
+      client.setQueryData(keys.import(detail.id), changed);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setChangingKind(false);
+    }
+  };
+
   const chooseAnotherFile = async () => {
     setError(null);
     try {
@@ -206,7 +237,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
   };
 
   // The columns that made the tool pick the profile, while the user has not changed the choice.
-  const detected = detail.state === 'received' && detail.mapping_profile_id !== undefined && profileId === detail.mapping_profile_id;
+  const detected = detail.state === 'received' && proposedProfile !== '' && profileId === proposedProfile;
   const matchedColumns = [...new Set((detail.mapping?.fields ?? []).flatMap((item) => item.columns ?? []))];
   const shownColumns = matchedColumns.slice(0, SHOWN_COLUMNS);
   if (matchedColumns.length > SHOWN_COLUMNS) shownColumns.push(t('mapping.moreColumns', { count: matchedColumns.length - SHOWN_COLUMNS }));
@@ -218,7 +249,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         spec={spec}
         detail={detail}
         // The fields under "More fields" keep their help text, so that a profile with many columns does not repeat its note.
-        missing={specs === MORE_FIELDS ? undefined : missingColumns.get(spec.field)}
+        missing={specs === groups.more ? undefined : missingColumns.get(spec.field)}
         item={fieldMapping(mapping, spec.field)}
         showError={showErrors && missing.includes(spec.field)}
         onChange={(next) => {
@@ -234,17 +265,36 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
           {t('mapping.title')}
         </h2>
         <div className={styles.inline}>
+          <label htmlFor={ids.kind}>{t('mapping.kind')}</label>
+          {/* The select keeps the width of its longest choice, so a new type does not move it or the profile. */}
+          <select
+            ref={kindSelect}
+            id={ids.kind}
+            className={cx('select', styles.kindSelect)}
+            value={kind}
+            aria-disabled={changingKind}
+            onChange={(event) => {
+              const next = KINDS.find((item) => item === event.target.value);
+              if (next !== undefined) void chooseKind(next);
+            }}
+          >
+            {KINDS.map((item) => (
+              <option key={item} value={item}>
+                {t('mapping.kind.value', { kind: item })}
+              </option>
+            ))}
+          </select>
           <label htmlFor={ids.profile}>{t('mapping.profile')}</label>
           <select
             id={ids.profile}
-            className="select"
+            className={cx('select', styles.profileSelect)}
             value={profileId}
             onChange={(event) => {
               chooseProfile(event.target.value);
             }}
           >
             <option value="">{t('mapping.detect')}</option>
-            {(profiles.data?.profiles ?? []).map((profile) => (
+            {(profiles.data?.profiles ?? []).filter((profile) => (profile.mapping.kind ?? 'billing') === kind).map((profile) => (
               <option key={profile.id} value={profile.id}>
                 {profile.built_in ? t('data.builtIn', { name: profile.name }) : profile.name}
               </option>
@@ -253,8 +303,9 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
         </div>
       </div>
       {profiles.isError ? <ProblemNote error={profiles.error} /> : null}
-      {detected && matchedColumns.length > 0 ? (
-        <p className="small-note">{t('mapping.pickedBecause', { columns: format.list(shownColumns) })}</p>
+      {/* The note keeps its line in a new proposal, so a new file type does not move the fields. */}
+      {detail.state === 'received' ? (
+        <p className={cx('small-note', styles.detectNote)}>{detected && matchedColumns.length > 0 ? t('mapping.pickedBecause', { columns: format.list(shownColumns) }) : '\u00a0'}</p>
       ) : null}
       {notABill ? (
         <div className={styles.notABill}>
@@ -267,11 +318,11 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
 
       <fieldset className={styles.fields}>
         <legend className={styles.legend}>{t('mapping.required')}</legend>
-        {rows(REQUIRED_FIELDS)}
+        {rows(groups.required)}
       </fieldset>
       <fieldset className={styles.fields}>
         <legend className={styles.legend}>{t('mapping.optional')}</legend>
-        {rows(OPTIONAL_FIELDS)}
+        {rows(groups.optional)}
         <div className={styles.fieldRow}>
           <label htmlFor={ids.timeZone} className={styles.fieldLabel}>
             {t('mapping.field.timeZone')}
@@ -292,7 +343,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
               </option>
             ))}
           </select>
-          <span className={styles.samples}>{t('mapping.help.timeZone')}</span>
+          <span className={styles.samples}>{kind === 'billing' ? t('mapping.help.timeZone') : t('mapping.help.timeZoneTimes')}</span>
           {showErrors && !timeZoneValid ? (
             <p id={ids.timeZoneError} className={cx('field-error', styles.fieldError)}>
               {t('mapping.error.timeZone')}
@@ -320,14 +371,18 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
           <span className={styles.samples}>{t('mapping.help.decimal')}</span>
         </div>
       </fieldset>
-      <details className={styles.more}>
-        <summary>{t('mapping.more')}</summary>
-        <fieldset className={styles.fields}>
-          <legend className="sr-only">{t('mapping.more')}</legend>
-          {rows(MORE_FIELDS)}
-        </fieldset>
-      </details>
-      {fieldMapping(mapping, 'Tags')?.column_prefix === undefined && tagColumns(detail.columns.map((column) => column.name), 'tag:').length > 0 ? (
+      {groups.more.length === 0 ? null : (
+        <details className={styles.more}>
+          <summary>{t('mapping.more')}</summary>
+          <fieldset className={styles.fields}>
+            <legend className="sr-only">{t('mapping.more')}</legend>
+            {rows(groups.more)}
+          </fieldset>
+        </details>
+      )}
+      {kind === 'billing' &&
+      fieldMapping(mapping, 'Tags')?.column_prefix === undefined &&
+      tagColumns(detail.columns.map((column) => column.name), 'tag:').length > 0 ? (
         <p className="small-note">{t('mapping.tagColumns')}</p>
       ) : null}
 
@@ -340,7 +395,7 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
           className="input"
           value={saveAs}
           maxLength={PROFILE_NAME_LIMIT}
-          placeholder={t('mapping.saveAsPlaceholder')}
+          placeholder={t('mapping.saveAsPlaceholder', { kind })}
           onChange={(event) => {
             setSaveAs(event.target.value);
           }}

@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from 'react';
+import { Fragment, useId, useRef, useState } from 'react';
 import { useFindings, useLatestAnalysisRun, useNewAnalysisRuns, useRules, useSuppressions, useWorkspace } from '../../api/queries.ts';
-import type { FindingList, FindingSummary, Suppression } from '../../api/types.ts';
+import type { FindingList, FindingSummary, SavingsTotal, Suppression } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -56,6 +56,9 @@ export function FindingsScreen() {
   const suppressions = useSuppressions().data?.suppressions;
   const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
   const workspace = useWorkspace();
+  // Potential savings never show next to a list of cost increases only (sections 5.4.4 and 13.5.5).
+  const showsSavings = state.type !== 'increase' && (data?.findings ?? []).some((finding) => finding.type === 'optimize');
+  const totals = showsSavings ? (data?.savings_totals ?? []) : [];
   // A workspace with no cost data has nothing to analyze, so the list, its tabs, and its filters do not show.
   // Until the page knows the workspace, it shows only its title, so no list shows first and then disappears.
   if (workspace.data?.empty === true) return <NoData />;
@@ -80,6 +83,13 @@ export function FindingsScreen() {
               : state.currency === undefined
                 ? t('findings.summary', { count: data.counts.open })
                 : t('findings.summaryCurrency', { count: data.counts.open, currency: state.currency })}
+            {/* With more than one currency, the line of each table gives the total of its currency. */}
+            {(data?.currencies.length ?? 0) <= 1 && totals[0] !== undefined ? (
+              <>
+                {' '}
+                <SavingsTotalLine total={totals[0]} />
+              </>
+            ) : null}
           </p>
           {/* A popover, so the tabs and the list below stay in place when it opens. */}
           <span className={cx(styles.rank, data === undefined && styles.rankPending)}>
@@ -110,6 +120,8 @@ export function FindingsScreen() {
           ) : (
             <FindingsTables
               findings={data.findings}
+              // With more than one currency, each table of the Open list gives the total of its currency.
+              totals={state.tab === 'open' && data.currencies.length > 1 ? totals : undefined}
               ranked={state.tab === 'open'}
               madeBy={madeBy}
               busy={list.isPlaceholderData}
@@ -240,6 +252,8 @@ function currencyGroups(findings: readonly FindingSummary[]): { currency: string
 // The priority rank applies only to open findings, so only the Open list shows it.
 interface FindingsTablesProps {
   findings: readonly FindingSummary[];
+  // The savings totals for a line above each table, or undefined for a list with no such lines.
+  totals: readonly SavingsTotal[] | undefined;
   ranked: boolean;
   // The active suppressions by their ID.
   madeBy: ReadonlyMap<string, Suppression>;
@@ -247,52 +261,70 @@ interface FindingsTablesProps {
   deletion: SuppressionDeletion;
 }
 
-function FindingsTables({ findings, ranked, madeBy, busy, deletion }: FindingsTablesProps) {
+function FindingsTables({ findings, totals, ranked, madeBy, busy, deletion }: FindingsTablesProps) {
   const t = useT();
   const groups = currencyGroups(findings);
   const offRules = new Map((useRules().data?.rules ?? []).flatMap((rule) => (rule.enabled ? [] : [[rule.id, rule.name]])));
   return (
     <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
       {groups.map((group) => (
-        <TableFrame key={group.currency} label={t('findings.group', { currency: group.currency })}>
-          <table className={cx('ledger stack-table', styles.table)}>
-            <caption className={groups.length > 1 ? styles.caption : 'sr-only'}>{t('findings.group', { currency: group.currency })}</caption>
-            <thead>
-              <tr>
-                {ranked ? (
-                  <th scope="col" className={cx('number', styles.rankCell)}>
-                    {t('findings.column.rank')}
+        <Fragment key={group.currency}>
+          {totals === undefined ? null : <GroupTotal total={totals.find((total) => total.currency === group.currency)} />}
+          <TableFrame label={t('findings.group', { currency: group.currency })}>
+            <table className={cx('ledger stack-table', styles.table)}>
+              <caption className={groups.length > 1 ? styles.caption : 'sr-only'}>{t('findings.group', { currency: group.currency })}</caption>
+              <thead>
+                <tr>
+                  {ranked ? (
+                    <th scope="col" className={cx('number', styles.rankCell)}>
+                      {t('findings.column.rank')}
+                    </th>
+                  ) : null}
+                  <th scope="col">{t('findings.column.finding')}</th>
+                  <th scope="col" className={cx('number', styles.impactCell)}>
+                    {t('findings.column.impact')}
                   </th>
-                ) : null}
-                <th scope="col">{t('findings.column.finding')}</th>
-                <th scope="col" className={cx('number', styles.impactCell)}>
-                  {t('findings.column.impact')}
-                </th>
-                <th scope="col" className={styles.wordCell}>
-                  {t('findings.column.confidence')}
-                </th>
-                <th scope="col" className={styles.wordCell}>
-                  {t('findings.column.risk')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {group.findings.map((finding, index) => (
-                <FindingRow
-                  key={finding.key}
-                  finding={finding}
-                  ruleOff={offRules.get(finding.rule_id)}
-                  rank={ranked ? index + 1 : undefined}
-                  made={finding.review?.suppression_id === undefined ? undefined : madeBy.get(finding.review.suppression_id)}
-                  deletion={deletion}
-                />
-              ))}
-            </tbody>
-          </table>
-        </TableFrame>
+                  <th scope="col" className={styles.wordCell}>
+                    {t('findings.column.confidence')}
+                  </th>
+                  <th scope="col" className={styles.wordCell}>
+                    {t('findings.column.risk')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {group.findings.map((finding, index) => (
+                  <FindingRow
+                    key={finding.key}
+                    finding={finding}
+                    ruleOff={offRules.get(finding.rule_id)}
+                    rank={ranked ? index + 1 : undefined}
+                    made={finding.review?.suppression_id === undefined ? undefined : madeBy.get(finding.review.suppression_id)}
+                    deletion={deletion}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </TableFrame>
+        </Fragment>
       ))}
     </div>
   );
+}
+
+// "Potential savings: 430.00–780.00 USD a month. 3 findings are not estimated." (section 5.5).
+function SavingsTotalLine({ total }: { total: SavingsTotal }) {
+  const t = useT();
+  const format = useFormat();
+  const parts = total.findings_counted > 0 ? [t('findings.savingsTotal', { range: format.moneyRange(total.low, total.high) })] : [];
+  if (total.not_estimated > 0) parts.push(t('findings.notEstimated', { count: total.not_estimated }));
+  return <>{parts.join(' ')}</>;
+}
+
+// The line keeps its place when a filter hides the total, so the table below does not move.
+function GroupTotal({ total }: { total: SavingsTotal | undefined }) {
+  const t = useT();
+  return <p className={styles.groupTotal}>{total === undefined ? t('findings.noSavings') : <SavingsTotalLine total={total} />}</p>;
 }
 
 interface FindingRowProps {

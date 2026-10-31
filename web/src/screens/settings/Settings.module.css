@@ -256,3 +256,15 @@
     gap: 0;
   }
 }
+
+/* Edit and Delete of a price: link buttons on one line, as in the other lists. */
+.rowActions {
+  display: inline-flex;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+/* A field with suggestions looks like the other text fields, with no arrow of its own. */
+.listInput::-webkit-calendar-picker-indicator {
+  display: none !important;
+}

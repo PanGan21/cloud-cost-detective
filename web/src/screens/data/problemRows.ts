@@ -46,7 +46,18 @@ function fieldName(problem: ValidationProblem, t: Translate): string {
   return spec === undefined ? problem.field : inSentence(t(spec.label));
 }
 
+// The lines of metrics and inventory that the server writes in full, with their own counts (sections 5.1.8 and 5.1.9).
+const FULL_LINES: readonly ValidationProblem['code'][] = [
+  'metric_name_unknown',
+  'resource_type_unknown',
+  'samples_sparse',
+  'differs_from_workspace',
+  'alias_unlinked',
+  'outside_billing_dates',
+];
+
 function whatHappened(problem: ValidationProblem, t: Translate, options: SentenceOptions): string {
+  if (FULL_LINES.includes(problem.code)) return problem.message;
   const count = problem.row_count;
   const field = fieldName(problem, t);
   switch (problem.code) {
@@ -76,6 +87,8 @@ function whatHappened(problem: ValidationProblem, t: Translate, options: Sentenc
       return t('problems.spread', { count });
     case 'charge_period_split':
       return t('problems.split', { count, zone: options.zone ?? 'UTC' });
+    case 'value_too_large':
+      return t('problems.tooLarge', { count, field });
     case 'tag_keys_merged':
       return t('problems.tagKeysMerged', { count });
     default:

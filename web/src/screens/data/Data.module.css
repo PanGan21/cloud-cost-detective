@@ -148,3 +148,27 @@
     margin-bottom: var(--space-2);
   }
 }
+
+.metricCounts {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) max-content;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.metricCounts li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.metricCounts li > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.metricCounts li > :first-child {
+  overflow-wrap: anywhere;
+}

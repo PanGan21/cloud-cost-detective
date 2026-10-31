@@ -48,7 +48,7 @@ test('a limit in money says that it is in the bill currency', async () => {
     rules: [{ ...spikeRule, params: [minAmount] }],
   });
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
-  expect(await screen.findByText(/^Default: 5.in the bill currency$/)).toBeDefined();
+  expect(await screen.findByText(/^Default: 5.in the currency of the bill$/)).toBeDefined();
 });
 
 test('saves only the limits that differ from their default', async () => {
@@ -301,4 +301,27 @@ test('the turned-off note shows on the line of the rule name, so the rows below 
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
   const name = await screen.findByRole('heading', { name: 'Spikes' });
   expect(name.parentElement?.textContent).toBe('SpikesOff. Its findings stay in the list.');
+});
+
+test('the Kubernetes rule says that it comes with its connector and has no switch', async () => {
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      {
+        ...spikeRule,
+        id: 'optimize.k8s_requests',
+        kind: 'continuous',
+        type: 'optimize',
+        name: 'Kubernetes requests',
+        description: 'Kubernetes requests much higher than usage. It comes with the Kubernetes connector.',
+        requires: ['kubernetes'],
+        params: [],
+        last_run: { run_id: 14, rule_id: 'optimize.k8s_requests', version: '1.0', status: 'missing_data', reason: 'Needs Kubernetes data.', needs: ['kubernetes'], params: {}, finding_count: 0 },
+      },
+    ],
+  });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
+  expect(await screen.findByText('Kubernetes requests much higher than usage. It comes with the Kubernetes connector.')).toBeDefined();
+  expect(screen.getAllByText(/Kubernetes connector/)).toHaveLength(1);
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  expect(screen.queryByText(/Did not run in the last analysis/)).toBeNull();
 });

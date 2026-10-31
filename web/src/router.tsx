@@ -62,6 +62,11 @@ const routeTree = rootRoute.addChildren([
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: '/data/resources',
+    component: lazyRouteComponent(screen(() => import('./screens/data/ResourceMatchingScreen.tsx')), 'ResourceMatchingScreen'),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: '/import',
     component: lazyRouteComponent(screen(() => import('./screens/import/ImportFlowScreen.tsx')), 'ImportFlowScreen'),
   }),

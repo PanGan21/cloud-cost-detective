@@ -1,4 +1,4 @@
-import type { CostKind, Measure, Money, Period, QueryRef, Scope, TagValues } from '../api/types.ts';
+import type { CostKind, Measure, MetricSamplesRequest, Money, Period, QueryRef, Scope, TagValues } from '../api/types.ts';
 import { isIsoDate } from '../format/dates.ts';
 import { toScope, type QueryFilter } from './exploreQuery.ts';
 
@@ -22,6 +22,12 @@ export interface RecordsTarget {
   ref: QueryRef | null;
 }
 
+// The metric samples or the inventory records behind an evidence item. It lives in ?records= too, and `kind` tells it apart.
+export type SamplesTarget = {
+  title: string;
+  context: string[];
+} & ({ kind: 'metric_samples'; request: MetricSamplesRequest } | { kind: 'inventory_records'; resource: string });
+
 // The records behind an amount are only the records in the currency of that amount.
 export function recordsScope(filters: readonly QueryFilter[], costKind: CostKind, amount: Money): Scope {
   return { ...toScope(filters, [costKind]), currencies: [amount.currency] };
@@ -38,7 +44,7 @@ function fromBase64Url(text: string): string {
   return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
 }
 
-export function encodeRecordsTarget(target: RecordsTarget): string {
+export function encodeRecordsTarget(target: RecordsTarget | SamplesTarget): string {
   return toBase64Url(JSON.stringify(target));
 }
 
@@ -82,11 +88,33 @@ function isTarget(value: unknown): value is RecordsTarget {
 }
 
 // A user can edit a link by hand, so a value that does not decode gives undefined instead of an error.
-export function decodeRecordsTarget(text: string): RecordsTarget | undefined {
+function decodeTarget<T>(text: string, guard: (value: unknown) => value is T): T | undefined {
   try {
     const value: unknown = JSON.parse(fromBase64Url(text));
-    return isTarget(value) ? value : undefined;
+    return guard(value) ? value : undefined;
   } catch {
     return undefined;
   }
+}
+
+export function decodeRecordsTarget(text: string): RecordsTarget | undefined {
+  return decodeTarget(text, isTarget);
+}
+
+function isSamplesTarget(value: unknown): value is SamplesTarget {
+  if (!isRecord(value) || typeof value.title !== 'string' || !Array.isArray(value.context)) return false;
+  if (!value.context.every((line) => typeof line === 'string')) return false;
+  if (value.kind === 'inventory_records') return typeof value.resource === 'string';
+  const request = value.request;
+  return (
+    value.kind === 'metric_samples' &&
+    isRecord(request) &&
+    typeof request.resource === 'string' &&
+    typeof request.metric === 'string' &&
+    isPeriod(request.period)
+  );
+}
+
+export function decodeSamplesTarget(text: string): SamplesTarget | undefined {
+  return decodeTarget(text, isSamplesTarget);
 }

@@ -345,6 +345,22 @@ test('a limit in money shows the currency of the finding', async () => {
   });
 });
 
+test('a limit of another rule names that rule', async () => {
+  const idle = {
+    ...spikeRule,
+    id: 'optimize.idle_compute',
+    name: 'Idle compute',
+    params: [{ name: 'cpu_p95', label: 'CPU p95 limit', explanation: 'Below it, the server is idle.', unit: 'percent' as const, default: '5', value: '5' }],
+  };
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...spikeDetail, params: { 'optimize.idle_compute.cpu_p95': '5' } });
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule, idle] });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  const limits = await screen.findByRole('heading', { name: 'Limits used' });
+  await waitFor(() => {
+    expect(limits.parentElement?.textContent).toBe('Limits usedIdle compute: CPU p95 limit5\u00a0%');
+  });
+});
+
 test('a dismissed finding shows the reason and until when future findings are hidden', async () => {
   const event = reviewEvent({ action: 'dismiss', reason: 'expected', suppression_id: 'sup-1' });
   vi.spyOn(api, 'finding').mockResolvedValue(reviewed('dismissed', event));

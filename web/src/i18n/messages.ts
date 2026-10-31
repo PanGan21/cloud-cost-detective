@@ -574,7 +574,7 @@ export const messages = {
   'importDetail.timeZone': 'Source time zone',
   'importDetail.imported': 'Imported',
   'importDetail.started': 'Started',
-  'importDetail.period': 'Charge dates',
+  'importDetail.periodKind': '{kind, select, metrics {Sample dates} inventory {Observation dates} other {Charge dates}}',
   'importDetail.explore': 'Open in Explore',
   'importDetail.currencies': 'Currencies',
   'importDetail.counts': 'Rows',
@@ -660,7 +660,7 @@ export const messages = {
   'problems.downloadRejected': 'Download rejected rows',
   'problems.downloaded': 'Downloaded {name}.',
 
-  'flow.title': 'Import a billing file',
+  'flow.title': 'Import a file',
   'flow.stepsLabel': 'Import steps',
   'flow.step.choose': 'Choose file',
   'flow.step.match': 'Match columns',
@@ -681,7 +681,7 @@ export const messages = {
   'flow.stateCancelled': 'This import was cancelled. The tool wrote nothing.',
   'flow.stateDeleted': 'This import was deleted.',
   'flow.canLeave': 'You can leave this page. The top bar shows the progress.',
-  'flow.imported': 'Imported {count, plural, one {# row} other {# rows}}.',
+  'flow.imported': '{kind, select, metrics {Imported {count, plural, one {# sample} other {# samples}}.} inventory {Imported {count, plural, one {# record} other {# records}}.} other {Imported {count, plural, one {# row} other {# rows}}.}}',
   'flow.openOverview': 'Open overview',
   'flow.seeFindings': 'See findings',
   'flow.matchResources': 'Match resources',
@@ -700,7 +700,7 @@ export const messages = {
   'mapping.optional': 'Optional, adds more detail',
   'mapping.more': 'More fields',
   'mapping.saveAs': 'Save as profile:',
-  'mapping.saveAsPlaceholder': 'My billing export',
+  'mapping.saveAsPlaceholder': '{kind, select, metrics {My metrics export} inventory {My inventory export} other {My billing export}}',
   'mapping.fixErrors': 'Fix the fields marked above, then continue.',
   'mapping.notInFile': 'Not in file',
   'mapping.allActual': 'All actual',
@@ -813,11 +813,11 @@ export const messages = {
 
   'review.title': 'Review problems',
   'review.notChecked': 'The rows are not checked yet.',
-  'review.ready': '{count, plural, one {# row is ready to import.} other {# rows are ready to import.}}',
+  'review.ready': '{kind, select, metrics {{count, plural, one {# sample is ready to import.} other {# samples are ready to import.}}} inventory {{count, plural, one {# record is ready to import.} other {# records are ready to import.}}} other {{count, plural, one {# row is ready to import.} other {# rows are ready to import.}}}}',
   'review.errors':
     '{count, plural, one {# row has errors. The tool will skip it.} other {# rows have errors. The tool will skip them.}}',
   'review.duplicates':
-    '{count, plural, one {# row is already in the workspace. The tool will skip it.} other {# rows are already in the workspace. The tool will skip them.}}',
+    '{kind, select, metrics {{count, plural, one {# sample is already in the workspace. The tool will skip it.} other {# samples are already in the workspace. The tool will skip them.}}} inventory {{count, plural, one {# record is already in the workspace. The tool will skip it.} other {# records are already in the workspace. The tool will skip them.}}} other {{count, plural, one {# row is already in the workspace. The tool will skip it.} other {# rows are already in the workspace. The tool will skip them.}}}}',
   'review.duplicatesReplaced':
     '{count, plural, one {# row is already in the workspace. The replacement imports this row again.} other {# rows are already in the workspace. The replacement imports these rows again.}}',
   'review.chargeTypeNotInFile':
@@ -834,13 +834,13 @@ export const messages = {
   'review.replaceHelp':
     'The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them.',
   'review.skip': 'Keep the old data and skip {count, plural, one {this row} other {these # rows}}',
-  'review.import': 'Import {count, plural, one {# row} other {# rows}}',
+  'review.import': '{kind, select, metrics {Import {count, plural, one {# sample} other {# samples}}} inventory {Import {count, plural, one {# record} other {# records}}} other {Import {count, plural, one {# row} other {# rows}}}}',
   'review.nothingNew': 'Nothing new to import',
 
   'confidence.word': '{value, select, high {High} medium {Medium} low {Low} other {{value}}}',
   'risk.word': '{value, select, low {Low} medium {Medium} high {High} other {{value}}}',
   'impact.label':
-    '{label, select, if_it_continues {a month if it continues} one_time {one-time} added_each_month {more each month than 6 weeks ago} each_month {each month} other {{label}}}',
+    '{label, select, if_it_continues {a month if it continues} one_time {one-time} added_each_month {more each month than 6 weeks ago} each_month {each month} potential_savings {potential savings} other {{label}}}',
   'impact.oneTimeEnded': 'one-time, ended {date}',
   'impact.value': '{amount}, {label}',
   'impact.potential': 'potential savings',
@@ -849,10 +849,10 @@ export const messages = {
   'scope.all': 'All costs',
   'scope.filter': '{dimension} is {values}',
   'need.name':
-    '{need, select, cost_daily {daily cost data} consumed_quantity {a usage quantity column} hourly_cost {hourly cost data} schedule {a schedule of working hours} other {{need}}}',
+    '{need, select, cost_daily {daily cost data} consumed_quantity {a usage quantity column} hourly_cost {hourly cost data} schedule {a schedule of working hours} resource_id {billing data with resource IDs} inventory {an inventory file} metric_cpu {CPU metrics} metric_storage {storage size metrics} metric_gpu {GPU metrics} metric_inference {request or token metrics} identity_links {metrics or inventory with a link to the bill} kubernetes {Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors} other {{need}}}',
   // A limit in money uses the currency of the finding, or the bill currency where no finding gives one.
   'param.unit': '{unit, select, percent {%} times {times the normal ups and downs} currency_units {{currency}} days {days} weeks {weeks} other {}}',
-  'param.billCurrency': 'in the bill currency',
+  'param.billCurrency': 'in the currency of the bill',
   'param.default': 'Default: {value}',
   'suppression.deleted':
     '{count, plural, =0 {Deleted the suppression.} one {Deleted the suppression. # finding is open again.} other {Deleted the suppression. # findings are open again.}}',
@@ -992,7 +992,7 @@ export const messages = {
   'finding.otherRuleLimit': '{rule}: {limit}',
   'finding.history': 'History',
   'finding.history.run':
-    '{kind, select, found {Found by analysis run {run}} updated {Updated by analysis run {run}} rule_updated {Rule updated from version {from} to {to}} no_longer_detected {No longer detected by analysis run {run}} detected_again {Detected again by analysis run {run}} suppressed {Hidden by a suppression in analysis run {run}} other {Changed by analysis run {run}}}',
+    '{kind, select, found {Found by analysis run {run}} updated {Updated by analysis run {run}} rule_updated {Rule updated from version {from} to {to}} no_longer_detected {No longer detected by analysis run {run}} detected_again {Detected again by analysis run {run}} suppressed {Hidden by a suppression in analysis run {run}} measured {Measured savings in analysis run {run}} other {Changed by analysis run {run}}}',
   'finding.history.endedByLimits': 'Ended by analysis run {run}',
   'finding.history.note': '{text}: {note}',
   'finding.history.review': '{action, select, acknowledge {Acknowledged} resolve {Marked resolved} other {Dismissed}}',

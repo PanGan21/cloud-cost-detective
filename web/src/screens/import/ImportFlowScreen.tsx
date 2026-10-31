@@ -173,6 +173,7 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
   const active = useActiveJobs();
   const [started, setStarted] = useState<{ id: string; kind: Job['kind'] }>();
   const [savedProfile, setSavedProfile] = useState<SavedProfile>();
+  const [kindChanged, setKindChanged] = useState(false);
   const [cancelError, setCancelError] = useState<unknown>(null);
   const [tooLate, setTooLate] = useState(false);
   const stepRef = useRef<HTMLDivElement>(null);
@@ -265,10 +266,15 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
       <>
         {failedJob?.kind === 'import_validate' && failedJob.error !== undefined ? <JobErrorNote error={failedJob.error} /> : null}
         <MatchColumns
-          key={data.mapping === undefined ? 'proposal' : 'mapping'}
+          // A new file type gives a new proposal, so the form starts again with it.
+          key={`${data.kind}:${data.mapping === undefined ? 'proposal' : 'mapping'}`}
           detail={data}
           savedProfile={savedProfile}
           onSaved={setSavedProfile}
+          focusKind={kindChanged}
+          onKindChanged={() => {
+            setKindChanged(true);
+          }}
           onValidating={(id) => {
             setStarted({ id, kind: 'import_validate' });
             // The address names the match step, so that the browser returns to it from the review step.
@@ -434,7 +440,7 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   // The result is a live region of the page, so a screen reader reads it, and no status message repeats it.
   const result = committed ? (
     <p className={styles.ready}>
-      {t('flow.imported', { count: rows })}{' '}
+      {t('flow.imported', { count: rows, kind: detail.kind })}{' '}
       {findings.count !== undefined ? (
         <>
           {t('flow.newFindings', { count: findings.count })}
@@ -462,6 +468,8 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
             {t('flow.openOverview')}
           </button>
           <AppLink href="/findings">{t('flow.seeFindings')}</AppLink>
+          {/* Metrics and inventory need a link to the bill before the rules can use them (section 5.1.10). */}
+          {(detail.unlinked_aliases ?? 0) > 0 ? <AppLink href="/data/resources">{t('flow.matchResources')}</AppLink> : null}
         </div>
       </>
     );

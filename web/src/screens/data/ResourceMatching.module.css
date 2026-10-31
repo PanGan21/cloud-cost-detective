@@ -1,0 +1,149 @@
+.answer {
+  max-width: var(--text-width);
+}
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+}
+
+/* The current tab has a line and ink color but the same weight, so a new choice never moves the tabs. */
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--graphite);
+  text-decoration: none;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-current='page'] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.tabCount {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+
+.bar > :global(.link-button) {
+  min-height: 40px;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+/* The picker has one fixed width, so a choice never changes the width of the table. */
+.pickerCell {
+  width: 16rem;
+}
+
+.picker {
+  width: 16rem;
+  max-width: 100%;
+  text-align: left;
+}
+
+.pickerPanel {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.options {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.optionId {
+  overflow-wrap: anywhere;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* The width of the longest usual label, so a new count does not move the button. */
+.save {
+  min-width: 12rem;
+}
+
+.patternForm {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.preview {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.previewList {
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.patternList {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-5);
+  margin-top: var(--space-5);
+  border-top: 1px solid var(--rule);
+}
+
+.subheading {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.patterns {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.patterns li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 639px) {
+  .pickerCell,
+  .picker {
+    width: 100%;
+  }
+}

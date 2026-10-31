@@ -2,8 +2,8 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
-import type { AnalysisRun, Job } from '../../api/types.ts';
-import { findingsCoverage, findingList, newCostSummary, spikeRule, spikeSummary } from '../../test/findings.ts';
+import type { AnalysisRun, FindingSummary, Job } from '../../api/types.ts';
+import { findingsCoverage, findingList, newCostSummary, retentionSummary, spikeRule, spikeSummary, usd } from '../../test/findings.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { FindingsScreen } from './FindingsScreen.tsx';
 
@@ -439,4 +439,109 @@ test('the rules that did not run show only after the list, so they never show fi
   expect(screen.queryByText(/did not run/)).toBeNull();
   answer(findingList([spikeSummary]));
   expect(await screen.findByText(/1 rule did not run/)).toBeDefined();
+});
+
+test('potential savings show as a range with their label, never mixed with cost increases', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue({
+    ...findingList([retentionSummary, newCostSummary]),
+    savings_totals: [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 3 }],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('2 open findings. Potential savings: 430.00–780.00 USD a month. 3 findings are not estimated.')).toBeDefined();
+  const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+  expect(rows[0]?.children[2]?.textContent).toBe('95.75–395.96 USDpotential savings');
+  expect(rows[1]?.children[2]?.textContent).toBe('+190.00 USDa month if it continues');
+});
+
+test('a savings finding with no price data says that it is not estimated', async () => {
+  const summary: FindingSummary = { ...retentionSummary };
+  delete summary.savings_range;
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([summary]));
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('Savings not estimated: no price data')).toBeDefined();
+});
+
+test('the type filter offers cost increases and potential savings, and keeps them in the URL', async () => {
+  const findings = vi.spyOn(api, 'findings').mockResolvedValue(findingList([retentionSummary]));
+  const { router } = renderWithApp(<FindingsScreen />, { path: '/findings' });
+  const type = await screen.findByLabelText('Type');
+  expect(Array.from((type as HTMLSelectElement).options, (option) => option.textContent)).toEqual(['All', 'Cost increases', 'Potential savings']);
+  await userEvent.selectOptions(type, 'Potential savings');
+  expect(router.state.location.search).toEqual({ type: 'savings' });
+  await waitFor(() => {
+    expect(findings).toHaveBeenLastCalledWith({ status: 'open', type: 'savings', limit: 100 });
+  });
+});
+
+test('with more than one currency, each table of the Open list has its own savings line', async () => {
+  const eur = { ...retentionSummary, key: 'optimize.log_retention.eur', impact: { amount: '20', currency: 'EUR' }, savings_range: { low: { amount: '10', currency: 'EUR' }, high: { amount: '30', currency: 'EUR' }, price_source: 'observed_unit_rate' as const } };
+  vi.spyOn(api, 'findings').mockResolvedValue({
+    ...findingList([retentionSummary, eur]),
+    currencies: ['USD', 'EUR'],
+    savings_totals: [
+      { currency: 'USD', low: usd('95.75'), high: usd('395.96'), findings_counted: 1, not_estimated: 0 },
+      { currency: 'EUR', low: { amount: '10', currency: 'EUR' }, high: { amount: '30', currency: 'EUR' }, findings_counted: 1, not_estimated: 0 },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('Potential savings: 95.75–395.96 USD a month.')).toBeDefined();
+  expect(screen.getByText('Potential savings: 10.00–30.00 EUR a month.')).toBeDefined();
+  expect(screen.getByText('2 open findings.')).toBeDefined();
+});
+
+test('an optimization rule that did not run says what data it needs, with the action that adds it', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  const missing = (id: string, name: string, need: 'metric_cpu' | 'identity_links' | 'inventory' | 'kubernetes', reason: string) => ({
+    ...spikeRule,
+    id,
+    name,
+    last_run: { run_id: 14, rule_id: id, version: '1.0', status: 'missing_data' as const, reason, needs: [need], params: {}, finding_count: 0 },
+  });
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      missing('optimize.idle_compute', 'Idle compute', 'metric_cpu', 'Needs CPU metrics.'),
+      missing('optimize.log_retention', 'Log retention', 'identity_links', 'Needs metrics or inventory with a link to the bill.'),
+      missing('optimize.unattached_storage', 'Unattached storage', 'inventory', 'Needs an inventory file.'),
+      missing('optimize.k8s_requests', 'Kubernetes requests', 'kubernetes', ''),
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  await userEvent.click(await screen.findByText('4 rules did not run. Add data to run them.'));
+  const lines = screen.getAllByRole('listitem').map((item) => item.textContent);
+  expect(lines).toContain('Idle compute: needs CPU metrics. Import a metrics file');
+  expect(lines).toContain('Log retention: needs metrics or inventory with a link to the bill. Match resources');
+  expect(lines).toContain('Unattached storage: needs an inventory file. Import an inventory file');
+  expect(lines).toContain(
+    'Kubernetes requests: needs Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors. ',
+  );
+  expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
+});
+
+test('a list of cost increases only shows no potential savings total', async () => {
+  const totals = [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0 }];
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals });
+  renderWithApp(<FindingsScreen />, { path: '/findings?type=increase' });
+  expect(await screen.findByText('1 open finding.')).toBeDefined();
+  expect(screen.queryByText(/Potential savings:/)).toBeNull();
+  cleanup();
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('1 open finding.')).toBeDefined();
+  expect(screen.queryByText(/Potential savings:/)).toBeNull();
+});
+
+test('with more than one currency, a list with no savings keeps the line of each table, so the tables do not move', async () => {
+  const eur = { ...newCostSummary, key: 'anomaly.new_cost.eur', impact: { amount: '20', currency: 'EUR' } };
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary, eur]), currencies: ['USD', 'EUR'] });
+  renderWithApp(<FindingsScreen />, { path: '/findings?type=increase' });
+  expect(await screen.findAllByText('No potential savings in this list.')).toHaveLength(2);
+});
+
+test('a rule note about resources with no link offers "Match resources"', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [{ ...spikeRule, last_run: { run_id: 14, rule_id: 'anomaly.spike', version: '1.0', status: 'evaluated', needs: [], params: {}, finding_count: 1, notes: ['1 alias with CPU samples has no link to the bill, so the rule could not use them.'] } }],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  await userEvent.click(await screen.findByText(/omitted some data/));
+  expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
 });

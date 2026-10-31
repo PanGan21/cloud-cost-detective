@@ -1,7 +1,9 @@
+import type { ReactNode } from 'react';
 import { useCoverage } from '../../api/queries.ts';
 import type { FindingSummary, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
+import { SavingsRange } from '../../components/SavingsRange.tsx';
 import { cx } from '../../components/cx.ts';
 import { UndoMessage } from '../../components/UndoMessage.tsx';
 import { useFormat } from '../../format/useFormat.ts';
@@ -11,14 +13,39 @@ import type { SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
 import { impactLabel, ruleSettingsHref, type ImpactFinding } from './findingText.ts';
 import styles from './Findings.module.css';
 
-// The impact with its label. Anomaly impacts are cost increases, so they carry a "+".
+// The impact with its label. Anomaly impacts are cost increases, so they carry a "+". Optimization impacts are
+// potential savings, a range that never adds to a cost increase (section 5.4.4).
 // A table shows the amount in Mono, so the digits of the rows align (section 13.3.4).
 export function ImpactText({ finding, stacked = false, mono = false }: { finding: ImpactFinding; stacked?: boolean; mono?: boolean }) {
+  if (finding.type === 'optimize') return <SavingsImpact savings={finding.savings_range} stacked={stacked} mono={mono} />;
+  return <IncreaseImpact finding={finding} stacked={stacked} mono={mono} />;
+}
+
+function IncreaseImpact({ finding, stacked, mono }: { finding: ImpactFinding; stacked: boolean; mono: boolean }) {
   const t = useT();
   const format = useFormat();
   const amount = <Amount money={finding.impact} signed tone mono={mono} />;
   const dataEnd = useCoverage().data?.data_end_date;
   const label = impactLabel(finding, t, format.date, dataEnd);
+  return <LabeledImpact amount={amount} label={label} stacked={stacked} />;
+}
+
+// A measured result replaces the potential range after a resolve. With no price data, the finding has no range.
+function SavingsImpact({ savings, stacked, mono }: { savings: ImpactFinding['savings_range']; stacked: boolean; mono: boolean }) {
+  const t = useT();
+  if (savings?.measured_status === 'measured' && savings.measured_value !== undefined) {
+    const amount = (
+      <span className="down">
+        <Amount money={savings.measured_value} mono={mono} />
+      </span>
+    );
+    return <LabeledImpact amount={amount} label={t('impact.measured')} stacked={stacked} />;
+  }
+  if (savings?.low === undefined || savings.high === undefined) return <span className={styles.impactLabel}>{t('impact.notEstimated')}</span>;
+  return <LabeledImpact amount={<SavingsRange low={savings.low} high={savings.high} mono={mono} />} label={t('impact.potential')} stacked={stacked} />;
+}
+
+function LabeledImpact({ amount, label, stacked }: { amount: ReactNode; label: string; stacked: boolean }) {
   if (!stacked) return <Msg id="impact.value" values={{ amount, label }} />;
   return (
     <>

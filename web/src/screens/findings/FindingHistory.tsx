@@ -57,9 +57,12 @@ function historyRows(
   const lastEnd = history.findLastIndex((entry) => entry.run?.kind === 'no_longer_detected');
   const rows: Row[] = [];
   history.forEach((entry, index) => {
-    const { run, review } = entry;
+    const { run, review, assumption } = entry;
     let text = '';
     if (run !== undefined) text = runText(run, t, endedByLimits && index === lastEnd);
+    // A changed assumption is an action of the user. Its note says the whole change, for example
+    // "Changed "Keep logs for" from 90 to 30 days." (section 5.5).
+    if (assumption !== undefined) text = assumption.note;
     if (review !== undefined) text = reviewText(review, suppressions, t, format);
     const undone = review?.undone_at === undefined ? 0 : 1;
     const last = rows.at(-1);

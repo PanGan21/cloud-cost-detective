@@ -67,7 +67,8 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
     skip: validation.rows_ready,
   };
   const rowsToImport = conflicts ? counts[choice === 'replace' ? 'replace' : 'skip'] : validation.rows_ready;
-  const importLabel = (count: number) => (count === 0 ? t('review.nothingNew') : t('review.import', { count }));
+  const kind = detail.kind;
+  const importLabel = (count: number) => (count === 0 ? t('review.nothingNew') : t('review.import', { count, kind }));
   const skippedDuplicates = detail.rows_duplicate - replacedDuplicates;
   const replacedRecords = format.list(
     conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
@@ -97,7 +98,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
       <h2 className="section-heading" tabIndex={-1}>
         {t('review.title')}
       </h2>
-      <p className={styles.ready}>{t('review.ready', { count: rowsToImport })}</p>
+      <p className={styles.ready}>{t('review.ready', { count: rowsToImport, kind })}</p>
       {conflicts ? (
         <div className={styles.conflicts}>
           <ul className={styles.problemLines}>
@@ -159,7 +160,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
           <ProblemLine
             text={
               skippedDuplicates > 0
-                ? t('review.duplicates', { count: skippedDuplicates })
+                ? t('review.duplicates', { count: skippedDuplicates, kind })
                 : t('review.duplicatesReplaced', {
                     count: detail.rows_duplicate,
                   })

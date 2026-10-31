@@ -1,7 +1,7 @@
-import type { EvidenceItem, Money, Period, QueryRef, Scope, TrendRequest } from '../../api/types.ts';
+import type { EvidenceItem, MetricDailyRequest, Money, Period, QueryRef, Scope, TrendRequest } from '../../api/types.ts';
 import { dayCount } from '../../format/dates.ts';
 import { MEASURES } from '../../state/exploreQuery.ts';
-import { isPeriod, isRecord, type RecordsTarget } from '../../state/records.ts';
+import { isPeriod, isRecord, type RecordsTarget, type SamplesTarget } from '../../state/records.ts';
 
 // The periods of a query: its one period, or the later and the earlier period of a comparison.
 function queryPeriods(ref: QueryRef): Period[] {
@@ -51,6 +51,19 @@ export function evidenceTarget(item: EvidenceItem, findingTitle: string, usedFor
   return { ...target, periodAmounts: [money, previous] };
 }
 
+const SAMPLE_LIMIT = 100;
+
+// The metric samples or the inventory records behind an evidence item from metrics or inventory (section 13.5.6).
+export function samplesTarget(item: EvidenceItem, findingTitle: string): SamplesTarget | undefined {
+  const ref = item.query_ref;
+  if (ref === undefined || !isRecord(ref.params) || typeof ref.params.resource !== 'string') return undefined;
+  const base = { title: item.label, context: [findingTitle] };
+  if (ref.function === 'inventory_records') return { ...base, kind: 'inventory_records', resource: ref.params.resource };
+  const { resource, metric, period, limit } = ref.params;
+  if (ref.function !== 'metric_samples' || typeof metric !== 'string' || !isPeriod(period)) return undefined;
+  return { ...base, kind: 'metric_samples', request: { resource, metric, period, limit: typeof limit === 'number' ? limit : SAMPLE_LIMIT } };
+}
+
 // The days of an evidence item whose records are empty on purpose, such as the days before a new cost.
 // The drawer then says why instead of "0 cost records".
 export function noCostDays(item: EvidenceItem): number | undefined {
@@ -87,4 +100,12 @@ export function chartMark(evidence: readonly { id: string; query_ref?: QueryRef 
 export function trendRequestOf(ref: QueryRef | undefined): TrendRequest | undefined {
   if (ref?.function !== 'trend' || !isRecord(ref.params) || !isPeriod(ref.params.period)) return undefined;
   return ref.params as TrendRequest;
+}
+
+// The request of the metric chart of an optimization finding (section 13.5.6).
+export function metricDailyRequestOf(ref: QueryRef | undefined): MetricDailyRequest | undefined {
+  if (ref?.function !== 'metric_daily' || !isRecord(ref.params)) return undefined;
+  const { resource, metric, period, idle_below: idleBelow } = ref.params;
+  if (typeof resource !== 'string' || typeof metric !== 'string' || !isPeriod(period)) return undefined;
+  return { resource, metric, period, ...(typeof idleBelow === 'string' ? { idle_below: idleBelow } : {}) };
 }

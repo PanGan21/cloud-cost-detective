@@ -17,8 +17,10 @@ import { ANSWER_STEPS, currentStep, MAX_QUESTION_LENGTH } from './askText.ts';
 import { ConsentSheet } from './ConsentSheet.tsx';
 import { useAskSession, type AskSession } from './useAskSession.ts';
 
-const SUGGESTIONS = ['ask.suggest.increase', 'ask.suggest.services', 'ask.suggest.first', 'ask.suggest.missing'] as const;
+const SUGGESTIONS = ['ask.suggest.increase', 'ask.suggest.services', 'ask.suggest.first', 'ask.suggest.missing', 'ask.suggest.savings'] as const;
 const FINDING_SUGGESTIONS = ['ask.suggest.findingWhy', 'ask.suggest.findingCheck'] as const;
+// An optimization finding also offers the question about its estimate (section 13.5.7).
+const SAVINGS_FINDING_SUGGESTIONS = [...FINDING_SUGGESTIONS, 'ask.suggest.findingEstimate'] as const;
 const SETTINGS_HREF = '/settings#ai';
 // The field shows the number of remaining characters when fewer than this many remain.
 const COUNT_FROM = 50;
@@ -268,7 +270,8 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
   const pendingTurn = useRef<HTMLLIElement>(null);
   const lastTurn = useRef<HTMLLIElement>(null);
   const empty = session.turns.length === 0 && session.pending === undefined;
-  const findingTitle = useFinding(findingKey).data?.title;
+  const finding = useFinding(findingKey).data;
+  const findingTitle = finding?.title;
 
   // A new question scrolls into view at the top of the panel, so its answer appears below it.
   const pendingJob = session.pending?.jobId;
@@ -296,7 +299,7 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
           <h3 id="ask-try" className={styles.partHeading}>
             {findingKey === undefined || findingTitle === undefined ? t('ask.try') : t('ask.tryFinding', { title: findingTitle })}
           </h3>
-          <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
+          <Suggestions session={session} findingKey={findingKey} savings={finding?.type === 'optimize'} onDraft={onDraft} />
           {/* The note can come after the suggestions show, so it goes below them and moves nothing. */}
           {session.ended ? <p className={styles.providerNote}>{t('ask.ended')}</p> : null}
         </section>
@@ -354,9 +357,16 @@ function Conversation({ session, findingKey, onDraft }: ConversationProps) {
 }
 
 // The suggested questions. On a finding page they ask about that finding, and the question sends its key.
-function Suggestions({ session, findingKey, onDraft }: { session: AskSession; findingKey: string | undefined; onDraft: (text: string) => void }) {
+interface SuggestionsProps {
+  session: AskSession;
+  findingKey: string | undefined;
+  savings: boolean;
+  onDraft: (text: string) => void;
+}
+
+function Suggestions({ session, findingKey, savings, onDraft }: SuggestionsProps) {
   const t = useT();
-  const suggestions = findingKey === undefined ? SUGGESTIONS : FINDING_SUGGESTIONS;
+  const suggestions = findingKey === undefined ? SUGGESTIONS : savings ? SAVINGS_FINDING_SUGGESTIONS : FINDING_SUGGESTIONS;
   return (
     <ul className={styles.suggestions}>
       {suggestions.map((id) => (
@@ -489,11 +499,12 @@ function TryAgain({ onTryAgain }: { onTryAgain: (() => void) | undefined }) {
 // The questions about the finding stay at hand above the field. "New conversation" is in the header, once.
 function FindingPrompt({ session, findingKey, onDraft }: { session: AskSession; findingKey: string; onDraft: (text: string) => void }) {
   const t = useT();
-  const title = useFinding(findingKey).data?.title;
+  const finding = useFinding(findingKey).data;
+  const title = finding?.title;
   return (
     <div className={styles.findingPrompt}>
       <p className="small-note">{title === undefined ? t('ask.aboutFinding') : t('ask.aboutNamedFinding', { title })}</p>
-      <Suggestions session={session} findingKey={findingKey} onDraft={onDraft} />
+      <Suggestions session={session} findingKey={findingKey} savings={finding?.type === 'optimize'} onDraft={onDraft} />
     </div>
   );
 }
