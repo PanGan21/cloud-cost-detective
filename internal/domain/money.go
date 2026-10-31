@@ -19,7 +19,8 @@ type Currency string
 // ParseCurrency checks the form of an ISO 4217 code.
 func ParseCurrency(s string) (Currency, error) {
 	if !currencyText.MatchString(s) {
-		return "", fmt.Errorf("%q is not a currency code: use three capital letters from ISO 4217, for example \"USD\"", s)
+		// The text does not repeat the value, because an API error never repeats a request value (section 10.1).
+		return "", errors.New("the currency is not an ISO 4217 code: use three capital letters, for example \"USD\"")
 	}
 	return Currency(s), nil
 }
