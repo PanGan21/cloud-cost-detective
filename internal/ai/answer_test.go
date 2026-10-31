@@ -154,14 +154,20 @@ func TestStripFence(t *testing.T) {
 }
 
 func TestReportTextHasNoIDsAndMarksWholeTokens(t *testing.T) {
+	labels := map[string]string{"E1": "Net cost, Sep 2026", "E5": "Total cost, Aug 2026", "F1": "Idle disk"}
 	for in, want := range map[string]string{
 		"Cost rose 10.00 USD [E2].":                 "Cost rose 10.00 USD.",
-		"Cost rose (E2, E3) and see finding F1.":    "Cost rose and.",
+		"Cost rose (E2, E3).":                       "Cost rose.",
 		"Storage grew (see E1 and E4), mostly logs": "Storage grew, mostly logs",
-		"E10 shows it":        "shows it",
-		"The EUR total rose.": "The EUR total rose.",
+		"Storage grew (evidence: E1; finding F1).":  "Storage grew.",
+		"The value of E1 is 10.00 USD.":             `The value of "Net cost, Sep 2026" is 10.00 USD.`,
+		"Another part of the change is in E5.":      `Another part of the change is in "Total cost, Aug 2026".`,
+		"E1 shows it":                               `"Net cost, Sep 2026" shows it`,
+		"Cost rose, see finding F1.":                `Cost rose, see finding "Idle disk".`,
+		"The E2 instances cost more.":               "The E2 instances cost more.",
+		"The EUR total rose.":                       "The EUR total rose.",
 	} {
-		if got := withoutIDs(in); got != want {
+		if got := withoutIDs(in, labels); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}

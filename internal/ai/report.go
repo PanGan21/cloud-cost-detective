@@ -69,12 +69,16 @@ func (s *Service) Explain(ctx context.Context, period, compare domain.Period, cu
 // text. A number that is not in the evidence gets the note "(not in evidence)".
 func paragraphOf(cur domain.Currency, label string, r AnswerResult) reports.AIParagraph {
 	p := reports.AIParagraph{Currency: cur, Label: label}
+	labels := make(map[string]string, len(r.Evidence))
+	for _, e := range r.Evidence {
+		labels[e.ID] = e.Label
+	}
 	var sentences []string
 	for _, f := range r.Answer.Facts {
-		sentences = append(sentences, sentence(withoutIDs(f.Plain())))
+		sentences = append(sentences, sentence(withoutIDs(f.Plain(), labels)))
 	}
 	for _, c := range r.Answer.PossibleCauses {
-		sentences = append(sentences, "Possible cause: "+sentence(withoutIDs(c.Plain())))
+		sentences = append(sentences, "Possible cause: "+sentence(withoutIDs(c.Plain(), labels)))
 	}
 	if len(sentences) == 0 {
 		p.LeftOut = "The report has no AI explanation for " + string(cur) + ", because no statement of the model named evidence."
@@ -84,14 +88,25 @@ func paragraphOf(cur domain.Currency, label string, r AnswerResult) reports.AIPa
 	return p
 }
 
-// idRefs matches references to evidence IDs, for example "[E2]", "(E2, E3)", or "see finding F1".
-var idRefs = regexp.MustCompile(`\s*[\[(]?(?:[Ss]ee\s+)?(?:[Ff]indings?\s+)?\b[EF][0-9]+\b(?:\s*(?:,|and)\s*(?:[Ff]indings?\s+)?\b[EF][0-9]+\b)*[\])]?`)
+// idList matches evidence IDs in brackets or parentheses, for example "[E2]", "(E2, E3)", or "(see finding F1)".
+var idList = regexp.MustCompile(`\s*[\[(]\s*(?i:(?:see|evidence)\s*:?\s*)?(?i:findings?\s+)?\b[EF][0-9]+\b(?:\s*(?:,|;|(?i:and))\s*(?i:findings?\s+)?\b[EF][0-9]+\b)*\s*[\])]`)
+
+// idRef matches one evidence ID in the text.
+var idRef = regexp.MustCompile(`\b[EF][0-9]+\b`)
 
 var spaceBeforeMark = regexp.MustCompile(`\s+([.,;:!?])`)
 
-// withoutIDs removes the evidence IDs from a text. They mean nothing in a report, which has no evidence links.
-func withoutIDs(s string) string {
-	s = idRefs.ReplaceAllString(s, "")
+// withoutIDs removes the evidence IDs from a text, because a report has no evidence links.
+// An ID in brackets is a reference, so it goes. An ID in the sentence itself becomes its evidence
+// label in quotes, so the sentence stays complete. A word that is not an ID of the evidence stays.
+func withoutIDs(s string, labels map[string]string) string {
+	s = idList.ReplaceAllString(s, "")
+	s = idRef.ReplaceAllStringFunc(s, func(m string) string {
+		if l, ok := labels[m]; ok {
+			return `"` + l + `"`
+		}
+		return m
+	})
 	s = spaceBeforeMark.ReplaceAllString(s, "$1")
 	return strings.TrimSpace(strings.Join(strings.Fields(s), " "))
 }
