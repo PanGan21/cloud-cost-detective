@@ -56,7 +56,7 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "compare", "--workspace", ws, "--from", "2026-09", "--to", "2026-10")
-	if err != nil || !strings.Contains(out, "Each day with data: 141.58 USD, then 145.16 USD. Change 3.57 USD (2.5 %).") ||
+	if err != nil || !strings.Contains(out, "Each day with data: 153.58 USD, then 157.16 USD. Change 3.57 USD (2.3 %).") ||
 		!strings.Contains(out, "The averages do not include the last 2 days, which can still change.") {
 		t.Fatalf("got %v: %s", err, out)
 	}

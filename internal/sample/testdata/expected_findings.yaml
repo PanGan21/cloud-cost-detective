@@ -59,6 +59,17 @@ expected:
     currency: USD
     needs: [inventory]
 
+# The expected links of the sample metrics and inventory (section 5.1.10). The
+# sample adds the pattern from *:9100 to * for metrics.
+identity:
+  metrics:
+    exact: {gpu-node-1: gpu-node-1, gpu-node-2: gpu-node-2, logs-archive: logs-archive}
+    pattern: {"i-web-1:9100": i-web-1, "i-web-2:9100": i-web-2, "i-eu-1:9100": i-eu-1}
+    suffix: {chat-prod: "arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod"}
+    none: ["10.0.3.4:9100"]
+  inventory:
+    exact: {vol-orphan-1: vol-orphan-1, vol-db-1: vol-db-1, i-web-2: i-web-2, logs-archive: logs-archive}
+
 not_expected:
   - scenario: Annual commitment purchase on day 40
     date: 2026-07-22

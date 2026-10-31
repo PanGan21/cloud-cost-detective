@@ -17,6 +17,7 @@ const detail: ImportDetail = {
   id: 'imp-1',
   source_name: 'focus.csv',
   input_method: 'upload',
+  kind: 'billing',
   state: 'received',
   created_at: '2026-10-02T10:00:00Z',
   fingerprint: 'abc123',

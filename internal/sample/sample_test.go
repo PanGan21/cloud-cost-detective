@@ -38,7 +38,7 @@ func TestFilesHaveThePlannedShape(t *testing.T) {
 		currencies[r[col("BillingCurrency")]] = true
 		days[r[col("ChargePeriodStart")][:10]] = true
 	}
-	if len(services) != 14 || len(accounts) != 2 || len(currencies) != 2 || len(days) != 120 {
+	if len(services) != 15 || len(accounts) != 2 || len(currencies) != 2 || len(days) != 120 {
 		t.Fatalf("got %d services, %d accounts, %d currencies, %d days", len(services), len(accounts), len(currencies), len(days))
 	}
 }
@@ -77,10 +77,14 @@ func TestImportReplacesTheRestatedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(imports) != 2 {
-		t.Fatalf("got %d imports, want 2", len(imports))
+	if len(imports) != 4 {
+		t.Fatalf("got %d imports, want 4", len(imports))
 	}
-	restated := imports[0]
+	i := slices.IndexFunc(imports, func(imp storage.Import) bool { return imp.SourceName == RestatedFile })
+	if i < 0 {
+		t.Fatal("the restated file is not imported")
+	}
+	restated := imports[i]
 	if restated.SourceName != RestatedFile || restated.State != domain.ImportCommitted ||
 		restated.RowsConflict != RestatedRows || restated.ConflictChoice != domain.ConflictReplace {
 		t.Fatalf("restated import: %+v", restated)

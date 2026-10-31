@@ -19,9 +19,15 @@ var (
 
 // File names of the sample data set.
 const (
-	BillingFile  = "sample-billing.csv"
-	RestatedFile = "sample-billing-2026-09-restated.csv"
+	BillingFile   = "sample-billing.csv"
+	RestatedFile  = "sample-billing-2026-09-restated.csv"
+	MetricsFile   = "sample-metrics.csv"
+	InventoryFile = "sample-inventory.csv"
 )
+
+// InferenceResource is the resource ID of the inference endpoint in the bill.
+// The metrics name it chat-prod, which the suffix method links.
+const InferenceResource = "arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod"
 
 // Planted scenarios. The tests and expected_findings.yaml use these values.
 var (
@@ -76,8 +82,9 @@ type row struct {
 	billingPeriod domain.Date
 }
 
-// Files returns the two files of the sample: all billing data, and a second
-// September file of account prod-main in which 18 rows changed.
+// Files returns the four files of the sample: all billing data, a second
+// September file of account prod-main in which 18 rows changed, the metrics,
+// and the inventory.
 func Files() map[string][]byte {
 	rows := generate()
 	var september []row
@@ -94,7 +101,9 @@ func Files() map[string][]byte {
 		}
 		september = append(september, r)
 	}
-	return map[string][]byte{BillingFile: write(rows), RestatedFile: write(september)}
+	return map[string][]byte{
+		BillingFile: write(rows), RestatedFile: write(september), MetricsFile: metrics(), InventoryFile: inventory(),
+	}
 }
 
 // generate makes all rows in charge date order.
@@ -109,6 +118,8 @@ func generate() []row {
 type generator struct {
 	rnd  *rand.Rand
 	rows []row
+	// next numbers the line items. The inference rows of milestone M5 have their own IDs, so the IDs of the other rows stay the same.
+	next int
 }
 
 // noise returns v changed by up to plus or minus pct percent.
@@ -127,6 +138,8 @@ func partial(d domain.Date) bool { return d.Compare(LastDate.AddDays(-2)) > 0 }
 func (g *generator) day(d domain.Date) {
 	g.prodMain(d)
 	g.euProd(d)
+	r := usageRow(d, prodMain, "AI Inference", InferenceResource, "endpoint-hours", "Hours", 24000, 5000, "env=prod;team=ml")
+	g.append(d, r, fmt.Sprintf("li-%s-%s-inference", prodMain, d))
 }
 
 // usage adds a usage charge of one day.
@@ -147,10 +160,16 @@ func usageRow(d domain.Date, account, service, resource, sku, unit string, quant
 }
 
 func (g *generator) add(d domain.Date, r row) {
+	g.append(d, r, fmt.Sprintf("li-%s-%s-%03d", r.account, d, g.next))
+	g.next++
+}
+
+// append adds a row with its line item ID.
+func (g *generator) append(d domain.Date, r row, lineItemID string) {
 	t := d.Time()
 	r.billingPeriod = domain.NewDate(t.Year(), t.Month(), 1)
 	r.sub = r.account + "-main"
-	r.lineItemID = fmt.Sprintf("li-%s-%s-%03d", r.account, d, len(g.rows))
+	r.lineItemID = lineItemID
 	g.rows = append(g.rows, r)
 }
 

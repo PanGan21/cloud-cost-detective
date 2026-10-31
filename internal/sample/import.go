@@ -3,6 +3,7 @@ package sample
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
@@ -16,28 +17,34 @@ type Reporter interface {
 	SetImport(importID string)
 }
 
-// Import imports the sample data set with the sample mapping profile: the
-// billing file, then the restated September file with the choice replace.
-// It skips a file that is already imported.
+// Import imports the sample data set: the billing file, the restated
+// September file with the choice replace, the metrics, and the inventory. It
+// first adds the identity pattern of the sample. It skips a file that is
+// already imported.
 func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Reporter) error {
-	profile, err := store.GetProfile(ctx, mappings.IDSample)
-	if err != nil {
+	if err := addPattern(ctx, store); err != nil {
 		return err
 	}
 	files := Files()
 	steps := []struct {
-		name     string
-		choice   domain.ConflictChoice
-		from, to int
+		name, profile string
+		choice        domain.ConflictChoice
+		from, to      int
 	}{
-		{BillingFile, "", 0, 70},
-		{RestatedFile, domain.ConflictReplace, 70, 100},
+		{BillingFile, mappings.IDSample, "", 0, 50},
+		{RestatedFile, mappings.IDSample, domain.ConflictReplace, 50, 75},
+		{MetricsFile, mappings.IDGenericMetrics, "", 75, 95},
+		{InventoryFile, mappings.IDGenericInventory, "", 95, 100},
 	}
 	for i, s := range steps {
 		progress := func(percent int, message string) {
 			r.Progress(s.from+percent*(s.to-s.from)/100, message)
 		}
-		id, err := importFile(ctx, in, profile.Mapping, s.name, files[s.name], s.choice, progress)
+		profile, err := store.GetProfile(ctx, s.profile)
+		if err != nil {
+			return err
+		}
+		id, err := importFile(ctx, in, profile, s.name, files[s.name], s.choice, progress)
 		if err != nil {
 			return err
 		}
@@ -48,7 +55,16 @@ func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Re
 	return nil
 }
 
-func importFile(ctx context.Context, in *ingest.Ingester, m domain.Mapping, name string, data []byte,
+// addPattern adds the identity pattern of the sample, unless the workspace has it.
+func addPattern(ctx context.Context, store *storage.Store) error {
+	patterns, err := store.IdentityPatterns(ctx)
+	if err != nil || slices.Contains(patterns, IdentityPattern) {
+		return err
+	}
+	return store.SetIdentityPatterns(ctx, append(patterns, IdentityPattern))
+}
+
+func importFile(ctx context.Context, in *ingest.Ingester, profile storage.MappingProfile, name string, data []byte,
 	choice domain.ConflictChoice, progress storage.Progress) (string, error) {
 	progress(0, "Reading "+name)
 	got, err := in.ReceiveFiles(ctx, domain.InputSample, name, map[string][]byte{name: data})
@@ -62,7 +78,7 @@ func importFile(ctx context.Context, in *ingest.Ingester, m domain.Mapping, name
 	fail := func(err error) (string, error) {
 		return "", errors.Join(err, in.Cancel(context.WithoutCancel(ctx), id, "the sample import failed"))
 	}
-	if _, err := in.SetMapping(ctx, id, m, mappings.IDSample, ""); err != nil {
+	if _, err := in.SetMapping(ctx, id, profile.Mapping, profile.ID, ""); err != nil {
 		return fail(err)
 	}
 	if err := in.Validate(ctx, id, progress); err != nil {

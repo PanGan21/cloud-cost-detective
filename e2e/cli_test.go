@@ -48,14 +48,14 @@ func TestCLIWithRunningServer(t *testing.T) {
 
 	t.Run("imports list", func(t *testing.T) {
 		out := cliOK(t, ws("imports", "list")...)
-		for _, want := range []string{"sample-billing.csv", "sample-billing-2026-09-restated.csv", "committed"} {
+		for _, want := range []string{"sample-billing.csv", "sample-billing-2026-09-restated.csv", "sample-metrics.csv", "sample-inventory.csv", "committed"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("ccd imports list has no %q:\n%s", want, out)
 			}
 		}
 		list := obj(decode(t, []byte(cliOK(t, ws("imports", "list", "--json")...))).(map[string]any))
-		if n := len(list.list("imports")); n != 2 {
-			t.Errorf("ccd imports list --json has %d imports, want 2", n)
+		if n := len(list.list("imports")); n != 4 {
+			t.Errorf("ccd imports list --json has %d imports, want 4", n)
 		}
 	})
 

@@ -30,6 +30,7 @@ const detail: ImportDetail = {
   id: 'imp-2',
   source_name: 'billing-sep.csv',
   input_method: 'upload',
+  kind: 'billing',
   state: 'validated',
   created_at: '2026-10-02T10:00:00Z',
   fingerprint: 'abc123',

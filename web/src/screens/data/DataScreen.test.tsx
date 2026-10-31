@@ -30,6 +30,7 @@ function anImport(id: string, state: ImportSummary['state']): ImportSummary {
     id,
     source_name: `${id}.csv`,
     input_method: 'upload',
+    kind: 'billing',
     state,
     created_at: '2026-10-11T10:00:00Z',
     fingerprint: id,

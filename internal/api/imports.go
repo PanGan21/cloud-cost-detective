@@ -28,6 +28,7 @@ import (
 // ImportSummary is one import in a list.
 type ImportSummary struct {
 	ID                string                `json:"id"`
+	Kind              domain.ImportKind     `json:"kind" doc:"The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows."`
 	SourceName        string                `json:"source_name" doc:"The file or folder name."`
 	InputMethod       domain.InputMethod    `json:"input_method"`
 	State             domain.ImportState    `json:"state"`
@@ -35,14 +36,14 @@ type ImportSummary struct {
 	Fingerprint       string                `json:"fingerprint" doc:"The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal."`
 	MappingProfileID  string                `json:"mapping_profile_id,omitempty" doc:"The saved mapping profile that the import uses, if any."`
 	SourceTimeZone    string                `json:"source_time_zone,omitempty" doc:"Set when the import has a mapping."`
-	ChargePeriod      *domain.Period        `json:"charge_period,omitempty" doc:"The first and the last charge date of the rows. Set after validation."`
+	ChargePeriod      *domain.Period        `json:"charge_period,omitempty" doc:"The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."`
 	Currencies        []domain.Currency     `json:"currencies" doc:"The currencies of the rows. Empty before validation."`
 	RowsNew           int64                 `json:"rows_new" minimum:"0"`
 	RowsDuplicate     int64                 `json:"rows_duplicate" minimum:"0"`
 	RowsConflict      int64                 `json:"rows_conflict" minimum:"0"`
 	RowsRejected      int64                 `json:"rows_rejected" minimum:"0"`
 	ConflictChoice    domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts."`
-	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import."`
+	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import. For metrics and inventory: its samples or records."`
 	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
 	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
 	ReplacedBy        []ImportReplacement   `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
@@ -68,6 +69,14 @@ type ImportDetail struct {
 	Totals           []CostTotal        `json:"totals" doc:"Effective cost of the active records of this import, for each currency and cost kind. Set after commit."`
 	DeleteChange     []CostTotal        `json:"delete_change" required:"false" doc:"How the effective cost of each currency and cost kind changes after a delete of the import: the records that it replaced return and its own records go. Set after commit."`
 	Events           []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
+	MetricCounts     []MetricCount      `json:"metric_counts,omitempty" doc:"Only for a committed metrics import: the number of samples of each metric name, sorted by name."`
+	UnlinkedAliases  int64              `json:"unlinked_aliases,omitempty" minimum:"0" doc:"Only for a committed metrics or inventory import: the aliases with no link to a billing resource."`
+}
+
+// MetricCount is the number of samples of one metric name.
+type MetricCount struct {
+	MetricName string `json:"metric_name"`
+	Samples    int64  `json:"samples" minimum:"0"`
 }
 
 // SourceFile is one file of an import.
@@ -169,10 +178,11 @@ type ImportFromPathRequest struct {
 
 // SetMappingRequest accepts a mapping for an import.
 type SetMappingRequest struct {
-	Mapping          domain.Mapping `json:"mapping"`
-	MappingProfileID string         `json:"mapping_profile_id,omitempty" doc:"The saved profile that the mapping came from, if the user selected one."`
-	SaveAsProfile    string         `json:"save_as_profile,omitempty" maxLength:"100" doc:"Save the mapping as a new profile with this name."`
-	UpdateProfile    bool           `json:"update_profile,omitempty" doc:"Write the mapping and the name save_as_profile to the saved profile mapping_profile_id, instead of a new profile. The import flow sends it when the user changes the match of a profile that the flow saved."`
+	Kind             domain.ImportKind `json:"kind,omitempty" doc:"A new file type. When it differs from the kind of the import, the server ignores the other fields and returns a new mapping proposal for the kind. The import is then received again."`
+	Mapping          domain.Mapping    `json:"mapping"`
+	MappingProfileID string            `json:"mapping_profile_id,omitempty" doc:"The saved profile that the mapping came from, if the user selected one."`
+	SaveAsProfile    string            `json:"save_as_profile,omitempty" maxLength:"100" doc:"Save the mapping as a new profile with this name."`
+	UpdateProfile    bool              `json:"update_profile,omitempty" doc:"Write the mapping and the name save_as_profile to the saved profile mapping_profile_id, instead of a new profile. The import flow sends it when the user changes the match of a profile that the flow saved."`
 }
 
 // CommitRequest commits a validated import.
@@ -220,7 +230,7 @@ func registerImports(api huma.API, s *server) {
 
 	huma.Register(api, operation(http.MethodPost, "/imports", "upload-import", "Imports",
 		"Upload a file",
-		"Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
+		"Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format and its kind, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
 		[]int{http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity}),
 		s.uploadImport)
 	// Only the document gets the body schema. With a body schema in the
@@ -228,7 +238,7 @@ func registerImports(api huma.API, s *server) {
 	api.OpenAPI().Paths[Prefix+"/imports"].Post.RequestBody = uploadBody()
 	huma.Register(api, operation(http.MethodPost, "/imports/from-path", "import-from-path", "Imports",
 		"Import a local file or folder",
-		"Reads a file or a folder on this computer, finds its format, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
+		"Reads a file or a folder on this computer, finds its format and its kind, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
 		[]int{http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity}),
 		s.importFromPath)
 	huma.Register(api, accepted(operation(http.MethodPost, "/imports/sample", "import-sample", "Imports",
@@ -245,7 +255,7 @@ func registerImports(api huma.API, s *server) {
 		s.getImport)
 	huma.Register(api, operation(http.MethodPost, "/imports/{id}/mapping", "set-import-mapping", "Imports",
 		"Accept a mapping",
-		"Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state.",
+		"Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state. A new kind gives a new mapping proposal instead, and the import is received again.",
 		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
 		s.setImportMapping)
 	huma.Register(api, accepted(operation(http.MethodPost, "/imports/{id}/validate", "validate-import", "Imports",
@@ -294,7 +304,7 @@ func uploadBody() *huma.RequestBody {
 
 func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSummary, error) {
 	out := ImportSummary{
-		ID: imp.ID, SourceName: imp.SourceName, InputMethod: imp.InputMethod, State: imp.State, CreatedAt: imp.CreatedAt,
+		ID: imp.ID, Kind: imp.Kind, SourceName: imp.SourceName, InputMethod: imp.InputMethod, State: imp.State, CreatedAt: imp.CreatedAt,
 		Fingerprint: imp.Fingerprint, MappingProfileID: imp.MappingProfileID, ChargePeriod: imp.ChargePeriod,
 		Currencies: imp.Currencies, RowsNew: imp.RowsNew, RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict,
 		RowsRejected: imp.RowsRejected, ConflictChoice: imp.ConflictChoice, RowsSkipped: skippedRows(imp),
@@ -394,6 +404,11 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 	if imp.Validation != nil {
 		out.Validation = validationOf(*imp.Validation)
 	}
+	if imp.State == domain.ImportCommitted && imp.Kind != domain.KindBilling {
+		if err := s.observationDetail(ctx, imp, &out); err != nil {
+			return ImportDetail{}, err
+		}
+	}
 	if imp.State == domain.ImportValidated && imp.RowsConflict > 0 {
 		examples, err := s.Store.ConflictExamples(ctx, imp.ID, maxConflictExamples)
 		if err != nil {
@@ -405,6 +420,23 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 		}
 	}
 	return out, nil
+}
+
+// observationDetail adds the counts of a committed metrics or inventory import (section 13.5.9).
+func (s *server) observationDetail(ctx context.Context, imp storage.Import, out *ImportDetail) error {
+	if imp.Kind == domain.KindMetrics {
+		counts, err := s.Store.ImportMetricCounts(ctx, imp.ID)
+		if err != nil {
+			return err
+		}
+		out.MetricCounts = make([]MetricCount, len(counts))
+		for i, c := range counts {
+			out.MetricCounts[i] = MetricCount(c)
+		}
+	}
+	var err error
+	out.UnlinkedAliases, err = s.Store.ImportUnlinkedAliases(ctx, imp.ID, imp.Kind)
+	return err
 }
 
 func costTotals(totals []storage.ImportTotal) []CostTotal {
@@ -554,6 +586,18 @@ func (s *server) setImportMapping(ctx context.Context, in *setMappingInput) (*im
 		return nil, err
 	}
 	b := in.Body
+	if b.Kind != "" {
+		imp, err := s.Store.GetImport(ctx, in.ID)
+		if err != nil {
+			return nil, problemOf(err)
+		}
+		if b.Kind != imp.Kind {
+			if _, err := s.Ingest.ChangeKind(ctx, in.ID, b.Kind); err != nil {
+				return nil, problemOf(err)
+			}
+			return s.importOutput(ctx, in.ID)
+		}
+	}
 	var err error
 	if b.UpdateProfile {
 		_, err = s.Ingest.SetMappingAndUpdateProfile(ctx, in.ID, b.Mapping, b.MappingProfileID, b.SaveAsProfile)

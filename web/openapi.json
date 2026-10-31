@@ -73,6 +73,13 @@
         ],
         "type": "object"
       },
+      "AliasSource": {
+        "enum": [
+          "metrics",
+          "inventory"
+        ],
+        "type": "string"
+      },
       "AnalysisRun": {
         "additionalProperties": false,
         "properties": {
@@ -683,6 +690,53 @@
           "RetentionDays"
         ],
         "type": "string"
+      },
+      "BillingResource": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_account_id": {
+            "type": "string"
+          },
+          "cost_30_days": {
+            "description": "The effective cost of the 30 days that end at the data end date, for each currency.",
+            "items": {
+              "$ref": "#/components/schemas/Money"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "service",
+          "billing_account_id",
+          "cost_30_days"
+        ],
+        "type": "object"
+      },
+      "BillingResourcesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "resources": {
+            "description": "The largest cost of the last 30 days first.",
+            "items": {
+              "$ref": "#/components/schemas/BillingResource"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "resources"
+        ],
+        "type": "object"
       },
       "BreakdownGroup": {
         "additionalProperties": false,
@@ -2366,6 +2420,65 @@
         ],
         "type": "string"
       },
+      "IdentityPattern": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The alias pattern, for example \"*:9100\". The * matches any text.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/AliasSource"
+          },
+          "to": {
+            "description": "The billing ID pattern, for example \"*\". The * gets the text that the * of from matched.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "IdentityPatternList": {
+        "additionalProperties": false,
+        "properties": {
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityPattern"
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "patterns"
+        ],
+        "type": "object"
+      },
+      "IdentityPatternResult": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "Absent when the workspace has no cost data."
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityPattern"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "patterns"
+        ],
+        "type": "object"
+      },
       "ImpactLabel": {
         "enum": [
           "if_it_continues",
@@ -2380,7 +2493,7 @@
         "properties": {
           "charge_period": {
             "$ref": "#/components/schemas/Period",
-            "description": "The first and the last charge date of the rows. Set after validation."
+            "description": "The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."
           },
           "columns": {
             "description": "The columns of the source, in file order.",
@@ -2442,6 +2555,10 @@
           "input_method": {
             "$ref": "#/components/schemas/InputMethod"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ImportKind",
+            "description": "The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows."
+          },
           "mapping": {
             "$ref": "#/components/schemas/Mapping",
             "description": "The accepted mapping, or in the received state the proposed mapping."
@@ -2449,6 +2566,13 @@
           "mapping_profile_id": {
             "description": "The saved mapping profile that the import uses, if any.",
             "type": "string"
+          },
+          "metric_counts": {
+            "description": "Only for a committed metrics import: the number of samples of each metric name, sorted by name.",
+            "items": {
+              "$ref": "#/components/schemas/MetricCount"
+            },
+            "type": "array"
           },
           "partitions": {
             "description": "The source partitions of the rows. Set after validation.",
@@ -2468,7 +2592,7 @@
             "type": "array"
           },
           "record_count": {
-            "description": "Active cost records of this import.",
+            "description": "Active cost records of this import. For metrics and inventory: its samples or records.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -2530,6 +2654,12 @@
             },
             "type": "array"
           },
+          "unlinked_aliases": {
+            "description": "Only for a committed metrics or inventory import: the aliases with no link to a billing resource.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "validation": {
             "$ref": "#/components/schemas/ValidationSummary",
             "description": "Set after validation."
@@ -2543,6 +2673,7 @@
           "totals",
           "events",
           "id",
+          "kind",
           "source_name",
           "input_method",
           "state",
@@ -2595,6 +2726,14 @@
           "path"
         ],
         "type": "object"
+      },
+      "ImportKind": {
+        "enum": [
+          "billing",
+          "metrics",
+          "inventory"
+        ],
+        "type": "string"
       },
       "ImportList": {
         "additionalProperties": false,
@@ -2652,7 +2791,7 @@
         "properties": {
           "charge_period": {
             "$ref": "#/components/schemas/Period",
-            "description": "The first and the last charge date of the rows. Set after validation."
+            "description": "The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."
           },
           "conflict_choice": {
             "$ref": "#/components/schemas/ConflictChoice",
@@ -2679,12 +2818,16 @@
           "input_method": {
             "$ref": "#/components/schemas/InputMethod"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ImportKind",
+            "description": "The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows."
+          },
           "mapping_profile_id": {
             "description": "The saved mapping profile that the import uses, if any.",
             "type": "string"
           },
           "record_count": {
-            "description": "Active cost records of this import.",
+            "description": "Active cost records of this import. For metrics and inventory: its samples or records.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -2742,6 +2885,7 @@
         },
         "required": [
           "id",
+          "kind",
           "source_name",
           "input_method",
           "state",
@@ -2764,6 +2908,101 @@
           "sample"
         ],
         "type": "string"
+      },
+      "InventoryRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "description": "The name of the resource in the inventory file.",
+            "type": "string"
+          },
+          "attached_to": {
+            "description": "Empty for a volume that is not attached.",
+            "type": "string"
+          },
+          "import_id": {
+            "type": "string"
+          },
+          "instance_type": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "resource_type": {
+            "type": "string"
+          },
+          "retention_days": {
+            "description": "Absent when it is not known. 0 means that the data never expires.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "format": "double",
+            "type": "number"
+          },
+          "source_file": {
+            "type": "string"
+          },
+          "source_row": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "resource_type",
+          "labels",
+          "observed_at",
+          "import_id",
+          "source_file",
+          "source_row"
+        ],
+        "type": "object"
+      },
+      "InventoryRecordsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "resource": {
+            "description": "The billing resource ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource"
+        ],
+        "type": "object"
+      },
+      "InventoryRecordsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "records": {
+            "description": "The newest first.",
+            "items": {
+              "$ref": "#/components/schemas/InventoryRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "query_ref",
+          "records"
+        ],
+        "type": "object"
       },
       "JSONMethod": {
         "enum": [
@@ -2915,6 +3154,76 @@
           "env",
           "keychain",
           "file"
+        ],
+        "type": "string"
+      },
+      "LinkChange": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "alias_source": {
+            "$ref": "#/components/schemas/AliasSource"
+          },
+          "billing_resource_id": {
+            "description": "Required for the method manual.",
+            "type": "string"
+          },
+          "method": {
+            "$ref": "#/components/schemas/LinkMethod",
+            "description": "manual: a link to billing_resource_id. none_manual: no link. automatic: delete the manual decision, so that the automatic methods apply again."
+          }
+        },
+        "required": [
+          "alias_source",
+          "alias",
+          "method"
+        ],
+        "type": "object"
+      },
+      "LinkChangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/LinkChange"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "LinkChangeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/LinkChange"
+            },
+            "type": "array"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The analysis run that the change started. Absent when the workspace has no cost data."
+          }
+        },
+        "required": [
+          "earlier"
+        ],
+        "type": "object"
+      },
+      "LinkMethod": {
+        "enum": [
+          "manual",
+          "none_manual",
+          "automatic"
         ],
         "type": "string"
       },
@@ -3133,8 +3442,8 @@
             "type": "array"
           },
           "kind": {
-            "description": "The format that the mapping reads. Empty is billing.",
-            "type": "string"
+            "$ref": "#/components/schemas/ImportKind",
+            "description": "The format that the mapping reads. Empty is billing."
           },
           "source_time_zone": {
             "description": "The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\".",
@@ -3233,6 +3542,18 @@
         ],
         "type": "object"
       },
+      "MatchMethod": {
+        "enum": [
+          "exact",
+          "suffix",
+          "name",
+          "pattern",
+          "manual",
+          "none",
+          "none_manual"
+        ],
+        "type": "string"
+      },
       "Measure": {
         "enum": [
           "effective",
@@ -3240,6 +3561,245 @@
           "list"
         ],
         "type": "string"
+      },
+      "MetricCount": {
+        "additionalProperties": false,
+        "properties": {
+          "metric_name": {
+            "type": "string"
+          },
+          "samples": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "metric_name",
+          "samples"
+        ],
+        "type": "object"
+      },
+      "MetricSample": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "description": "The name of the resource in the metrics file.",
+            "type": "string"
+          },
+          "import_id": {
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "metric_name": {
+            "type": "string"
+          },
+          "source_file": {
+            "type": "string"
+          },
+          "source_row": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ts": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "value": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ts",
+          "alias",
+          "metric_name",
+          "value",
+          "unit",
+          "labels",
+          "import_id",
+          "source_file",
+          "source_row"
+        ],
+        "type": "object"
+      },
+      "MetricSamplesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 100,
+            "description": "The number of samples.",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "metric": {
+            "description": "The metric name, for example cpu_utilization_pct.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days in the time zone of the billing records of the resource (section 5.1.8)."
+          },
+          "resource": {
+            "description": "The billing resource ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "metric",
+          "period"
+        ],
+        "type": "object"
+      },
+      "MetricSamplesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "samples": {
+            "description": "Sorted by time, newest first, then by alias. At most limit samples.",
+            "items": {
+              "$ref": "#/components/schemas/MetricSample"
+            },
+            "type": "array"
+          },
+          "total_count": {
+            "description": "The number of samples of the resource, the metric, and the period.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query_ref",
+          "total_count",
+          "samples"
+        ],
+        "type": "object"
+      },
+      "MetricSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "description": "The aliases whose samples the summary uses, sorted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "average": {
+            "format": "double",
+            "type": "number"
+          },
+          "coverage_pct": {
+            "description": "The percent of the whole hours of the period with samples.",
+            "format": "double",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "days_with_samples": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "first_sample": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "hours": {
+            "description": "The whole UTC hours of the period.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "hours_with_samples": {
+            "description": "The whole UTC hours of the period with samples.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_sample": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "max": {
+            "format": "double",
+            "type": "number"
+          },
+          "p50": {
+            "description": "The nearest-rank median of all samples.",
+            "format": "double",
+            "type": "number"
+          },
+          "p95": {
+            "description": "The nearest-rank 95th percentile of all samples.",
+            "format": "double",
+            "type": "number"
+          },
+          "query_ref": {
+            "$ref": "#/components/schemas/QueryRef"
+          },
+          "samples": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unit": {
+            "description": "The unit of the metric, for example percent or bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query_ref",
+          "unit",
+          "samples",
+          "hours_with_samples",
+          "hours",
+          "coverage_pct",
+          "days_with_samples",
+          "aliases"
+        ],
+        "type": "object"
+      },
+      "MetricSummaryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "metric": {
+            "description": "The metric name, for example cpu_utilization_pct.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "The days in the time zone of the billing records of the resource (section 5.1.8)."
+          },
+          "resource": {
+            "description": "The billing resource ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "resource",
+          "metric",
+          "period"
+        ],
+        "type": "object"
       },
       "MetricsCoverage": {
         "additionalProperties": false,
@@ -3479,6 +4039,21 @@
           "weeks"
         ],
         "type": "string"
+      },
+      "PatternPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceLink"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "type": "object"
       },
       "Period": {
         "additionalProperties": false,
@@ -4140,6 +4715,47 @@
         },
         "type": "object"
       },
+      "ResourceLink": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "description": "The name of the resource in the metrics or the inventory.",
+            "type": "string"
+          },
+          "alias_source": {
+            "$ref": "#/components/schemas/AliasSource"
+          },
+          "billing_resource_id": {
+            "type": "string"
+          },
+          "match_method": {
+            "$ref": "#/components/schemas/MatchMethod"
+          }
+        },
+        "required": [
+          "alias_source",
+          "alias",
+          "billing_resource_id",
+          "match_method"
+        ],
+        "type": "object"
+      },
+      "ResourceLinkList": {
+        "additionalProperties": false,
+        "properties": {
+          "links": {
+            "description": "Sorted by source, metrics first, then by alias.",
+            "items": {
+              "$ref": "#/components/schemas/ResourceLink"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "type": "object"
+      },
       "ReviewAction": {
         "enum": [
           "acknowledge",
@@ -4605,6 +5221,10 @@
       "SetMappingRequest": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ImportKind",
+            "description": "A new file type. When it differs from the kind of the import, the server ignores the other fields and returns a new mapping proposal for the kind. The import is then received again."
+          },
           "mapping": {
             "$ref": "#/components/schemas/Mapping"
           },
@@ -5259,6 +5879,69 @@
         },
         "required": [
           "points"
+        ],
+        "type": "object"
+      },
+      "UnlinkedAlias": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "type": "string"
+          },
+          "alias_source": {
+            "$ref": "#/components/schemas/AliasSource"
+          },
+          "candidates": {
+            "description": "The billing resource IDs that matched when the reason is an ambiguous match.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "last_sample": {
+            "description": "The time of the newest sample, or for inventory the newest observation.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "match_method": {
+            "$ref": "#/components/schemas/MatchMethod",
+            "description": "none: no method gave exactly one billing resource. none_manual: the user chose \"no link\"."
+          },
+          "reason": {
+            "description": "Why the alias has no link, for example \"Matches 3 billing resources\".",
+            "type": "string"
+          },
+          "samples": {
+            "description": "The samples of the alias, or for inventory its records.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "alias_source",
+          "alias",
+          "samples",
+          "last_sample",
+          "match_method",
+          "reason",
+          "candidates"
+        ],
+        "type": "object"
+      },
+      "UnlinkedAliasList": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "description": "Sorted by source, metrics first, then by alias.",
+            "items": {
+              "$ref": "#/components/schemas/UnlinkedAlias"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "aliases"
         ],
         "type": "object"
       },
@@ -6952,7 +7635,7 @@
         ]
       },
       "post": {
-        "description": "Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
+        "description": "Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format and its kind, calculates its fingerprint, and proposes a mapping. The size limit is a setting.",
         "operationId": "upload-import",
         "requestBody": {
           "content": {
@@ -7045,7 +7728,7 @@
     },
     "/api/v1/imports/from-path": {
       "post": {
-        "description": "Reads a file or a folder on this computer, finds its format, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
+        "description": "Reads a file or a folder on this computer, finds its format and its kind, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.",
         "operationId": "import-from-path",
         "requestBody": {
           "content": {
@@ -7628,7 +8311,7 @@
     },
     "/api/v1/imports/{id}/mapping": {
       "post": {
-        "description": "Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state.",
+        "description": "Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state. A new kind gives a new mapping proposal instead, and the import is received again.",
         "operationId": "set-import-mapping",
         "parameters": [
           {
@@ -8814,6 +9497,261 @@
         ]
       }
     },
+    "/api/v1/query/inventory-records": {
+      "post": {
+        "description": "The inventory records of all aliases of one billing resource, the newest first, with the source file and the source row.",
+        "operationId": "query-inventory-records",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InventoryRecordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryRecordsResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the inventory records of a resource",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/metric-samples": {
+      "post": {
+        "description": "The samples of one metric of one billing resource in the period, with the alias, the source file, and the source row of each sample.",
+        "operationId": "query-metric-samples",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricSamplesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricSamplesResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the samples behind a metric number",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/metric-samples.csv": {
+      "post": {
+        "description": "All samples of one metric of one billing resource in the period as a CSV file. The file escapes text that a spreadsheet could run as a formula.",
+        "operationId": "export-metric-samples-csv",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricSamplesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The file. The Content-Disposition header gives its name.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Export metric samples as CSV",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
+    "/api/v1/query/metric-summary": {
+      "post": {
+        "description": "Average, p50, p95, maximum, sample count, and the percent of whole hours with samples of one metric of one billing resource. The samples of all its aliases and labels are one set.",
+        "operationId": "query-metric-summary",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MetricSummaryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricSummary"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Summarize a metric of a resource",
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
     "/api/v1/query/records": {
       "post": {
         "description": "One page of the active cost records in the scope and the period, with the import and source row of each record.",
@@ -9497,6 +10435,425 @@
         "summary": "Restore a deleted report",
         "tags": [
           "Reports"
+        ]
+      }
+    },
+    "/api/v1/resources/billing": {
+      "get": {
+        "description": "Billing resource IDs and names for a manual link, with the service, the account, and the cost of the last 30 days.",
+        "operationId": "list-billing-resources",
+        "parameters": [
+          {
+            "description": "Text in the resource ID or the resource name. The comparison ignores case.",
+            "explode": false,
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Text in the resource ID or the resource name. The comparison ignores case.",
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingResourcesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Find billing resources",
+        "tags": [
+          "Resources"
+        ]
+      }
+    },
+    "/api/v1/resources/identity": {
+      "get": {
+        "description": "The aliases with a link to a billing resource, with the match method.",
+        "operationId": "list-resource-links",
+        "parameters": [
+          {
+            "description": "metrics or inventory. Empty gives both.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "$ref": "#/components/schemas/AliasSource",
+              "description": "metrics or inventory. Empty gives both."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceLinkList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List resource links",
+        "tags": [
+          "Resources"
+        ]
+      },
+      "put": {
+        "description": "Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422.",
+        "operationId": "change-resource-links",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkChangeResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change resource links",
+        "tags": [
+          "Resources"
+        ]
+      }
+    },
+    "/api/v1/resources/patterns": {
+      "get": {
+        "description": "The patterns that change an alias into a billing resource ID, in the order that they apply.",
+        "operationId": "list-identity-patterns",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityPatternList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List identity patterns",
+        "tags": [
+          "Resources"
+        ]
+      },
+      "put": {
+        "description": "Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422.",
+        "operationId": "replace-identity-patterns",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityPatternList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityPatternResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Replace identity patterns",
+        "tags": [
+          "Resources"
+        ]
+      }
+    },
+    "/api/v1/resources/patterns/preview": {
+      "post": {
+        "description": "The aliases with no link now that one pattern would link, each with its billing resource ID. It stores nothing.",
+        "operationId": "preview-identity-pattern",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IdentityPattern"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatternPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Preview a pattern",
+        "tags": [
+          "Resources"
+        ]
+      }
+    },
+    "/api/v1/resources/unlinked": {
+      "get": {
+        "description": "One row for each alias of the metrics or the inventory with no link to a billing resource (section 5.1.10).",
+        "operationId": "list-unlinked-resources",
+        "parameters": [
+          {
+            "description": "metrics or inventory. Empty gives both.",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "$ref": "#/components/schemas/AliasSource",
+              "description": "metrics or inventory. Empty gives both."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlinkedAliasList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List aliases with no link",
+        "tags": [
+          "Resources"
         ]
       }
     },

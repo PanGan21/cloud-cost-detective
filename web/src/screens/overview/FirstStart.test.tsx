@@ -14,6 +14,7 @@ const unfinished: ImportSummary = {
   id: 'imp-1',
   source_name: 'billing.csv',
   input_method: 'upload',
+  kind: 'billing',
   state: 'mapped',
   created_at: '2026-10-11T10:00:00Z',
   fingerprint: 'abc',

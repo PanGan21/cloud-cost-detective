@@ -43,6 +43,7 @@ func newSampleCommand() *cobra.Command {
 }
 
 type importOptions struct {
+	kind              string
 	mapping, timeZone string
 	provider, account string
 	onConflict        string
@@ -52,9 +53,12 @@ func newImportCommand() *cobra.Command {
 	var o importOptions
 	cmd := &cobra.Command{
 		Use:   "import PATH",
-		Short: "Import a billing file or a folder of billing files",
+		Short: "Import a billing, metrics, or inventory file, or a folder of files",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if k := domain.ImportKind(o.kind); k != "" && !k.Valid() {
+				return fmt.Errorf("--kind must be billing, metrics, or inventory, not %q", o.kind)
+			}
 			choice := domain.ConflictChoice(o.onConflict)
 			if choice != "" && !choice.Valid() {
 				return fmt.Errorf("--on-conflict must be replace, skip, or cancel, not %q", o.onConflict)
@@ -71,6 +75,7 @@ func newImportCommand() *cobra.Command {
 			return withClient(cmd, func(c *client) error { return importPath(cmd, c, path, o, choice) })
 		},
 	}
+	cmd.Flags().StringVar(&o.kind, "kind", "", "the file type: billing, metrics, or inventory. Without it, the tool finds the type from the header row")
 	cmd.Flags().StringVar(&o.mapping, "mapping", "", "the name or ID of the mapping profile to use instead of the proposed mapping")
 	cmd.Flags().StringVar(&o.timeZone, "time-zone", "", "the IANA time zone of the source, for example America/Los_Angeles")
 	cmd.Flags().StringVar(&o.provider, "provider", "", "the cloud provider of all rows, for a file with no ProviderName column")
@@ -131,6 +136,13 @@ func importPath(cmd *cobra.Command, c *client, path string, o importOptions, cho
 
 func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o importOptions, choice domain.ConflictChoice) error {
 	ctx := cmd.Context()
+	if k := domain.ImportKind(o.kind); k != "" && k != imp.Kind {
+		// The request needs a mapping, but the server ignores it when the kind changes.
+		change := api.SetMappingRequest{Kind: k, Mapping: *imp.Mapping}
+		if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/mapping", change, &imp); err != nil {
+			return err
+		}
+	}
 	req, err := chooseMapping(cmd, c, imp, o)
 	if err != nil {
 		return err
@@ -181,6 +193,9 @@ func chooseMapping(cmd *cobra.Command, c *client, imp api.ImportDetail, o import
 	if o.timeZone != "" {
 		req.Mapping.SourceTimeZone = o.timeZone
 	}
+	if req.Mapping.ImportKind() != domain.KindBilling {
+		return req, nil
+	}
 	for _, v := range []struct {
 		field       domain.BillingField
 		value, flag string
@@ -221,6 +236,10 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 		fmt.Fprintln(out, "Cancelled. The tool wrote nothing.")
 		return
 	case domain.ImportCommitted:
+		if d.Kind != domain.KindBilling {
+			printObservationResult(cmd, d)
+			return
+		}
 		fmt.Fprintf(out, "Imported %s: %d new rows, %d already in the workspace, %d changed, %d rejected.\n",
 			d.SourceName, d.RowsNew, d.RowsDuplicate, d.RowsConflict, d.RowsRejected)
 		if d.SupersededRecords > 0 {
@@ -229,6 +248,24 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 		return
 	}
 	fmt.Fprintf(out, "Import %s is %s.\n", d.ID, d.State)
+}
+
+// printObservationResult prints the result of a metrics or an inventory import (section 13.5.2, step 4).
+func printObservationResult(cmd *cobra.Command, d api.ImportDetail) {
+	out := cmd.OutOrStdout()
+	word, source, command := "sample", "metric", "ccd resources"
+	if d.Kind == domain.KindInventory {
+		word, source, command = "record", "inventory", "ccd resources --source inventory"
+	}
+	fmt.Fprintf(out, "Imported %s: %s, %d already in the workspace, %d rejected.\n",
+		d.SourceName, count(int(d.RowsNew), "new "+word), d.RowsDuplicate, d.RowsRejected)
+	switch {
+	case d.UnlinkedAliases == 1:
+		fmt.Fprintf(out, "1 %s resource has no link to the bill. Rules cannot use it. Run \"%s\" to match it.\n", source, command)
+	case d.UnlinkedAliases > 1:
+		fmt.Fprintf(out, "%d %s resources have no link to the bill. Rules cannot use them. Run \"%s\" to match them.\n",
+			d.UnlinkedAliases, source, command)
+	}
 }
 
 func newImportsCommand() *cobra.Command {

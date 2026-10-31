@@ -17,6 +17,7 @@ function anImport(changes: Partial<ImportDetail>): ImportDetail {
     id: 'imp-1',
     source_name: 'big.csv',
     input_method: 'upload',
+    kind: 'billing',
     state: 'committed',
     created_at: '2026-10-02T10:00:00Z',
     fingerprint: 'abc123',

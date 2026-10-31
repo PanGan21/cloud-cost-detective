@@ -14,7 +14,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/sample"
 )
 
-// writeSampleFiles writes the two sample billing files and returns their paths.
+// writeSampleFiles writes the files of the sample and returns the paths of the two billing files.
 func writeSampleFiles(t *testing.T) (billing, restated string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -82,8 +82,8 @@ func TestSampleImportTwiceChangesNothing(t *testing.T) {
 	all := dataPeriod(importSample(t, s))
 	before := snapshot(t, s, all)
 	importsBefore := committedImports(t, s)
-	if len(importsBefore) != 2 {
-		t.Fatalf("after the sample import: %d committed imports, want 2 (billing and restated September)", len(importsBefore))
+	if len(importsBefore) != 4 {
+		t.Fatalf("after the sample import: %d committed imports, want 4 (billing, restated September, metrics, and inventory)", len(importsBefore))
 	}
 	switch r := s.api(http.MethodPost, "/imports/sample", nil); r.status {
 	case http.StatusAccepted:
@@ -202,4 +202,48 @@ func validateRestated(t *testing.T, s *server, path string) string {
 		}
 	}
 	return id
+}
+
+// A metrics file from a path: the kind comes from the header, the commit links
+// the aliases, and the deletion of the import changes no cost total (section 5.1.8).
+func TestMetricsImportFromAPathWithTheCLI(t *testing.T) {
+	s := startServer(t)
+	billing, _ := writeSampleFiles(t)
+	ws := []string{"--workspace", s.dir}
+	cliOK(t, append([]string{"import", billing, "--mapping", "sample"}, ws...)...)
+	all := dataPeriod(s.call(http.MethodGet, "/coverage", nil, http.StatusOK))
+	before := snapshot(t, s, all)
+
+	metrics := filepath.Join(filepath.Dir(billing), sample.MetricsFile)
+	out := cliOK(t, append([]string{"import", metrics}, ws...)...)
+	if !strings.Contains(out, "21840 new samples") || !strings.Contains(out, "4 metric resources have no link to the bill.") {
+		t.Errorf("ccd import of the metrics file printed:\n%s", out)
+	}
+	out = cliOK(t, append([]string{"resources", "patterns", "add", "*:9100", "*"}, ws...)...)
+	if !strings.Contains(out, "It links 3 resources.") || !strings.Contains(out, "i-web-2:9100 -> i-web-2") {
+		t.Errorf("ccd resources patterns add printed:\n%s", out)
+	}
+	unlinked := s.call(http.MethodGet, "/resources/unlinked?source=metrics", nil, http.StatusOK).list("aliases")
+	if len(unlinked) != 1 || unlinked[0].str("alias") != "10.0.3.4:9100" {
+		t.Errorf("after the pattern: %s", mustJSON(unlinked))
+	}
+	if d := diff(before, snapshot(t, s, all)); len(d) > 0 {
+		t.Errorf("the metrics import changed these cost totals: %v", d)
+	}
+	var id string
+	for _, imp := range committedImports(t, s) {
+		if imp.str("kind") == "metrics" {
+			id = imp.str("id")
+		}
+	}
+	if id == "" {
+		t.Fatal("no committed metrics import")
+	}
+	cliOK(t, append([]string{"imports", "delete", id}, ws...)...)
+	if d := diff(before, snapshot(t, s, all)); len(d) > 0 {
+		t.Errorf("the deletion of the metrics import changed these cost totals: %v", d)
+	}
+	if n := len(s.call(http.MethodGet, "/resources/identity", nil, http.StatusOK).list("links")); n != 0 {
+		t.Errorf("after the deletion of the metrics: %d links, want 0", n)
+	}
 }

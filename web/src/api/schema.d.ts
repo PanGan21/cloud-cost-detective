@@ -379,7 +379,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a file
-         * @description Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format, calculates its fingerprint, and proposes a mapping. The size limit is a setting.
+         * @description Receives a CSV, compressed CSV, or Parquet file as multipart/form-data, finds its format and its kind, calculates its fingerprint, and proposes a mapping. The size limit is a setting.
          */
         post: operations["upload-import"];
         delete?: never;
@@ -399,7 +399,7 @@ export interface paths {
         put?: never;
         /**
          * Import a local file or folder
-         * @description Reads a file or a folder on this computer, finds its format, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.
+         * @description Reads a file or a folder on this computer, finds its format and its kind, calculates its fingerprint, and proposes a mapping. Not available when the server binds to an address other than 127.0.0.1.
          */
         post: operations["import-from-path"];
         delete?: never;
@@ -523,7 +523,7 @@ export interface paths {
         put?: never;
         /**
          * Accept a mapping
-         * @description Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state.
+         * @description Sets the mapping and the source time zone of an import in the received, mapped, or validated state. The import moves to the mapped state. A new kind gives a new mapping proposal instead, and the import is received again.
          */
         post: operations["set-import-mapping"];
         delete?: never;
@@ -800,6 +800,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/query/inventory-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the inventory records of a resource
+         * @description The inventory records of all aliases of one billing resource, the newest first, with the source file and the source row.
+         */
+        post: operations["query-inventory-records"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/query/metric-samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List the samples behind a metric number
+         * @description The samples of one metric of one billing resource in the period, with the alias, the source file, and the source row of each sample.
+         */
+        post: operations["query-metric-samples"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/query/metric-samples.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export metric samples as CSV
+         * @description All samples of one metric of one billing resource in the period as a CSV file. The file escapes text that a spreadsheet could run as a formula.
+         */
+        post: operations["export-metric-samples-csv"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/query/metric-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Summarize a metric of a resource
+         * @description Average, p50, p95, maximum, sample count, and the percent of whole hours with samples of one metric of one billing resource. The samples of all its aliases and labels are one set.
+         */
+        post: operations["query-metric-summary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/query/records": {
         parameters: {
             query?: never;
@@ -978,6 +1058,114 @@ export interface paths {
          * @description Undoes the delete of a report. The answer is the report.
          */
         post: operations["restore-report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resources/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find billing resources
+         * @description Billing resource IDs and names for a manual link, with the service, the account, and the cost of the last 30 days.
+         */
+        get: operations["list-billing-resources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resources/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List resource links
+         * @description The aliases with a link to a billing resource, with the match method.
+         */
+        get: operations["list-resource-links"];
+        /**
+         * Change resource links
+         * @description Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422.
+         */
+        put: operations["change-resource-links"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resources/patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List identity patterns
+         * @description The patterns that change an alias into a billing resource ID, in the order that they apply.
+         */
+        get: operations["list-identity-patterns"];
+        /**
+         * Replace identity patterns
+         * @description Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422.
+         */
+        put: operations["replace-identity-patterns"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resources/patterns/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview a pattern
+         * @description The aliases with no link now that one pattern would link, each with its billing resource ID. It stores nothing.
+         */
+        post: operations["preview-identity-pattern"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/resources/unlinked": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List aliases with no link
+         * @description One row for each alias of the metrics or the inventory with no link to a billing resource (section 5.1.10).
+         */
+        get: operations["list-unlinked-resources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1199,6 +1387,8 @@ export interface components {
             /** Format: int64 */
             unlinked: number;
         };
+        /** @enum {string} */
+        AliasSource: "metrics" | "inventory";
         AnalysisRun: {
             coverage: components["schemas"]["RunCoverage"];
             /** @description The version of the executable that ran the rules. */
@@ -1418,6 +1608,18 @@ export interface components {
         };
         /** @enum {string} */
         BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone" | "Timestamp" | "MetricName" | "Value" | "Unit" | "Labels" | "ResourceType" | "ObservedAt" | "State" | "AttachedTo" | "Size" | "SizeUnit" | "InstanceType" | "RetentionDays";
+        BillingResource: {
+            billing_account_id: string;
+            /** @description The effective cost of the 30 days that end at the data end date, for each currency. */
+            cost_30_days: components["schemas"]["Money"][];
+            id: string;
+            name?: string;
+            service: string;
+        };
+        BillingResourcesOutputBody: {
+            /** @description The largest cost of the last 30 days first. */
+            resources: components["schemas"]["BillingResource"][];
+        };
         BreakdownGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
@@ -2054,10 +2256,25 @@ export interface components {
         FindingType: "anomaly";
         /** @enum {string} */
         Grain: "day" | "week" | "month";
+        IdentityPattern: {
+            /** @description The alias pattern, for example "*:9100". The * matches any text. */
+            from: string;
+            source: components["schemas"]["AliasSource"];
+            /** @description The billing ID pattern, for example "*". The * gets the text that the * of from matched. */
+            to: string;
+        };
+        IdentityPatternList: {
+            patterns: components["schemas"]["IdentityPattern"][];
+        };
+        IdentityPatternResult: {
+            /** @description Absent when the workspace has no cost data. */
+            job?: components["schemas"]["Job"];
+            patterns: components["schemas"]["IdentityPattern"][];
+        };
         /** @enum {string} */
         ImpactLabel: "if_it_continues" | "one_time" | "added_each_month" | "each_month";
         ImportDetail: {
-            /** @description The first and the last charge date of the rows. Set after validation. */
+            /** @description The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation. */
             charge_period?: components["schemas"]["Period"];
             /** @description The columns of the source, in file order. */
             columns: components["schemas"]["SourceColumn"][];
@@ -2079,17 +2296,21 @@ export interface components {
             fingerprint: string;
             id: string;
             input_method: components["schemas"]["InputMethod"];
+            /** @description The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows. */
+            kind: components["schemas"]["ImportKind"];
             /** @description The accepted mapping, or in the received state the proposed mapping. */
             mapping?: components["schemas"]["Mapping"];
             /** @description The saved mapping profile that the import uses, if any. */
             mapping_profile_id?: string;
+            /** @description Only for a committed metrics import: the number of samples of each metric name, sorted by name. */
+            metric_counts?: components["schemas"]["MetricCount"][];
             /** @description The source partitions of the rows. Set after validation. */
             partitions: components["schemas"]["SourcePartition"][];
             /** @description Up to 20 source rows. Each row has one value for each column, in the order of columns. */
             preview_rows: string[][];
             /**
              * Format: int64
-             * @description Active cost records of this import.
+             * @description Active cost records of this import. For metrics and inventory: its samples or records.
              */
             record_count: number;
             /** @description The later imports that replaced records of this import, oldest first. */
@@ -2119,6 +2340,11 @@ export interface components {
             superseded_records: number;
             /** @description Effective cost of the active records of this import, for each currency and cost kind. Set after commit. */
             totals: components["schemas"]["CostTotal"][];
+            /**
+             * Format: int64
+             * @description Only for a committed metrics or inventory import: the aliases with no link to a billing resource.
+             */
+            unlinked_aliases?: number;
             /** @description Set after validation. */
             validation?: components["schemas"]["ValidationSummary"];
         };
@@ -2134,6 +2360,8 @@ export interface components {
             /** @description An absolute path to a file or a folder on the computer that runs the server. A folder becomes one import. */
             path: string;
         };
+        /** @enum {string} */
+        ImportKind: "billing" | "metrics" | "inventory";
         ImportList: {
             imports: components["schemas"]["ImportSummary"][];
         };
@@ -2149,7 +2377,7 @@ export interface components {
         /** @enum {string} */
         ImportState: "received" | "mapped" | "validated" | "committing" | "committed" | "failed" | "cancelled" | "deleted";
         ImportSummary: {
-            /** @description The first and the last charge date of the rows. Set after validation. */
+            /** @description The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation. */
             charge_period?: components["schemas"]["Period"];
             /** @description The choice at commit. Set when the import had conflicts. */
             conflict_choice?: components["schemas"]["ConflictChoice"];
@@ -2161,11 +2389,13 @@ export interface components {
             fingerprint: string;
             id: string;
             input_method: components["schemas"]["InputMethod"];
+            /** @description The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows. */
+            kind: components["schemas"]["ImportKind"];
             /** @description The saved mapping profile that the import uses, if any. */
             mapping_profile_id?: string;
             /**
              * Format: int64
-             * @description Active cost records of this import.
+             * @description Active cost records of this import. For metrics and inventory: its samples or records.
              */
             record_count: number;
             /** @description The later imports that replaced records of this import, oldest first. */
@@ -2196,6 +2426,40 @@ export interface components {
         };
         /** @enum {string} */
         InputMethod: "upload" | "path" | "sample";
+        InventoryRecord: {
+            /** @description The name of the resource in the inventory file. */
+            alias: string;
+            /** @description Empty for a volume that is not attached. */
+            attached_to?: string;
+            import_id: string;
+            instance_type?: string;
+            labels: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            observed_at: string;
+            resource_type: string;
+            /**
+             * Format: int64
+             * @description Absent when it is not known. 0 means that the data never expires.
+             */
+            retention_days?: number;
+            /** Format: double */
+            size_bytes?: number;
+            source_file: string;
+            /** Format: int64 */
+            source_row: number;
+            state?: string;
+        };
+        InventoryRecordsRequest: {
+            /** @description The billing resource ID. */
+            resource: string;
+        };
+        InventoryRecordsResponse: {
+            query_ref: components["schemas"]["QueryRef"];
+            /** @description The newest first. */
+            records: components["schemas"]["InventoryRecord"][];
+        };
         /** @enum {string} */
         JSONMethod: "response_format" | "prompt";
         Job: {
@@ -2243,6 +2507,24 @@ export interface components {
         KeyKind: "value" | "missing" | "other";
         /** @enum {string} */
         KeyStore: "none" | "env" | "keychain" | "file";
+        LinkChange: {
+            alias: string;
+            alias_source: components["schemas"]["AliasSource"];
+            /** @description Required for the method manual. */
+            billing_resource_id?: string;
+            /** @description manual: a link to billing_resource_id. none_manual: no link. automatic: delete the manual decision, so that the automatic methods apply again. */
+            method: components["schemas"]["LinkMethod"];
+        };
+        LinkChangeRequest: {
+            changes: components["schemas"]["LinkChange"][];
+        };
+        LinkChangeResult: {
+            earlier: components["schemas"]["LinkChange"][];
+            /** @description The analysis run that the change started. Absent when the workspace has no cost data. */
+            job?: components["schemas"]["Job"];
+        };
+        /** @enum {string} */
+        LinkMethod: "manual" | "none_manual" | "automatic";
         LogEntry: {
             /** @description The validated answer, with the stand-in names as the model wrote them. */
             answer?: components["schemas"]["Answer"];
@@ -2321,7 +2603,7 @@ export interface components {
             decimal_separator?: "point" | "comma";
             fields: components["schemas"]["FieldMapping"][];
             /** @description The format that the mapping reads. Empty is billing. */
-            kind?: string;
+            kind?: components["schemas"]["ImportKind"];
             /** @description The IANA time zone of the source, for example "UTC" or "America/Los_Angeles". */
             source_time_zone: string;
             /** @description Tag key aliases, for example environment to env. */
@@ -2353,7 +2635,107 @@ export interface components {
             name: string;
         };
         /** @enum {string} */
+        MatchMethod: "exact" | "suffix" | "name" | "pattern" | "manual" | "none" | "none_manual";
+        /** @enum {string} */
         Measure: "effective" | "billed" | "list";
+        MetricCount: {
+            metric_name: string;
+            /** Format: int64 */
+            samples: number;
+        };
+        MetricSample: {
+            /** @description The name of the resource in the metrics file. */
+            alias: string;
+            import_id: string;
+            labels: {
+                [key: string]: string;
+            };
+            metric_name: string;
+            source_file: string;
+            /** Format: int64 */
+            source_row: number;
+            /** Format: date-time */
+            ts: string;
+            unit: string;
+            /** Format: double */
+            value: number;
+        };
+        MetricSamplesRequest: {
+            /**
+             * Format: int64
+             * @description The number of samples.
+             * @default 100
+             */
+            limit: number;
+            /** @description The metric name, for example cpu_utilization_pct. */
+            metric: string;
+            /** @description The days in the time zone of the billing records of the resource (section 5.1.8). */
+            period: components["schemas"]["Period"];
+            /** @description The billing resource ID. */
+            resource: string;
+        };
+        MetricSamplesResponse: {
+            query_ref: components["schemas"]["QueryRef"];
+            /** @description Sorted by time, newest first, then by alias. At most limit samples. */
+            samples: components["schemas"]["MetricSample"][];
+            /**
+             * Format: int64
+             * @description The number of samples of the resource, the metric, and the period.
+             */
+            total_count: number;
+        };
+        MetricSummary: {
+            /** @description The aliases whose samples the summary uses, sorted. */
+            aliases: string[];
+            /** Format: double */
+            average?: number;
+            /**
+             * Format: double
+             * @description The percent of the whole hours of the period with samples.
+             */
+            coverage_pct: number;
+            /** Format: int64 */
+            days_with_samples: number;
+            /** Format: date-time */
+            first_sample?: string;
+            /**
+             * Format: int64
+             * @description The whole UTC hours of the period.
+             */
+            hours: number;
+            /**
+             * Format: int64
+             * @description The whole UTC hours of the period with samples.
+             */
+            hours_with_samples: number;
+            /** Format: date-time */
+            last_sample?: string;
+            /** Format: double */
+            max?: number;
+            /**
+             * Format: double
+             * @description The nearest-rank median of all samples.
+             */
+            p50?: number;
+            /**
+             * Format: double
+             * @description The nearest-rank 95th percentile of all samples.
+             */
+            p95?: number;
+            query_ref: components["schemas"]["QueryRef"];
+            /** Format: int64 */
+            samples: number;
+            /** @description The unit of the metric, for example percent or bytes. */
+            unit: string;
+        };
+        MetricSummaryRequest: {
+            /** @description The metric name, for example cpu_utilization_pct. */
+            metric: string;
+            /** @description The days in the time zone of the billing records of the resource (section 5.1.8). */
+            period: components["schemas"]["Period"];
+            /** @description The billing resource ID. */
+            resource: string;
+        };
         MetricsCoverage: {
             /** Format: date-time */
             first_sample?: string;
@@ -2443,6 +2825,9 @@ export interface components {
         };
         /** @enum {string} */
         ParamUnit: "number" | "percent" | "times" | "currency_units" | "days" | "weeks";
+        PatternPreview: {
+            links: components["schemas"]["ResourceLink"][];
+        };
         Period: {
             from: components["schemas"]["Date"];
             to: components["schemas"]["Date"];
@@ -2681,6 +3066,17 @@ export interface components {
             /** @description The review statuses of the findings in the report. Absent gives open, acknowledged, and resolved. Open includes the open findings that the latest run no longer detects. An empty list is not valid. */
             statuses?: components["schemas"]["ReviewStatus"][];
         };
+        ResourceLink: {
+            /** @description The name of the resource in the metrics or the inventory. */
+            alias: string;
+            alias_source: components["schemas"]["AliasSource"];
+            billing_resource_id: string;
+            match_method: components["schemas"]["MatchMethod"];
+        };
+        ResourceLinkList: {
+            /** @description Sorted by source, metrics first, then by alias. */
+            links: components["schemas"]["ResourceLink"][];
+        };
         /** @enum {string} */
         ReviewAction: "acknowledge" | "dismiss" | "resolve";
         ReviewEvent: {
@@ -2846,6 +3242,8 @@ export interface components {
             filters?: components["schemas"]["Filter"][];
         };
         SetMappingRequest: {
+            /** @description A new file type. When it differs from the kind of the import, the server ignores the other fields and returns a new mapping proposal for the kind. The import is then received again. */
+            kind?: components["schemas"]["ImportKind"];
             mapping: components["schemas"]["Mapping"];
             /** @description The saved profile that the mapping came from, if the user selected one. */
             mapping_profile_id?: string;
@@ -3092,6 +3490,30 @@ export interface components {
             key?: components["schemas"]["DimensionKey"];
             /** @description One point for each bucket of the period, in time order, also for buckets with no cost. */
             points: components["schemas"]["TrendPoint"][];
+        };
+        UnlinkedAlias: {
+            alias: string;
+            alias_source: components["schemas"]["AliasSource"];
+            /** @description The billing resource IDs that matched when the reason is an ambiguous match. */
+            candidates: string[];
+            /**
+             * Format: date-time
+             * @description The time of the newest sample, or for inventory the newest observation.
+             */
+            last_sample: string;
+            /** @description none: no method gave exactly one billing resource. none_manual: the user chose "no link". */
+            match_method: components["schemas"]["MatchMethod"];
+            /** @description Why the alias has no link, for example "Matches 3 billing resources". */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The samples of the alias, or for inventory its records.
+             */
+            samples: number;
+        };
+        UnlinkedAliasList: {
+            /** @description Sorted by source, metrics first, then by alias. */
+            aliases: components["schemas"]["UnlinkedAlias"][];
         };
         Validation: {
             /** @description Why the question has no answer. Only for the statuses invalid and failed. */
@@ -5820,6 +6242,211 @@ export interface operations {
             };
         };
     };
+    "query-inventory-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryRecordsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryRecordsResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "query-metric-samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricSamplesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricSamplesResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "export-metric-samples-csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricSamplesRequest"];
+            };
+        };
+        responses: {
+            /** @description The file. The Content-Disposition header gives its name. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "query-metric-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricSummaryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricSummary"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "query-records": {
         parameters: {
             query?: never;
@@ -6340,6 +6967,339 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-billing-resources": {
+        parameters: {
+            query?: {
+                /** @description Text in the resource ID or the resource name. The comparison ignores case. */
+                search?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingResourcesOutputBody"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-resource-links": {
+        parameters: {
+            query?: {
+                /** @description metrics or inventory. Empty gives both. */
+                source?: components["schemas"]["AliasSource"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceLinkList"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "change-resource-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkChangeResult"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-identity-patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityPatternList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "replace-identity-patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityPatternList"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityPatternResult"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "preview-identity-pattern": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityPattern"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatternPreview"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-unlinked-resources": {
+        parameters: {
+            query?: {
+                /** @description metrics or inventory. Empty gives both. */
+                source?: components["schemas"]["AliasSource"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlinkedAliasList"];
                 };
             };
             /** @description Unprocessable Entity */

@@ -460,7 +460,7 @@ func TestComparisonWithAnEmptyPeriodLeavesOutTheChanges(t *testing.T) {
 	if v.Focus.NoDriver != "No largest change: May 2026 has no data to compare." {
 		t.Errorf("got %q", v.Focus.NoDriver)
 	}
-	if got := plain(v.Answers[0].Text); got != "You spent 2,407.23 USD in June 2026 (Jun 13 to 30). There is no data for May 2026. Import it to compare." {
+	if got := plain(v.Answers[0].Text); got != "You spent 2,623.23 USD in June 2026 (Jun 13 to 30). There is no data for May 2026. Import it to compare." {
 		t.Errorf("got answer %q", got)
 	}
 	for _, g := range v.Spend {
@@ -473,7 +473,7 @@ func TestComparisonWithAnEmptyPeriodLeavesOutTheChanges(t *testing.T) {
 	}
 	html := plain(string(render1(t, s, domain.ReportHTML)))
 	md := plain(string(render1(t, s, domain.ReportMarkdown)))
-	if !strings.Contains(html, `data-label="Compared with">No data</td>`) || !strings.Contains(md, "| Net cost | 2,407.23 USD | No data | – |") {
+	if !strings.Contains(html, `data-label="Compared with">No data</td>`) || !strings.Contains(md, "| Net cost | 2,623.23 USD | No data | – |") {
 		t.Error("the spend summary does not say No data for the comparison period")
 	}
 	for _, text := range []string{html, md} {
@@ -773,7 +773,7 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 	s := snapshotOf(t, w.create(t, Options{Statuses: all}))
 	v := viewOf(s, false)
 
-	if got := plain(v.Answers[0].Text); got != "You spent 4,247.45 USD in September 2026. That is about the same as August 2026 in total, but 3.80 USD more each day (+2.8 %)." {
+	if got := plain(v.Answers[0].Text); got != "You spent 4,607.45 USD in September 2026. That is about the same as August 2026 in total, but 3.80 USD more each day (+2.5 %)." {
 		t.Errorf("got USD answer %q", got)
 	}
 	// The EUR answer has the Overview words: the daily clause with the 2 % limit and the share of the change.
@@ -911,7 +911,7 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 		t.Errorf("got %q", v.DataEnd)
 	}
 	md := plain(string(renderMarkdown(s)))
-	for _, want := range []string{"The amounts are totals. October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026.", "| Oct 10, 2026 | 56.22 USD provisional |\n\n", "## Daily cost\n\nData ends Oct 10, 2026.\n", "\n\nThe last 2 days can still change. The daily averages do not include them.\n"} {
+	for _, want := range []string{"The amounts are totals. October 2026 is not complete, so the changes compare its first 8 days with the same days of September 2026.", "| Oct 10, 2026 | 68.22 USD provisional |\n\n", "## Daily cost\n\nData ends Oct 10, 2026.\n", "\n\nThe last 2 days can still change. The daily averages do not include them.\n"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("the Markdown report has no %q", want)
 		}

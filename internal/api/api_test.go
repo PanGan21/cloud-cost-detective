@@ -37,6 +37,7 @@ const (
 type testServer struct {
 	h     http.Handler
 	store *storage.Store
+	jobs  *jobs.Queue
 }
 
 func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
@@ -57,7 +58,7 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
 		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: "test", Version: "test", LocalPathImports: localPaths,
 	}
-	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store}
+	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store, jobs: queue}
 }
 
 // do sends an authorized request to the test server.
@@ -285,6 +286,9 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"get-ai-status", "get-ai-settings", "update-ai-settings", "set-ai-key", "delete-ai-key", "test-ai-provider",
 		"preview-ai-question", "create-ai-conversation", "list-ai-conversations", "get-ai-conversation", "ask-ai",
 		"list-ai-log", "get-ai-log-entry", "delete-ai-log", "restore-ai-log",
+		"list-unlinked-resources", "list-resource-links", "change-resource-links", "list-billing-resources",
+		"list-identity-patterns", "replace-identity-patterns", "preview-identity-pattern",
+		"query-metric-summary", "query-metric-samples", "export-metric-samples-csv", "query-inventory-records",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {
