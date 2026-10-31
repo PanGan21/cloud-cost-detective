@@ -243,7 +243,7 @@ func (s *Service) findingID(ctx context.Context, ix *evidenceIndex, key string) 
 
 // guidedEvidence runs the tools of a guided question and returns the evidence
 // object, before redaction. The preview and the question use it, so the
-// preview shows what the question sends. A unit cost question gets a fixed answer.
+// preview shows what the question sends. A unit cost question with no samples of its driver gets a fixed answer.
 func (s *Service) guidedEvidence(ctx context.Context, env *toolEnv, sent, findingKey string, report *reportParams, cov analytics.Coverage) (map[string]any, QuestionType, string, error) {
 	fid, err := s.findingID(ctx, env.ev, findingKey)
 	if err != nil {
@@ -257,7 +257,13 @@ func (s *Service) guidedEvidence(ctx context.Context, env *toolEnv, sent, findin
 			filters: []filterArg{{Dimension: "currency", Values: []string{string(report.currency)}}}}
 	} else {
 		if qtype == QuestionUnitCost {
-			return nil, qtype, unitCostAnswer, nil
+			has, err := s.hasDriver(ctx, unitDriver(strings.ToLower(sent)))
+			if err != nil {
+				return nil, "", "", err
+			}
+			if !has {
+				return nil, qtype, unitCostAnswer, nil
+			}
 		}
 		services, err := serviceNames(ctx, s.engine, cov)
 		if err != nil {

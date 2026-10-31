@@ -283,7 +283,8 @@ func printAnswer(out io.Writer, r api.AnswerResult) {
 	// Each item has a short label. --json shows the query of each item.
 	t := newTable(w)
 	for _, e := range r.Evidence {
-		fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, e.Value)
+		// A value with more lines, for example a savings formula, keeps its lines in the value column.
+		fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, strings.ReplaceAll(e.Value, "\n", "\n\t\t"))
 	}
 	_ = t.Flush()
 	fmt.Fprintf(w, "\nConversation %s, question %d.\n", r.ConversationID, r.Turn)

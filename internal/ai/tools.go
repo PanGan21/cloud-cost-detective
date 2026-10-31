@@ -130,8 +130,8 @@ func intSchema(max int, description string) map[string]any {
 	return map[string]any{"type": "integer", "minimum": 1, "maximum": max, "description": description}
 }
 
-// tools are the tools of milestone M4. The unit-cost and metric tools come with milestone M5.
-var tools = []tool{
+// tools are the read-only tools of the model (section 5.8.2).
+var tools = append([]tool{
 	{
 		name: "get_summary", description: "Gross cost, credits and refunds, net cost, and record count for each currency and cost kind in a period.",
 		params: map[string]any{"period": periodSchema, "scope": scopeSchema}, required: []string{"period"},
@@ -166,17 +166,17 @@ var tools = []tool{
 		label:    "The largest changes between two periods", run: runContributors,
 	},
 	{
-		name: "list_findings", description: "Findings of the rules, by priority. Each finding gets an ID such as F1.",
+		name: "list_findings", description: "Findings of the rules, by priority. Each finding gets an ID such as F1. An optimization finding also has its savings range, its price source, and its measured savings.",
 		params: map[string]any{
 			"status":   map[string]any{"type": "string", "enum": []string{"open", "acknowledged", "dismissed", "resolved", "ended"}, "description": "Default open."},
 			"currency": map[string]any{"type": "string", "description": "An ISO 4217 code, for example USD."},
 			"limit":    intSchema(maxLimit, "Default 10."),
 		},
-		sends: "Findings with their title, impact, confidence, risk, status, dates, and scope, at most 10",
+		sends: "Findings with their title, impact, confidence, risk, status, dates, scope, and savings range, at most 10",
 		label: "The list of findings", run: runListFindings,
 	},
 	{
-		name: "get_finding", description: "One finding: what the rule saw, its evidence, the missing data, and the next steps.",
+		name: "get_finding", description: "One finding: what the rule saw, its evidence, the missing data, and the next steps. An optimization finding also has its savings range, formula, assumptions, and measured savings.",
 		params:   map[string]any{"finding": map[string]any{"type": "string", "description": "A finding ID from list_findings, for example F1."}},
 		required: []string{"finding"},
 		sends:    "One finding with its observation, evidence values, missing data, and next steps",
@@ -188,7 +188,7 @@ var tools = []tool{
 		sends:  "The dates, accounts, and currencies of the data, and the rules that did not run",
 		label:  "The dates, accounts, and currencies of the data", run: runCoverage,
 	},
-}
+}, metricsTools...)
 
 func findTool(name string) (tool, bool) {
 	i := slices.IndexFunc(tools, func(t tool) bool { return t.name == name })
@@ -838,6 +838,7 @@ func runListFindings(ctx context.Context, env *toolEnv, raw json.RawMessage) (an
 		if f.EventEnd != nil {
 			row["event_end"] = f.EventEnd.String()
 		}
+		savingsOut(row, f.Savings)
 		out = append(out, row)
 	}
 	return map[string]any{"status": a.Status, "findings": out, "total": list.Total}, nil
@@ -899,6 +900,9 @@ func (env *toolEnv) findingOut(fid string, d findings.Detail) map[string]any {
 		"next_steps": map[string]any{"investigate": nonNil(f.NextSteps.Investigate), "change": nonNil(f.NextSteps.Change)},
 	}
 	putPercent(out, "change_percent", f.Observation.ChangeRatio)
+	if f.Savings != nil {
+		out["savings"] = env.savingsEvidence(f.Title, f.Savings)
+	}
 	return out
 }
 

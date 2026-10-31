@@ -17,9 +17,6 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 )
 
-// unitCostAnswer is the fixed answer to a unit cost question in milestone M4.
-const unitCostAnswer = "Unit cost needs metrics data. This comes in a later version."
-
 // wordRules are the word rules of the classifier, in order (section 5.8.1).
 var wordRules = []struct {
 	qtype QuestionType
@@ -87,6 +84,16 @@ type guidedParams struct {
 	period, compare domain.Period
 	dimension       domain.Dimension
 	filters         []filterArg
+	// question is the redacted question in lower case.
+	question string
+}
+
+// unitDriver returns the driver of a unit cost question: "per token" selects tokens, each other match requests.
+func unitDriver(lower string) string {
+	if strings.Contains(lower, "per token") {
+		return domain.MetricInferenceToks
+	}
+	return domain.MetricInferenceReqs
 }
 
 // currency returns the currency of a scope with one currency, or "". The findings of the evidence then have that currency too.
@@ -125,7 +132,7 @@ var dimensionWords = map[string]domain.Dimension{
 func params(q string, ref domain.Date, services, billingAccounts []string, set AssistantSettings, red *redact.Redactor) guidedParams {
 	lower := strings.ToLower(q)
 	words := wordText.FindAllString(lower, -1)
-	p := guidedParams{dimension: domain.DimensionService}
+	p := guidedParams{dimension: domain.DimensionService, question: lower}
 	p.period = reports.LastFullMonth(ref)
 	if m, ok := monthIn(lower, words, ref); ok {
 		p.period = m
@@ -243,6 +250,12 @@ func plan(qtype QuestionType, p guidedParams, fid string) []plannedCall {
 		return []plannedCall{{Tool: "get_finding", Arguments: map[string]any{"finding": fid}}}
 	case QuestionSavings:
 		return []plannedCall{findings(10)}
+	case QuestionUnitCost:
+		driver := unitDriver(p.question)
+		return []plannedCall{
+			{Tool: "get_unit_cost", Arguments: scoped(map[string]any{"period": periodArg(p.period), "driver": driver})},
+			{Tool: "get_unit_cost", Arguments: scoped(map[string]any{"period": periodArg(reports.PeriodBefore(p.period)), "driver": driver})},
+		}
 	case QuestionMissingData:
 		return []plannedCall{{Tool: "get_coverage", Arguments: map[string]any{}}}
 	case QuestionIncrease:

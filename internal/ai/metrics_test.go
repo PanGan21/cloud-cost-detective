@@ -1,0 +1,138 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/ai/aitest"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// guidedResults asks a guided question and returns the tool results of its evidence bundle.
+func guidedResults(t *testing.T, w *workspace, question string) (AnswerResult, []map[string]any) {
+	t.Helper()
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	var results []map[string]any
+	fake.Push(aitest.Step{Reply: func(body []byte) aitest.Step {
+		for _, r := range aitest.Evidence(body)["evidence"].(map[string]any)["results"].([]any) {
+			results = append(results, r.(map[string]any))
+		}
+		return aitest.Text(aitest.Answer("The tool has the data.", "F1"))
+	}})
+	res, job := w.ask(t, AskRequest{Question: question})
+	if job.Status != domain.JobSucceeded {
+		t.Fatalf("job %+v", job)
+	}
+	return res, results
+}
+
+func TestGuidedUnitCostQuestion(t *testing.T) {
+	w := sampleWorkspace(t)
+	res, results := guidedResults(t, w, "What is the cost per token?")
+	if res.QuestionType != QuestionUnitCost || len(results) != 2 {
+		t.Fatalf("got type %s with %d results", res.QuestionType, len(results))
+	}
+	for _, r := range results {
+		args := r["arguments"].(map[string]any)
+		if r["tool"] != "get_unit_cost" || args["driver"] != domain.MetricInferenceToks {
+			t.Fatalf("got %v", r)
+		}
+	}
+	rows := results[0]["result"].(map[string]any)["rows"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["scale"] != "per 1 million tokens" {
+		t.Fatalf("got %v", results[0])
+	}
+}
+
+func TestUnitCostQuestionWithNoSamplesNeedsNoModel(t *testing.T) {
+	w := sampleWorkspace(t)
+	if _, err := w.store.DB().Exec("DELETE FROM metric_sample WHERE metric_name = ?", domain.MetricInferenceReqs); err != nil {
+		t.Fatal(err)
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	before := len(fake.Requests())
+	res, _ := w.ask(t, AskRequest{Question: "What is the cost per request?"})
+	if res.Answer == nil || len(res.Answer.Unknowns) != 1 || res.Answer.Unknowns[0].Text != unitCostAnswer || len(fake.Requests()) != before {
+		t.Fatalf("got %+v with %d requests", res, len(fake.Requests())-before)
+	}
+}
+
+func TestGuidedSavingsQuestionHasTheRanges(t *testing.T) {
+	w := sampleWorkspace(t)
+	res, results := guidedResults(t, w, "How can I save money?")
+	if res.QuestionType != QuestionSavings || len(results) != 1 || results[0]["tool"] != "list_findings" {
+		t.Fatalf("got type %s with %v", res.QuestionType, results)
+	}
+	ranges := 0
+	for _, f := range results[0]["result"].(map[string]any)["findings"].([]any) {
+		row := f.(map[string]any)
+		if strings.HasPrefix(row["rule"].(string), "optimize.") {
+			if !strings.Contains(row["savings"].(string), "a month, expected") || row["price_source"] != "observed_unit_rate" {
+				t.Fatalf("got %v", row)
+			}
+			ranges++
+		}
+	}
+	if ranges == 0 {
+		t.Fatal("no finding has a savings range")
+	}
+}
+
+func TestToolModeCallsTheMetricsTools(t *testing.T) {
+	w := sampleWorkspace(t)
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.PassingTest(), func(s *AssistantSettings) { s.ShareResourceIDs = true })
+	period := `{"from":"2026-09-09","to":"2026-10-08"}`
+	fake.Push(
+		aitest.Calls(
+			aitest.ToolCall{Name: "get_unit_cost", Arguments: `{"period":` + period + `,"driver":"inference_tokens"}`},
+			aitest.ToolCall{Name: "get_metric_summary", Arguments: `{"resource":"i-web-2","metric":"cpu_utilization_pct","period":` + period + `}`},
+			aitest.ToolCall{Name: "get_metric_summary", Arguments: `{"resource":"i-web-2","metric":"disk_io","period":` + period + `}`},
+		),
+		aitest.Text(aitest.Answer("The CPU p95 is low.", "E1")),
+	)
+	res, job := w.ask(t, AskRequest{Question: "Is i-web-2 too large?"})
+	if job.Status != domain.JobSucceeded || res.Status != AnswerAnswered {
+		t.Fatalf("job %+v result %+v", job, res)
+	}
+	reqs := fake.Requests()
+	msgs := reqs[len(reqs)-1].Messages()
+	results := map[string]map[string]any{}
+	for _, m := range msgs {
+		if m.Role == "tool" {
+			var out map[string]any
+			if err := json.Unmarshal([]byte(m.Content), &out); err != nil {
+				t.Fatal(err)
+			}
+			results[m.ToolCallID] = out
+		}
+	}
+	if rows := results["call_1"]["rows"].([]any); len(rows) != 1 || rows[0].(map[string]any)["unit_cost"] != "1.56 USD" {
+		t.Fatalf("unit cost: got %v", results["call_1"])
+	}
+	if r := results["call_2"]; r["p95"] != "18 %" || r["id"] == nil {
+		t.Fatalf("metric summary: got %v", r)
+	}
+	if r := results["call_3"]; !strings.Contains(r["error"].(string), "metric name") {
+		t.Fatalf("an unknown metric: got %v", r)
+	}
+}
+
+// With sharing off, a resource of get_metric_summary must be a known stand-in name.
+func TestMetricSummaryNeedsAStandInName(t *testing.T) {
+	w := sampleWorkspace(t)
+	env := &toolEnv{engine: w.engine, findings: w.findings, set: DefaultSettings(), ev: newEvidenceIndex(nil)}
+	red, err := newRedaction(context.Background(), w.store, env.set, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.red = red
+	_, err = runMetricSummary(context.Background(), env, json.RawMessage(`{"resource":"i-web-2","metric":"cpu_utilization_pct","period":{"from":"2026-09-09","to":"2026-10-08"}}`))
+	if err == nil || !strings.Contains(err.Error(), "stand-in name") {
+		t.Fatalf("got %v", err)
+	}
+}

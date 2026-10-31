@@ -607,7 +607,7 @@ func TestToolMode(t *testing.T) {
 	if err := json.Unmarshal(reqs[0].Body, &first); err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Tools) != len(tools) || len(tools) != 8 {
+	if len(first.Tools) != len(tools) || len(tools) != 10 {
 		t.Fatalf("got %d tools", len(first.Tools))
 	}
 	for _, d := range first.Tools {
