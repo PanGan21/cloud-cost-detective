@@ -204,23 +204,65 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 	if len(preview) == 0 {
 		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Export a period that has costs.", "%s has a header row but no data rows.", name)
 	}
-	profiles, err := in.store.ListProfiles(ctx)
+	kind := domain.DetectKind(t.columns)
+	mapping, profileID, err := in.proposal(ctx, t, preview, kind)
 	if err != nil {
 		return storage.Import{}, err
 	}
-	mapping, profileID := propose(profiles, t.columns)
-	if t.commaFree && mapping.DecimalSeparator == "" && commaAmounts(mapping, t.columns, preview) {
-		mapping.DecimalSeparator = domain.DecimalComma
-	}
-	if mapping.SourceTimeZone != "UTC" && utcDays(mapping, t.columns, preview) {
-		mapping.SourceTimeZone = "UTC"
-	}
 	imp := storage.Import{
-		ID: id, SourceName: name, Fingerprint: fingerprint, InputMethod: method, MappingProfileID: profileID,
+		ID: id, Kind: kind, SourceName: name, Fingerprint: fingerprint, InputMethod: method, MappingProfileID: profileID,
 		Mapping: &mapping, CreatedAt: in.now(), Files: files, Columns: columns, PreviewRows: preview,
 	}
 	if err := in.store.CreateImport(ctx, imp); err != nil {
 		return storage.Import{}, err
+	}
+	return in.store.GetImport(ctx, id)
+}
+
+// proposal returns the proposed mapping of a file of the kind, and the profile that it comes from.
+func (in *Ingester) proposal(ctx context.Context, t *table, preview [][]string, kind domain.ImportKind) (domain.Mapping, string, error) {
+	profiles, err := in.store.ListProfiles(ctx)
+	if err != nil {
+		return domain.Mapping{}, "", err
+	}
+	mapping, profileID := propose(profiles, t.columns, kind)
+	if t.commaFree && mapping.DecimalSeparator == "" && commaAmounts(mapping, t.columns, preview) {
+		mapping.DecimalSeparator = domain.DecimalComma
+	}
+	if kind == domain.KindBilling && mapping.SourceTimeZone != "UTC" && utcDays(mapping, t.columns, preview) {
+		mapping.SourceTimeZone = "UTC"
+	}
+	return mapping, profileID, nil
+}
+
+// ChangeKind gives an import in the received, mapped, or validated state a new
+// kind and a new proposed mapping for that kind (section 5.1.8). The import is
+// received again. The same kind is no change, so it writes no event.
+func (in *Ingester) ChangeKind(ctx context.Context, id string, kind domain.ImportKind) (storage.Import, error) {
+	if !kind.Valid() {
+		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Use the file type billing, metrics, or inventory.", "%q is not a file type.", kind)
+	}
+	imp, err := in.store.GetImport(ctx, id)
+	if err != nil || imp.Kind == kind {
+		return imp, err
+	}
+	if !imp.State.CanMoveTo(domain.ImportReceived) {
+		return storage.Import{}, domain.Errorf(domain.KindConflict, "Start a new import of the file.",
+			"Import %s is %s, so its file type cannot change.", id, imp.State)
+	}
+	t, err := openTable(ctx, in.store.DB(), in.store.ImportArchiveDir(id), imp.Files)
+	if err != nil {
+		return storage.Import{}, err
+	}
+	mapping, profileID, err := in.proposal(ctx, t, imp.PreviewRows, kind)
+	if err != nil {
+		return storage.Import{}, err
+	}
+	if err := in.store.ChangeImportKind(ctx, id, mapping, profileID); err != nil {
+		return storage.Import{}, err
+	}
+	if err := os.Remove(in.RejectedRowsPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return storage.Import{}, fmt.Errorf("delete the old rejected rows: %w", err)
 	}
 	return in.store.GetImport(ctx, id)
 }

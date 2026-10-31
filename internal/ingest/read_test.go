@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -168,7 +169,7 @@ func mustZone(t *testing.T, name string) *time.Location {
 }
 
 func TestProposalFromHeaderNames(t *testing.T) {
-	m := proposeFromHeader([]string{"Usage Date", "Cost", "Currency", "Product Name", "Account ID", "Resource ID", "tag:env", "Region"})
+	m := proposeFromHeader([]string{"Usage Date", "Cost", "Currency", "Product Name", "Account ID", "Resource ID", "tag:env", "Region"}, domain.KindBilling)
 	got := map[string]string{}
 	for _, f := range m.Fields {
 		if f.ColumnPrefix != "" {
@@ -201,11 +202,11 @@ func TestProposalPrefersAFittingProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	columns := []string{"ChargePeriodStart", "BilledCost", "BillingCurrency", "ServiceName", "x_LineItemId"}
-	m, id := propose(profiles, columns)
+	m, id := propose(profiles, columns, domain.KindBilling)
 	if id != "generic" || len(m.Fields) != 5 {
 		t.Fatalf("got profile %q with %d fields", id, len(m.Fields))
 	}
-	_, id = propose(profiles, []string{"date", "cost", "currency", "service"})
+	_, id = propose(profiles, []string{"date", "cost", "currency", "service"}, domain.KindBilling)
 	if id != "" {
 		t.Fatalf("got profile %q for a file that no profile fits", id)
 	}
@@ -226,13 +227,13 @@ func TestProposalPrefersTheBuiltInProfileWhenAUserProfileAddsNothing(t *testing.
 	columns := []string{"ChargePeriodStart", "BilledCost", "BillingCurrency", "ServiceName"}
 	copyOf := storage.MappingProfile{ID: "copy", Name: "My AWS FOCUS EUR", Mapping: generic.Mapping}
 	// The user profile comes first, so the order of the list does not decide.
-	if _, id := propose(append([]storage.MappingProfile{copyOf}, profiles...), columns); id != "generic" {
+	if _, id := propose(append([]storage.MappingProfile{copyOf}, profiles...), columns, domain.KindBilling); id != "generic" {
 		t.Fatalf("got profile %q, want the built-in profile that reads the file the same way", id)
 	}
 	other := generic.Mapping
 	other.SourceTimeZone = "Europe/Vienna"
 	own := storage.MappingProfile{ID: "own", Name: "Vienna export", Mapping: other}
-	if _, id := propose(append(profiles, own), columns); id != "own" {
+	if _, id := propose(append(profiles, own), columns, domain.KindBilling); id != "own" {
 		t.Fatalf("got profile %q, want the user profile with its own time zone", id)
 	}
 }

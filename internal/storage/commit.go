@@ -18,13 +18,19 @@ type Progress func(percent int, message string)
 // can have changed them since the validation. If the import has conflicts,
 // choice must be replace or skip.
 func (s *Store) CommitImport(ctx context.Context, id string, choice domain.ConflictChoice, progress Progress) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
+	return s.inMatchTx(ctx, func(tx *sql.Tx) error {
 		imp, err := getImport(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		if imp.State != domain.ImportCommitting {
 			return domain.Errorf(domain.KindConflict, stateFix(imp.State), "Import %s is %s, not committing.", id, imp.State)
+		}
+		if imp.Kind != domain.KindBilling {
+			if err := commitObservations(ctx, tx, imp, progress); err != nil {
+				return err
+			}
+			return finishCommit(ctx, tx, id)
 		}
 		progress(10, "Comparing rows with the workspace")
 		parts, counts, err := compare(ctx, tx, id)
@@ -59,11 +65,18 @@ func (s *Store) CommitImport(ctx context.Context, id string, choice domain.Confl
 		if err := saveCommit(ctx, tx, imp, parts, choice); err != nil {
 			return err
 		}
-		if _, err := moveImport(ctx, tx, id, domain.ImportCommitted, ""); err != nil {
+		if err := rematch(ctx, tx); err != nil {
 			return err
 		}
-		return deleteStaged(ctx, tx, id)
+		return finishCommit(ctx, tx, id)
 	})
+}
+
+func finishCommit(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := moveImport(ctx, tx, id, domain.ImportCommitted, ""); err != nil {
+		return err
+	}
+	return deleteStaged(ctx, tx, id)
 }
 
 func conflictPartitions(parts []Partition) []PartitionKey {
@@ -142,10 +155,21 @@ func saveCommit(ctx context.Context, tx *sql.Tx, imp Import, parts []Partition, 
 // DeleteImport deletes the records of a committed import and makes the
 // records that it superseded active again. It also rebuilds the daily rollup
 // of the affected partitions. It does this in one transaction (section 5.1.7).
+// The deletion of a metrics or an inventory import deletes only its own
+// samples or records. Then the aliases are linked again (section 5.1.10).
 func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		if _, err := moveImport(ctx, tx, id, domain.ImportDeleted, "user deleted the import"); err != nil {
+	return s.inMatchTx(ctx, func(tx *sql.Tx) error {
+		imp, err := moveImport(ctx, tx, id, domain.ImportDeleted, "user deleted the import")
+		if err != nil {
 			return err
+		}
+		if table := observationTable(imp.Kind); table != "" {
+			progress(30, "Deleting rows")
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE import_id = ?", id); err != nil {
+				return fmt.Errorf("delete rows of import %s: %w", id, err)
+			}
+			progress(80, "Matching resources")
+			return rematch(ctx, tx)
 		}
 		progress(10, "Finding the affected partitions")
 		affected, err := queryPartitions(ctx, tx, `SELECT DISTINCT provider, billing_account_id, billing_period_start
@@ -161,7 +185,10 @@ func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) 
 			return fmt.Errorf("delete records of import %s: %w", id, err)
 		}
 		progress(60, "Updating daily totals")
-		return refreshDerived(ctx, tx, affected)
+		if err := refreshDerived(ctx, tx, affected); err != nil {
+			return err
+		}
+		return rematch(ctx, tx)
 	})
 }
 

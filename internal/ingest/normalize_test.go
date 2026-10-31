@@ -295,8 +295,9 @@ func TestProblemMessagesUseTheWordsOfTheUI(t *testing.T) {
 		for _, code := range domain.ProblemCode("").Values() {
 			msg := problemMessage(code, f, "")
 			for _, name := range fields {
-				// "Tags" is both a column name and a plain word.
-				if name != domain.FieldTags && strings.Contains(msg, string(name)) {
+				// Some column names are also plain words, for example "Tags" and "Value".
+				plain := []domain.BillingField{domain.FieldTags, domain.FieldLabels, domain.FieldValue, domain.FieldUnit, domain.FieldSize, domain.FieldState}
+				if !slices.Contains(plain, name) && strings.Contains(msg, string(name)) {
 					t.Errorf("%s of %s: the message %q has the column name %s", code, f, msg, name)
 				}
 			}

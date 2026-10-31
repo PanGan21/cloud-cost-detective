@@ -70,10 +70,17 @@ const (
 	QueryCompare      QueryFunction = "compare"
 	QueryContributors QueryFunction = "contributors"
 	QueryRecords      QueryFunction = "records"
+	// The metrics functions of milestone M5. Metric evidence opens the samples, and inventory evidence opens the records.
+	QueryMetricSamples    QueryFunction = "metric_samples"
+	QueryMetricSummary    QueryFunction = "metric_summary"
+	QueryInventoryRecords QueryFunction = "inventory_records"
 )
 
 func (QueryFunction) Values() []QueryFunction {
-	return []QueryFunction{QuerySummary, QueryBreakdown, QueryTrend, QueryCompare, QueryContributors, QueryRecords}
+	return []QueryFunction{
+		QuerySummary, QueryBreakdown, QueryTrend, QueryCompare, QueryContributors, QueryRecords, QueryMetricSamples,
+		QueryInventoryRecords, QueryMetricSummary,
+	}
 }
 func (f QueryFunction) Valid() bool { return slices.Contains(f.Values(), f) }
 

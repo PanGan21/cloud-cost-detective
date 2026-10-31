@@ -45,6 +45,9 @@ type Store struct {
 	lock *Lock
 	// pseudonymMu makes the calls of Pseudonyms take turns, so that two callers never give one number to two values.
 	pseudonymMu sync.Mutex
+	// matchMu makes the writes that match resources take turns (section 5.1.10). Two such transactions
+	// change the same rows of resource_identity, and DuckDB rejects the second one.
+	matchMu sync.Mutex
 }
 
 // OpenWorkspace locks the workspace folder dir, opens its database, applies
@@ -120,6 +123,13 @@ func (s *Store) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
 	return nil
+}
+
+// inMatchTx runs fn in one transaction, after the other writes that match resources end.
+func (s *Store) inMatchTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	s.matchMu.Lock()
+	defer s.matchMu.Unlock()
+	return s.inTx(ctx, fn)
 }
 
 func rollback(tx *sql.Tx) error {

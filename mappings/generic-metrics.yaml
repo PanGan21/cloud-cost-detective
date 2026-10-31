@@ -1,0 +1,18 @@
+# The generic metrics format (section 5.1.8 of docs/architecture.md). Each
+# field reads the column with the same name.
+name: Generic metrics
+kind: metrics
+source_time_zone: UTC
+fields:
+  - field: ResourceId
+    columns: [ResourceId]
+  - field: Timestamp
+    columns: [Timestamp]
+  - field: MetricName
+    columns: [MetricName]
+  - field: Value
+    columns: [Value]
+  - field: Unit
+    columns: [Unit]
+  - field: Labels
+    columns: [Labels]

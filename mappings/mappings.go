@@ -36,6 +36,7 @@ type fileField struct {
 
 type file struct {
 	Name             string            `yaml:"name"`
+	Kind             domain.ImportKind `yaml:"kind,omitempty"`
 	SourceTimeZone   string            `yaml:"source_time_zone"`
 	Fields           []fileField       `yaml:"fields"`
 	TagAliases       map[string]string `yaml:"tag_aliases,omitempty"`
@@ -54,6 +55,7 @@ func Parse(data []byte) (Profile, error) {
 		return Profile{}, fmt.Errorf("read mapping profile: %w", err)
 	}
 	p := Profile{Name: strings.TrimSpace(f.Name), Mapping: domain.Mapping{
+		Kind:             f.Kind,
 		SourceTimeZone:   f.SourceTimeZone,
 		TagAliases:       f.TagAliases,
 		DecimalSeparator: f.DecimalSeparator,
@@ -75,6 +77,7 @@ func Parse(data []byte) (Profile, error) {
 func Format(p Profile) ([]byte, error) {
 	f := file{
 		Name:             p.Name,
+		Kind:             p.Mapping.Kind,
 		SourceTimeZone:   p.Mapping.SourceTimeZone,
 		TagAliases:       p.Mapping.TagAliases,
 		DecimalSeparator: p.Mapping.DecimalSeparator,
@@ -102,8 +105,13 @@ type BuiltIn struct {
 	Definition string
 }
 
-// IDSample is the ID of the profile of the sample data set.
-const IDSample = "sample"
+// IDs of built-in profiles.
+const (
+	// IDSample is the ID of the profile of the sample data set.
+	IDSample           = "sample"
+	IDGenericMetrics   = "generic-metrics"
+	IDGenericInventory = "generic-inventory"
+)
 
 // BuiltIns returns the built-in profiles, sorted by ID.
 func BuiltIns() ([]BuiltIn, error) {

@@ -1,0 +1,126 @@
+package identity
+
+import (
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"pgregory.net/rapid"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+var billing = []Resource{
+	{ID: "i-web-1", Name: "web one"},
+	{ID: "i-web-2"},
+	{ID: "arn:aws:sagemaker:us-east-1:1:endpoint/chat-prod"},
+	{ID: "arn:x:volume/data"},
+	{ID: "arn:y:volume/data"},
+	{ID: "db-1", Name: "shared"},
+	{ID: "db-2", Name: "shared"},
+	{ID: "arn:aws:ec2:us-east-1:1:instance/i-abc"},
+}
+
+var nodePattern = domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9100", To: "*"}
+
+func TestMatchMethods(t *testing.T) {
+	x := NewIndex(billing)
+	arn := domain.IdentityPattern{Source: domain.SourceMetrics, From: "node-*", To: "arn:aws:ec2:us-east-1:1:instance/*"}
+	for _, c := range []struct {
+		alias  string
+		method domain.MatchMethod
+		id     string
+		reason string
+	}{
+		{"i-web-2", domain.MatchExact, "i-web-2", ""},
+		{"chat-prod", domain.MatchSuffix, "arn:aws:sagemaker:us-east-1:1:endpoint/chat-prod", ""},
+		{"web one", domain.MatchName, "i-web-1", ""},
+		{"i-web-2:9100", domain.MatchPattern, "i-web-2", ""},
+		{"node-i-abc", domain.MatchPattern, "arn:aws:ec2:us-east-1:1:instance/i-abc", ""},
+		{"data", domain.MatchNone, "", "Matches 2 billing resources"},
+		{"shared", domain.MatchNone, "", "Matches 2 billing resources"},
+		{"10.0.3.4:9100", domain.MatchNone, "", ReasonNoMatch},
+		// The character before the alias must be "/" or ":".
+		{"prod", domain.MatchNone, "", ReasonNoMatch},
+		{"web-2", domain.MatchNone, "", ReasonNoMatch},
+	} {
+		got := x.Match(Alias{domain.SourceMetrics, c.alias}, []domain.IdentityPattern{nodePattern, arn})
+		if got.Method != c.method || got.BillingResourceID != c.id || got.Reason != c.reason {
+			t.Errorf("%s: got %+v", c.alias, got)
+		}
+	}
+}
+
+func TestAmbiguousMatchListsCandidatesAndNextMethodRuns(t *testing.T) {
+	x := NewIndex(append(slices.Clone(billing), Resource{ID: "i-data", Name: "data"}))
+	got := x.Match(Alias{domain.SourceMetrics, "data"}, nil)
+	if got.Method != domain.MatchName || got.BillingResourceID != "i-data" {
+		t.Fatalf("the name method must run after an ambiguous suffix: %+v", got)
+	}
+	got = NewIndex(billing).Match(Alias{domain.SourceMetrics, "data"}, nil)
+	if !slices.Equal(got.Candidates, []string{"arn:x:volume/data", "arn:y:volume/data"}) {
+		t.Fatalf("got candidates %v", got.Candidates)
+	}
+}
+
+func TestPatternsApplyOnlyToTheirSourceAndInOrder(t *testing.T) {
+	x := NewIndex(billing)
+	if got := x.Match(Alias{domain.SourceInventory, "i-web-2:9100"}, []domain.IdentityPattern{nodePattern}); got.Method != domain.MatchNone {
+		t.Fatalf("a metrics pattern linked an inventory alias: %+v", got)
+	}
+	first := domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9100", To: "nothing-*"}
+	got := x.Match(Alias{domain.SourceMetrics, "i-web-2:9100"}, []domain.IdentityPattern{first, nodePattern})
+	if got.Method != domain.MatchPattern || got.BillingResourceID != "i-web-2" {
+		t.Fatalf("the first pattern whose result matches must win: %+v", got)
+	}
+}
+
+func TestManualDecisionsWin(t *testing.T) {
+	x := NewIndex(billing)
+	aliases := []Alias{{domain.SourceMetrics, "i-web-2"}, {domain.SourceMetrics, "10.0.3.4:9100"}}
+	got := MatchAll(x, aliases, nil, []Decision{
+		{Alias: aliases[0], Method: domain.MatchNoneManual},
+		{Alias: aliases[1], Method: domain.MatchManual, BillingResourceID: "i-web-1"},
+	})
+	if got[0].Method != domain.MatchNoneManual || got[0].BillingResourceID != "" || got[0].Reason != ReasonNoneManual {
+		t.Fatalf("got %+v", got[0])
+	}
+	if got[1].Method != domain.MatchManual || got[1].BillingResourceID != "i-web-1" {
+		t.Fatalf("got %+v", got[1])
+	}
+}
+
+func TestValidatePatterns(t *testing.T) {
+	for _, p := range []domain.IdentityPattern{
+		{Source: domain.SourceMetrics, From: "*:9100", To: "i-*-*"},
+		{Source: domain.SourceMetrics, From: "i-web", To: "*"},
+		{Source: "logs", From: "*", To: "*"},
+	} {
+		if ValidatePatterns([]domain.IdentityPattern{p}) == nil {
+			t.Errorf("%+v: no error", p)
+		}
+	}
+	if err := ValidatePatterns([]domain.IdentityPattern{nodePattern}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The links do not depend on the order of the resources or the aliases
+// (section 10.4, item 7): the same data gives the same links.
+func TestLinksDoNotDependOnOrder(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		resources := slices.Clone(billing)
+		seed := rapid.Uint64().Draw(t, "seed")
+		r := rand.New(rand.NewPCG(seed, 1))
+		r.Shuffle(len(resources), func(i, j int) { resources[i], resources[j] = resources[j], resources[i] })
+		aliases := []Alias{{domain.SourceMetrics, "data"}, {domain.SourceMetrics, "shared"}, {domain.SourceMetrics, "i-web-2:9100"}}
+		want := MatchAll(NewIndex(billing), aliases, []domain.IdentityPattern{nodePattern}, nil)
+		got := MatchAll(NewIndex(resources), aliases, []domain.IdentityPattern{nodePattern}, nil)
+		for i := range want {
+			if want[i].Method != got[i].Method || want[i].BillingResourceID != got[i].BillingResourceID ||
+				!slices.Equal(want[i].Candidates, got[i].Candidates) {
+				t.Fatalf("got %+v, want %+v", got[i], want[i])
+			}
+		}
+	})
+}

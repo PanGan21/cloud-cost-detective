@@ -64,14 +64,15 @@ func (ImportState) Values() []ImportState {
 }
 func (s ImportState) Valid() bool { return slices.Contains(s.Values(), s) }
 
-// importMoves lists the allowed state changes. It also has two changes that
+// importMoves lists the allowed state changes. It also has three changes that
 // the diagram in section 5.1.2 does not show. A mapped or validated import can
-// get a new mapping (section 5.1.6). A cancelled commit job writes nothing and
-// cancels the import (section 5.10).
+// get a new mapping (section 5.1.6). A new file type gives a new proposal, so
+// the import is received again (section 5.1.8). A cancelled commit job writes
+// nothing and cancels the import (section 5.10).
 var importMoves = map[ImportState][]ImportState{
-	ImportReceived:   {ImportMapped, ImportCancelled},
-	ImportMapped:     {ImportMapped, ImportValidated, ImportCancelled},
-	ImportValidated:  {ImportMapped, ImportCommitting, ImportCancelled},
+	ImportReceived:   {ImportReceived, ImportMapped, ImportCancelled},
+	ImportMapped:     {ImportReceived, ImportMapped, ImportValidated, ImportCancelled},
+	ImportValidated:  {ImportReceived, ImportMapped, ImportCommitting, ImportCancelled},
 	ImportCommitting: {ImportCommitted, ImportFailed, ImportCancelled},
 	ImportCommitted:  {ImportDeleted},
 }

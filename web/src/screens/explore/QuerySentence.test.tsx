@@ -27,6 +27,7 @@ const COVERAGE: Coverage = {
   rollup_tag_keys: ['env'],
   purchases_not_spread: false,
   effective_cost_missing: false,
+  metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
 };
 
 // Explore keeps the whole question in the URL: the sentence reads it from there and writes it there.

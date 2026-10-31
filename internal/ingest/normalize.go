@@ -46,7 +46,9 @@ type tagColumn struct {
 	key   string
 }
 
-var dateFields = []domain.BillingField{domain.FieldChargePeriodStart, domain.FieldChargePeriodEnd, domain.FieldBillingPeriodStart}
+var dateFields = []domain.BillingField{
+	domain.FieldChargePeriodStart, domain.FieldChargePeriodEnd, domain.FieldBillingPeriodStart, domain.FieldTimestamp, domain.FieldObservedAt,
+}
 
 // newNormalizer checks that the mapping can read a table with the columns.
 func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
@@ -86,7 +88,10 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 		}
 		n.dates[f.Field] = p
 	}
-	for _, f := range domain.BillingField("").Values() {
+	if m.ImportKind() != domain.KindBilling {
+		return n, nil
+	}
+	for _, f := range domain.FieldsOf(domain.KindBilling) {
 		if f.InPartition() && len(n.columns[f]) == 0 && strings.TrimSpace(n.constants[f]) == "" {
 			return nil, invalidMapping(fmt.Errorf("field %s has no value: choose the column that holds it, or set one value for the import", f))
 		}
@@ -328,15 +333,21 @@ const (
 )
 
 func (r *rowState) addAmountError(f domain.BillingField, v string) {
+	r.issues = append(r.issues, r.n.amountIssue(f, v))
+}
+
+// amountIssue is the problem of a number that the tool cannot read, with a hint
+// when the number seems to use the other decimal separator.
+func (n *normalizer) amountIssue(f domain.BillingField, v string) issue {
 	is := issue{code: domain.ProblemAmountInvalid, field: f, value: v}
 	v = strings.TrimSpace(v)
 	switch {
-	case !r.n.decimalComma && commaAmount.MatchString(v) && strings.Contains(v, ","):
+	case !n.decimalComma && commaAmount.MatchString(v) && strings.Contains(v, ","):
 		is.detail = hintComma
-	case r.n.decimalComma && pointAmount.MatchString(v):
+	case n.decimalComma && pointAmount.MatchString(v):
 		is.detail = hintPoint
 	}
-	r.issues = append(r.issues, is)
+	return is
 }
 
 // amount reads a decimal number with the decimal separator of the mapping.

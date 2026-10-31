@@ -15,7 +15,7 @@ import (
 
 func noProgress(int, string) {}
 
-func newTestIngester(t *testing.T) (*Ingester, *storage.Store) {
+func newTestIngester(t testing.TB) (*Ingester, *storage.Store) {
 	t.Helper()
 	store, err := storage.OpenWorkspace(context.Background(), t.TempDir())
 	if err != nil {

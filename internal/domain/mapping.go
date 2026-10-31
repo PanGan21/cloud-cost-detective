@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -17,8 +18,10 @@ type FieldMapping struct {
 	ColumnPrefix string       `json:"column_prefix,omitempty" doc:"Only for Tags: each column whose name starts with this prefix holds one tag, for example \"label_team\" with the prefix \"label_\". Without it, columns with the prefix \"tag:\" are tags."`
 }
 
-// Mapping maps the columns of a source file to the generic billing format (section 5.1.3).
+// Mapping maps the columns of a source file to the generic billing format
+// (section 5.1.3), the metrics format (section 5.1.8), or the inventory format (section 5.1.9).
 type Mapping struct {
+	Kind             ImportKind        `json:"kind,omitempty" doc:"The format that the mapping reads. Empty is billing."`
 	Fields           []FieldMapping    `json:"fields"`
 	SourceTimeZone   string            `json:"source_time_zone" doc:"The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\"."`
 	TagAliases       map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
@@ -31,8 +34,20 @@ const (
 	DecimalComma = "comma"
 )
 
+// ImportKind returns the kind of the mapping. An empty kind is billing, so that older profiles stay valid.
+func (m Mapping) ImportKind() ImportKind {
+	if m.Kind == "" {
+		return KindBilling
+	}
+	return m.Kind
+}
+
 // Validate reports the first reason why the mapping cannot read a file.
 func (m Mapping) Validate() error {
+	kind := m.ImportKind()
+	if !kind.Valid() {
+		return fmt.Errorf("%q is not a file type: use billing, metrics, or inventory", m.Kind)
+	}
 	if err := ValidateTimeZone(m.SourceTimeZone); err != nil {
 		return err
 	}
@@ -41,7 +56,7 @@ func (m Mapping) Validate() error {
 	}
 	mapped := make(map[BillingField]bool, len(m.Fields))
 	for _, f := range m.Fields {
-		if err := f.validate(); err != nil {
+		if err := f.validate(kind); err != nil {
 			return err
 		}
 		if mapped[f.Field] {
@@ -49,17 +64,17 @@ func (m Mapping) Validate() error {
 		}
 		mapped[f.Field] = true
 	}
-	for _, f := range BillingField("").Values() {
-		if f.Required() && !mapped[f] {
+	for _, f := range FieldsOf(kind) {
+		if f.RequiredIn(kind) && !mapped[f] {
 			return fmt.Errorf("field %s has no mapping: choose the column that holds it", f)
 		}
 	}
 	return nil
 }
 
-func (f FieldMapping) validate() error {
-	if !f.Field.Valid() {
-		return fmt.Errorf("%q is not a field of the generic billing format", f.Field)
+func (f FieldMapping) validate(kind ImportKind) error {
+	if !slices.Contains(FieldsOf(kind), f.Field) {
+		return fmt.Errorf("%q is not a field of the %s format", f.Field, kind)
 	}
 	if f.ColumnPrefix != "" {
 		if strings.TrimSpace(f.ColumnPrefix) == "" {

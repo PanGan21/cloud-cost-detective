@@ -53,6 +53,26 @@
         ],
         "type": "object"
       },
+      "AliasCount": {
+        "additionalProperties": false,
+        "properties": {
+          "linked": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unlinked": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "linked",
+          "unlinked"
+        ],
+        "type": "object"
+      },
       "AnalysisRun": {
         "additionalProperties": false,
         "properties": {
@@ -647,7 +667,20 @@
           "Tags",
           "x_LineItemId",
           "x_CostKind",
-          "x_SourceTimeZone"
+          "x_SourceTimeZone",
+          "Timestamp",
+          "MetricName",
+          "Value",
+          "Unit",
+          "Labels",
+          "ResourceType",
+          "ObservedAt",
+          "State",
+          "AttachedTo",
+          "Size",
+          "SizeUnit",
+          "InstanceType",
+          "RetentionDays"
         ],
         "type": "string"
       },
@@ -1519,6 +1552,10 @@
             "$ref": "#/components/schemas/Date",
             "description": "The first charge date with data."
           },
+          "metrics": {
+            "$ref": "#/components/schemas/MetricsCoverage",
+            "description": "The metrics and the inventory. They do not change the dates above (section 5.1.8)."
+          },
           "missing_days": {
             "description": "Dates from the first date to the data end date that have no data in any account.",
             "items": {
@@ -1578,7 +1615,8 @@
           "tag_keys",
           "rollup_tag_keys",
           "purchases_not_spread",
-          "effective_cost_missing"
+          "effective_cost_missing",
+          "metrics"
         ],
         "type": "object"
       },
@@ -3094,6 +3132,10 @@
             },
             "type": "array"
           },
+          "kind": {
+            "description": "The format that the mapping reads. Empty is billing.",
+            "type": "string"
+          },
           "source_time_zone": {
             "description": "The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\".",
             "type": "string"
@@ -3198,6 +3240,44 @@
           "list"
         ],
         "type": "string"
+      },
+      "MetricsCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "first_sample": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "inventory": {
+            "$ref": "#/components/schemas/AliasCount",
+            "description": "The aliases of the inventory records."
+          },
+          "last_sample": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "linked_resources": {
+            "description": "The billing resources with links to aliases that have samples.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/AliasCount",
+            "description": "The aliases of the metric samples."
+          },
+          "newest_observation": {
+            "description": "The newest observed_at of the inventory records.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "linked_resources",
+          "metrics",
+          "inventory"
+        ],
+        "type": "object"
       },
       "MissingListCost": {
         "additionalProperties": false,
@@ -3559,7 +3639,18 @@
           "charge_period_spread",
           "charge_period_split",
           "multiple_currencies",
-          "tag_keys_merged"
+          "tag_keys_merged",
+          "count_negative",
+          "unit_invalid",
+          "percent_out_of_range",
+          "time_future",
+          "metric_name_unknown",
+          "resource_type_unknown",
+          "alias_unlinked",
+          "outside_billing_dates",
+          "samples_sparse",
+          "differs_from_workspace",
+          "value_too_large"
         ],
         "type": "string"
       },
@@ -3607,7 +3698,10 @@
           "trend",
           "compare",
           "contributors",
-          "records"
+          "records",
+          "metric_samples",
+          "inventory_records",
+          "metric_summary"
         ],
         "type": "string"
       },

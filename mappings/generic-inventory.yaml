@@ -1,0 +1,26 @@
+# The generic inventory format (section 5.1.9 of docs/architecture.md). Each
+# field reads the column with the same name.
+name: Generic inventory
+kind: inventory
+source_time_zone: UTC
+fields:
+  - field: ResourceId
+    columns: [ResourceId]
+  - field: ResourceType
+    columns: [ResourceType]
+  - field: ObservedAt
+    columns: [ObservedAt]
+  - field: State
+    columns: [State]
+  - field: AttachedTo
+    columns: [AttachedTo]
+  - field: Size
+    columns: [Size]
+  - field: SizeUnit
+    columns: [SizeUnit]
+  - field: InstanceType
+    columns: [InstanceType]
+  - field: RetentionDays
+    columns: [RetentionDays]
+  - field: Labels
+    columns: [Labels]

@@ -415,6 +415,7 @@ type Coverage struct {
 	RollupTagKeys        []string           `json:"rollup_tag_keys" doc:"The tag keys in the daily rollup. Queries on other tag keys read the cost records and can be slow."`
 	PurchasesNotSpread   bool               `json:"purchases_not_spread" doc:"True when some purchase records have no effective cost, so commitment purchases are not spread."`
 	EffectiveCostMissing bool               `json:"effective_cost_missing" doc:"True when no record has an effective cost from its source. Effective cost then equals billed cost."`
+	Metrics              MetricsCoverage    `json:"metrics" doc:"The metrics and the inventory. They do not change the dates above (section 5.1.8)."`
 }
 
 // AccountCoverage describes the data of one billing account.

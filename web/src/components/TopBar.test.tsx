@@ -67,6 +67,7 @@ test('with no data, the coverage line links to the import flow', async () => {
     rollup_tag_keys: [],
     purchases_not_spread: false,
     effective_cost_missing: false,
+    metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
   });
   renderWithApp(<TopBar minimal={false} />);
   expect((await screen.findByRole('link', { name: 'No data yet' })).getAttribute('href')).toBe('/import');
@@ -128,6 +129,7 @@ test('the short coverage line keeps the provisional days', async () => {
     rollup_tag_keys: [],
     purchases_not_spread: false,
     effective_cost_missing: false,
+    metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
   });
   renderWithApp(<TopBar minimal={false} />);
   expect(await screen.findByText('Data to Oct 10 · 2 provisional')).toBeDefined();

@@ -17,6 +17,7 @@ import (
 // Import is one row of the import table.
 type Import struct {
 	ID               string
+	Kind             domain.ImportKind
 	SourceName       string
 	Fingerprint      string
 	InputMethod      domain.InputMethod
@@ -116,7 +117,7 @@ type ImportTotal struct {
 	Amount   domain.Decimal
 }
 
-const importColumns = `id, source_name, fingerprint, input_method, COALESCE(mapping_profile_id, ''),
+const importColumns = `id, kind, source_name, fingerprint, input_method, COALESCE(mapping_profile_id, ''),
 	CAST(mapping AS VARCHAR), COALESCE(source_time_zone, ''), state, created_at,
 	rows_new, rows_duplicate, rows_conflict, rows_rejected, COALESCE(conflict_choice, ''),
 	CAST(partitions AS VARCHAR), CAST(to_json(currency_set) AS VARCHAR), CAST(files AS VARCHAR),
@@ -134,14 +135,16 @@ func scanImport(r rowScanner) (Import, error) {
 		files, columns, preview, validation sql.NullString
 		from, to                            sql.NullTime
 		inputMethod, state, conflictChoice  string
+		kind                                string
 	)
-	err := r.Scan(&imp.ID, &imp.SourceName, &imp.Fingerprint, &inputMethod, &imp.MappingProfileID,
+	err := r.Scan(&imp.ID, &kind, &imp.SourceName, &imp.Fingerprint, &inputMethod, &imp.MappingProfileID,
 		&mapping, &imp.SourceTimeZone, &state, &imp.CreatedAt,
 		&imp.RowsNew, &imp.RowsDuplicate, &imp.RowsConflict, &imp.RowsRejected, &conflictChoice,
 		&partitions, &currencies, &files, &columns, &preview, &validation, &from, &to)
 	if err != nil {
 		return Import{}, err
 	}
+	imp.Kind = domain.ImportKind(kind)
 	imp.InputMethod = domain.InputMethod(inputMethod)
 	imp.State = domain.ImportState(state)
 	imp.ConflictChoice = domain.ConflictChoice(conflictChoice)
@@ -200,8 +203,8 @@ func (s *Store) CreateImport(ctx context.Context, imp Import) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO import (id, source_name, fingerprint, kind, input_method,
 			mapping_profile_id, mapping, source_time_zone, state, created_at, files, columns, preview_rows)
-			VALUES (?, ?, ?, 'billing', ?, ?, CAST(? AS JSON), ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
-			imp.ID, imp.SourceName, imp.Fingerprint, string(imp.InputMethod), nullString(imp.MappingProfileID),
+			VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+			imp.ID, imp.SourceName, imp.Fingerprint, string(kindOrBilling(imp.Kind)), string(imp.InputMethod), nullString(imp.MappingProfileID),
 			mapping, nullString(imp.SourceTimeZone), string(domain.ImportReceived), imp.CreatedAt, files, columns, preview)
 		if err != nil {
 			return fmt.Errorf("save import: %w", err)
@@ -290,8 +293,20 @@ func (s *Store) ImportEvents(ctx context.Context, id string) ([]ImportEvent, err
 }
 
 // ImportRecordCounts returns the number of active records of an import and
-// the number of earlier records that it superseded.
+// the number of earlier records that it superseded. For a metrics or an
+// inventory import, it counts the samples or the records, and nothing is superseded.
 func (s *Store) ImportRecordCounts(ctx context.Context, id string) (active, superseded int64, err error) {
+	var kind string
+	if err := s.db.QueryRowContext(ctx, "SELECT kind FROM import WHERE id = ?", id).Scan(&kind); err != nil {
+		return 0, 0, fmt.Errorf("count records of import %s: %w", id, err)
+	}
+	if table := observationTable(domain.ImportKind(kind)); table != "" {
+		err = s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table+" WHERE import_id = ?", id).Scan(&active)
+		if err != nil {
+			return 0, 0, fmt.Errorf("count records of import %s: %w", id, err)
+		}
+		return active, 0, nil
+	}
 	err = s.db.QueryRowContext(ctx, `SELECT
 		count(*) FILTER (WHERE import_id = ? AND superseded_by_import IS NULL),
 		count(*) FILTER (WHERE superseded_by_import = ?)
@@ -463,19 +478,39 @@ func (s *Store) SetImportMapping(ctx context.Context, id string, m domain.Mappin
 		if _, err := moveImport(ctx, tx, id, domain.ImportMapped, "mapping accepted"); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM staged_row WHERE import_id = ?", id); err != nil {
-			return fmt.Errorf("discard staged rows: %w", err)
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE import SET mapping = CAST(? AS JSON), mapping_profile_id = ?,
-			source_time_zone = ?, validation = NULL, partitions = NULL, currency_set = NULL,
-			rows_new = 0, rows_duplicate = 0, rows_conflict = 0, rows_rejected = 0,
-			charge_period_from = NULL, charge_period_to = NULL WHERE id = ?`,
-			text, nullString(profileID), m.SourceTimeZone, id)
-		if err != nil {
-			return fmt.Errorf("save mapping of import %s: %w", id, err)
-		}
-		return nil
+		return saveMapping(ctx, tx, id, text, m, profileID)
 	})
+}
+
+// ChangeImportKind gives an import a new kind with a new proposed mapping. The
+// import is received again, and the earlier validation goes (section 5.1.8).
+func (s *Store) ChangeImportKind(ctx context.Context, id string, m domain.Mapping, profileID string) error {
+	text, err := jsonText(m)
+	if err != nil {
+		return fmt.Errorf("save mapping: %w", err)
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := moveImport(ctx, tx, id, domain.ImportReceived, "Changed the file type to "+string(m.ImportKind())+"."); err != nil {
+			return err
+		}
+		return saveMapping(ctx, tx, id, text, m, profileID)
+	})
+}
+
+// saveMapping stores a mapping and its kind, and discards the staged rows and the counts of an earlier validation.
+func saveMapping(ctx context.Context, tx *sql.Tx, id string, text any, m domain.Mapping, profileID string) error {
+	if err := deleteStaged(ctx, tx, id); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE import SET kind = ?, mapping = CAST(? AS JSON), mapping_profile_id = ?,
+		source_time_zone = ?, validation = NULL, partitions = NULL, currency_set = NULL,
+		rows_new = 0, rows_duplicate = 0, rows_conflict = 0, rows_rejected = 0,
+		charge_period_from = NULL, charge_period_to = NULL WHERE id = ?`,
+		string(m.ImportKind()), text, nullString(profileID), m.SourceTimeZone, id)
+	if err != nil {
+		return fmt.Errorf("save mapping of import %s: %w", id, err)
+	}
+	return nil
 }
 
 // CancelImport cancels an import before its commit and deletes its staged rows.
@@ -508,10 +543,31 @@ func (s *Store) DiscardStaged(ctx context.Context, id string) error {
 }
 
 func deleteStaged(ctx context.Context, q queryer, id string) error {
-	if _, err := q.ExecContext(ctx, "DELETE FROM staged_row WHERE import_id = ?", id); err != nil {
-		return fmt.Errorf("delete staged rows of import %s: %w", id, err)
+	for _, table := range []string{"staged_row", "staged_metric", "staged_inventory"} {
+		if _, err := q.ExecContext(ctx, "DELETE FROM "+table+" WHERE import_id = ?", id); err != nil {
+			return fmt.Errorf("delete staged rows of import %s: %w", id, err)
+		}
 	}
 	return nil
+}
+
+// kindOrBilling returns billing for an empty kind.
+func kindOrBilling(k domain.ImportKind) domain.ImportKind {
+	if k == "" {
+		return domain.KindBilling
+	}
+	return k
+}
+
+// observationTable returns the table of the samples or the records of an import kind, or "" for billing.
+func observationTable(k domain.ImportKind) string {
+	switch k {
+	case domain.KindMetrics:
+		return "metric_sample"
+	case domain.KindInventory:
+		return "inventory_record"
+	}
+	return ""
 }
 
 // FailInterruptedImports marks imports that stayed in the committing state,
@@ -549,8 +605,10 @@ func (s *Store) CleanupStaleImports(ctx context.Context, before time.Time) ([]st
 	}
 	for _, id := range ids {
 		err := s.inTx(ctx, func(tx *sql.Tx) error {
+			if err := deleteStaged(ctx, tx, id); err != nil {
+				return err
+			}
 			for _, q := range []string{
-				"DELETE FROM staged_row WHERE import_id = ?",
 				"DELETE FROM import_event WHERE import_id = ?",
 				"DELETE FROM import WHERE id = ?",
 			} {

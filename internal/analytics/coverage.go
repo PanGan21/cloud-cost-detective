@@ -26,6 +26,9 @@ func (e *Engine) Coverage(ctx context.Context) (Coverage, error) {
 		Empty: !tl.hasData, SettleWindowDays: tl.settle, MissingDays: []domain.Date{}, Accounts: []AccountCoverage{},
 		Currencies: []CurrencyCoverage{}, TimeZones: []string{}, TagKeys: []string{}, RollupTagKeys: keys,
 	}
+	if err := e.coverageMetrics(ctx, &c); err != nil {
+		return Coverage{}, err
+	}
 	if !tl.hasData {
 		return c, nil
 	}

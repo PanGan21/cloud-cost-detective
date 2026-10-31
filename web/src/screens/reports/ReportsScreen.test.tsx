@@ -12,6 +12,7 @@ const coverage: Coverage = {
   accounts: [],
   currencies: [],
   effective_cost_missing: false,
+  metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
   empty: false,
   first_date: '2026-06-03',
   data_end_date: '2026-10-10',

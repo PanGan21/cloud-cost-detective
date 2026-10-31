@@ -472,6 +472,9 @@ func (s *Store) Recompare(ctx context.Context, importID string) (Import, error) 
 		if imp.State != domain.ImportValidated {
 			return domain.Errorf(domain.KindConflict, stateFix(imp.State), "Import %s is %s, not validated.", importID, imp.State)
 		}
+		if imp.Kind != domain.KindBilling {
+			return recompareObservations(ctx, tx, imp)
+		}
 		parts, c, err := compare(ctx, tx, importID)
 		if err != nil {
 			return err

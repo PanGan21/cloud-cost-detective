@@ -2,8 +2,10 @@ package domain
 
 import "slices"
 
-// BillingField is a column of the generic billing format (section 5.1.3).
-// The names follow FOCUS. Columns that FOCUS does not define start with "x_".
+// BillingField is a column of a source format: the generic billing format
+// (section 5.1.3), the metrics format (section 5.1.8), or the inventory format
+// (section 5.1.9). The billing names follow FOCUS. Columns that FOCUS does not
+// define start with "x_".
 type BillingField string
 
 const (
@@ -35,19 +37,28 @@ const (
 	FieldSourceTimeZone     BillingField = "x_SourceTimeZone"
 )
 
+var billingFields = []BillingField{
+	FieldChargePeriodStart, FieldChargePeriodEnd, FieldBilledCost, FieldEffectiveCost, FieldListCost,
+	FieldBillingCurrency, FieldServiceName, FieldServiceCategory, FieldProviderName,
+	FieldBillingAccountID, FieldSubAccountID, FieldResourceID, FieldResourceName, FieldRegionID,
+	FieldSkuID, FieldSkuPriceID, FieldPricingCategory, FieldConsumedQuantity, FieldConsumedUnit,
+	FieldChargeCategory, FieldChargeFrequency, FieldBillingPeriodStart, FieldTags,
+	FieldLineItemID, FieldCostKind, FieldSourceTimeZone,
+}
+
+// Values returns the fields of all formats: billing, then metrics, then inventory.
 func (BillingField) Values() []BillingField {
-	return []BillingField{
-		FieldChargePeriodStart, FieldChargePeriodEnd, FieldBilledCost, FieldEffectiveCost, FieldListCost,
-		FieldBillingCurrency, FieldServiceName, FieldServiceCategory, FieldProviderName,
-		FieldBillingAccountID, FieldSubAccountID, FieldResourceID, FieldResourceName, FieldRegionID,
-		FieldSkuID, FieldSkuPriceID, FieldPricingCategory, FieldConsumedQuantity, FieldConsumedUnit,
-		FieldChargeCategory, FieldChargeFrequency, FieldBillingPeriodStart, FieldTags,
-		FieldLineItemID, FieldCostKind, FieldSourceTimeZone,
+	out := slices.Clone(billingFields)
+	for _, f := range append(slices.Clone(metricsFields), inventoryFields...) {
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
 	}
+	return out
 }
 func (f BillingField) Valid() bool { return slices.Contains(f.Values(), f) }
 
-// Required reports whether each row must have a value for the field.
+// Required reports whether each row of a billing file must have a value for the field.
 func (f BillingField) Required() bool {
 	switch f {
 	case FieldChargePeriodStart, FieldBilledCost, FieldBillingCurrency, FieldServiceName:
@@ -101,6 +112,20 @@ const (
 	ProblemChargePeriodSplit  ProblemCode = "charge_period_split"
 	ProblemMultipleCurrencies ProblemCode = "multiple_currencies"
 	ProblemTagKeysMerged      ProblemCode = "tag_keys_merged"
+
+	// Problems of metrics and inventory files (sections 5.1.8 and 5.1.9).
+	ProblemCountNegative ProblemCode = "count_negative"
+	// ProblemValueTooLarge is a metric value above the limit, which no real metric has (section 5.1.8).
+	ProblemValueTooLarge        ProblemCode = "value_too_large"
+	ProblemUnitInvalid          ProblemCode = "unit_invalid"
+	ProblemPercentOutOfRange    ProblemCode = "percent_out_of_range"
+	ProblemTimeFuture           ProblemCode = "time_future"
+	ProblemMetricNameUnknown    ProblemCode = "metric_name_unknown"
+	ProblemResourceTypeUnknown  ProblemCode = "resource_type_unknown"
+	ProblemAliasUnlinked        ProblemCode = "alias_unlinked"
+	ProblemOutsideBillingDates  ProblemCode = "outside_billing_dates"
+	ProblemSamplesSparse        ProblemCode = "samples_sparse"
+	ProblemDiffersFromWorkspace ProblemCode = "differs_from_workspace"
 )
 
 func (ProblemCode) Values() []ProblemCode {
@@ -108,6 +133,9 @@ func (ProblemCode) Values() []ProblemCode {
 		ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
 		ProblemValueInvalid, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
 		ProblemPurchaseNotSpread, ProblemChargeDateFuture, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
+		ProblemCountNegative, ProblemUnitInvalid, ProblemPercentOutOfRange, ProblemTimeFuture, ProblemMetricNameUnknown,
+		ProblemResourceTypeUnknown, ProblemAliasUnlinked, ProblemOutsideBillingDates, ProblemSamplesSparse, ProblemDiffersFromWorkspace,
+		ProblemValueTooLarge,
 	}
 }
 func (c ProblemCode) Valid() bool { return slices.Contains(c.Values(), c) }
@@ -115,9 +143,11 @@ func (c ProblemCode) Valid() bool { return slices.Contains(c.Values(), c) }
 // Level returns the fixed severity of the problem.
 func (c ProblemCode) Level() ProblemLevel {
 	switch c {
-	case ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid, ProblemValueInvalid:
+	case ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid, ProblemValueInvalid,
+		ProblemCountNegative, ProblemUnitInvalid, ProblemValueTooLarge:
 		return LevelError
-	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture:
+	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture,
+		ProblemPercentOutOfRange, ProblemTimeFuture:
 		return LevelWarning
 	}
 	return LevelInfo

@@ -1193,6 +1193,12 @@ export interface components {
             missing_days: components["schemas"]["Date"][];
             provider: string;
         };
+        AliasCount: {
+            /** Format: int64 */
+            linked: number;
+            /** Format: int64 */
+            unlinked: number;
+        };
         AnalysisRun: {
             coverage: components["schemas"]["RunCoverage"];
             /** @description The version of the executable that ran the rules. */
@@ -1411,7 +1417,7 @@ export interface components {
             tested_at?: string;
         };
         /** @enum {string} */
-        BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone";
+        BillingField: "ChargePeriodStart" | "ChargePeriodEnd" | "BilledCost" | "EffectiveCost" | "ListCost" | "BillingCurrency" | "ServiceName" | "ServiceCategory" | "ProviderName" | "BillingAccountId" | "SubAccountId" | "ResourceId" | "ResourceName" | "RegionId" | "SkuId" | "SkuPriceId" | "PricingCategory" | "ConsumedQuantity" | "ConsumedUnit" | "ChargeCategory" | "ChargeFrequency" | "BillingPeriodStart" | "Tags" | "x_LineItemId" | "x_CostKind" | "x_SourceTimeZone" | "Timestamp" | "MetricName" | "Value" | "Unit" | "Labels" | "ResourceType" | "ObservedAt" | "State" | "AttachedTo" | "Size" | "SizeUnit" | "InstanceType" | "RetentionDays";
         BreakdownGroup: {
             cost_kind: components["schemas"]["CostKind"];
             currency: components["schemas"]["Currency"];
@@ -1726,6 +1732,8 @@ export interface components {
             empty: boolean;
             /** @description The first charge date with data. */
             first_date?: components["schemas"]["Date"];
+            /** @description The metrics and the inventory. They do not change the dates above (section 5.1.8). */
+            metrics: components["schemas"]["MetricsCoverage"];
             /** @description Dates from the first date to the data end date that have no data in any account. */
             missing_days: components["schemas"]["Date"][];
             /**
@@ -2312,6 +2320,8 @@ export interface components {
              */
             decimal_separator?: "point" | "comma";
             fields: components["schemas"]["FieldMapping"][];
+            /** @description The format that the mapping reads. Empty is billing. */
+            kind?: string;
             /** @description The IANA time zone of the source, for example "UTC" or "America/Los_Angeles". */
             source_time_zone: string;
             /** @description Tag key aliases, for example environment to env. */
@@ -2344,6 +2354,26 @@ export interface components {
         };
         /** @enum {string} */
         Measure: "effective" | "billed" | "list";
+        MetricsCoverage: {
+            /** Format: date-time */
+            first_sample?: string;
+            /** @description The aliases of the inventory records. */
+            inventory: components["schemas"]["AliasCount"];
+            /** Format: date-time */
+            last_sample?: string;
+            /**
+             * Format: int64
+             * @description The billing resources with links to aliases that have samples.
+             */
+            linked_resources: number;
+            /** @description The aliases of the metric samples. */
+            metrics: components["schemas"]["AliasCount"];
+            /**
+             * Format: date-time
+             * @description The newest observed_at of the inventory records.
+             */
+            newest_observation?: string;
+        };
         MissingListCost: {
             /** @description The effective cost of these records. */
             effective_cost: components["schemas"]["Money"];
@@ -2480,7 +2510,7 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged";
+        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged" | "count_negative" | "unit_invalid" | "percent_out_of_range" | "time_future" | "metric_name_unknown" | "resource_type_unknown" | "alias_unlinked" | "outside_billing_dates" | "samples_sparse" | "differs_from_workspace" | "value_too_large";
         ProblemExample: {
             /** @description The charge date of the row, as it is in the source. */
             charge_date?: string;
@@ -2496,7 +2526,7 @@ export interface components {
         /** @enum {string} */
         ProblemLevel: "error" | "warning" | "info";
         /** @enum {string} */
-        QueryFunction: "summary" | "breakdown" | "trend" | "compare" | "contributors" | "records";
+        QueryFunction: "summary" | "breakdown" | "trend" | "compare" | "contributors" | "records" | "metric_samples" | "inventory_records" | "metric_summary";
         QueryRef: {
             /** @description The analytics function. */
             function: components["schemas"]["QueryFunction"];

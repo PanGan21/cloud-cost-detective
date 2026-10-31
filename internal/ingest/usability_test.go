@@ -242,7 +242,7 @@ func TestRowsWithNoUsageDoNotWarnAboutUsageFields(t *testing.T) {
 
 func TestProposalReadsGoogleCloudColumnNames(t *testing.T) {
 	columns := []string{"usage_start_time", "cost", "currency", "service_description", "sku_description", "location_region", "label_env", "label_team"}
-	m := proposeFromHeader(columns)
+	m := proposeFromHeader(columns, domain.KindBilling)
 	got := map[domain.BillingField]domain.FieldMapping{}
 	for _, f := range m.Fields {
 		got[f.Field] = f
@@ -266,7 +266,7 @@ func TestBuiltInProfilesFitCloudExports(t *testing.T) {
 	}
 	gcp := []string{"usage_start_time", "usage_end_time", "cost", "currency", "service_description", "sku_description",
 		"project_id", "billing_account_id", "location_region", "resource_name", "usage_amount", "usage_unit", "label_env"}
-	m, id := propose(profiles, gcp)
+	m, id := propose(profiles, gcp, domain.KindBilling)
 	if id != "google-cloud" || m.SourceTimeZone != "America/Los_Angeles" {
 		t.Fatalf("got profile %q with time zone %q", id, m.SourceTimeZone)
 	}
@@ -282,13 +282,13 @@ func TestBuiltInProfilesFitCloudExports(t *testing.T) {
 	if got := sku(m); !slices.Equal(got, []string{"sku_description"}) {
 		t.Fatalf("got SKU columns %v", got)
 	}
-	m, _ = propose(profiles, append(slices.Clone(gcp), "sku_id"))
+	m, _ = propose(profiles, append(slices.Clone(gcp), "sku_id"), domain.KindBilling)
 	if got := sku(m); !slices.Equal(got, []string{"sku_id"}) {
 		t.Fatalf("got SKU columns %v with sku_id", got)
 	}
 	cur := []string{"identity/LineItemId", "bill/PayerAccountId", "lineItem/UsageAccountId", "lineItem/UsageStartDate",
 		"lineItem/UsageEndDate", "lineItem/UnblendedCost", "lineItem/CurrencyCode", "product/ProductName", "resourceTags/user:env"}
-	m, id = propose(profiles, cur)
+	m, id = propose(profiles, cur, domain.KindBilling)
 	if id != "aws-cur" || m.SourceTimeZone != "UTC" {
 		t.Fatalf("got profile %q with time zone %q", id, m.SourceTimeZone)
 	}

@@ -13,10 +13,12 @@ import (
 
 // headerNames lists, for each field, the normalized column names that hold
 // it, best first. A normalized name has only lowercase letters and digits.
-var headerNames = []struct {
+type headerName struct {
 	field domain.BillingField
 	names []string
-}{
+}
+
+var headerNames = []headerName{
 	{domain.FieldChargePeriodStart, []string{"chargeperiodstart", "usagestartdate", "lineitemusagestartdate", "usagestarttime", "usagedate", "chargedate", "date", "day", "starttime"}},
 	{domain.FieldChargePeriodEnd, []string{"chargeperiodend", "usageenddate", "lineitemusageenddate", "usageendtime", "enddate", "endtime"}},
 	{domain.FieldBilledCost, []string{"billedcost", "cost", "unblendedcost", "lineitemunblendedcost", "costinbillingcurrency", "pretaxcost", "amount", "totalcost", "charge"}},
@@ -45,6 +47,38 @@ var headerNames = []struct {
 	{domain.FieldSourceTimeZone, []string{"xsourcetimezone", "sourcetimezone", "timezone"}},
 }
 
+// observationHeaderNames lists the header names of the metrics and the inventory fields, like headerNames.
+var observationHeaderNames = map[domain.ImportKind][]headerName{
+	domain.KindMetrics: {
+		{domain.FieldResourceID, []string{"resourceid", "resource", "instance", "alias"}},
+		{domain.FieldTimestamp, []string{"timestamp", "time", "ts", "datetime"}},
+		{domain.FieldMetricName, []string{"metricname", "metric", "name"}},
+		{domain.FieldValue, []string{"value"}},
+		{domain.FieldUnit, []string{"unit"}},
+		{domain.FieldLabels, []string{"labels", "tags"}},
+	},
+	domain.KindInventory: {
+		{domain.FieldResourceID, []string{"resourceid", "resource", "alias"}},
+		{domain.FieldResourceType, []string{"resourcetype", "type"}},
+		{domain.FieldObservedAt, []string{"observedat", "observed", "timestamp", "date"}},
+		{domain.FieldState, []string{"state", "status"}},
+		{domain.FieldAttachedTo, []string{"attachedto", "attachment"}},
+		{domain.FieldSize, []string{"size"}},
+		{domain.FieldSizeUnit, []string{"sizeunit"}},
+		{domain.FieldInstanceType, []string{"instancetype"}},
+		{domain.FieldRetentionDays, []string{"retentiondays", "retention"}},
+		{domain.FieldLabels, []string{"labels", "tags"}},
+	},
+}
+
+// headerNamesOf returns the header names of the fields of a kind.
+func headerNamesOf(kind domain.ImportKind) []headerName {
+	if names, ok := observationHeaderNames[kind]; ok {
+		return names
+	}
+	return headerNames
+}
+
 func normalizeHeader(name string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(name) {
@@ -71,10 +105,13 @@ func tagPrefixIn(columns []string) string {
 	return ""
 }
 
-// proposeFromHeader matches each field to a column by its name. It uses each
-// column once. The time zone is UTC, the default of the generic profile.
-func proposeFromHeader(columns []string) domain.Mapping {
-	prefix := tagPrefixIn(columns)
+// proposeFromHeader matches each field of the kind to a column by its name.
+// It uses each column once. The time zone is UTC, the default of the generic profiles.
+func proposeFromHeader(columns []string, kind domain.ImportKind) domain.Mapping {
+	prefix := ""
+	if kind == domain.KindBilling {
+		prefix = tagPrefixIn(columns)
+	}
 	byName := map[string]string{}
 	for _, c := range columns {
 		if prefix != "" && len(c) > len(prefix) && strings.EqualFold(c[:len(prefix)], prefix) {
@@ -87,7 +124,10 @@ func proposeFromHeader(columns []string) domain.Mapping {
 	}
 	used := map[string]bool{}
 	m := domain.Mapping{SourceTimeZone: "UTC", Fields: []domain.FieldMapping{}}
-	for _, h := range headerNames {
+	if kind != domain.KindBilling {
+		m.Kind = kind
+	}
+	for _, h := range headerNamesOf(kind) {
 		for _, n := range h.names {
 			col, ok := byName[n]
 			if ok && !used[col] {
@@ -111,7 +151,7 @@ func fitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 	for _, c := range columns {
 		have[c] = true
 	}
-	out := domain.Mapping{SourceTimeZone: m.SourceTimeZone, TagAliases: m.TagAliases, DecimalSeparator: m.DecimalSeparator, Fields: []domain.FieldMapping{}}
+	out := domain.Mapping{Kind: m.Kind, SourceTimeZone: m.SourceTimeZone, TagAliases: m.TagAliases, DecimalSeparator: m.DecimalSeparator, Fields: []domain.FieldMapping{}}
 	for _, f := range m.Fields {
 		ok := true
 		for _, c := range f.Columns {
@@ -124,14 +164,17 @@ func fitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 	return out, out.Validate() == nil
 }
 
-// propose returns the saved profile that maps the most fields of the file.
+// propose returns the saved profile of the kind that maps the most fields of the file.
 // If no profile fits, it returns a mapping from the header names (section 5.1, step 4).
 // A user profile wins a tie over a built-in profile only if it reads the file
 // in another way. A user name for the same mapping tells the user nothing.
-func propose(profiles []storage.MappingProfile, columns []string) (domain.Mapping, string) {
+func propose(profiles []storage.MappingProfile, columns []string, kind domain.ImportKind) (domain.Mapping, string) {
 	var best domain.Mapping
 	bestID, bestBuiltIn := "", true
 	for _, p := range profiles {
+		if p.Mapping.ImportKind() != kind {
+			continue
+		}
 		m, ok := fitProfile(p.Mapping, columns)
 		if !ok {
 			continue
@@ -145,11 +188,11 @@ func propose(profiles []storage.MappingProfile, columns []string) (domain.Mappin
 		}
 	}
 	if bestID == "" {
-		return proposeFromHeader(columns), ""
+		return proposeFromHeader(columns, kind), ""
 	}
 	for _, p := range profiles {
 		if p.ID == bestID {
-			best = withHeaderFallback(best, p.Mapping, columns)
+			best = withHeaderFallback(best, p.Mapping, columns, kind)
 		}
 	}
 	return best, bestID
@@ -180,7 +223,7 @@ func sameField(a, b domain.FieldMapping) bool {
 // that the file does not have the column that the header names propose.
 // For example, the Google Cloud profile reads the SKU from sku_id, and a
 // file with only sku_description gets that column.
-func withHeaderFallback(fitted, profile domain.Mapping, columns []string) domain.Mapping {
+func withHeaderFallback(fitted, profile domain.Mapping, columns []string, kind domain.ImportKind) domain.Mapping {
 	has := map[domain.BillingField]bool{}
 	used := map[string]bool{}
 	for _, f := range fitted.Fields {
@@ -189,7 +232,7 @@ func withHeaderFallback(fitted, profile domain.Mapping, columns []string) domain
 			used[c] = true
 		}
 	}
-	for _, h := range proposeFromHeader(columns).Fields {
+	for _, h := range proposeFromHeader(columns, kind).Fields {
 		if has[h.Field] || len(h.Columns) != 1 || used[h.Columns[0]] {
 			continue
 		}
@@ -209,8 +252,11 @@ func withHeaderFallback(fitted, profile domain.Mapping, columns []string) domain
 // language. The caller checks only files whose delimiter is not a comma,
 // because only these can have a decimal comma without quotes.
 func commaAmounts(m domain.Mapping, columns []string, preview [][]string) bool {
+	amount := map[domain.ImportKind]domain.BillingField{
+		domain.KindBilling: domain.FieldBilledCost, domain.KindMetrics: domain.FieldValue, domain.KindInventory: domain.FieldSize,
+	}[m.ImportKind()]
 	for _, f := range m.Fields {
-		if f.Field == domain.FieldBilledCost && len(f.Columns) == 1 {
+		if f.Field == amount && len(f.Columns) == 1 {
 			return commaColumn(slices.Index(columns, f.Columns[0]), preview)
 		}
 	}

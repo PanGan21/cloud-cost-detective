@@ -48,6 +48,12 @@ func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Pr
 		return errors.Join(err, in.store.DiscardStaged(context.WithoutCancel(ctx), id))
 	}
 	n.checkedAt = in.now()
+	if imp.Kind != domain.KindBilling {
+		if err := in.validateObservations(ctx, imp, t, n, tmp, progress); err != nil {
+			return fail(err)
+		}
+		return os.Rename(tmp, filepath.Join(dir, rejectedFile))
+	}
 	result, err := in.stage(ctx, id, t, n, tmp, progress)
 	if err != nil {
 		return fail(err)
@@ -175,7 +181,8 @@ func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 	for _, is := range issues {
 		key := issue{code: is.code, field: is.field}
 		// An amount with a separator hint has its own problem, so that other bad amounts do not hide the hint.
-		if is.code == domain.ProblemAmountInvalid {
+		// Each metric name with a wrong unit has its own problem too, because the message names the unit.
+		if is.code == domain.ProblemAmountInvalid || is.code == domain.ProblemUnitInvalid {
 			key.detail = is.detail
 		}
 		p := s.problem(key, is.detail)
@@ -205,6 +212,12 @@ func (s *problemSet) addCount(is issue, rows int64, detail string) {
 	s.problem(is, detail).RowCount += rows
 }
 
+// line adds a problem with a message that the caller writes, because it counts all rows of the file.
+func (s *problemSet) line(code domain.ProblemCode, f domain.BillingField, rows int64, message string) {
+	p := s.problem(issue{code: code, field: f}, "")
+	p.RowCount, p.Message = rows, message
+}
+
 func (s *problemSet) problem(key issue, detail string) *storage.Problem {
 	p, ok := s.byKey[key]
 	if !ok {
@@ -215,7 +228,7 @@ func (s *problemSet) problem(key issue, detail string) *storage.Problem {
 		switch key.code {
 		case domain.ProblemAmountInvalid:
 			p.DecimalHint = detail
-		case domain.ProblemChargeDateFuture:
+		case domain.ProblemChargeDateFuture, domain.ProblemTimeFuture:
 			p.CheckDate = detail
 		}
 		s.byKey[key] = p
@@ -259,6 +272,10 @@ var fieldWords = map[domain.BillingField]string{
 	domain.FieldChargeCategory: "Charge category", domain.FieldChargeFrequency: "Charge frequency",
 	domain.FieldBillingPeriodStart: "Invoice month", domain.FieldTags: "Tags", domain.FieldLineItemID: "Line ID",
 	domain.FieldCostKind: "Cost kind", domain.FieldSourceTimeZone: "Time zone",
+	domain.FieldTimestamp: "Time", domain.FieldMetricName: "Metric name", domain.FieldValue: "Value", domain.FieldUnit: "Unit",
+	domain.FieldLabels: "Labels", domain.FieldResourceType: "Resource type", domain.FieldObservedAt: "Observed at",
+	domain.FieldState: "State", domain.FieldAttachedTo: "Attached to", domain.FieldSize: "Size", domain.FieldSizeUnit: "Size unit",
+	domain.FieldInstanceType: "Instance type", domain.FieldRetentionDays: "Retention days",
 }
 
 // problemMessage says what happened, in plain words.
@@ -276,8 +293,11 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		}
 		return fmt.Sprintf("%s is not a number.", field)
 	case domain.ProblemDateInvalid:
-		if f == domain.FieldChargePeriodEnd {
+		switch f {
+		case domain.FieldChargePeriodEnd:
 			return "Charge end is not a valid date, or it is not after the charge date."
+		case domain.FieldTimestamp:
+			return "Metric samples need a time."
 		}
 		return fmt.Sprintf("%s is not a valid date.", field)
 	case domain.ProblemCurrencyInvalid:
@@ -286,8 +306,13 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		if f == "" {
 			return "The row has more values than the header has columns."
 		}
-		if f == domain.FieldTags {
-			return `Tags is not a JSON object, for example {"team":"api"}, or key=value text, for example team=api;env=prod.`
+		switch f {
+		case domain.FieldTags, domain.FieldLabels:
+			return fmt.Sprintf(`%s is not a JSON object, for example {"team":"api"}, or key=value text, for example team=api;env=prod.`, field)
+		case domain.FieldSizeUnit:
+			return "Size unit is missing or unknown. Use B, KB, MB, GB, TB, KiB, MiB, GiB, or TiB."
+		case domain.FieldRetentionDays:
+			return "Retention days is not a whole number of 0 or more."
 		}
 		return fmt.Sprintf("%s has a value that the tool does not know.", field)
 	case domain.ProblemOptionalFieldEmpty:
@@ -304,6 +329,16 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		return "Charges are longer than one day. Daily totals spread them over their days."
 	case domain.ProblemMultipleCurrencies:
 		return fmt.Sprintf("The file has more than one currency: %s. They stay separate.", value)
+	case domain.ProblemValueTooLarge:
+		return "The value is too large. Use values from -1,000,000,000,000,000 to 1,000,000,000,000,000."
+	case domain.ProblemCountNegative:
+		return "Value is below 0. A count metric gives the new events since the previous sample, so it cannot be below 0."
+	case domain.ProblemUnitInvalid:
+		return value
+	case domain.ProblemPercentOutOfRange:
+		return "Percent values are below 0 or above 100. The tool keeps them."
+	case domain.ProblemTimeFuture:
+		return fmt.Sprintf("%s values are after the day of the check, %s. Check the year or the time zone.", field, value)
 	case domain.ProblemTagKeysMerged:
 		return "Two tag keys became the same key after the tool cleaned them, for example \"Env\" and \"env\". The tool keeps the last value."
 	}

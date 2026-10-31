@@ -248,6 +248,7 @@ type Identifiers struct {
 //   - the scopes of all findings, because a reviewed finding stays after the
 //     deletion of its import
 //   - the pseudonym map
+//   - the aliases of the metrics and the inventory, and the AttachedTo values (section 5.7)
 func (s *Store) Identifiers(ctx context.Context) (Identifiers, error) {
 	out := Identifiers{ResourceNames: map[string]string{}}
 	var err error
@@ -256,8 +257,12 @@ func (s *Store) Identifiers(ctx context.Context) (Identifiers, error) {
 		SELECT real_value FROM pseudonym WHERE kind = 'account'`); err != nil {
 		return Identifiers{}, err
 	}
-	if out.Resources, err = s.identifierList(ctx, `SELECT resource_id FROM cost_record WHERE resource_id IS NOT NULL UNION
-		SELECT real_value FROM pseudonym WHERE kind = 'resource'`); err != nil {
+	// A linked alias gets the pseudonym of its billing resource, like a resource name, so it is not in this list.
+	if out.Resources, err = s.identifierList(ctx, `SELECT * FROM (SELECT resource_id FROM cost_record WHERE resource_id IS NOT NULL UNION
+		SELECT real_value FROM pseudonym WHERE kind = 'resource' UNION
+		SELECT alias FROM resource_identity UNION SELECT alias FROM metric_sample UNION
+		SELECT alias FROM inventory_record UNION SELECT attached_to FROM inventory_record WHERE attached_to IS NOT NULL)
+		WHERE resource_id NOT IN (SELECT alias FROM resource_identity WHERE billing_resource_id IS NOT NULL AND alias <> billing_resource_id)`); err != nil {
 		return Identifiers{}, err
 	}
 	if err := s.findingIdentifiers(ctx, &out); err != nil {
@@ -276,7 +281,30 @@ func (s *Store) Identifiers(ctx context.Context) (Identifiers, error) {
 		}
 		out.ResourceNames[name] = id
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return Identifiers{}, fmt.Errorf("read resource names: %w", err)
+	}
+	return out, s.aliasNames(ctx, &out)
+}
+
+// aliasNames adds each linked alias with its billing resource ID, so that the alias gets the pseudonym of the resource.
+func (s *Store) aliasNames(ctx context.Context, out *Identifiers) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT alias, min(billing_resource_id) FROM resource_identity
+		WHERE billing_resource_id IS NOT NULL AND alias <> billing_resource_id GROUP BY alias`)
+	if err != nil {
+		return fmt.Errorf("read the links of the aliases: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var alias, id string
+		if err := rows.Scan(&alias, &id); err != nil {
+			return fmt.Errorf("read the links of the aliases: %w", err)
+		}
+		if _, ok := out.ResourceNames[alias]; !ok {
+			out.ResourceNames[alias] = id
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Store) identifierList(ctx context.Context, query string) ([]string, error) {

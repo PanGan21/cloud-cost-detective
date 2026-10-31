@@ -42,6 +42,7 @@ const coverage: Coverage = {
   rollup_tag_keys: ['env'],
   purchases_not_spread: false,
   effective_cost_missing: false,
+  metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 } },
 };
 const compare: CompareResponse = {
   query_ref: ref,
