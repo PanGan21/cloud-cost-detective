@@ -23,6 +23,8 @@ const ccdBin = resolve(process.env.CCD_BIN ?? join(here, '..', '..', 'bin', 'ccd
 
 const SPIKE = /Data Transfer cost in prod-main spiked on Aug 26/;
 const GROWTH = /Cost of logs-archive \(Object Storage\) in prod-main grew/;
+// The open findings of the sample data. A milestone with new sample findings changes this line and the rule list below.
+const SAMPLE_OPEN = 11;
 
 let workspace: string;
 let server: ChildProcess;
@@ -124,7 +126,7 @@ async function isTopElement(target: Locator): Promise<boolean> {
   });
 }
 
-test('the sample gives the four findings', async ({ page }) => {
+test('the sample gives its findings', async ({ page }) => {
   const errors = watchErrors(page);
   await signIn(page);
   await page.getByRole('button', { name: 'Try with sample data' }).click();
@@ -137,6 +139,13 @@ test('the sample gives the four findings', async ({ page }) => {
     'anomaly.spike',
     'anomaly.sustained_growth',
     'anomaly.unit_rate_change',
+    'optimize.gpu_utilization',
+    'optimize.gpu_utilization',
+    'optimize.idle_compute',
+    'optimize.inference_unit_cost',
+    'optimize.log_retention',
+    'optimize.oversized',
+    'optimize.unattached_storage',
   ]);
   const title = (rule: string) => open.find((item) => item.rule_id === rule)?.title ?? '';
   expect(title('anomaly.spike')).toMatch(SPIKE);
@@ -146,8 +155,8 @@ test('the sample gives the four findings', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'What to check next' })).toBeVisible();
   const findingsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Findings/ });
-  await expect(findingsLink).toContainText('(4)');
-  await expect(findingsLink).toHaveAccessibleName(/4 open findings/);
+  await expect(findingsLink).toContainText(`(${String(SAMPLE_OPEN)})`);
+  await expect(findingsLink).toHaveAccessibleName(new RegExp(`${String(SAMPLE_OPEN)} open findings`));
   expect(errors).toEqual([]);
 });
 
@@ -159,7 +168,7 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   const findingsLink = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Findings/ });
   await expect(page.getByRole('heading', { level: 1, name: 'Findings' })).toBeVisible();
   const tabs = page.getByRole('navigation', { name: 'Finding lists' });
-  await expect(tabs.getByRole('link', { name: /^Open\s*4$/ })).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: new RegExp(`^Open\\s*${String(SAMPLE_OPEN)}$`) })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('link', { name: SPIKE })).toBeVisible();
   await shot(page, 'findings-1440');
 
@@ -241,10 +250,10 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await expect(page.getByText(/^Dismissed on .+\.$/)).toBeVisible();
   await expect(page.getByText('Reason: expected cost.')).toBeVisible();
   await expect(page.getByText(/^The suppression hides future findings for this scope until .+\.$/).first()).toBeVisible();
-  await expect(findingsLink).toContainText('(3)');
+  await expect(findingsLink).toContainText(`(${String(SAMPLE_OPEN - 1)})`);
   await status.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
-  await expect(findingsLink).toContainText('(4)');
+  await expect(findingsLink).toContainText(`(${String(SAMPLE_OPEN)})`);
 
   // Reopen a dismissed finding from the margin.
   await dismiss.summary.click();
@@ -256,7 +265,7 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await reopen.click();
   await expect(page.getByText('Reopened.')).toBeAttached();
   await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
-  await expect(findingsLink).toContainText('(4)');
+  await expect(findingsLink).toContainText(`(${String(SAMPLE_OPEN)})`);
   expect((await findings(page)).find((item) => item.rule_id === 'anomaly.spike')?.status).toBe('open');
 
   // Dismiss again: the Dismissed list shows the reason, and Settings shows the suppression.
@@ -282,7 +291,7 @@ test('list, detail, dismiss, undo, reopen, and suppressions in Settings', async 
   await page.goto(detailUrl);
   await page.getByRole('region', { name: 'History' }).getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('button', { name: 'Acknowledge' })).toBeVisible();
-  await expect(findingsLink).toContainText('(4)');
+  await expect(findingsLink).toContainText(`(${String(SAMPLE_OPEN)})`);
   await page.goto(`${base}/settings`);
   await expect(page.getByText('No active suppressions. A dismissal with the reason "Expected cost" makes one.')).toBeVisible();
 
@@ -422,7 +431,7 @@ test('a turned-off rule keeps its finding open', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: /^Sustained growth (On|Off)$/ })).toBeChecked();
   await expect(page.getByText('Saved the rule Sustained growth.')).toBeAttached();
   await waitJobs(page);
-  expect((await findings(page)).length).toBe(4);
+  expect((await findings(page)).length).toBe(SAMPLE_OPEN);
   expect(errors).toEqual([]);
 });
 
