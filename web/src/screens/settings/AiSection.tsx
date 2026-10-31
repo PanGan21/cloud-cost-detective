@@ -14,9 +14,10 @@ import type { MessageId } from '../../i18n/messages.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { aiProblems, AI_FIELD_ORDER, hostOf, isLocalEndpoint, shownProblems, sizeParts, tagKeysOf, type AiDraft, type AiProblems } from './aiSettings.ts';
-import { FieldNotes } from './FieldNotes.tsx';
+import { FieldNotes } from '../../components/FieldNotes.tsx';
+import { describedBy } from '../../components/describedBy.ts';
 import styles from './Settings.module.css';
-import { describedBy, useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
+import { useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
 
 const LOCAL_ENDPOINT = 'http://127.0.0.1:11434/v1';
 const HOSTED_ENDPOINT = 'https://api.openai.com/v1';
@@ -295,7 +296,7 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
               set({ model: event.target.value });
             }}
           />
-          <FieldNotes id={ids.model} help={t('settings.ai.modelHelp')} problem={problems.model} />
+          <FieldNotes id={ids.model} help={t('settings.ai.modelHelp')} problem={problems.model === undefined ? undefined : t(problems.model)} />
         </div>
 
         <div className={styles.field}>
@@ -374,7 +375,7 @@ export function AiSection({ settings, onUnsaved }: { settings: AiSettingsRespons
               set({ tagKeys: event.target.value });
             }}
           />
-          <FieldNotes id={ids.tags} help={t('settings.ai.tagKeysHelp')} problem={problems.tags} />
+          <FieldNotes id={ids.tags} help={t('settings.ai.tagKeysHelp')} problem={problems.tags === undefined ? undefined : t(problems.tags)} />
         </div>
         <Check
           checked={draft.askBeforeNewProvider}

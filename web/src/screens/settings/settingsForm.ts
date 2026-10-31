@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import type { MessageId } from '../../i18n/messages.ts';
 
 export type MarkUnsaved = (part: string, changed: boolean) => void;
 
@@ -11,9 +10,4 @@ export function useUnsavedMark(onUnsaved: MarkUnsaved, part: string, changed: bo
       onUnsaved(part, false);
     };
   }, [onUnsaved, part, changed]);
-}
-
-// For aria-describedby: the help text of a field, or its error in the same place (FieldNotes).
-export function describedBy(id: string, problem: MessageId | undefined): string {
-  return problem === undefined ? `${id}-help` : `${id}-error`;
 }

@@ -1,0 +1,12 @@
+/* The help text and the error of a field share one place. */
+.fieldNote {
+  display: grid;
+}
+
+.fieldNote > * {
+  grid-area: 1 / 1;
+}
+
+.hiddenNote {
+  visibility: hidden;
+}

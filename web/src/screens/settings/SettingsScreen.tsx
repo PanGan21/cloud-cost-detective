@@ -15,9 +15,10 @@ import { useAnnounce } from '../../state/announce.ts';
 import { applyTheme } from '../../state/theme.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
 import { AiSection } from './AiSection.tsx';
-import { FieldNotes } from './FieldNotes.tsx';
+import { FieldNotes } from '../../components/FieldNotes.tsx';
+import { describedBy } from '../../components/describedBy.ts';
 import { RulesSection } from './RulesSection.tsx';
-import { describedBy, useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
+import { useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
 import styles from './Settings.module.css';
 import { SuppressionsSection } from './SuppressionsSection.tsx';
 import { cx } from '../../components/cx.ts';
@@ -339,7 +340,7 @@ function DataForm({ settings, saving: savingState, onUnsaved }: FormProps) {
               </option>
             ))}
           </select>
-          <FieldNotes id={ids.timeZone} help={t('settings.timeZoneHelp')} problem={problems.timeZone} />
+          <FieldNotes id={ids.timeZone} help={t('settings.timeZoneHelp')} problem={problems.timeZone === undefined ? undefined : t(problems.timeZone)} />
         </div>
         <WholeNumberField
           id={ids.upload}
@@ -399,7 +400,7 @@ function WholeNumberField({ id, label, unit, defaultValue, value, help, problem,
         <span className={styles.unit}>{unit}</span>
         <span className="small-note">{t('param.default', { value: withUnit(defaultValue, unit) })}</span>
       </div>
-      <FieldNotes id={id} help={help} problem={problem} />
+      <FieldNotes id={id} help={help} problem={problem === undefined ? undefined : t(problem)} />
     </div>
   );
 }

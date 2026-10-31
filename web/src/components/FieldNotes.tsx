@@ -1,12 +1,9 @@
-import { cx } from '../../components/cx.ts';
-import type { MessageId } from '../../i18n/messages.ts';
-import { useT } from '../../i18n/t.ts';
-import styles from './Settings.module.css';
+import { cx } from './cx.ts';
+import styles from './FieldNotes.module.css';
 
 // The help text of a field, or its error in the same place. The place keeps the height of both, so the fields below
 // do not move.
-export function FieldNotes({ id, help, problem }: { id: string; help: string; problem: MessageId | undefined }) {
-  const t = useT();
+export function FieldNotes({ id, help, problem }: { id: string; help: string; problem: string | undefined }) {
   return (
     <div className={styles.fieldNote}>
       <p id={`${id}-help`} className={cx('small-note', problem !== undefined && styles.hiddenNote)}>
@@ -14,7 +11,7 @@ export function FieldNotes({ id, help, problem }: { id: string; help: string; pr
       </p>
       {problem === undefined ? null : (
         <p id={`${id}-error`} className="field-error">
-          {t(problem)}
+          {problem}
         </p>
       )}
     </div>
