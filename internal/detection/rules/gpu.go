@@ -106,7 +106,7 @@ func (r gpuUtilization) Evaluate(ctx context.Context, rc detection.RuleContext) 
 	if err != nil {
 		return detection.Result{}, err
 	}
-	var cov coverage
+	cov := coverage{need: domain.NeedMetricGPU}
 	res := detection.Result{Status: domain.RuleEvaluated}
 	err = cov.sampledTargets(ctx, rc, resources, costs, domain.MetricGPU, minDays, func(mr analytics.MetricResource, t target, s analytics.MetricSummary) error {
 		hours, err := rc.Analytics.MetricHours(ctx, mr.ResourceID, domain.MetricGPU, t.window)
@@ -131,6 +131,9 @@ func (r gpuUtilization) Evaluate(ctx context.Context, rc detection.RuleContext) 
 	}
 	unlinked, err := rc.Analytics.UnlinkedMetricAliases(ctx, []string{domain.MetricGPU})
 	if err != nil {
+		return detection.Result{}, err
+	}
+	if err := cov.useNames(ctx, rc); err != nil {
 		return detection.Result{}, err
 	}
 	return cov.result(res, minDays, cov.notes(minDays, unlinked, "GPU samples")), nil
@@ -170,7 +173,7 @@ func (r gpuUtilization) draft(ctx context.Context, rc detection.RuleContext, t t
 	dr.observation = domain.Observation{
 		Summary: fmt.Sprintf("The GPU utilization of %s was below %s %% in %s of its hours %s. The GPU p95 was %s and the maximum %s.",
 			res, limit, shareText, fullSpanText(t.window), pctText(st.p95), pctText(st.max)),
-		Observed: cleanValue(share, "%"), Baseline: ptr(cleanValue(domain.DecimalOf(0), "%")), Difference: ptr(cleanValue(share, "%")),
+		Observed: cleanValue(share, "%"), Difference: ptr(limitDifference(share, minShare)),
 		Period: t.window, Method: "Average GPU utilization of each whole UTC hour with samples in the last 30 days.",
 		Chart: rf.idleDaily(t.resource(), t.window, limit), ChartLimit: ptr(cleanValue(minShare, "%")),
 	}

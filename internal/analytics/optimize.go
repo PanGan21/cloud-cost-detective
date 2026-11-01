@@ -254,8 +254,9 @@ func (e *Engine) InventoryResources(ctx context.Context) ([]string, error) {
 		WHERE alias IN (SELECT alias FROM inventory_record) ORDER BY 1`, "inventory")
 }
 
-// ResourceTags returns the distinct tags of the records of the scope in the period as "key=value", sorted.
-func (e *Engine) ResourceTags(ctx context.Context, scope domain.Scope, p domain.Period) ([]string, error) {
+// ResourceTags returns the distinct tags of the records of the scope in the period, sorted by key and value. The key
+// and the value stay apart, so that no text of a tag can become another tag.
+func (e *Engine) ResourceTags(ctx context.Context, scope domain.Scope, p domain.Period) ([]domain.Tag, error) {
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
@@ -263,12 +264,21 @@ func (e *Engine) ResourceTags(ctx context.Context, scope domain.Scope, p domain.
 	var w where
 	w.scope(src, scope)
 	w.period(p)
-	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT e.key || '=' || e.value FROM (SELECT unnest(map_entries(tags)) AS e FROM `+
-		src.from+w.sql()+`) ORDER BY 1`, w.args...)
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT e.key, COALESCE(e.value, '') FROM (SELECT unnest(map_entries(tags)) AS e FROM `+
+		src.from+w.sql()+`) ORDER BY 1, 2`, w.args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the tags: %w", err)
 	}
-	return scanStrings(rows)
+	defer func() { _ = rows.Close() }()
+	var out []domain.Tag
+	for rows.Next() {
+		var t domain.Tag
+		if err := rows.Scan(&t.Key, &t.Value); err != nil {
+			return nil, fmt.Errorf("read the tags: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // RegionOf returns the regions of the active records of a resource in an account, sorted.
@@ -374,8 +384,10 @@ func (e *Engine) UsageOf(ctx context.Context, provider, account, resourceID stri
 // the optimization rules: the resource name of the bill when it differs from
 // the ID, else a linked alias that the ID ends with after "/" or ":", for
 // example chat-prod for an ARN that ends with "endpoint/chat-prod". Both are
-// identifiers that redaction replaces. Other IDs keep their ID.
-func (e *Engine) DisplayNames(ctx context.Context, ids []string) (map[string]string, error) {
+// identifiers that redaction replaces. Other IDs keep their ID. A name in
+// shared (SharedNames) gets the ID after it, so that two resources with the
+// same name have different texts.
+func (e *Engine) DisplayNames(ctx context.Context, ids []string, shared map[string]bool) (map[string]string, error) {
 	args := make([]any, len(ids))
 	for i, id := range ids {
 		args[i] = id
@@ -389,6 +401,10 @@ func (e *Engine) DisplayNames(ctx context.Context, ids []string) (map[string]str
 		out[id] = id
 		if n := names[id]; n != "" && n != id {
 			out[id] = n
+			// The whole ID stays, because redaction replaces whole identifiers only.
+			if shared[n] {
+				out[id] = n + " (" + id + ")"
+			}
 			continue
 		}
 		aliases, err := e.strings(ctx, `SELECT DISTINCT alias FROM resource_identity WHERE billing_resource_id = ?
@@ -406,10 +422,27 @@ func (e *Engine) DisplayNames(ctx context.Context, ids []string) (map[string]str
 	return out, nil
 }
 
+// SharedNames returns the resource names of the bill that more than one resource ID has.
+// An analysis run reads them one time for all rules.
+func (e *Engine) SharedNames(ctx context.Context) (map[string]bool, error) {
+	names, err := e.strings(ctx, `SELECT resource_name FROM cost_record WHERE superseded_by_import IS NULL
+		AND resource_name IS NOT NULL AND resource_id IS NOT NULL GROUP BY resource_name HAVING count(DISTINCT resource_id) > 1`)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out, nil
+}
+
 // SKUsLike returns the SKUs of the usage rows of a provider with the consumed unit, in the services of a
-// resource, sorted. The assumption "Smaller type" of optimize.oversized suggests them.
+// resource, sorted. It omits the SKUs of the resource itself, because they are its current type.
+// The assumption "Smaller type" of optimize.oversized suggests them.
 func (e *Engine) SKUsLike(ctx context.Context, provider, resourceID, unit string) ([]string, error) {
 	return e.strings(ctx, `SELECT DISTINCT sku_id FROM daily_cost WHERE provider = ? AND consumed_unit = ? AND sku_id IS NOT NULL
-		AND charge_category = 'usage' AND service_name IN (SELECT service_name FROM daily_cost WHERE resource_id = ?) ORDER BY 1`,
-		provider, unit, resourceID)
+		AND charge_category = 'usage' AND service_name IN (SELECT service_name FROM daily_cost WHERE resource_id = ?)
+		AND sku_id NOT IN (SELECT sku_id FROM daily_cost WHERE resource_id = ? AND sku_id IS NOT NULL) ORDER BY 1`,
+		provider, unit, resourceID, resourceID)
 }

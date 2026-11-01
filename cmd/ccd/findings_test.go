@@ -201,7 +201,7 @@ func TestParseFailOn(t *testing.T) {
 			t.Errorf("%s: got exit code %d", text, exitCode(err))
 		}
 	}
-	for _, bad := range []string{"cost>=1", "confidence>=very", "impact>=lots", "impact"} {
+	for _, bad := range []string{"cost>=1", "confidence>=very", "impact>=lots", "impact", "savings>=100", "savings>=100 dollars", "impact>=100 USD"} {
 		if _, err := parseFailOn(bad); err == nil {
 			t.Errorf("%q: no error", bad)
 		}

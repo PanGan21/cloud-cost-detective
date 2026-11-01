@@ -264,6 +264,9 @@ func (r logRetention) Evaluate(ctx context.Context, rc detection.RuleContext) (d
 	if err != nil {
 		return detection.Result{}, err
 	}
+	if err := cov.useNames(ctx, rc); err != nil {
+		return detection.Result{}, err
+	}
 	var notes []string
 	if len(cov.short) > 0 {
 		notes = append(notes, fmt.Sprintf("%s %s no storage size samples in one of the last %d weeks: %s.",
@@ -361,7 +364,7 @@ func (r logRetention) draft(ctx context.Context, rc detection.RuleContext, t tar
 		return draft{}, false, err
 	}
 	observed := []savings.Assumption{
-		observedValue(savings.ObservedStoredSize, "Stored size", savings.UnitBytes, stored),
+		observedValue(savings.ObservedStoredSize, "Stored size, newest sample", savings.UnitBytes, stored),
 		observedValue(savings.ObservedDailyLogs, "New logs each day", savings.UnitBytes, daily),
 	}
 	if !measured {
@@ -398,7 +401,7 @@ func (r logRetention) draft(ctx context.Context, rc detection.RuleContext, t tar
 		dr.missingData = append(dr.missingData, "The daily log volume of "+res)
 	}
 	dr.observation = domain.Observation{
-		Summary: fmt.Sprintf("Stored logs in %s grew from %s in the first week to %s in the last week of the last %d weeks. "+
+		Summary: fmt.Sprintf("The weekly average of stored logs in %s grew from %s in the first week to %s in the last week of the last %d weeks. "+
 			"They grew in %d of the %d changes from week to week. New logs arrive at %s each day.",
 			res, savings.BytesText(first), savings.BytesText(last), storageWeeks, grown, storageWeeks-1, savings.BytesText(daily)),
 		Observed: cleanValue(last, "bytes"), Baseline: ptr(cleanValue(first, "bytes")), Difference: ptr(cleanValue(last.Sub(first), "bytes")),
@@ -406,7 +409,7 @@ func (r logRetention) draft(ctx context.Context, rc detection.RuleContext, t tar
 		Chart: rf.daily(t.resource(), domain.MetricStorageUsed, weeksPeriod),
 	}
 	dr.evidence = []domain.EvidenceItem{
-		{ID: "E1", Label: fmt.Sprintf("Stored size, first and last of the last %d weeks", storageWeeks), Value: cleanValue(last, "bytes"),
+		{ID: "E1", Label: fmt.Sprintf("Stored size, weekly average, first and last of the last %d weeks", storageWeeks), Value: cleanValue(last, "bytes"),
 			Previous: ptr(cleanValue(first, "bytes")), QueryRef: rf.samples(t.resource(), domain.MetricStorageUsed, weeksPeriod)},
 		{ID: "E2", Label: "New logs each day", Value: cleanValue(daily, "bytes"), QueryRef: rf.samples(t.resource(), logsMetric(measured), t.window)},
 		{ID: "E3", Label: "Retention setting", Value: textValue(retention), QueryRef: rf.inventory(t.resource())},

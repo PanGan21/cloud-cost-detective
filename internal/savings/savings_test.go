@@ -114,8 +114,11 @@ func find(e Estimate, id string) Assumption {
 func TestOversizedUsesThePriceOfTheSmallerType(t *testing.T) {
 	in := input(RuleOversized, "300", obs(ObservedCurrentRate, "0.2"), Assumption{ID: ObservedConsumedUnit, Value: "Hours", Unit: UnitText, Source: SourceObserved})
 	finder := func(name string) (TypePrice, error) {
-		if name == "vm-standard-2" {
+		switch name {
+		case "vm-standard-2":
 			return TypePrice{Source: PriceUser, Rate: dec("0.05"), Detail: "Your price for vm-standard-2"}, nil
+		case "vm-memory-8":
+			return TypePrice{Source: PriceObserved, Rate: dec("0.3"), Detail: "vm-memory-8 at 0.3000 USD an hour"}, nil
 		}
 		return TypePrice{Note: "No price for " + name + "."}, nil
 	}
@@ -127,12 +130,25 @@ func TestOversizedUsesThePriceOfTheSmallerType(t *testing.T) {
 	if e.PriceSource != PriceUser || e.PriceDetail != "Your price for vm-standard-2" {
 		t.Errorf("got %s %q", e.PriceSource, e.PriceDetail)
 	}
+	// The type has a price, so the estimate does not use the smaller size and does not list it.
+	if find(e, SmallerSize).ID != "" {
+		t.Errorf("assumptions %+v", e.Assumptions)
+	}
+	// A type that is not cheaper gives no savings, and the formula says why.
+	e, err = Calculate(in, map[string]string{SmallerType: "vm-memory-8"}, finder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, e, "0", "0", "0")
+	if !strings.Contains(e.Formula, "vm-memory-8 costs more than the current type, so no savings.") {
+		t.Errorf("formula %q", e.Formula)
+	}
 	e, err = Calculate(in, map[string]string{SmallerType: "vm-x"}, finder)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want(t, e, "90", "150", "150")
-	if !strings.Contains(e.Formula, "No price for vm-x. The estimate uses the smaller size.") || e.PriceSource != PriceObserved {
+	if !strings.Contains(e.Formula, "No price for vm-x. The estimate uses the smaller size.") || e.PriceSource != PriceObserved || find(e, SmallerSize).ID == "" {
 		t.Errorf("got %s %q", e.PriceSource, e.Formula)
 	}
 	// A reset gives the price detail of the bill again.
@@ -192,12 +208,14 @@ func TestMatchPrice(t *testing.T) {
 		id     string
 		note   string
 	}{
-		"region wins":          {[]Price{all, region, other}, "region", ""},
-		"no region applies":    {[]Price{other, all}, "all", ""},
-		"other region only":    {[]Price{other}, "", ""},
-		"case of the type":     {[]Price{{ID: "x", Provider: "AWS", SKUOrType: "VM-2", Unit: "hours", Amount: usd("1")}}, "", ""},
-		"other provider":       {[]Price{{ID: "x", Provider: "Azure", SKUOrType: "vm-2", Unit: "hours", Amount: usd("1")}}, "", ""},
-		"other unit":           {[]Price{{ID: "x", Provider: "AWS", SKUOrType: "vm-2", Unit: "GB", Amount: usd("1")}}, "", ""},
+		"region wins":       {[]Price{all, region, other}, "region", ""},
+		"no region applies": {[]Price{other, all}, "all", ""},
+		"other region only": {[]Price{other}, "", "Your price for vm-2 is for the region us-east-1. This resource is not in that region."},
+		"case of the type":  {[]Price{{ID: "x", Provider: "AWS", SKUOrType: "VM-2", Unit: "hours", Amount: usd("1")}}, "", ""},
+		"other provider": {[]Price{{ID: "x", Provider: "Azure", SKUOrType: "vm-2", Unit: "hours", Amount: usd("1")}}, "",
+			"Your price for vm-2 is for the provider Azure. This resource is from AWS."},
+		"other unit": {[]Price{{ID: "x", Provider: "AWS", SKUOrType: "vm-2", Unit: "GB", Amount: usd("1")}}, "",
+			"Your price for vm-2 has the unit GB. This resource has the unit Hours."},
 		"currency never mixes": {[]Price{eur}, "", "Your price for vm-2 is in EUR. This cost is in USD."},
 		"currency of the cost": {[]Price{eur, all}, "all", ""},
 	} {

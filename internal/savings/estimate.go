@@ -187,7 +187,7 @@ func Calculate(in Input, overrides map[string]string, find PriceFinder) (Estimat
 	low = clamp(low, zero, expected).Round(storedScale)
 	e.Low, e.Expected, e.High = &low, &expected, &high
 	e.PriceSource, e.PriceDetail = c.priceSource(), c.priceDetail()
-	lines := append([]string{fmt.Sprintf("baseline_cost = %s a month (observed)", c.money(c.b))}, c.lines...)
+	lines := append([]string{fmt.Sprintf("baseline_cost = %s a month (observed, scaled to 30.44 days)", c.money(c.b))}, c.lines...)
 	lines = append(lines, c.notes...)
 	e.Formula = strings.Join(lines, "\n")
 	e.Assumptions = c.list()
@@ -225,6 +225,8 @@ type calc struct {
 	// price and detail replace the price source of the input, for a smaller type with a price.
 	price  PriceSource
 	detail string
+	// unused is the ID of an assumption that the formula did not use, for example the smaller size when a smaller type has a price.
+	unused string
 }
 
 // assume adds an assumption that the user can change, with the override of the user if it has one.
@@ -291,7 +293,8 @@ func observed(list []Assumption, id string) (Assumption, bool) {
 // list returns the assumptions that the user can change, then the observed
 // values, and last the price detail of the rule.
 func (c *calc) list() []Assumption {
-	out := append(slices.Clone(c.assumed), c.in.Observed...)
+	out := slices.DeleteFunc(slices.Clone(c.assumed), func(a Assumption) bool { return a.ID == c.unused })
+	out = append(out, c.in.Observed...)
 	// The price detail of the rule stays also when it is empty, so that a reset of "Smaller type" gives it back.
 	return append(out, Assumption{ID: BasePriceID, Text: "Price in the bill", Value: c.in.PriceDetail, Unit: UnitText, Source: SourceObserved})
 }

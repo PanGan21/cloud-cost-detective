@@ -34,7 +34,7 @@ func TestAssumptionsOverHTTP(t *testing.T) {
 		t.Fatalf("got %+v", res)
 	}
 	p := decodeProblem(t, s.do(t, http.MethodPut, path, "application/json", jsonBody(t, AssumptionRequest{Value: "4000"})), http.StatusUnprocessableEntity)
-	if p.Fix != "Use a value from 7 to 3650." {
+	if p.Fix != "Use a value from 7 to 3,650." {
 		t.Fatalf("got fix %q", p.Fix)
 	}
 	s.json(t, http.MethodDelete, path, nil, http.StatusOK, &res)
@@ -118,7 +118,7 @@ func TestMetricChartOfAnOptimizationFinding(t *testing.T) {
 	s.json(t, http.MethodGet, "/api/v1/findings?type=savings", nil, http.StatusOK, &list)
 	var f FindingDetail
 	s.json(t, http.MethodGet, "/api/v1/findings/"+findByRule(t, list, savings.RuleOversized).Key, nil, http.StatusOK, &f)
-	if sug := f.Savings.TypeSuggestions; !slices.Contains(sug, "vm-standard-4") || slices.Contains(sug, "cdn-requests") || slices.Contains(sug, "hosted-zone") {
+	if sug := f.Savings.TypeSuggestions; len(sug) == 0 || slices.Contains(sug, "vm-standard-4") || slices.Contains(sug, "cdn-requests") || slices.Contains(sug, "hosted-zone") {
 		t.Errorf("got type suggestions %v", sug)
 	}
 	o := f.Observation

@@ -125,6 +125,50 @@ func TestOptimizationRulesNeedFourteenDaysOfSamples(t *testing.T) {
 	}
 }
 
+// Metrics that end before the window are the only cause, so the rule says so and names the metrics as the need.
+func TestOldMetricsAskForNewerMetrics(t *testing.T) {
+	e := computeData("i-1", "env=prod").workspace(t)
+	sampleEach(t, e, "i-1", domain.MetricCPU, 0, 5, level(2, 9))
+	link(t, e, "metrics", "i-1", "i-1")
+	res := evaluate(t, e, idleCompute{}, domain.Date{})
+	if res.Status != domain.RuleNotEnoughHistory || !strings.HasPrefix(res.Reason, "Metrics for 1 resource end before ") ||
+		!strings.HasSuffix(res.Reason, ". Import newer metrics.") || !slices.Equal(res.Needs, []domain.DataNeed{domain.NeedMetricCPU}) {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// Two resources with the same name in the bill get their IDs in their titles, so that the titles differ.
+func TestSharedNamesGetTheirIDs(t *testing.T) {
+	var d data
+	for _, id := range []string{"i-1", "i-2"} {
+		d.daily(0, optimizeDays-1, charge{service: "Compute", resource: id, name: "worker", sku: "vm-4", quantity: 24}, func(int) int64 { return 1000 })
+	}
+	e := d.workspace(t)
+	for _, id := range []string{"i-1", "i-2"} {
+		sampleEach(t, e, id, domain.MetricCPU, 0, optimizeDays-1, level(2, 9))
+		link(t, e, "metrics", id, id)
+	}
+	var titles []string
+	for _, f := range evaluated(t, evaluate(t, e, idleCompute{}, domain.Date{})) {
+		titles = append(titles, f.Title)
+	}
+	slices.Sort(titles)
+	if !slices.Equal(titles, []string{"Server worker (i-1) may be idle", "Server worker (i-2) may be idle"}) {
+		t.Fatalf("got %v", titles)
+	}
+}
+
+func TestLimitDifferenceInPoints(t *testing.T) {
+	for _, c := range []struct{ v, limit, want string }{
+		{"18", "40", "22 points below the limit"}, {"50", "30", "20 points above the limit"}, {"41", "40", "1 point above the limit"},
+		{"5", "5", "At the limit"}, {"2.5", "5", "2.5 points below the limit"},
+	} {
+		if got := limitDifference(domain.MustDecimal(c.v), domain.MustDecimal(c.limit)).Text; got != c.want {
+			t.Errorf("%s against %s: got %q, want %q", c.v, c.limit, got, c.want)
+		}
+	}
+}
+
 func TestIdleComputeIsTheSameOnTwoRunDates(t *testing.T) {
 	e := computeData("i-1", "env=prod").workspace(t)
 	sampleEach(t, e, "i-1", domain.MetricCPU, 0, optimizeDays-1, level(2, 9))

@@ -54,6 +54,8 @@ type RuleContext struct {
 	RuleParams map[string]Params
 	Analytics  *analytics.Engine
 	Available  []domain.DataNeed
+	// SharedNames holds the resource names of the bill that more than one resource has (analytics.SharedNames).
+	SharedNames map[string]bool
 }
 
 // Span returns the days from the first date of all accounts to the latest
@@ -101,7 +103,7 @@ type Result struct {
 	Reason string
 	// Notes say in plain words what an evaluated rule did not examine, so that the user knows it.
 	Notes []string
-	// Needs is the data that would let the rule run. Only for missing_data.
+	// Needs is the data that would let the rule run. For missing_data, and for not_enough_history when newer data lets the rule run.
 	Needs []domain.DataNeed
 	// HistoryDays and RequiredHistoryDays are set for not_enough_history.
 	HistoryDays         int

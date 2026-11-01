@@ -36,6 +36,7 @@ const (
 	ObservedUnitCostNow  = "unit_cost_now"
 	ObservedUnitCostThen = "unit_cost_before"
 	ObservedVolume       = "monthly_volume"
+	ObservedInstanceType = "instance_type"
 )
 
 // formula is the savings formula of one rule.
@@ -105,6 +106,14 @@ func oversized(c *calc, find PriceFinder) (domain.Decimal, domain.Decimal, domai
 	if err != nil {
 		return zero, zero, zero, err
 	}
+	if name := c.text(SmallerType); c.price != "" {
+		switch p.CmpTo(one) {
+		case 1:
+			c.notes = append(c.notes, fmt.Sprintf("%s costs more than the current type, so no savings.", name))
+		case 0:
+			c.notes = append(c.notes, fmt.Sprintf("%s costs the same as the current type, so no savings.", name))
+		}
+	}
 	p = clamp(p, zero, one)
 	expected := c.b.Mul(one.Sub(p))
 	low := expected.Mul(domain.MustDecimal("0.6"))
@@ -137,7 +146,7 @@ func (c *calc) priceRatio(t domain.Decimal, find PriceFinder) (domain.Decimal, e
 		c.line("price ratio = %s   (The smaller size)", ratioText(t))
 		return t, nil
 	}
-	c.price, c.detail = price.Source, price.Detail
+	c.price, c.detail, c.unused = price.Source, price.Detail, SmallerSize
 	p := price.Rate.Quo(rate)
 	c.line("price ratio = %s ÷ %s = %s   (The price of %s ÷ the current price)", rateText(price.Rate), rateText(rate), ratioText(p), name)
 	return p, nil
@@ -223,7 +232,8 @@ func inferenceUnitCost(c *calc, _ PriceFinder) (domain.Decimal, domain.Decimal, 
 	}
 	expected := u1.Sub(u0).Mul(v)
 	low := expected.Mul(domain.MustDecimal("0.5"))
-	c.line("avoidable_expected = (%s − %s) × %s = %s", rateText(u1), rateText(u0), domain.Grouped(v.Round(0).String(), "-"), c.money(expected))
+	// The volume has 1 decimal place, the same as its assumption, so that the product of the shown values is right.
+	c.line("avoidable_expected = (%s − %s) × %s = %s", rateText(u1), rateText(u0), domain.Grouped(v.Round(1).String(), "-"), c.money(expected))
 	c.line("avoidable_low = %s × 0.5 = %s   (Part of the rise may be needed)", c.amount(expected), c.money(low))
 	c.line("avoidable_high = %s", c.money(expected))
 	return low, expected, expected, nil

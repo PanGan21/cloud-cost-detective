@@ -103,7 +103,8 @@ type FindingList struct {
 	Total         int               `json:"total" minimum:"0" doc:"All findings that match the filters, before the offset and the limit."`
 	Counts        FindingCounts     `json:"counts" doc:"The findings in each list that match the type, confidence, and currency filters."`
 	Currencies    []domain.Currency `json:"currencies" doc:"The currencies of all findings, for the currency filter."`
-	SavingsTotals []SavingsTotal    `json:"savings_totals" doc:"The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one."`
+	SavingsTotals []SavingsTotal    `json:"savings_totals" doc:"The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. The totals use the same type, confidence, and currency filters as the list."`
+	HasSavings    bool              `json:"has_savings" doc:"True when the workspace has optimization findings in some list, with no filter. With false, the list shows no savings line."`
 }
 
 // ReviewRequest is one review action.
@@ -213,6 +214,7 @@ func (s *server) listFindings(ctx context.Context, in *listFindingsInput) (*find
 	out := FindingList{
 		Findings: make([]FindingSummary, len(list.Findings)), Total: list.Total, Currencies: list.Currencies,
 		SavingsTotals: totalsOf(list.SavingsTotals),
+		HasSavings:    list.HasSavings,
 		Counts: FindingCounts{
 			Open: list.Counts[domain.TabOpen], Acknowledged: list.Counts[domain.TabAcknowledged],
 			Dismissed: list.Counts[domain.TabDismissed], Resolved: list.Counts[domain.TabResolved], Ended: list.Counts[domain.TabEnded],

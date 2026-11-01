@@ -543,6 +543,10 @@ func TestLargestChangeNamesItsDimension(t *testing.T) {
 	if !ok || rf.err != nil || json.Unmarshal(ev.QueryRef.Params, &req) != nil || req.Dimension != "tag:cost_center" {
 		t.Fatalf("got %+v, %v", ev, rf.err)
 	}
+	// The query also keeps the value, so that redaction finds it there and not only in the label.
+	if f := req.Scope.Filters; len(f) != 1 || f[0].Dimension != "tag:cost_center" || len(f[0].Values) != 1 || f[0].Values[0] != "x" {
+		t.Fatalf("got the filters %+v", f)
+	}
 }
 
 func TestPeriodChangeIgnoresNormalFluctuation(t *testing.T) {

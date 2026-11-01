@@ -82,7 +82,7 @@ func (r inferenceUnitCost) Evaluate(ctx context.Context, rc detection.RuleContex
 	if err != nil {
 		return detection.Result{}, err
 	}
-	var cov coverage
+	cov := coverage{need: domain.NeedMetricInference}
 	res := detection.Result{Status: domain.RuleEvaluated}
 	for _, mr := range resources {
 		d := requestsDriver
@@ -129,11 +129,15 @@ func (r inferenceUnitCost) Evaluate(ctx context.Context, rc detection.RuleContex
 	if err != nil {
 		return detection.Result{}, err
 	}
+	if err := cov.useNames(ctx, rc); err != nil {
+		return detection.Result{}, err
+	}
+	short := cov.short
 	cov.short = nil
 	notes := cov.notes(minDays, unlinked, "request or token samples")
-	if len(cov.omitted) > 0 {
+	if len(short) > 0 {
 		notes = append([]string{fmt.Sprintf("%s %s fewer than %d days with cost and samples in one of the two windows: %s.",
-			plural(len(cov.omitted), "resource"), hasHave(len(cov.omitted)), minDays, nameList(cov.omitted))}, notes...)
+			plural(len(short), "resource"), hasHave(len(short)), minDays, nameList(short))}, notes...)
 	}
 	return cov.result(res, minDays, notes), nil
 }

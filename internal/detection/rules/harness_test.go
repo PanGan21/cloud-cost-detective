@@ -31,6 +31,8 @@ type charge struct {
 	category, account, currency string
 	// length is the number of days of the charge, 1 when it is zero.
 	length int
+	// name is the resource name in the bill. It is the resource ID when it is empty.
+	name string
 }
 
 // data collects charges and writes them as a billing file in the format of the sample.
@@ -72,7 +74,7 @@ func (d *data) csv() []byte {
 		_ = w.Write([]string{
 			day.String(), day.AddDays(max(c.length, 1)).String(), cost, cost, cost, cmp.Or(c.currency, "USD"), c.service, "Test Cloud",
 			cmp.Or(c.account, "acct-1"), "",
-			c.resource, c.resource, "", c.sku, "", "standard", quantity, unit, cmp.Or(c.category, "usage"), frequency, "", c.tags,
+			c.resource, cmp.Or(c.name, c.resource), "", c.sku, "", "standard", quantity, unit, cmp.Or(c.category, "usage"), frequency, "", c.tags,
 			fmt.Sprintf("li-%d", i),
 		})
 	}
@@ -156,9 +158,13 @@ func ruleContext(t *testing.T, e *analytics.Engine, ref domain.Date, lookback in
 			accounts[i].ReferenceDate = ref
 		}
 	}
+	shared, err := e.SharedNames(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	return detection.RuleContext{
 		Accounts: accounts, LookbackDays: lookback, Analytics: e,
-		Available: []domain.DataNeed{domain.NeedCostDaily, domain.NeedConsumedQuantity},
+		Available: []domain.DataNeed{domain.NeedCostDaily, domain.NeedConsumedQuantity}, SharedNames: shared,
 	}
 }
 

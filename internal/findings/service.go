@@ -42,6 +42,21 @@ var ErrNoData = domain.Errorf(domain.KindConflict, "Import a billing file or the
 // HasData reports whether the workspace has cost data that an analysis run can read.
 func (s *Service) HasData(ctx context.Context) (bool, error) { return s.engine.HasData(ctx) }
 
+// HasNewRules reports whether the latest analysis run had data and did not know a rule of this version.
+// A new version can add rules, and one run then shows their results and their data needs (section 5.6).
+func (s *Service) HasNewRules(ctx context.Context) (bool, error) {
+	runs, err := s.store.AnalysisRuns(ctx, 1)
+	if err != nil || len(runs) == 0 || runs[0].ReferenceDate == nil {
+		return false, err
+	}
+	for _, r := range s.rules {
+		if !slices.ContainsFunc(runs[0].Rules, func(x storage.RuleRun) bool { return x.RuleID == r.ID() }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Analyze runs all enabled rules and saves the run and the findings.
 // On a workspace with no cost data, no rule runs, and the run ends all
 // active findings. progress receives the percent done and the current step.
@@ -77,7 +92,11 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 		return storage.AnalysisRun{}, err
 	}
 	ref := *cov.ReferenceDate
-	rc := detection.RuleContext{Accounts: accounts, LookbackDays: lookback, Analytics: s.engine, Available: available}
+	shared, err := s.engine.SharedNames(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	rc := detection.RuleContext{Accounts: accounts, LookbackDays: lookback, Analytics: s.engine, Available: available, SharedNames: shared}
 	outcomes, err := detection.Run(ctx, s.rules, settings, rc, func(done, total int, name string) {
 		progress(10+80*done/max(total, 1), "Running the rule "+name)
 	})

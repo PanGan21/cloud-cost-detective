@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -61,7 +62,7 @@ func targets(ctx context.Context, rc detection.RuleContext) (map[string][]target
 // named sets the short name of the resource of a target. The rules call it
 // only for the resources that pass their condition, because it reads the names one by one.
 func named(ctx context.Context, rc detection.RuleContext, t target) (target, error) {
-	names, err := rc.Analytics.DisplayNames(ctx, []string{t.resource()})
+	names, err := rc.Analytics.DisplayNames(ctx, []string{t.resource()}, rc.SharedNames)
 	t.name = names[t.resource()]
 	return t, err
 }
@@ -111,6 +112,24 @@ func (r *refs) inventory(resource string) *domain.QueryRef {
 func pctText(v domain.Decimal) string { return savings.Plain(v.Round(4)) + " %" }
 
 func pctValue(v domain.Decimal) domain.ObservedValue { return cleanValue(v, "%") }
+
+// limitDifference says how far a percentage is from the limit of the rule, in
+// percentage points, for example "22 points below the limit".
+func limitDifference(v, limit domain.Decimal) domain.ObservedValue {
+	diff := v.Sub(limit)
+	points := savings.Plain(diff.AbsValue().Round(4))
+	word := "points"
+	if points == "1" {
+		word = "point"
+	}
+	switch diff.CmpTo(domain.DecimalOf(0)) {
+	case 0:
+		return textValue("At the limit")
+	case -1:
+		return textValue(fmt.Sprintf("%s %s below the limit", points, word))
+	}
+	return textValue(fmt.Sprintf("%s %s above the limit", points, word))
+}
 
 // stat is the p95 and the maximum of the samples of a metric, as decimals.
 type stat struct{ p95, max domain.Decimal }
@@ -181,6 +200,8 @@ type coverage struct {
 	examined, held []string
 	maxDays        int
 	windowStart    domain.Date
+	// need is the metric of the rule. Newer samples of it let a rule run whose metrics end before its window.
+	need domain.DataNeed
 }
 
 // check reports whether the samples of a resource cover enough days of the window. Else it records why not.
@@ -260,6 +281,23 @@ func appendNew(list []string, v string) []string {
 	return append(list, v)
 }
 
+// useNames changes the resource IDs of the notes into their short names (section 5.4.3, rule 6).
+func (c *coverage) useNames(ctx context.Context, rc detection.RuleContext) error {
+	names, err := rc.Analytics.DisplayNames(ctx, append(slices.Clone(c.ended), c.short...), rc.SharedNames)
+	if err != nil {
+		return err
+	}
+	short := func(ids []string) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = cmp.Or(names[id], id)
+		}
+		return out
+	}
+	c.ended, c.short = short(c.ended), short(c.short)
+	return nil
+}
+
 // notes are the rule notes about the resources that the rule did not examine.
 func (c coverage) notes(minDays, unlinked int, data string) []string {
 	var out []string
@@ -306,6 +344,11 @@ func (c coverage) result(res detection.Result, minDays int, notes []string) dete
 	if len(examined) == 0 && len(c.omitted) > 0 {
 		out := detection.NotEnoughHistory(c.maxDays, minDays)
 		out.Reason = fmt.Sprintf("Needs samples on %d days of the last 30 days. The resources have samples on %s at most.", minDays, plural(c.maxDays, "day"))
+		// Old metrics are the only cause, so newer metrics let the rule run. The need gives the action that imports them.
+		if len(c.short) == 0 && len(c.ended) > 0 && c.need != "" {
+			out.Reason = fmt.Sprintf("Metrics for %s end before %s. Import newer metrics.", plural(len(c.ended), "resource"), dayText(c.windowStart))
+			out.Needs = []domain.DataNeed{c.need}
+		}
 		return out
 	}
 	res.Notes = append(res.Notes, notes...)
@@ -321,14 +364,13 @@ var (
 
 // tagPoint lowers the confidence when the resource has no tags or a tag
 // shows redundancy. It returns the tags for the evidence.
-func tagPoint(ctx context.Context, rc detection.RuleContext, dr *draft, t target) ([]string, error) {
+func tagPoint(ctx context.Context, rc detection.RuleContext, dr *draft, t target) ([]domain.Tag, error) {
 	tags, err := rc.Analytics.ResourceTags(ctx, t.query, t.window)
 	if err != nil {
 		return nil, err
 	}
-	standby := len(tags) == 0 || slices.ContainsFunc(tags, func(kv string) bool {
-		k, v, _ := strings.Cut(kv, "=")
-		return slices.Contains(redundancyKeys, strings.ToLower(k)) && slices.Contains(redundancyValues, strings.ToLower(v))
+	standby := len(tags) == 0 || slices.ContainsFunc(tags, func(tag domain.Tag) bool {
+		return slices.Contains(redundancyKeys, strings.ToLower(tag.Key)) && slices.Contains(redundancyValues, strings.ToLower(tag.Value))
 	})
 	if standby {
 		dr.lower = append(dr.lower, fmt.Sprintf("The tool cannot tell if %s is a standby.", t.name))
@@ -348,11 +390,13 @@ func samplePoints(dr *draft, t target, s analytics.MetricSummary) {
 	}
 }
 
-func tagsValue(tags []string) domain.ObservedValue {
+// tagsValue keeps the tags as key and value pairs, so that the AI assistant and redacted reports apply the
+// allowlist to exact keys (section 5.8.3).
+func tagsValue(tags []domain.Tag) domain.ObservedValue {
 	if len(tags) == 0 {
-		return textValue("No tags")
+		return textValue(domain.NoTagsText)
 	}
-	return textValue(strings.Join(tags, ", "))
+	return domain.ObservedValue{Tags: tags}
 }
 
 // statsCache holds the summaries of the metrics of the resources in their windows.

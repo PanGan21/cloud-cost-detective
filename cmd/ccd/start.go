@@ -18,6 +18,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 	"github.com/PanGan21/cloud-cost-detective/web"
 )
@@ -72,6 +74,9 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	}
 	// The undo of a delete of the AI log also lasts until the next start of the server.
 	if err := core.store.PurgeAILog(ctx); err != nil {
+		return err
+	}
+	if err := analyzeNewRules(ctx, core); err != nil {
 		return err
 	}
 	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
@@ -140,4 +145,18 @@ func isLoopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// analyzeNewRules queues one analysis run when this version has rules that the latest run did not know.
+// Thus the new rules show their results and their data needs after an upgrade, without a new import.
+func analyzeNewRules(ctx context.Context, c *core) error {
+	added, err := c.deps.Findings.HasNewRules(ctx)
+	if err != nil || !added {
+		return err
+	}
+	_, err = c.queue.SubmitOrJoin(ctx, domain.JobAnalysisRun, func(ctx context.Context, r *jobs.Run) error {
+		_, err := c.deps.Findings.Analyze(ctx, r.ID(), r.Progress)
+		return err
+	})
+	return err
 }

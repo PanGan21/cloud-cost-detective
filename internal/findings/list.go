@@ -38,6 +38,8 @@ type List struct {
 	Reviews map[string]storage.ReviewEvent
 	// SavingsTotals are the potential savings totals of the open, active optimization findings in each currency (section 5.5).
 	SavingsTotals []savings.Total
+	// HasSavings is true when the workspace has optimization findings in some list, with no filter.
+	HasSavings bool
 }
 
 // SuppressionInfo is a suppression with the names that the UI shows.
@@ -80,6 +82,8 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 		return List{}, err
 	}
 	out := List{Counts: map[domain.FindingTab]int{}, Currencies: []domain.Currency{}, Findings: []storage.Finding{}}
+	// The savings total uses the same filters as the list, so that it matches the shown findings.
+	var matched []storage.Finding
 	for _, x := range all {
 		if !slices.Contains(out.Currencies, x.Impact.Currency) {
 			out.Currencies = append(out.Currencies, x.Impact.Currency)
@@ -88,9 +92,11 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 		if err != nil {
 			return List{}, err
 		}
+		out.HasSavings = out.HasSavings || t == domain.FindingOptimize
 		if (f.Type != "" && t != f.Type) || !atLeast(x.Confidence, f.MinConfidence) || (f.Currency != "" && x.Impact.Currency != f.Currency) {
 			continue
 		}
+		matched = append(matched, x)
 		tab := TabOf(x)
 		out.Counts[tab]++
 		if tab == f.Tab {
@@ -102,7 +108,7 @@ func (s *Service) List(ctx context.Context, f Filter) (List, error) {
 		return List{}, err
 	}
 	slices.SortFunc(out.Currencies, byCurrency)
-	out.SavingsTotals = slices.DeleteFunc(Totals(all), func(t savings.Total) bool { return f.Currency != "" && t.Currency != f.Currency })
+	out.SavingsTotals = Totals(matched)
 	slices.SortStableFunc(out.SavingsTotals, func(a, b savings.Total) int { return byCurrency(a.Currency, b.Currency) })
 	order, err := s.ranking(ctx, byCurrency)
 	if err != nil {

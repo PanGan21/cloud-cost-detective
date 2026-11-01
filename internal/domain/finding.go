@@ -276,14 +276,34 @@ func (FindingEventKind) Values() []FindingEventKind {
 }
 func (k FindingEventKind) Valid() bool { return slices.Contains(k.Values(), k) }
 
-// ObservedValue is one value of a finding. Exactly one of Money, Number, and
-// Text is set. Number is for values that are not money, with Unit, for
-// example a quantity in GB or a cost for each unit.
+// ObservedValue is one value of a finding. Exactly one of Money, Number,
+// Text, and Tags is set. Number is for values that are not money, with Unit,
+// for example a quantity in GB or a cost for each unit.
 type ObservedValue struct {
 	Money  *Money   `json:"money,omitempty" doc:"Set when the value is an amount of money."`
 	Number *Decimal `json:"number,omitempty" doc:"Set when the value is a number that is not money, for example a quantity."`
 	Unit   string   `json:"unit,omitempty" doc:"The unit of number, shown after it, for example \"GB\", \"%\", or \"USD per GB\". With money: the time that the amount covers, shown after it, for example \"a week\"."`
 	Text   string   `json:"text,omitempty" doc:"Set when the value is a name, for example a resource ID."`
+	Tags   []Tag    `json:"tags,omitempty" doc:"Set when the value is the tags of a resource, sorted by key and value."`
+}
+
+// Tag is one tag of a resource. The key and the value stay apart, so that a key or a value that contains "=" or ","
+// can never become another tag (section 5.8.3).
+type Tag struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// NoTagsText is the value of the evidence item "Tags" of a resource with no tags.
+const NoTagsText = "No tags"
+
+// TagsText shows tags as "key=value, key=value". It is only for display, and nothing reads it back.
+func TagsText(tags []Tag) string {
+	parts := make([]string, len(tags))
+	for i, t := range tags {
+		parts[i] = t.Key + "=" + t.Value
+	}
+	return strings.Join(parts, ", ")
 }
 
 // Observation is what a rule saw: the observed value, the baseline, and the difference.

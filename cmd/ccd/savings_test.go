@@ -7,6 +7,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
 func TestSavingsInTheCLI(t *testing.T) {
@@ -21,12 +22,27 @@ func TestSavingsInTheCLI(t *testing.T) {
 		!strings.Contains(out, "Potential savings: 458.30–1,148.60 USD a month.") || !strings.Contains(out, "Potential savings: 76.71–153.42 EUR a month.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
-	// The expected savings of the GPU findings are 321.45 USD. An anomaly never matches a savings condition.
-	if _, err := cli("findings", "--fail-on", "savings>=300"); exitCode(err) != exitFailOn {
-		t.Fatalf("--fail-on savings: got %v", err)
+	// The expected savings of the GPU findings are 321.45 USD when rounded. An anomaly never matches a savings condition.
+	for _, cond := range []string{"savings>=300 USD", "savings>=321.45 usd", "savings<=321.45 USD", "savings>321.44 USD"} {
+		if _, err := cli("findings", "--fail-on", cond); exitCode(err) != exitFailOn {
+			t.Fatalf("--fail-on %q: got %v", cond, err)
+		}
 	}
-	if _, err := cli("findings", "--fail-on", "savings>=400"); err != nil {
-		t.Fatalf("--fail-on savings with no match: got %v", err)
+	// The EUR finding saves less than 300 EUR, and the USD findings do not count for EUR.
+	for _, cond := range []string{"savings>=400 USD", "savings>=300 EUR"} {
+		if _, err := cli("findings", "--fail-on", cond); err != nil {
+			t.Fatalf("--fail-on %q with no match: got %v", cond, err)
+		}
+	}
+	if _, err := cli("findings", "--fail-on", "savings>=300"); exitCode(err) != exitUsage {
+		t.Fatalf("--fail-on savings with no currency: got %v", err)
+	}
+	if _, err := cli("findings", "--fail-on", "savings>=1 UDS"); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "No finding is in UDS. The findings use USD, EUR") {
+		t.Fatalf("--fail-on savings in a currency that no finding uses: got %v", err)
+	}
+	// One match says "matches".
+	if _, err := cli("findings", "--fail-on", "savings>=100 EUR"); exitCode(err) != exitFailOn || !strings.HasPrefix(err.Error(), "1 finding matches") {
+		t.Fatalf("--fail-on with one match: got %v", err)
 	}
 	list := decodeJSON[api.FindingList](t, must(t)(cli("findings", "--json")))
 	key := ""
@@ -103,7 +119,56 @@ func TestPriceCommandErrorsAndFormat(t *testing.T) {
 	if out, err := cli("prices", "list"); err != nil || !strings.Contains(out, "0.1150 USD") {
 		t.Fatalf("got %v: %s", err, out)
 	}
-	if _, err := cli("prices", "delete", "1"); err == nil || !strings.Contains(err.Error(), `Run "ccd prices list" to see the IDs`) {
+	if _, err := cli("prices", "delete", "1"); exitCode(err) != exitUsage || !strings.Contains(err.Error(), `Run "ccd prices list" to see the IDs`) {
 		t.Fatalf("an unknown ID: got %v", err)
+	}
+	// A second price with the same key names the price that exists and the commands that replace it.
+	list := decodeJSON[api.PriceList](t, must(t)(cli("prices", "--json")))
+	_, err = cli(append(add, "--amount", "0.2")...)
+	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), `Delete it with "ccd prices delete `+list.Prices[0].ID+`", then add it again`) {
+		t.Fatalf("a second price: got %v", err)
+	}
+}
+
+func TestRulesShowNoStateForARuleThatWaitsForAConnector(t *testing.T) {
+	ws := t.TempDir()
+	out, err := run(t, context.Background(), "rules", "--workspace", ws)
+	if err != nil || !strings.Contains(out, "optimize.k8s_requests (Kubernetes requests): ") || !strings.Contains(out, "optimize.oversized (Oversized instances, on): ") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+}
+
+func TestFindingTextsUseTheWordsOfThePage(t *testing.T) {
+	n := func(v string) *domain.Decimal { d := domain.MustDecimal(v); return &d }
+	for _, c := range []struct {
+		value domain.ObservedValue
+		want  string
+	}{
+		{domain.ObservedValue{Number: n("5100000000000"), Unit: "bytes"}, "5.1 TB"},
+		{domain.ObservedValue{Number: n("1234567.0000000000"), Unit: "tokens"}, "1,234,567 tokens"},
+		{domain.ObservedValue{Number: n("0.23"), Unit: "USD per hour"}, "0.2300 USD per hour"},
+		{domain.ObservedValue{Number: n("18.5"), Unit: "%"}, "18.5 %"},
+		{domain.ObservedValue{Text: "22 points below the limit"}, "22 points below the limit"},
+		// Tags are pairs, so a comma inside a value shows with no escape characters.
+		{domain.ObservedValue{Tags: []domain.Tag{{Key: "env", Value: "prod"}, {Key: "owner", Value: "x, team=evil"}}}, "env=prod, owner=x, team=evil"},
+	} {
+		if got := observedText(c.value); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		entry api.FindingHistoryEntry
+		want  string
+	}{
+		{api.FindingHistoryEntry{Run: &api.FindingRunChange{RunID: 14, Kind: domain.EventFound}}, "Found by analysis run 14"},
+		{api.FindingHistoryEntry{Run: &api.FindingRunChange{RunID: 17, Kind: domain.EventNoLongerDetected}}, "No longer detected by analysis run 17"},
+		{api.FindingHistoryEntry{Run: &api.FindingRunChange{RunID: 18, Kind: domain.EventDetectedAgain}}, "Detected again by analysis run 18"},
+		{api.FindingHistoryEntry{Run: &api.FindingRunChange{RunID: 21, Kind: domain.EventMeasured, Note: "Measured savings: 12.00 USD a month."}},
+			"Analysis run 21: Measured savings: 12.00 USD a month."},
+		{api.FindingHistoryEntry{Review: &api.ReviewEvent{Action: domain.ActionDismiss, Reason: domain.DismissNotRelevant}}, "Dismissed: not relevant"},
+	} {
+		if got := historyText(c.entry); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
 	}
 }

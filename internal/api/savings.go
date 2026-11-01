@@ -36,7 +36,7 @@ type Savings struct {
 	PriceSourceDetail string              `json:"price_source_detail,omitempty" doc:"The SKU or the type and its rate, for example \"vm-standard-2 at 0.1150 USD per hour\"."`
 	Status            savings.Status      `json:"status" doc:"measured when the measured savings of a resolved finding exist."`
 	Measured          *MeasuredSavings    `json:"measured,omitempty" doc:"Absent until the user resolves the finding."`
-	TypeSuggestions   []string            `json:"type_suggestions,omitempty" doc:"The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. Only for optimize.oversized."`
+	TypeSuggestions   []string            `json:"type_suggestions,omitempty" doc:"The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. The current type is not one of them. Only for optimize.oversized."`
 }
 
 // MeasuredSavings is the change of cost after a resolve (section 5.5, measured savings).
@@ -48,7 +48,7 @@ type MeasuredSavings struct {
 	NeedsDataTo  domain.Date            `json:"needs_data_to" doc:"The last day of the after window. The measurement needs complete data up to this day."`
 	Value        *domain.Money          `json:"value,omitempty" doc:"The monthly saving: (cost before ÷ 30 − cost after ÷ 30) × 30.44. Only for measured."`
 	ValuePerUnit *domain.Money          `json:"value_per_unit,omitempty" doc:"The saving from the change of the rate for each unit. It ignores the change in usage."`
-	Unit         string                 `json:"unit,omitempty" doc:"The unit of value_per_unit."`
+	Unit         string                 `json:"unit,omitempty" doc:"The unit of value_per_unit, in singular lowercase words, for example \"hour\"."`
 	Confidence   domain.Confidence      `json:"confidence,omitempty" doc:"high, lowered one level for each caveat. Only for measured."`
 	Caveats      []string               `json:"caveats" doc:"For example \"Usage grew 12 % in the same period\"."`
 	Reason       string                 `json:"reason,omitempty" doc:"Why the savings are not measurable."`
@@ -97,7 +97,7 @@ func savingsOf(sv *storage.Savings) *Savings {
 	if m := sv.Measured; m != nil {
 		out.Measured = &MeasuredSavings{
 			Status: m.Status, ResolvedOn: m.ResolvedOn, Before: m.Before, After: m.After, NeedsDataTo: m.NeedsDataTo(),
-			Value: moneyPtr(m.Value, c), ValuePerUnit: moneyPtr(m.ValuePerUnit, c), Unit: m.Unit, Confidence: m.Confidence,
+			Value: moneyPtr(m.Value, c), ValuePerUnit: moneyPtr(m.ValuePerUnit, c), Unit: savings.UnitWords(m.Unit, true), Confidence: m.Confidence,
 			Caveats: m.Caveats, Reason: m.Reason, MeasuredAt: m.MeasuredAt,
 		}
 		if out.Measured.Caveats == nil {

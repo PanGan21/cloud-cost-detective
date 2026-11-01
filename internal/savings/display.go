@@ -66,7 +66,7 @@ func Shown(list []Assumption) []Assumption {
 func ValueText(a Assumption) string {
 	if a.Unit == UnitText {
 		if a.Value == "" {
-			return "none"
+			return "Not set"
 		}
 		return a.Value
 	}

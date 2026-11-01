@@ -97,6 +97,29 @@ func TestAssumptionOverrideChangesTheEstimateAtOnce(t *testing.T) {
 	if err != nil || reset.Savings.Estimate.Expected.Round(2).String() != "153.42" {
 		t.Fatalf("reset: got %v %+v", err, reset.Savings.Estimate)
 	}
+	// A save of the value that the estimate uses already, and a second reset, add no history line.
+	lines := func() int {
+		d, err := ts.Get(ctx, f.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(d.Runs)
+	}
+	before := lines()
+	for _, v := range []*string{ptr("100"), nil} {
+		if _, err := ts.ChangeAssumption(ctx, f.Key, savings.ShareThatStops, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ts.ChangeAssumption(ctx, f.Key, savings.ShareThatStops, ptr("60")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.ChangeAssumption(ctx, f.Key, savings.ShareThatStops, ptr("60")); err != nil {
+		t.Fatal(err)
+	}
+	if got := lines(); got != before+1 {
+		t.Fatalf("got %d new history lines, want 1", got-before)
+	}
 	anomaly := ts.byRule(t, "anomaly.spike", "")
 	if _, err := ts.ChangeAssumption(ctx, anomaly.Key, savings.ShareThatStops, ptr("60")); kindOf(err) != domain.KindNotFound {
 		t.Fatalf("an anomaly: got %v", err)
@@ -118,6 +141,29 @@ func kindOf(err error) domain.ErrorKind {
 		return e.Kind
 	}
 	return 0
+}
+
+// A whole number of days can end with ".0", and the stored value has no fraction. A fraction is an error.
+func TestDaysAcceptAWholeNumberWithAPoint(t *testing.T) {
+	ts := sampleService(t)
+	ctx := context.Background()
+	f := ts.byRule(t, savings.RuleLogRetention, "logs-archive")
+	c, err := ts.ChangeAssumption(ctx, f.Key, savings.KeepLogsDays, ptr("30.0"))
+	if err != nil || find(c.Savings.Estimate, savings.KeepLogsDays) != "30" {
+		t.Fatalf("got %v %+v", err, c.Savings.Estimate.Assumptions)
+	}
+	if _, err := ts.ChangeAssumption(ctx, f.Key, savings.KeepLogsDays, ptr("30.5")); err == nil || fixOf(err) != "Enter a whole number of days, for example 30." {
+		t.Fatalf("a fraction: got %v", err)
+	}
+}
+
+func find(e savings.Estimate, id string) string {
+	for _, a := range e.Assumptions {
+		if a.ID == id {
+			return a.Value
+		}
+	}
+	return ""
 }
 
 // A smaller type with a user price changes the price source. A price in another currency never applies.
@@ -270,6 +316,56 @@ func TestTotalsCountOnlyOpenActiveFindings(t *testing.T) {
 	if before[0].Currency != "USD" || after[0].Counted != before[0].Counted-1 ||
 		before[0].Low.Sub(after[0].Low).CmpTo(*f.Savings.Estimate.Low) != 0 {
 		t.Fatalf("before %+v, after %+v", before, after)
+	}
+}
+
+// A run that did not know a rule of this version asks for a new run. A workspace with no run does not.
+func TestHasNewRules(t *testing.T) {
+	ts := sampleService(t)
+	ctx := context.Background()
+	if added, err := ts.HasNewRules(ctx); err != nil || added {
+		t.Fatalf("after a run with all rules: got %t %v", added, err)
+	}
+	ts.rules = append(slices.Clone(ts.rules), newRule{})
+	if added, err := ts.HasNewRules(ctx); err != nil || !added {
+		t.Fatalf("with a new rule: got %t %v", added, err)
+	}
+	empty := newTestService(t)
+	if added, err := empty.HasNewRules(ctx); err != nil || added {
+		t.Fatalf("with no run: got %t %v", added, err)
+	}
+}
+
+// newRule is a rule that no earlier run knew.
+type newRule struct{ detection.Rule }
+
+func (newRule) ID() string { return "anomaly.new_in_this_version" }
+
+// The savings total uses the filters of the list, so it matches the shown findings.
+func TestTotalsUseTheFiltersOfTheList(t *testing.T) {
+	ts := sampleService(t)
+	all := ts.list(t, domain.TabOpen)
+	high, err := ts.List(context.Background(), Filter{Tab: domain.TabOpen, MinConfidence: domain.ConfidenceHigh})
+	if err != nil {
+		t.Fatal(err)
+	}
+	increases, err := ts.List(context.Background(), Filter{Tab: domain.TabOpen, Type: domain.FindingAnomaly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Totals(slices.DeleteFunc(slices.Clone(all.Findings), func(f storage.Finding) bool { return f.Confidence != domain.ConfidenceHigh }))
+	if !all.HasSavings || !increases.HasSavings || len(increases.SavingsTotals) != 0 {
+		t.Fatalf("all %+v, increases %+v", all.SavingsTotals, increases.SavingsTotals)
+	}
+	usd := func(totals []savings.Total) savings.Total {
+		i := slices.IndexFunc(totals, func(x savings.Total) bool { return x.Currency == "USD" })
+		if i < 0 {
+			t.Fatalf("no USD total in %+v", totals)
+		}
+		return totals[i]
+	}
+	if got := usd(high.SavingsTotals); got.Counted != usd(want).Counted || got.Low.CmpTo(usd(want).Low) != 0 || got.Counted >= usd(all.SavingsTotals).Counted {
+		t.Fatalf("high %+v, want %+v, all %+v", high.SavingsTotals, want, all.SavingsTotals)
 	}
 }
 

@@ -28,13 +28,14 @@ func readUtilizationLimits(p detection.Params) (utilizationLimits, error) {
 		errors.Join(err1, err2, err3, err4, err5)
 }
 
-func utilizationParams(p95, mx, mem string) []detection.Param {
+// below is "below" for a rule that needs values under the limits, or "at or below" for a rule that also accepts the limits.
+func utilizationParams(p95, mx, mem, below string) []detection.Param {
 	return []detection.Param{
-		param("cpu_p95_limit", "CPU p95 limit", "The 95th percentile of the CPU utilization must be below this value.",
+		param("cpu_p95_limit", "CPU p95 limit", "The 95th percentile of the CPU utilization must be "+below+" this value.",
 			domain.ParamPercent, p95, "1", "100"),
-		param("cpu_max_limit", "CPU maximum limit", "The highest CPU utilization must be below this value.",
+		param("cpu_max_limit", "CPU maximum limit", "The highest CPU utilization must be "+below+" this value.",
 			domain.ParamPercent, mx, "1", "100"),
-		param("memory_p95_limit", "Memory p95 limit", "When memory metrics exist, the 95th percentile of the memory utilization must be below this value.",
+		param("memory_p95_limit", "Memory p95 limit", "When memory metrics exist, the 95th percentile of the memory utilization must be "+below+" this value.",
 			domain.ParamPercent, mem, "1", "100"),
 		minDaysParam(),
 		minSavingsParam(),
@@ -96,7 +97,7 @@ func evaluateUtilization(ctx context.Context, rc detection.RuleContext, r utiliz
 	if err != nil {
 		return detection.Result{}, err
 	}
-	var cov coverage
+	cov := coverage{need: domain.NeedMetricCPU}
 	cache := statsCache{}
 	res := detection.Result{Status: domain.RuleEvaluated}
 	err = cov.sampledTargets(ctx, rc, resources, costs, domain.MetricCPU, l.minDays, func(mr analytics.MetricResource, t target, s analytics.MetricSummary) error {
@@ -134,6 +135,9 @@ func evaluateUtilization(ctx context.Context, rc detection.RuleContext, r utiliz
 	if err != nil {
 		return detection.Result{}, err
 	}
+	if err := cov.useNames(ctx, rc); err != nil {
+		return detection.Result{}, err
+	}
 	return cov.result(res, l.minDays, cov.notes(l.minDays, unlinked, "CPU samples")), nil
 }
 
@@ -149,8 +153,7 @@ func utilizationDraft(ctx context.Context, rc detection.RuleContext, t target, u
 		summary += fmt.Sprintf(" The memory p95 was %s.", pctText(u.mem.p95))
 	}
 	dr.observation = domain.Observation{
-		Summary: summary, Observed: pctValue(u.cpu.p95), Baseline: ptr(cleanValue(limit, "%")),
-		Difference: ptr(cleanValue(u.cpu.p95.Sub(limit), "%")), Period: t.window,
+		Summary: summary, Observed: pctValue(u.cpu.p95), Difference: ptr(limitDifference(u.cpu.p95, limit)), Period: t.window,
 		Method: "95th percentile and maximum of all CPU samples of the last 30 days, against the CPU p95 limit.",
 		Chart:  rf.daily(t.resource(), domain.MetricCPU, t.window), ChartLimit: ptr(cleanValue(limit, "%")),
 	}
@@ -200,7 +203,9 @@ func (idleCompute) Description() string {
 func (idleCompute) Requires() []domain.DataNeed {
 	return []domain.DataNeed{domain.NeedResourceID, domain.NeedMetricCPU, domain.NeedIdentityLinks}
 }
-func (idleCompute) DefaultParams() []detection.Param { return utilizationParams("5", "20", "20") }
+func (idleCompute) DefaultParams() []detection.Param {
+	return utilizationParams("5", "20", "20", "below")
+}
 
 func (r idleCompute) Evaluate(ctx context.Context, rc detection.RuleContext) (detection.Result, error) {
 	return evaluateUtilization(ctx, rc, r)
@@ -236,12 +241,15 @@ func (oversized) Version() string       { return "1.0" }
 func (oversized) Kind() domain.RuleKind { return domain.RuleContinuous }
 func (oversized) Name() string          { return "Oversized instances" }
 func (oversized) Description() string {
-	return "Instances whose CPU and memory use stay low, so that a size of one half is enough."
+	return "Instances whose CPU and memory use stay low, so that a size of one half is enough. " +
+		"The rule omits the servers that the limits of Idle compute find."
 }
 func (oversized) Requires() []domain.DataNeed {
 	return []domain.DataNeed{domain.NeedResourceID, domain.NeedMetricCPU, domain.NeedIdentityLinks}
 }
-func (oversized) DefaultParams() []detection.Param { return utilizationParams("40", "80", "40") }
+func (oversized) DefaultParams() []detection.Param {
+	return utilizationParams("40", "80", "40", "at or below")
+}
 
 // ReadsLimitsOf names the limits of optimize.idle_compute that decide which resources the rule omits.
 func (oversized) ReadsLimitsOf() map[string][]string {
@@ -283,7 +291,7 @@ func (r oversized) draft(ctx context.Context, rc detection.RuleContext, t target
 		detail = savings.RateDetail(name, rate, t.currency(), unit)
 	}
 	if instanceType != "" {
-		observed = append(observed, observedText("instance_type", "Instance type", instanceType))
+		observed = append(observed, observedText(savings.ObservedInstanceType, "Instance type", instanceType))
 	}
 	e, ok, err := estimate(r.ID(), t, observed, l.minSavings, detail)
 	if err != nil || !ok {

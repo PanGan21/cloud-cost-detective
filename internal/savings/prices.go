@@ -36,21 +36,24 @@ func sameUnit(a, b string) bool {
 }
 
 // MatchPrice returns the user price that applies to the query. A price with
-// the region wins over a price with no region. With no match, note says why
-// in plain words when a price in another currency exists.
+// the region wins over a price with no region. With no match, note says in
+// plain words why a price for the type does not apply, for example because
+// its unit or its currency is not the one of the resource.
 func MatchPrice(prices []Price, q PriceQuery) (match Price, ok bool, note string) {
 	for _, p := range prices {
-		if p.Provider != q.Provider || p.SKUOrType != q.SKUOrType || !sameUnit(p.Unit, q.Unit) {
+		if p.SKUOrType != q.SKUOrType {
 			continue
 		}
-		if p.Region != "" && p.Region != q.Region {
-			continue
-		}
-		if p.Amount.Currency != q.Currency {
+		switch {
+		case p.Provider != q.Provider:
+			note = fmt.Sprintf("Your price for %s is for the provider %s. This resource is from %s.", q.SKUOrType, p.Provider, q.Provider)
+		case !sameUnit(p.Unit, q.Unit):
+			note = fmt.Sprintf("Your price for %s has the unit %s. This resource has the unit %s.", q.SKUOrType, strings.TrimSpace(p.Unit), strings.TrimSpace(q.Unit))
+		case p.Region != "" && p.Region != q.Region:
+			note = fmt.Sprintf("Your price for %s is for the region %s. This resource is not in that region.", q.SKUOrType, p.Region)
+		case p.Amount.Currency != q.Currency:
 			note = fmt.Sprintf("Your price for %s is in %s. This cost is in %s.", q.SKUOrType, p.Amount.Currency, q.Currency)
-			continue
-		}
-		if !ok || (match.Region == "" && p.Region != "") {
+		case !ok || (match.Region == "" && p.Region != ""):
 			match, ok = p, true
 		}
 	}

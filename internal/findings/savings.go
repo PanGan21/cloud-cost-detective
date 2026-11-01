@@ -150,6 +150,13 @@ func (s *Service) ChangeAssumption(ctx context.Context, key, id string, value *s
 	if overrides == nil {
 		overrides = map[string]string{}
 	}
+	// A save of the value that the estimate uses already, or a reset with no override, changes no value, so the history gets no line.
+	// The estimate still uses the prices of now.
+	stored, hasOverride := overrides[id]
+	if value != nil && !hasOverride && *value == def.Default {
+		value = nil
+	}
+	same := (value == nil && !hasOverride) || (value != nil && hasOverride && *value == stored)
 	old := currentValue(f.Savings.Estimate, def)
 	if value == nil {
 		delete(overrides, id)
@@ -162,14 +169,12 @@ func (s *Service) ChangeAssumption(ctx context.Context, key, id string, value *s
 	}
 	out := SavingsChange{Savings: storage.Savings{Estimate: e, Measured: f.Savings.Measured}, Impact: impactOf(e)}
 	out.Priority = Priority(out.Impact.Amount, f.Confidence, f.Risk)
-	note := changedText(def, old, currentValue(e, def), value == nil)
-	err = s.store.SaveOverride(ctx, storage.OverrideChange{
-		AssumptionID: id, Value: value, At: s.now(),
-		SavingsChange: storage.SavingsChange{
-			Key: key, Savings: out.Savings, Impact: out.Impact, Priority: out.Priority,
-			Event: &storage.FindingEvent{FindingKey: key, RunID: f.LastSeenRun, At: s.now(), Kind: domain.EventAssumptionChanged, Note: note},
-		},
-	})
+	change := storage.SavingsChange{Key: key, Savings: out.Savings, Impact: out.Impact, Priority: out.Priority}
+	if !same {
+		note := changedText(def, old, currentValue(e, def), value == nil)
+		change.Event = &storage.FindingEvent{FindingKey: key, RunID: f.LastSeenRun, At: s.now(), Kind: domain.EventAssumptionChanged, Note: note}
+	}
+	err = s.store.SaveOverride(ctx, storage.OverrideChange{AssumptionID: id, Value: value, At: s.now(), SavingsChange: change})
 	if err != nil {
 		return SavingsChange{}, err
 	}
@@ -186,13 +191,13 @@ func validAssumption(def savings.Assumption, value string) (string, error) {
 		return value, nil
 	}
 	// The errors name the assumption and its range, never the value of the request (section 10.1).
-	fix := fmt.Sprintf("Use a value from %s to %s.", def.Min, def.Max)
+	fix := fmt.Sprintf("Use a value from %s to %s.", domain.Grouped(def.Min.String(), "-"), domain.Grouped(def.Max.String(), "-"))
 	v, err := domain.ParseDecimal(value)
 	if err != nil {
 		return "", domain.Errorf(domain.KindInvalid, fix, "The value of %q is not a number.", def.Text)
 	}
 	if _, err := v.Int64(); err != nil && def.Unit == savings.UnitDays {
-		return "", domain.Errorf(domain.KindInvalid, "Use a whole number of days. "+fix, "The value of %q is not a whole number of days.", def.Text)
+		return "", domain.Errorf(domain.KindInvalid, "Enter a whole number of days, for example 30.", "The value of %q is not a whole number of days.", def.Text)
 	}
 	if v.CmpTo(*def.Min) < 0 || v.CmpTo(*def.Max) > 0 {
 		return "", domain.Errorf(domain.KindInvalid, fix, "The value of %q is outside the allowed range.", def.Text)
@@ -214,7 +219,7 @@ func changedText(def savings.Assumption, from, to string, reset bool) string {
 	unit := map[savings.Unit]string{savings.UnitPercent: " %", savings.UnitDays: " days"}[def.Unit]
 	show := func(v string) string {
 		if v == "" {
-			return "none"
+			return "Not set"
 		}
 		return v
 	}
@@ -468,15 +473,18 @@ func (s *Service) addMeasurements(ctx context.Context, c *storage.AnalysisChange
 }
 
 // TypeSuggestions returns the types that "Smaller type" of an oversized finding suggests: the SKUs of the bill in the
-// services of the resource with its consumed unit, and the types of the user prices of its provider with that unit.
+// services of the resource with its consumed unit, and the types of the user prices of its provider with that unit. The current type is not one of them.
 func (s *Service) TypeSuggestions(ctx context.Context, f storage.Finding) ([]string, error) {
 	if f.RuleID != savings.RuleOversized || f.Savings == nil {
 		return nil, nil
 	}
-	unit := ""
+	unit, current := "", ""
 	for _, a := range f.Savings.Estimate.Assumptions {
-		if a.ID == savings.ObservedConsumedUnit {
+		switch a.ID {
+		case savings.ObservedConsumedUnit:
 			unit = a.Value
+		case savings.ObservedInstanceType:
+			current = a.Value
 		}
 	}
 	if unit == "" {
@@ -496,6 +504,7 @@ func (s *Service) TypeSuggestions(ctx context.Context, f storage.Finding) ([]str
 			out = append(out, p.SKUOrType)
 		}
 	}
+	out = slices.DeleteFunc(out, func(name string) bool { return name == current })
 	slices.Sort(out)
 	return slices.Compact(out), nil
 }

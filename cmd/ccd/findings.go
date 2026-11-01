@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cockroachdb/apd/v3"
 	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // count is a number with its word, for example "1 finding" or "5 findings".
@@ -161,6 +161,9 @@ func newFindingsCommand() *cobra.Command {
 				if err := c.do(cmd.Context(), http.MethodGet, "/findings?"+q.Encode(), nil, &list); err != nil {
 					return err
 				}
+				if err := knownCurrencies(conds, list.Currencies); err != nil {
+					return err
+				}
 				if flagJSON(cmd) {
 					err = printJSON(cmd, list)
 				} else {
@@ -179,7 +182,7 @@ func newFindingsCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&status, "status", string(domain.TabOpen), "the list to show: open, acknowledged, dismissed, resolved, or ended")
 	cmd.Flags().StringVar(&minConfidence, "min-confidence", "", "show only findings with this confidence or higher: high, medium, or low")
-	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100". savings>=N compares the expected savings of an optimization finding`)
+	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100". "savings>=N USD" compares the expected savings of the optimization findings in USD`)
 	cmd.AddCommand(newFindingShowCommand())
 	return cmd
 }
@@ -214,7 +217,7 @@ func newFindingShowCommand() *cobra.Command {
 func printFinding(cmd *cobra.Command, f api.FindingDetail) {
 	out := cmd.OutOrStdout()
 	fmt.Fprintln(out, f.Title)
-	fmt.Fprintf(out, "%s rule. Status: %s. Found on %s.\n", f.RuleName, f.Status, f.FirstSeenAt.Format("2006-01-02"))
+	fmt.Fprintf(out, "%s rule. Status: %s. First found %s.\n", f.RuleName, f.Status, f.FirstSeenAt.Format("2006-01-02"))
 	fmt.Fprintf(out, "Scope: %s\n", findingScopeText(f.Scope))
 	fmt.Fprintf(out, "\nWhat we saw\n%s\n", f.Observation.Summary)
 	fmt.Fprintf(out, "\nWhy it may matter\n%s\n", f.WhyItMatters)
@@ -254,20 +257,30 @@ func printList(out io.Writer, heading string, lines []string) {
 	}
 }
 
-// observedText shows an evidence value with its unit, for example "1.29 USD a week" or "161 times".
+// observedText shows an evidence value with its unit in the number format of the finding page, for example
+// "1.29 USD a week", "5.1 TB", "1,234,567 tokens", or "0.2300 USD per hour".
 func observedText(v domain.ObservedValue) string {
-	text := v.Text
 	switch {
 	case v.Money != nil:
-		text = money(*v.Money)
-	case v.Number != nil:
-		// A rule stores numbers with 10 decimal places, so the trailing zeros go.
-		var n apd.Decimal
-		n.Reduce(&v.Number.Decimal)
-		text = n.Text('f')
+		return strings.TrimSpace(money(*v.Money) + " " + v.Unit)
+	case len(v.Tags) > 0:
+		return domain.TagsText(v.Tags)
+	case v.Number == nil:
+		return strings.TrimSpace(v.Text + " " + v.Unit)
+	case v.Unit == "bytes":
+		return savings.BytesText(*v.Number)
 	}
-	return strings.TrimSpace(text + " " + v.Unit)
+	// A cost for each unit, such as "USD per hour", has 2 more decimal places than its currency, at least 4.
+	if m := rateUnit.FindStringSubmatch(v.Unit); m != nil {
+		if c, err := domain.ParseCurrency(m[1]); err == nil {
+			return domain.Grouped(v.Number.Round(max(4, c.MinorUnits())).String(), "-") + " " + v.Unit
+		}
+	}
+	// Other numbers have at most 4 decimal places and no zeros at the end, as on the finding page.
+	return strings.TrimSpace(domain.Grouped(savings.Plain(v.Number.Round(4)), "-") + " " + v.Unit)
 }
+
+var rateUnit = regexp.MustCompile(`^([A-Z]{3}) per `)
 
 // findingScopeText shows a scope as "service is Data Transfer, billing_account_id is prod-main".
 func findingScopeText(s domain.Scope) string {
@@ -284,25 +297,71 @@ func findingScopeText(s domain.Scope) string {
 	return strings.Join(parts, ", ")
 }
 
+// limitsNote is the note of a run that ended a finding because it no longer passes the limits of the run.
+const limitsNote = "It no longer passes the limits you set."
+
+// historyText is one line of the history in the words of the finding page, for example "Found by analysis run 14".
 func historyText(h api.FindingHistoryEntry) string {
 	if h.Assumption != nil {
 		return h.Assumption.Note
 	}
 	if h.Run != nil {
-		text := fmt.Sprintf("Analysis run %d: %s", h.Run.RunID, h.Run.Kind)
-		if h.Run.Note != "" {
-			text += ". " + h.Run.Note
-		}
-		return text
+		return runText(*h.Run)
 	}
-	text := reviewDone[h.Review.Action]
-	if h.Review.Reason != "" {
-		text += ": " + string(h.Review.Reason)
+	text := reviewHistoryWords[h.Review.Action]
+	if h.Review.Action == domain.ActionDismiss {
+		// The words of the user stay as they are. The words of a reason are lowercase in the sentence, as on the finding page.
+		switch {
+		case h.Review.Note != "":
+			text += ": " + h.Review.Note
+		case dismissWords[h.Review.Reason] != "":
+			text += ": " + strings.ToLower(dismissWords[h.Review.Reason])
+		}
 	}
 	if h.Review.UndoneAt != nil {
-		text += " (undone)"
+		text += " (undone on " + h.Review.UndoneAt.Format("2006-01-02") + ")"
 	}
 	return text
+}
+
+var reviewHistoryWords = map[domain.ReviewAction]string{
+	domain.ActionAcknowledge: "Acknowledged", domain.ActionDismiss: "Dismissed", domain.ActionResolve: "Marked resolved",
+}
+
+func runText(r api.FindingRunChange) string {
+	var text string
+	switch r.Kind {
+	case domain.EventFound:
+		text = fmt.Sprintf("Found by analysis run %d", r.RunID)
+	case domain.EventUpdated:
+		text = fmt.Sprintf("Updated by analysis run %d", r.RunID)
+	case domain.EventRuleUpdated:
+		text = fmt.Sprintf("Rule updated from version %s to %s", r.FromVersion, r.ToVersion)
+	case domain.EventNoLongerDetected:
+		text = fmt.Sprintf("No longer detected by analysis run %d", r.RunID)
+		if r.Note == limitsNote {
+			text = fmt.Sprintf("Ended by analysis run %d", r.RunID)
+		}
+	case domain.EventDetectedAgain:
+		text = fmt.Sprintf("Detected again by analysis run %d", r.RunID)
+	case domain.EventSuppressed:
+		// The text already says what the note says.
+		return fmt.Sprintf("Hidden by a suppression in analysis run %d", r.RunID)
+	default:
+		text = fmt.Sprintf("Analysis run %d", r.RunID)
+	}
+	if r.Note != "" {
+		text += ": " + r.Note
+	}
+	return text
+}
+
+// dismissText is the reason of a dismissal in plain words, or the words of the user for the reason other.
+func dismissText(e api.ReviewEvent) string {
+	if e.Note != "" {
+		return e.Note
+	}
+	return dismissWords[e.Reason]
 }
 
 // findingsPage is the number of findings that one request reads. It is the maximum of the API.
@@ -374,7 +433,7 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 
 // dismissWords are the dismissal reasons in plain words.
 var dismissWords = map[domain.DismissReason]string{
-	domain.DismissExpected: "Expected", domain.DismissNotRelevant: "Not relevant", domain.DismissFalsePositive: "False positive",
+	domain.DismissExpected: "Expected cost", domain.DismissNotRelevant: "Not relevant", domain.DismissFalsePositive: "Wrong finding",
 }
 
 // reasonText says why a finding is in the dismissed or the ended list.
@@ -383,10 +442,7 @@ func reasonText(f api.FindingSummary) string {
 	case f.Suppression != nil:
 		return "Hidden by a suppression"
 	case f.Review != nil && f.Review.Action == domain.ActionDismiss:
-		if f.Review.Note != "" {
-			return f.Review.Note
-		}
-		return dismissWords[f.Review.Reason]
+		return dismissText(*f.Review)
 	case f.EndedByLimits:
 		return "No longer passes the limits you set"
 	case f.NoLongerDetectedAt != nil:
@@ -400,9 +456,11 @@ type condition struct {
 	field, op string
 	value     domain.Decimal
 	level     int
+	// currency is the currency of a savings condition. It compares only the findings in that currency.
+	currency domain.Currency
 }
 
-var conditionText = regexp.MustCompile(`^\s*(confidence|risk|impact|priority|savings)\s*(>=|<=|==|!=|=|>|<)\s*(\S+)\s*$`)
+var conditionText = regexp.MustCompile(`^\s*(confidence|risk|impact|priority|savings)\s*(>=|<=|==|!=|=|>|<)\s*(\S+?)(?:\s+(\S+))?\s*$`)
 
 // levels gives confidence and risk an order: low < medium < high.
 var levels = []string{"low", "medium", "high"}
@@ -419,6 +477,9 @@ func parseFailOn(text string) ([]condition, error) {
 			return nil, fmt.Errorf("--fail-on: %q is not a condition: use confidence, risk, impact, priority, or savings, an operator such as >=, and a value, for example \"impact>=100\"", part)
 		}
 		c := condition{field: m[1], op: m[2]}
+		if m[4] != "" && c.field != "savings" {
+			return nil, fmt.Errorf("--fail-on: %q is not a condition: only savings takes a currency after the number", part)
+		}
 		switch c.field {
 		case "confidence", "risk":
 			c.level = slices.Index(levels, strings.ToLower(m[3]))
@@ -431,6 +492,14 @@ func parseFailOn(text string) ([]condition, error) {
 				return nil, fmt.Errorf("--fail-on: %s needs a number: %w", c.field, err)
 			}
 			c.value = v
+		}
+		// Savings in different currencies never compare, so a savings condition names its currency (section 5.5).
+		if c.field == "savings" {
+			cur, err := domain.ParseCurrency(strings.ToUpper(m[4]))
+			if m[4] == "" || err != nil {
+				return nil, fmt.Errorf(`--fail-on: %q needs a currency after the number, for example "savings>=100 USD"`, part)
+			}
+			c.currency = cur
 		}
 		out = append(out, c)
 	}
@@ -447,11 +516,12 @@ func (c condition) match(f api.FindingSummary) bool {
 	case "impact":
 		cmp = f.Impact.Amount.CmpTo(c.value)
 	case "savings":
-		// Only an optimization finding with an estimate has expected savings.
-		if f.SavingsRange == nil || f.SavingsRange.Expected == nil {
+		// Only an optimization finding with an estimate in the currency of the condition has expected savings to compare.
+		// The comparison uses the shown value, rounded to the minor units of the currency.
+		if f.SavingsRange == nil || f.SavingsRange.Expected == nil || f.SavingsRange.Expected.Currency != c.currency {
 			return false
 		}
-		cmp = f.SavingsRange.Expected.Amount.CmpTo(c.value)
+		cmp = f.SavingsRange.Expected.Rounded().CmpTo(c.value)
 	default:
 		cmp = f.Priority.CmpTo(c.value)
 	}
@@ -470,6 +540,24 @@ func (c condition) match(f api.FindingSummary) bool {
 	return cmp == 0
 }
 
+// knownCurrencies stops a savings condition whose currency no finding uses, because it can never match,
+// for example a typing error such as UDS. With no findings at all, nothing can match, so each currency is accepted.
+func knownCurrencies(conds []condition, currencies []domain.Currency) error {
+	if len(currencies) == 0 {
+		return nil
+	}
+	for _, c := range conds {
+		if c.field == "savings" && !slices.Contains(currencies, c.currency) {
+			names := make([]string, len(currencies))
+			for i, cur := range currencies {
+				names[i] = string(cur)
+			}
+			return &exitError{code: exitUsage, err: fmt.Errorf("--fail-on: No finding is in %s. The findings use %s", c.currency, strings.Join(names, ", "))}
+		}
+	}
+	return nil
+}
+
 // failOnError returns the error with exit code 10 when a finding matches all conditions.
 func failOnError(conds []condition, text string, list []api.FindingSummary) error {
 	if len(conds) == 0 {
@@ -484,7 +572,11 @@ func failOnError(conds []condition, text string, list []api.FindingSummary) erro
 	if n == 0 {
 		return nil
 	}
-	return &exitError{code: exitFailOn, err: fmt.Errorf("%s match --fail-on %q", count(n, "finding"), text)}
+	verb := "match"
+	if n == 1 {
+		verb = "matches"
+	}
+	return &exitError{code: exitFailOn, err: fmt.Errorf("%s %s --fail-on %q", count(n, "finding"), verb, text)}
 }
 
 func newReviewCommand() *cobra.Command {
@@ -686,11 +778,15 @@ func listRules(cmd *cobra.Command, _ []string) error {
 		}
 		out := cmd.OutOrStdout()
 		for _, r := range rules {
-			state := "on"
-			if !r.Enabled {
-				state = "off"
+			// A rule that waits for a connector cannot run, so it has no on or off, the same as in the settings of the UI.
+			state := ", on"
+			switch {
+			case slices.Contains(r.Requires, domain.NeedKubernetes):
+				state = ""
+			case !r.Enabled:
+				state = ", off"
 			}
-			fmt.Fprintf(out, "%s (%s, %s): %s\n", r.ID, r.Name, state, r.Description)
+			fmt.Fprintf(out, "%s (%s%s): %s\n", r.ID, r.Name, state, r.Description)
 			if r.LastRun != nil {
 				line := fmt.Sprintf("  Last run %d: %s, %s.", r.LastRun.RunID, r.LastRun.Status, count(r.LastRun.FindingCount, "finding"))
 				fmt.Fprintln(out, strings.TrimRight(line+" "+r.LastRun.Reason, " "))

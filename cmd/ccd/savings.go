@@ -93,7 +93,7 @@ func measuredText(m api.MeasuredSavings) string {
 	}
 	text := fmt.Sprintf("Measured savings: %s a month, measured. Confidence: %s.", money(*m.Value), m.Confidence)
 	if m.ValuePerUnit != nil {
-		text += fmt.Sprintf(" From the price for each %s: %s a month.", m.Unit, money(*m.ValuePerUnit))
+		text += fmt.Sprintf(" From the cost for each %s: %s a month. This value ignores the change in usage.", m.Unit, money(*m.ValuePerUnit))
 	}
 	for _, c := range m.Caveats {
 		text += "\n- " + c
@@ -148,7 +148,7 @@ func newPriceAddCommand() *cobra.Command {
 			return withClient(cmd, func(c *client) error {
 				var res api.PriceChange
 				if err := c.do(cmd.Context(), http.MethodPost, "/prices", req, &res); err != nil {
-					return invalidAsUsage(err)
+					return samePrice(cmd, c, req, invalidAsUsage(err))
 				}
 				return priceDone(cmd, c, res, "Added the price "+res.Price.ID+".")
 			})
@@ -215,11 +215,34 @@ func priceText(m domain.Money) string {
 	return domain.Grouped(m.Amount.Round(m.Currency.MinorUnits()+2).String(), "-")
 }
 
+// samePrice gives the error of a second price with the same key the fix of the CLI, with the ID of the price that exists.
+// It is a usage error, the same as the other errors of the values of a price.
+func samePrice(cmd *cobra.Command, c *client, req api.PriceRequest, err error) error {
+	var e *apiError
+	if !errors.As(err, &e) || e.problem.Status != http.StatusConflict {
+		return err
+	}
+	text := `A price with this provider, SKU or type, region, unit, and currency exists. Run "ccd prices list" to see its ID. Delete it with "ccd prices delete ID", then add it again`
+	var list api.PriceList
+	if c.do(cmd.Context(), http.MethodGet, "/prices", nil, &list) == nil {
+		key := func(p api.Price) savings.Price {
+			return savings.Price{Provider: p.Provider, SKUOrType: p.SKUOrType, Region: p.RegionID, Unit: p.Unit, Amount: p.Amount}
+		}
+		mine := key(api.Price{Provider: req.Provider, SKUOrType: req.SKUOrType, RegionID: req.RegionID, Unit: req.Unit, Amount: req.Amount})
+		for _, p := range list.Prices {
+			if savings.SameKey(key(p), mine) {
+				text = fmt.Sprintf(`A price with this provider, SKU or type, region, unit, and currency exists. Delete it with "ccd prices delete %s", then add it again`, p.ID)
+			}
+		}
+	}
+	return &exitError{code: exitUsage, err: errors.New(text)}
+}
+
 // noPrice gives the error of a price ID that names no price the fix of the CLI.
 func noPrice(err error) error {
 	var e *apiError
 	if errors.As(err, &e) && e.problem.Status == http.StatusNotFound {
-		return errors.New(`This price does not exist. Run "ccd prices list" to see the IDs`)
+		return &exitError{code: exitUsage, err: errors.New(`This price does not exist. Run "ccd prices list" to see the IDs`)}
 	}
 	return err
 }
