@@ -77,7 +77,8 @@ type IdentityPatternResult struct {
 
 // PatternPreview is the aliases with no link now that a pattern would link.
 type PatternPreview struct {
-	Links []ResourceLink `json:"links"`
+	Links           []ResourceLink `json:"links"`
+	ManualDecisions int            `json:"manual_decisions" doc:"The aliases that the pattern would link but that have a manual decision. The decision stays."`
 }
 
 // BillingResource is a billing resource for a manual link.
@@ -114,6 +115,7 @@ type billingResourcesInput struct {
 type billingResourcesOutput struct {
 	Body struct {
 		Resources []BillingResource `json:"resources" doc:"The largest cost of the last 30 days first."`
+		Total     int               `json:"total" doc:"The number of billing resources that match the search. It can be more than the limit."`
 	}
 }
 type patternsOutput struct{ Body IdentityPatternList }
@@ -134,7 +136,7 @@ func registerResources(api huma.API, s *server) {
 		s.listLinks)
 	huma.Register(api, operation(http.MethodPut, "/resources/identity", "change-resource-links", "Resources",
 		"Change resource links",
-		"Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422.", invalid),
+		"Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422 with the type unknown-alias or unknown-billing-resource.", invalid),
 		s.changeLinks)
 	huma.Register(api, operation(http.MethodGet, "/resources/billing", "list-billing-resources", "Resources",
 		"Find billing resources",
@@ -146,11 +148,11 @@ func registerResources(api huma.API, s *server) {
 		s.listPatterns)
 	huma.Register(api, operation(http.MethodPut, "/resources/patterns", "replace-identity-patterns", "Resources",
 		"Replace identity patterns",
-		"Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422.", invalid),
+		"Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422. A new or changed pattern with the same name pattern and billing ID pattern, or one equal to another pattern, also gives 422. Stored patterns that stay unchanged do not.", invalid),
 		s.replacePatterns)
 	huma.Register(api, operation(http.MethodPost, "/resources/patterns/preview", "preview-identity-pattern", "Resources",
 		"Preview a pattern",
-		"The aliases with no link now that one pattern would link, each with its billing resource ID. It stores nothing.", invalid),
+		"The aliases with no link now that one pattern would link, each with its billing resource ID, and the number of aliases that keep a manual decision. It stores nothing.", invalid),
 		s.previewPattern)
 }
 
@@ -221,11 +223,12 @@ func (s *server) startAnalysis(ctx context.Context) (*Job, error) {
 }
 
 func (s *server) listBillingResources(ctx context.Context, in *billingResourcesInput) (*billingResourcesOutput, error) {
-	list, err := s.Store.BillingResources(ctx, in.Search, in.Limit)
+	list, total, err := s.Store.BillingResources(ctx, in.Search, in.Limit)
 	if err != nil {
 		return nil, problemOf(err)
 	}
 	out := &billingResourcesOutput{}
+	out.Body.Total = total
 	out.Body.Resources = make([]BillingResource, len(list))
 	for i, r := range list {
 		out.Body.Resources[i] = BillingResource{ID: r.ID, Name: r.Name, Service: r.Service, BillingAccountID: r.AccountID, Cost30Days: r.Cost30Days}
@@ -258,11 +261,11 @@ func (s *server) replacePatterns(ctx context.Context, in *patternsInput) (*patte
 }
 
 func (s *server) previewPattern(ctx context.Context, in *patternPreviewInput) (*patternPreviewOutput, error) {
-	links, err := s.Store.PreviewPattern(ctx, in.Body)
+	links, kept, err := s.Store.PreviewPattern(ctx, in.Body)
 	if err != nil {
 		return nil, problemOf(err)
 	}
-	out := &patternPreviewOutput{Body: PatternPreview{Links: make([]ResourceLink, len(links))}}
+	out := &patternPreviewOutput{Body: PatternPreview{Links: make([]ResourceLink, len(links)), ManualDecisions: kept}}
 	for i, l := range links {
 		out.Body.Links[i] = ResourceLink{AliasSource: l.Source, Alias: l.Name, BillingResourceID: l.BillingResourceID, MatchMethod: l.Method}
 	}

@@ -96,12 +96,38 @@ func TestValidatePatterns(t *testing.T) {
 		{Source: domain.SourceMetrics, From: "i-web", To: "*"},
 		{Source: "logs", From: "*", To: "*"},
 	} {
-		if ValidatePatterns([]domain.IdentityPattern{p}) == nil {
+		if ValidatePatterns([]domain.IdentityPattern{p}, nil) == nil {
 			t.Errorf("%+v: no error", p)
 		}
 	}
-	if err := ValidatePatterns([]domain.IdentityPattern{nodePattern}); err != nil {
+	if err := ValidatePatterns([]domain.IdentityPattern{nodePattern}, nil); err != nil {
 		t.Fatal(err)
+	}
+	other := domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9200", To: "*"}
+	for _, c := range []struct {
+		patterns    []domain.IdentityPattern
+		detail, fix string
+	}{
+		{[]domain.IdentityPattern{nodePattern, {Source: domain.SourceMetrics, From: "*", To: "*"}},
+			"Pattern 2 has the same name pattern and billing ID pattern, so it changes no name.", "Use a billing ID pattern that is different from the name pattern."},
+		{[]domain.IdentityPattern{nodePattern, other, nodePattern}, "Pattern 3 is the same as pattern 1.", "Use other texts in pattern 3."},
+	} {
+		e, ok := domain.AsError(ValidatePatterns(c.patterns, nil))
+		if !ok || e.Kind != domain.KindInvalid || e.Detail != c.detail || e.Fix != c.fix {
+			t.Errorf("%+v: got %+v", c.patterns, e)
+		}
+	}
+	if err := ValidatePatterns([]domain.IdentityPattern{nodePattern, {Source: domain.SourceInventory, From: "*:9100", To: "*"}}, nil); err != nil {
+		t.Errorf("the same texts for another source: %v", err)
+	}
+}
+
+func TestCompareNamesSortsNumbersByValue(t *testing.T) {
+	got := []string{"10.1.0.10", "web-2", "10.1.0.5", "10.1.0.05", "web-10", "web", "10.1.0.5:9100", "Web-1"}
+	slices.SortFunc(got, CompareNames)
+	want := []string{"10.1.0.05", "10.1.0.5", "10.1.0.5:9100", "10.1.0.10", "Web-1", "web", "web-2", "web-10"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 

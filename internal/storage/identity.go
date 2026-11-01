@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -188,8 +189,8 @@ type IdentityRow struct {
 	Last         time.Time
 }
 
-// IdentityRows returns the links of all aliases of the source, sorted by alias.
-// An empty source selects both sources.
+// IdentityRows returns the links of all aliases of the source: metrics first,
+// then by alias in natural order. An empty source selects both sources.
 func (s *Store) IdentityRows(ctx context.Context, source domain.AliasSource) ([]IdentityRow, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH obs AS (
 			SELECT 'metrics' AS alias_source, alias, count(*) AS n, max(ts) AS last FROM metric_sample GROUP BY alias
@@ -216,7 +217,16 @@ func (s *Store) IdentityRows(ctx context.Context, source domain.AliasSource) ([]
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read resource links: %w", err)
+	}
+	slices.SortStableFunc(out, func(a, b IdentityRow) int {
+		if a.Source != b.Source {
+			return strings.Compare(string(b.Source), string(a.Source))
+		}
+		return identity.CompareNames(a.Alias, b.Alias)
+	})
+	return out, nil
 }
 
 // IdentityChange is a manual decision for one alias. The method automatic
@@ -273,6 +283,12 @@ func (s *Store) SetIdentity(ctx context.Context, changes []IdentityChange) ([]Id
 	return earlier, nil
 }
 
+// The problem types of a change that names a resource that does not exist, so a client can name the resource itself.
+const (
+	ProblemUnknownAlias           = "unknown-alias"
+	ProblemUnknownBillingResource = "unknown-billing-resource"
+)
+
 // checkChange reports why change n of a request is not valid. Its texts name
 // the change by its number and never repeat a value of the request (section 10.1).
 func checkChange(ctx context.Context, q queryer, n int, c IdentityChange) error {
@@ -285,7 +301,9 @@ func checkChange(ctx context.Context, q queryer, n int, c IdentityChange) error 
 		return fmt.Errorf("find the resource of change %d: %w", n, err)
 	}
 	if found == 0 {
-		return domain.Errorf(domain.KindInvalid, "Use a name from the list of resource links.", "Change %d names a resource that its source does not have.", n)
+		e := domain.Errorf(domain.KindInvalid, "Use a name from the list of resource links.", "Change %d names a resource that its source does not have.", n)
+		e.Type = ProblemUnknownAlias
+		return e
 	}
 	switch c.Method {
 	case domain.MatchNoneManual, MethodAutomatic:
@@ -300,7 +318,9 @@ func checkChange(ctx context.Context, q queryer, n int, c IdentityChange) error 
 		return fmt.Errorf("find the billing resource of change %d: %w", n, err)
 	}
 	if found == 0 {
-		return domain.Errorf(domain.KindInvalid, "Choose a billing resource from the list.", "Change %d names a billing resource ID that is not in the bill.", n)
+		e := domain.Errorf(domain.KindInvalid, "Choose a billing resource from the list.", "Change %d names a billing resource ID that is not in the bill.", n)
+		e.Type = ProblemUnknownBillingResource
+		return e
 	}
 	return nil
 }
@@ -344,10 +364,14 @@ func identityPatterns(ctx context.Context, q queryer) ([]domain.IdentityPattern,
 
 // SetIdentityPatterns replaces the patterns and links all aliases again, in one transaction.
 func (s *Store) SetIdentityPatterns(ctx context.Context, patterns []domain.IdentityPattern) error {
-	if err := identity.ValidatePatterns(patterns); err != nil {
-		return domain.Errorf(domain.KindInvalid, "Use exactly one * in each text.", "%v.", err)
-	}
 	return s.inMatchTx(ctx, func(tx *sql.Tx) error {
+		stored, err := identityPatterns(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err := identity.ValidatePatterns(patterns, stored); err != nil {
+			return err
+		}
 		if err := putSetting(ctx, tx, domain.IdentityPatternsSetting, patterns); err != nil {
 			return err
 		}
@@ -356,31 +380,43 @@ func (s *Store) SetIdentityPatterns(ctx context.Context, patterns []domain.Ident
 }
 
 // PreviewPattern returns the links that one pattern would make for the aliases
-// of its source that have no link now. Manual "no link" decisions stay.
-func (s *Store) PreviewPattern(ctx context.Context, p domain.IdentityPattern) ([]identity.Link, error) {
-	if err := identity.ValidatePatterns([]domain.IdentityPattern{p}); err != nil {
-		return nil, domain.Errorf(domain.KindInvalid, "Use exactly one * in each text.", "%v.", err)
+// of its source that have no link now, in natural order. It also counts the
+// aliases that the pattern would link but that have a manual decision, which stays.
+func (s *Store) PreviewPattern(ctx context.Context, p domain.IdentityPattern) ([]identity.Link, int, error) {
+	if err := identity.CheckPattern(p, "The pattern"); err != nil {
+		return nil, 0, err
 	}
 	aliases, err := readAliases(ctx, s.db, `SELECT a.alias_source, a.alias FROM (`+aliasesSQL+`) a
 		JOIN resource_identity i ON i.alias_source = a.alias_source AND i.alias = a.alias
-		WHERE a.alias_source = ? AND i.match_method = 'none'`, string(p.Source))
+		WHERE a.alias_source = ? AND i.match_method IN ('none', 'manual', 'none_manual')`, string(p.Source))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out := []identity.Link{}
 	if len(aliases) == 0 {
-		return out, nil
+		return out, 0, nil
 	}
-	x, _, _, err := matchInputs(ctx, s.db)
+	x, _, decisions, err := matchInputs(ctx, s.db)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	decided := map[identity.Alias]bool{}
+	for _, d := range decisions {
+		decided[d.Alias] = true
+	}
+	kept := 0
 	for _, a := range aliases {
-		if l := x.Match(a, []domain.IdentityPattern{p}); l.Method == domain.MatchPattern {
+		l := x.Match(a, []domain.IdentityPattern{p})
+		switch {
+		case l.Method != domain.MatchPattern:
+		case decided[a]:
+			kept++
+		default:
 			out = append(out, l)
 		}
 	}
-	return out, nil
+	slices.SortStableFunc(out, func(a, b identity.Link) int { return identity.CompareNames(a.Name, b.Name) })
+	return out, kept, nil
 }
 
 // BillingResource is a billing resource for the manual link, with its cost of the last 30 days.
@@ -393,9 +429,9 @@ type BillingResource struct {
 }
 
 // BillingResources returns the billing resource IDs whose ID or name contains
-// the search text, ignoring case. The rows sort by the cost of the 30 days that
-// end at the data end date, the largest first.
-func (s *Store) BillingResources(ctx context.Context, search string, limit int) ([]BillingResource, error) {
+// the search text, ignoring case, and the number of all matches. The rows sort
+// by the cost of the 30 days that end at the data end date, the largest first.
+func (s *Store) BillingResources(ctx context.Context, search string, limit int) ([]BillingResource, int, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH r AS (
 			SELECT resource_id, max(resource_name) AS name, arg_max(service_name, charge_date) AS service,
 				arg_max(billing_account_id, charge_date) AS account
@@ -403,41 +439,47 @@ func (s *Store) BillingResources(ctx context.Context, search string, limit int) 
 			GROUP BY resource_id),
 		c AS (SELECT resource_id, currency, SUM(effective_cost) AS cost FROM daily_cost
 			WHERE resource_id IS NOT NULL AND charge_date > (SELECT max(charge_date) - 30 FROM daily_cost)
-			GROUP BY resource_id, currency)
-		SELECT r.resource_id, COALESCE(r.name, ''), r.service, r.account,
+			GROUP BY resource_id, currency),
+		m AS (SELECT r.resource_id AS id, COALESCE(r.name, '') AS name, r.service, r.account,
 			CAST(to_json(list(struct_pack(currency := c.currency, amount := CAST(c.cost AS VARCHAR)) ORDER BY c.currency)
-				FILTER (WHERE c.currency IS NOT NULL)) AS VARCHAR)
-		FROM r LEFT JOIN c ON c.resource_id = r.resource_id
-		WHERE ? = '' OR contains(lower(r.resource_id), lower(?)) OR contains(lower(COALESCE(r.name, '')), lower(?))
-		GROUP BY ALL
-		ORDER BY COALESCE(max(c.cost), 0) DESC, r.resource_id
+				FILTER (WHERE c.currency IS NOT NULL)) AS VARCHAR) AS costs,
+			COALESCE(max(c.cost), 0) AS largest
+			FROM r LEFT JOIN c ON c.resource_id = r.resource_id
+			WHERE ? = '' OR contains(lower(r.resource_id), lower(?)) OR contains(lower(COALESCE(r.name, '')), lower(?))
+			GROUP BY ALL)
+		SELECT id, name, service, account, costs, count(*) OVER () FROM m
+		ORDER BY largest DESC, id
 		LIMIT ?`, search, search, search, limit)
 	if err != nil {
-		return nil, fmt.Errorf("read billing resources: %w", err)
+		return nil, 0, fmt.Errorf("read billing resources: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	out := []BillingResource{}
+	total := 0
 	for rows.Next() {
 		var r BillingResource
 		var costs sql.NullString
-		if err := rows.Scan(&r.ID, &r.Name, &r.Service, &r.AccountID, &costs); err != nil {
-			return nil, fmt.Errorf("read billing resources: %w", err)
+		if err := rows.Scan(&r.ID, &r.Name, &r.Service, &r.AccountID, &costs, &total); err != nil {
+			return nil, 0, fmt.Errorf("read billing resources: %w", err)
 		}
 		r.Cost30Days = []domain.Money{}
 		if costs.Valid {
 			var list []struct{ Currency, Amount string }
 			if err := json.Unmarshal([]byte(costs.String), &list); err != nil {
-				return nil, fmt.Errorf("read billing resources: %w", err)
+				return nil, 0, fmt.Errorf("read billing resources: %w", err)
 			}
 			for _, c := range list {
 				m, err := domain.ParseMoney(c.Amount, c.Currency)
 				if err != nil {
-					return nil, fmt.Errorf("read billing resources: %w", err)
+					return nil, 0, fmt.Errorf("read billing resources: %w", err)
 				}
 				r.Cost30Days = append(r.Cost30Days, m)
 			}
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read billing resources: %w", err)
+	}
+	return out, total, nil
 }

@@ -220,14 +220,24 @@ type IdentityPattern struct {
 	To     string      `json:"to" minLength:"1" doc:"The billing ID pattern, for example \"*\". The * gets the text that the * of from matched."`
 }
 
-// Validate reports why a pattern is not valid. The text completes a sentence
+// The reasons why a pattern is not valid. Each text completes a sentence
 // that names the pattern, and it never repeats a value of the pattern (section 10.1).
+var (
+	ErrPatternSource = errors.New("does not have the source metrics or inventory")
+	ErrPatternStar   = errors.New("does not have exactly one * in each text")
+	ErrPatternSame   = errors.New("has the same name pattern and billing ID pattern, so it changes no name")
+)
+
+// Validate reports why a pattern is not valid.
 func (p IdentityPattern) Validate() error {
 	if !p.Source.Valid() {
-		return errors.New("does not have the source metrics or inventory")
+		return ErrPatternSource
 	}
 	if strings.Count(p.From, "*") != 1 || strings.Count(p.To, "*") != 1 {
-		return errors.New("does not have exactly one * in each text")
+		return ErrPatternStar
+	}
+	if p.From == p.To {
+		return ErrPatternSame
 	}
 	return nil
 }

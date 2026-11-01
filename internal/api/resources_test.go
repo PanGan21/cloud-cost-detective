@@ -27,7 +27,7 @@ func TestResourceMatchingOverHTTP(t *testing.T) {
 	var billing billingResourcesOutput
 	s.json(t, http.MethodGet, "/api/v1/resources/billing?search=WEB&limit=2", nil, http.StatusOK, &billing.Body)
 	if len(billing.Body.Resources) != 2 || !strings.Contains(billing.Body.Resources[0].ID, "web") ||
-		len(billing.Body.Resources[0].Cost30Days) != 1 || billing.Body.Resources[0].Service == "" {
+		len(billing.Body.Resources[0].Cost30Days) != 1 || billing.Body.Resources[0].Service == "" || billing.Body.Total <= 2 {
 		t.Fatalf("got %+v", billing.Body)
 	}
 
@@ -70,7 +70,7 @@ func TestIdentityPatternsOverHTTP(t *testing.T) {
 	var preview PatternPreview
 	p := domain.IdentityPattern{Source: domain.SourceMetrics, From: "10.0.3.4:*", To: "i-web-*"}
 	s.json(t, http.MethodPost, "/api/v1/resources/patterns/preview", p, http.StatusOK, &preview)
-	if len(preview.Links) != 0 {
+	if len(preview.Links) != 0 || preview.ManualDecisions != 0 {
 		t.Fatalf("got %+v", preview)
 	}
 	bad := IdentityPatternList{Patterns: []domain.IdentityPattern{{Source: domain.SourceMetrics, From: "*:*", To: "*"}}}
@@ -212,7 +212,11 @@ func TestResourceErrorsDoNotRepeatTheRequest(t *testing.T) {
 		detail       string
 	}{
 		{http.MethodPut, "/api/v1/resources/patterns", bad, "Pattern 1 does not have exactly one * in each text."},
-		{http.MethodPost, "/api/v1/resources/patterns/preview", bad.Patterns[0], "Pattern 1 does not have exactly one * in each text."},
+		{http.MethodPost, "/api/v1/resources/patterns/preview", bad.Patterns[0], "The pattern does not have exactly one * in each text."},
+		{http.MethodPost, "/api/v1/resources/patterns/preview", domain.IdentityPattern{Source: domain.SourceMetrics, From: "SECRET*", To: "SECRET*"},
+			"The pattern has the same name pattern and billing ID pattern, so it changes no name."},
+		{http.MethodPut, "/api/v1/resources/patterns", IdentityPatternList{Patterns: []domain.IdentityPattern{sample.IdentityPattern, {Source: domain.SourceMetrics, From: "SECRET*", To: "*"}, sample.IdentityPattern}},
+			"Pattern 3 is the same as pattern 1."},
 		{http.MethodPut, "/api/v1/resources/identity", link(LinkChange{AliasSource: domain.SourceMetrics, Alias: "SECRETa:9100", Method: LinkNoneManual}),
 			"Change 2 names a resource that its source does not have."},
 		{http.MethodPut, "/api/v1/resources/identity", link(LinkChange{AliasSource: domain.SourceMetrics, Alias: "10.0.3.4:9100", Method: LinkManual, BillingResourceID: "SECRETnotbill"}),
@@ -226,6 +230,13 @@ func TestResourceErrorsDoNotRepeatTheRequest(t *testing.T) {
 		}
 		if p := decodeProblem(t, rec, http.StatusUnprocessableEntity); p.Detail != c.detail {
 			t.Errorf("%s %s: got %q, want %q", c.method, c.path, p.Detail, c.detail)
+		}
+	}
+	// A client names the resource itself, so the problem type tells which value of the request does not exist.
+	for alias, want := range map[string]string{"SECRETa:9100": "unknown-alias", "10.0.3.4:9100": "unknown-billing-resource"} {
+		change := LinkChangeRequest{Changes: []LinkChange{{AliasSource: domain.SourceMetrics, Alias: alias, Method: LinkManual, BillingResourceID: "SECRETnotbill"}}}
+		if p := decodeProblem(t, s.do(t, http.MethodPut, "/api/v1/resources/identity", "application/json", jsonBody(t, change)), http.StatusUnprocessableEntity); p.Type != want {
+			t.Errorf("%s: got the type %q, want %q", alias, p.Type, want)
 		}
 	}
 }

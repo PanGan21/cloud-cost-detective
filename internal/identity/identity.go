@@ -5,6 +5,7 @@ package identity
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
@@ -150,12 +151,86 @@ func MatchAll(x *Index, aliases []Alias, patterns []domain.IdentityPattern, deci
 	return out
 }
 
-// ValidatePatterns checks a list of patterns.
-func ValidatePatterns(patterns []domain.IdentityPattern) error {
+// patternFixes tell the user how to fix each reason of domain.IdentityPattern.Validate.
+var patternFixes = map[error]string{
+	domain.ErrPatternSource: "Use the source metrics or inventory.",
+	domain.ErrPatternStar:   "Use exactly one * in each text.",
+	domain.ErrPatternSame:   "Use a billing ID pattern that is different from the name pattern.",
+}
+
+// CheckPattern checks one pattern. The error text starts with name, for example "Pattern 2".
+func CheckPattern(p domain.IdentityPattern, name string) error {
+	if err := p.Validate(); err != nil {
+		return domain.Errorf(domain.KindInvalid, patternFixes[err], "%s %v.", name, err)
+	}
+	return nil
+}
+
+// ValidatePatterns checks a new list of patterns against the stored list. The error texts name a pattern by its number.
+// Only a new or changed pattern must change a name and differ from the other patterns. A stored pattern that stays
+// unchanged has no effect, so it can stay. Thus a delete always works.
+func ValidatePatterns(patterns, stored []domain.IdentityPattern) error {
+	kept := map[domain.IdentityPattern]int{}
+	for _, p := range stored {
+		kept[p]++
+	}
 	for i, p := range patterns {
-		if err := p.Validate(); err != nil {
-			return fmt.Errorf("Pattern %d %w", i+1, err)
+		if kept[p] > 0 {
+			kept[p]--
+			continue
+		}
+		if err := CheckPattern(p, fmt.Sprintf("Pattern %d", i+1)); err != nil {
+			return err
+		}
+		if j := slices.Index(patterns[:i], p); j >= 0 {
+			return domain.Errorf(domain.KindInvalid, fmt.Sprintf("Use other texts in pattern %d.", i+1), "Pattern %d is the same as pattern %d.", i+1, j+1)
 		}
 	}
 	return nil
+}
+
+// CompareNames compares two aliases in natural order: a run of digits
+// compares as a number, so "10.1.0.5" comes before "10.1.0.10".
+func CompareNames(a, b string) int {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if isDigit(a[i]) && isDigit(b[j]) {
+			x, y := digitRun(a[i:]), digitRun(b[j:])
+			if c := compareNumbers(x, y); c != 0 {
+				return c
+			}
+			i, j = i+len(x), j+len(y)
+			continue
+		}
+		if a[i] != b[j] {
+			return int(a[i]) - int(b[j])
+		}
+		i, j = i+1, j+1
+	}
+	switch {
+	case i < len(a):
+		return 1
+	case j < len(b):
+		return -1
+	}
+	return strings.Compare(a, b)
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func digitRun(s string) string {
+	n := 0
+	for n < len(s) && isDigit(s[n]) {
+		n++
+	}
+	return s[:n]
+}
+
+// compareNumbers compares two runs of digits by their value. Leading zeros do not change the value.
+func compareNumbers(x, y string) int {
+	x, y = strings.TrimLeft(x, "0"), strings.TrimLeft(y, "0")
+	if len(x) != len(y) {
+		return len(x) - len(y)
+	}
+	return strings.Compare(x, y)
 }

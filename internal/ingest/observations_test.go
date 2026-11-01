@@ -330,17 +330,25 @@ func TestPatternPreviewLinksOnlyAliasesWithNoLink(t *testing.T) {
 	ctx := context.Background()
 	importCSV(t, in, "bill.csv", billingForMetrics, "")
 	importCSV(t, in, "m.csv", metricsCSV, "")
-	got, err := store.PreviewPattern(ctx, domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9100", To: "*"})
+	got, kept, err := store.PreviewPattern(ctx, domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9100", To: "*"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Name != "i-web-2:9100" || got[0].BillingResourceID != "i-web-2" {
-		t.Fatalf("got %+v", got)
+	if len(got) != 1 || got[0].Name != "i-web-2:9100" || got[0].BillingResourceID != "i-web-2" || kept != 0 {
+		t.Fatalf("got %+v, %d kept", got, kept)
 	}
 	var e *domain.Error
 	if err := store.SetIdentityPatterns(ctx, []domain.IdentityPattern{{Source: domain.SourceMetrics, From: "*:*", To: "*"}}); !errors.As(err, &e) ||
 		e.Fix != "Use exactly one * in each text." {
 		t.Fatalf("got %v", err)
+	}
+
+	// A manual decision stays, so the preview counts the alias but does not list it.
+	if _, err := store.SetIdentity(ctx, []storage.IdentityChange{{Source: domain.SourceMetrics, Alias: "i-web-2:9100", Method: domain.MatchNoneManual}}); err != nil {
+		t.Fatal(err)
+	}
+	if got, kept, err = store.PreviewPattern(ctx, domain.IdentityPattern{Source: domain.SourceMetrics, From: "*:9100", To: "*"}); err != nil || len(got) != 0 || kept != 1 {
+		t.Fatalf("got %+v, %d kept, %v", got, kept, err)
 	}
 }
 
