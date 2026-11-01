@@ -216,7 +216,7 @@ func TestMetricsImportFromAPathWithTheCLI(t *testing.T) {
 
 	metrics := filepath.Join(filepath.Dir(billing), sample.MetricsFile)
 	out := cliOK(t, append([]string{"import", metrics}, ws...)...)
-	if !strings.Contains(out, "21840 new samples") || !strings.Contains(out, "4 metric resources have no link to the bill.") {
+	if !strings.Contains(out, "21,840 new samples") || !strings.Contains(out, "4 metric resources have no link to the bill.") {
 		t.Errorf("ccd import of the metrics file printed:\n%s", out)
 	}
 	out = cliOK(t, append([]string{"resources", "patterns", "add", "*:9100", "*"}, ws...)...)

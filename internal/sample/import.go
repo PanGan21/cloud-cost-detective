@@ -2,8 +2,11 @@ package sample
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
@@ -17,12 +20,90 @@ type Reporter interface {
 	SetImport(importID string)
 }
 
-// Import imports the sample data set: the billing file, the restated
-// September file with the choice replace, the metrics, and the inventory. It
-// first adds the identity pattern of the sample. It skips a file that is
-// already imported.
+// part is one part of the sample: its files, in import order, and its word for the user.
+type part struct {
+	word  string
+	files []string
+}
+
+var parts = []part{
+	{"billing", []string{BillingFile, RestatedFile}},
+	{"metrics", []string{MetricsFile}},
+	{"inventory", []string{InventoryFile}},
+}
+
+// Plan says which parts of the sample a workspace has.
+type Plan struct {
+	// Missing are the parts that the import adds, and Present are the parts that the workspace has.
+	Missing, Present []string
+	// OlderBilling is true when the billing sample of the workspace comes from an older version of the tool.
+	OlderBilling bool
+	// committed holds the sample files that the workspace has. The import of a missing part skips them.
+	committed map[string]bool
+}
+
+// Complete is true when the workspace has all parts of the sample.
+func (p Plan) Complete() bool { return len(p.Missing) == 0 }
+
+// Summary says what the import of the plan adds, for example
+// "Added the sample metrics and inventory. The billing sample is already in the workspace."
+func (p Plan) Summary() string {
+	if len(p.Present) == 0 {
+		return "Imported the sample data: 120 days of made-up costs, metrics, and inventory."
+	}
+	text := "Added the sample " + joinWords(p.Missing) + "."
+	if len(p.Present) == 1 {
+		text += " The " + p.Present[0] + " sample is already in the workspace."
+	} else {
+		text += " The " + joinWords(p.Present) + " samples are already in the workspace."
+	}
+	if p.OlderBilling {
+		text += " The billing sample in the workspace is from an older version. The tool keeps it."
+	}
+	return text
+}
+
+// PlanImport finds the parts of the sample that the workspace has. A part is
+// present when the workspace has a committed sample import of each of its
+// files, also when a file is from an older version of the tool.
+func PlanImport(ctx context.Context, store *storage.Store) (Plan, error) {
+	imports, err := store.ListImports(ctx)
+	if err != nil {
+		return Plan{}, err
+	}
+	committed := map[string]storage.Import{}
+	p := Plan{committed: map[string]bool{}}
+	for _, imp := range imports {
+		if imp.InputMethod == domain.InputSample && imp.State == domain.ImportCommitted {
+			committed[imp.SourceName] = imp
+			p.committed[imp.SourceName] = true
+		}
+	}
+	for _, pt := range parts {
+		if !slices.ContainsFunc(pt.files, func(name string) bool { _, ok := committed[name]; return !ok }) {
+			p.Present = append(p.Present, pt.word)
+			continue
+		}
+		p.Missing = append(p.Missing, pt.word)
+	}
+	if billing, ok := committed[BillingFile]; ok && slices.Contains(p.Present, "billing") {
+		sum := sha256.Sum256(Files()[BillingFile])
+		p.OlderBilling = billing.Fingerprint != hex.EncodeToString(sum[:])
+	}
+	return p, nil
+}
+
+// Import imports the parts of the sample data set that the workspace does not
+// have: the billing file and the restated September file with the choice
+// replace, the metrics, and the inventory. It first adds the identity pattern
+// of the sample. It keeps a part that the workspace has, also an older version,
+// so that it never changes data that the user reviewed.
 func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Reporter) error {
 	if err := addPattern(ctx, store); err != nil {
+		return err
+	}
+	plan, err := PlanImport(ctx, store)
+	if err != nil {
 		return err
 	}
 	files := Files()
@@ -36,7 +117,11 @@ func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Re
 		{MetricsFile, mappings.IDGenericMetrics, "", 75, 95},
 		{InventoryFile, mappings.IDGenericInventory, "", 95, 100},
 	}
-	for i, s := range steps {
+	first := true
+	for _, s := range steps {
+		if !slices.Contains(plan.Missing, partOf(s.name)) || plan.committed[s.name] {
+			continue
+		}
 		progress := func(percent int, message string) {
 			r.Progress(s.from+percent*(s.to-s.from)/100, message)
 		}
@@ -48,11 +133,33 @@ func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Re
 		if err != nil {
 			return err
 		}
-		if i == 0 {
+		if first {
 			r.SetImport(id)
+			first = false
 		}
 	}
 	return nil
+}
+
+// joinWords joins words as in a sentence, for example "metrics and inventory".
+func joinWords(words []string) string {
+	switch len(words) {
+	case 1:
+		return words[0]
+	case 2:
+		return words[0] + " and " + words[1]
+	}
+	return strings.Join(words[:len(words)-1], ", ") + ", and " + words[len(words)-1]
+}
+
+// partOf returns the word of the part that has the file.
+func partOf(name string) string {
+	for _, pt := range parts {
+		if slices.Contains(pt.files, name) {
+			return pt.word
+		}
+	}
+	return ""
 }
 
 // addPattern adds the identity pattern of the sample, unless the workspace has it.

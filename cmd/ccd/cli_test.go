@@ -120,7 +120,7 @@ func TestImportCommand(t *testing.T) {
 	if _, err := run(t, ctx, "import", file, "--workspace", ws, "--time-zone", "America/Los_Angeles"); exitCode(err) != exitData {
 		t.Fatalf("conflicts without --on-conflict: got %v", err)
 	}
-	if out, err := run(t, ctx, "import", file, "--workspace", ws, "--time-zone", "America/Los_Angeles", "--on-conflict", "replace"); err != nil || !strings.Contains(out, "replaced 1 earlier records") {
+	if out, err := run(t, ctx, "import", file, "--workspace", ws, "--time-zone", "America/Los_Angeles", "--on-conflict", "replace"); err != nil || !strings.Contains(out, "replaced 1 earlier record.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	bad := filepath.Join(t.TempDir(), "bad.csv")

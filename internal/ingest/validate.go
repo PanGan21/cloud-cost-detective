@@ -48,13 +48,14 @@ func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Pr
 		return errors.Join(err, in.store.DiscardStaged(context.WithoutCancel(ctx), id))
 	}
 	n.checkedAt = in.now()
+	files := newFileCheck(t, *imp.Mapping)
 	if imp.Kind != domain.KindBilling {
-		if err := in.validateObservations(ctx, imp, t, n, tmp, progress); err != nil {
+		if err := in.validateObservations(ctx, imp, t, n, files, tmp, progress); err != nil {
 			return fail(err)
 		}
 		return os.Rename(tmp, filepath.Join(dir, rejectedFile))
 	}
-	result, err := in.stage(ctx, id, t, n, tmp, progress)
+	result, err := in.stage(ctx, id, t, n, files, tmp, progress)
 	if err != nil {
 		return fail(err)
 	}
@@ -70,7 +71,7 @@ func (in *Ingester) Validate(ctx context.Context, id string, progress storage.Pr
 
 // stage reads every row once, writes the staged rows and the rejected-rows
 // file, and collects the problems.
-func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalizer, rejectedPath string, progress storage.Progress) (storage.ValidationResult, error) {
+func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalizer, files *fileCheck, rejectedPath string, progress storage.Progress) (storage.ValidationResult, error) {
 	rejected, err := newRejectedWriter(rejectedPath, t.columns)
 	if err != nil {
 		return storage.ValidationResult{}, err
@@ -90,7 +91,9 @@ func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalize
 		}
 		var rec *storage.Record
 		var issues []issue
-		if r.extra > 0 {
+		if is, bad := files.row(r.file); bad {
+			issues = []issue{is}
+		} else if r.extra > 0 {
 			issues = []issue{{code: domain.ProblemValueInvalid, value: strconv.Itoa(r.extra)}}
 		} else {
 			rec, issues = n.row(r.values)
@@ -114,6 +117,8 @@ func (in *Ingester) stage(ctx context.Context, id string, t *table, n *normalize
 	if err != nil {
 		return storage.ValidationResult{}, err
 	}
+	files.lines(problems)
+	problems.dropRareHints(ordinal)
 	result.Currencies = sortedCurrencies(currencies)
 	if len(result.Currencies) > 1 {
 		problems.addCount(issue{code: domain.ProblemMultipleCurrencies, field: domain.FieldBillingCurrency}, valid, currencyList(result.Currencies))
@@ -182,7 +187,8 @@ func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 		key := issue{code: is.code, field: is.field}
 		// An amount with a separator hint has its own problem, so that other bad amounts do not hide the hint.
 		// Each metric name with a wrong unit has its own problem too, because the message names the unit.
-		if is.code == domain.ProblemAmountInvalid || is.code == domain.ProblemUnitInvalid {
+		// A file without the columns of the mapping has its own problem, which names the file.
+		if is.code == domain.ProblemAmountInvalid || is.code == domain.ProblemUnitInvalid || is.code == domain.ProblemFileColumnsMissing {
 			key.detail = is.detail
 		}
 		p := s.problem(key, is.detail)
@@ -198,7 +204,7 @@ func (s *problemSet) add(issues []issue, example storage.ProblemExample) {
 // tool could read shows its charge date and cost like the changed rows do. A rejected row shows them as in the source.
 func (n *normalizer) example(r sourceRow, rec *storage.Record) storage.ProblemExample {
 	e := storage.ProblemExample{
-		SourceRow: r.row, ChargeDate: n.value(domain.FieldChargePeriodStart, r.values),
+		SourceFile: r.file, SourceRow: r.row, ChargeDate: n.value(domain.FieldChargePeriodStart, r.values),
 		Service: n.value(domain.FieldServiceName, r.values), Cost: n.value(domain.FieldBilledCost, r.values),
 	}
 	if rec != nil {
@@ -206,6 +212,73 @@ func (n *normalizer) example(r sourceRow, rec *storage.Record) storage.ProblemEx
 		e.Cost = domain.Money{Amount: rec.BilledCost, Currency: rec.Currency}.Rounded().String() + " " + string(rec.Currency)
 	}
 	return e
+}
+
+// observationExample is a metric sample or an inventory record as it is in the source.
+func (n *normalizer) observationExample(kind domain.ImportKind, r sourceRow) storage.ProblemExample {
+	e := storage.ProblemExample{SourceFile: r.file, SourceRow: r.row, Resource: n.value(domain.FieldResourceID, r.values)}
+	if kind == domain.KindMetrics {
+		e.Time, e.Metric = n.value(domain.FieldTimestamp, r.values), n.value(domain.FieldMetricName, r.values)
+		e.MetricValue, e.Unit = n.value(domain.FieldValue, r.values), n.value(domain.FieldUnit, r.values)
+		return e
+	}
+	e.ResourceType, e.State = n.value(domain.FieldResourceType, r.values), n.value(domain.FieldState, r.values)
+	e.ObservedAt = n.value(domain.FieldObservedAt, r.values)
+	return e
+}
+
+// dropRareHints removes the separator hint of the bad amounts of a field when fewer than half of all rows have it.
+// A few values such as "1,000" do not show that the file uses a decimal comma.
+func (s *problemSet) dropRareHints(rows int64) {
+	for key, p := range s.byKey {
+		if key.code != domain.ProblemAmountInvalid || key.detail == "" || p.RowCount*2 > rows {
+			continue
+		}
+		delete(s.byKey, key)
+		plain := s.problem(issue{code: key.code, field: key.field}, "")
+		plain.RowCount += p.RowCount
+		for _, e := range p.Examples {
+			if len(plain.Examples) < maxExamples {
+				plain.Examples = append(plain.Examples, e)
+			}
+		}
+		slices.SortFunc(plain.Examples, func(a, b storage.ProblemExample) int {
+			return cmp.Or(cmp.Compare(a.SourceFile, b.SourceFile), cmp.Compare(a.SourceRow, b.SourceRow))
+		})
+	}
+}
+
+// fileCheck finds the files of an import that the mapping cannot read, and the files with no data rows.
+type fileCheck struct {
+	files   []storage.SourceFile
+	missing map[string][]string
+	rows    map[string]int64
+}
+
+func newFileCheck(t *table, m domain.Mapping) *fileCheck {
+	return &fileCheck{files: t.files, missing: t.missingColumns(m), rows: map[string]int64{}}
+}
+
+// row counts a data row of the file. It returns the problem of the file when the file does not have the columns of
+// the mapping. Then the tool skips each row of the file.
+func (c *fileCheck) row(file string) (issue, bool) {
+	c.rows[file]++
+	columns, bad := c.missing[file]
+	if !bad {
+		return issue{}, false
+	}
+	return issue{code: domain.ProblemFileColumnsMissing,
+		detail: fmt.Sprintf("%s does not have the columns of this mapping: %s.", file, strings.Join(columns, ", "))}, true
+}
+
+// lines adds a line for each file with a header row and no data rows.
+func (c *fileCheck) lines(p *problemSet) {
+	for _, f := range c.files {
+		if c.rows[f.Name] == 0 {
+			msg := fmt.Sprintf("%s has a header row but no data rows.", f.Name)
+			p.problem(issue{code: domain.ProblemFileNoRows, detail: msg}, msg)
+		}
+	}
 }
 
 func (s *problemSet) addCount(is issue, rows int64, detail string) {
@@ -273,7 +346,7 @@ var fieldWords = map[domain.BillingField]string{
 	domain.FieldBillingPeriodStart: "Invoice month", domain.FieldTags: "Tags", domain.FieldLineItemID: "Line ID",
 	domain.FieldCostKind: "Cost kind", domain.FieldSourceTimeZone: "Time zone",
 	domain.FieldTimestamp: "Time", domain.FieldMetricName: "Metric name", domain.FieldValue: "Value", domain.FieldUnit: "Unit",
-	domain.FieldLabels: "Labels", domain.FieldResourceType: "Resource type", domain.FieldObservedAt: "Observed at",
+	domain.FieldLabels: "Labels", domain.FieldResourceType: "Resource type", domain.FieldObservedAt: "Observation time",
 	domain.FieldState: "State", domain.FieldAttachedTo: "Attached to", domain.FieldSize: "Size", domain.FieldSizeUnit: "Size unit",
 	domain.FieldInstanceType: "Instance type", domain.FieldRetentionDays: "Retention days",
 }
@@ -297,7 +370,9 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		case domain.FieldChargePeriodEnd:
 			return "Charge end is not a valid date, or it is not after the charge date."
 		case domain.FieldTimestamp:
-			return "Metric samples need a time."
+			return "Metric samples need a time. Use ISO 8601 times, for example 2026-09-01T10:00:00Z."
+		case domain.FieldObservedAt:
+			return "Observation time is not a valid date. Use ISO 8601 dates or times, for example 2026-09-01 or 2026-09-01T10:00:00Z."
 		}
 		return fmt.Sprintf("%s is not a valid date.", field)
 	case domain.ProblemCurrencyInvalid:
@@ -333,7 +408,7 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		return "The value is too large. Use values from -1,000,000,000,000,000 to 1,000,000,000,000,000."
 	case domain.ProblemCountNegative:
 		return "Value is below 0. A count metric gives the new events since the previous sample, so it cannot be below 0."
-	case domain.ProblemUnitInvalid:
+	case domain.ProblemUnitInvalid, domain.ProblemFileColumnsMissing, domain.ProblemFileNoRows:
 		return value
 	case domain.ProblemPercentOutOfRange:
 		return "Percent values are below 0 or above 100. The tool keeps them."

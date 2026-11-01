@@ -234,6 +234,7 @@ type ObservationCounts struct {
 	UnlinkedAliases int64
 	UnlinkedRows    int64
 	// OutsideBilling is the number of new samples whose UTC date is outside the dates of the active cost records.
+	// With no cost records, it is 0: the line about the missing bill covers that case.
 	OutsideBilling int64
 }
 
@@ -258,7 +259,7 @@ func (s *Store) CompareObservations(ctx context.Context, importID string, kind d
 		if kind == domain.KindMetrics {
 			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM staged_metric s, (SELECT min(charge_date) AS first, max(charge_date) AS last
 				FROM cost_record WHERE superseded_by_import IS NULL) b
-				WHERE s.import_id = ? AND s.result = 'new' AND (b.first IS NULL OR CAST(s.ts AS DATE) NOT BETWEEN b.first AND b.last)`,
+				WHERE s.import_id = ? AND s.result = 'new' AND b.first IS NOT NULL AND CAST(s.ts AS DATE) NOT BETWEEN b.first AND b.last`,
 				importID).Scan(&out.OutsideBilling)
 			if err != nil {
 				return fmt.Errorf("compare samples with the billing dates: %w", err)

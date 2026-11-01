@@ -201,10 +201,14 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 	if err != nil {
 		return storage.Import{}, err
 	}
-	if len(preview) == 0 {
-		return storage.Import{}, domain.Errorf(domain.KindInvalid, "Export a period that has costs.", "%s has a header row but no data rows.", name)
+	profiles, err := in.store.ListProfiles(ctx)
+	if err != nil {
+		return storage.Import{}, err
 	}
-	kind := domain.DetectKind(t.columns)
+	kind := kindOf(profiles, t.columns)
+	if len(preview) == 0 {
+		return storage.Import{}, domain.Errorf(domain.KindInvalid, noRowsFix[kind], "%s has a header row but no data rows.", name)
+	}
 	mapping, profileID, err := in.proposal(ctx, t, preview, kind)
 	if err != nil {
 		return storage.Import{}, err
@@ -217,6 +221,51 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 		return storage.Import{}, err
 	}
 	return in.store.GetImport(ctx, id)
+}
+
+// noRowsFix tells the user how to export a file of the kind with data rows.
+var noRowsFix = map[domain.ImportKind]string{
+	domain.KindBilling:   "Export a period that has costs.",
+	domain.KindMetrics:   "Export a period that has samples.",
+	domain.KindInventory: "Export a period that has records.",
+}
+
+// kindOf returns the kind of a new file. A saved user profile whose columns are all in the header decides it,
+// because the user made that profile for files like this one. Else the header names decide (section 5.1.8).
+func kindOf(profiles []storage.MappingProfile, columns []string) domain.ImportKind {
+	kind, fields := domain.DetectKind(columns), 0
+	for _, p := range profiles {
+		if p.BuiltIn || len(p.Mapping.Fields) <= fields || !slices.ContainsFunc(p.Mapping.Fields, func(f domain.FieldMapping) bool { return len(f.Columns) > 0 }) {
+			continue
+		}
+		if fitted, ok := fitProfile(p.Mapping, columns); ok && len(fitted.Fields) == len(p.Mapping.Fields) {
+			kind, fields = p.Mapping.ImportKind(), len(p.Mapping.Fields)
+		}
+	}
+	return kind
+}
+
+// SuggestKind returns the kind that a new billing import seems to have, or "". The import has no cost or date
+// column that the tool knows, but the header names give all required fields of a metrics or an inventory file.
+func SuggestKind(imp storage.Import) domain.ImportKind {
+	if imp.Kind != domain.KindBilling || imp.State != domain.ImportReceived || imp.Mapping == nil {
+		return ""
+	}
+	for _, f := range imp.Mapping.Fields {
+		if f.Field == domain.FieldChargePeriodStart || f.Field == domain.FieldBilledCost {
+			return ""
+		}
+	}
+	columns := make([]string, len(imp.Columns))
+	for i, c := range imp.Columns {
+		columns[i] = c.Name
+	}
+	for _, kind := range []domain.ImportKind{domain.KindMetrics, domain.KindInventory} {
+		if proposeFromHeader(columns, kind).Validate() == nil {
+			return kind
+		}
+	}
+	return ""
 }
 
 // proposal returns the proposed mapping of a file of the kind, and the profile that it comes from.

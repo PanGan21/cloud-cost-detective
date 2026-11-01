@@ -3,9 +3,11 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -17,7 +19,7 @@ import (
 func newSampleCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "sample",
-		Short: "Import the synthetic sample data",
+		Short: "Import the synthetic sample data, or the parts of it that the workspace does not have",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return withClient(cmd, func(c *client) error {
@@ -35,7 +37,7 @@ func newSampleCommand() *cobra.Command {
 				if flagJSON(cmd) {
 					return printJSON(cmd, job)
 				}
-				fmt.Fprintln(cmd.OutOrStdout(), "Imported the sample data: 120 days of made-up costs. Run \"ccd summary\" to see them.")
+				fmt.Fprintln(cmd.OutOrStdout(), job.Summary, "Run \"ccd summary\" to see them.")
 				return nil
 			})
 		},
@@ -110,6 +112,10 @@ func importPath(cmd *cobra.Command, c *client, path string, o importOptions, cho
 			return dataError(fmt.Errorf("Import %s of this file is in the %s state. Wait until the import ends, then run the command again", imp.ID, imp.State))
 		}
 	}
+	// The import stays, so that the next run with --kind continues it and leaves no cancelled attempt.
+	if o.kind == "" && o.mapping == "" && imp.SuggestedKind != "" {
+		return dataError(fmt.Errorf("The file has no cost or date columns, but it has the columns of a %s file. Run the command again with --kind %s", imp.SuggestedKind, imp.SuggestedKind))
+	}
 	err := mapValidateCommit(cmd, c, imp, o, choice)
 	if err != nil {
 		if received.Outcome != api.ReceiveNew {
@@ -130,17 +136,44 @@ func importPath(cmd *cobra.Command, c *client, path string, o importOptions, cho
 	if flagJSON(cmd) {
 		return printJSON(cmd, detail)
 	}
-	printImportResult(cmd, detail)
+	billing := true
+	if detail.Kind != domain.KindBilling && detail.UnlinkedAliases > 0 {
+		if billing, err = hasBilling(cmd, c); err != nil {
+			return err
+		}
+	}
+	printImportResult(cmd, detail, billing)
 	return nil
 }
+
+// hasBilling reports whether the workspace has a committed billing import. Without one, no resource can have a link.
+func hasBilling(cmd *cobra.Command, c *client) (bool, error) {
+	var list api.ImportList
+	if err := c.do(cmd.Context(), http.MethodGet, "/imports", nil, &list); err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(list.Imports, func(i api.ImportSummary) bool {
+		return i.Kind == domain.KindBilling && i.State == domain.ImportCommitted
+	}), nil
+}
+
+// noBillingText says why no resource has a link before the first billing import.
+const noBillingText = "The workspace has no billing data yet. Import a billing file. The tool links the resources after the import."
 
 func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o importOptions, choice domain.ConflictChoice) error {
 	ctx := cmd.Context()
 	if k := domain.ImportKind(o.kind); k != "" && k != imp.Kind {
-		// The request needs a mapping, but the server ignores it when the kind changes.
+		// The request needs a mapping, but the server ignores it when the kind changes. The answer goes into a new
+		// value, because JSON decoding into the old one keeps the fields that the new proposal omits, such as its kind.
 		change := api.SetMappingRequest{Kind: k, Mapping: *imp.Mapping}
-		if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/mapping", change, &imp); err != nil {
+		var changed api.ImportDetail
+		if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/mapping", change, &changed); err != nil {
 			return err
+		}
+		imp = changed
+		if o.mapping == "" && imp.SuggestedKind != "" {
+			return dataError(fmt.Errorf("The file has no cost or date columns, but it has the columns of a %s file. Run the command again with --kind %s",
+				imp.SuggestedKind, imp.SuggestedKind))
 		}
 	}
 	req, err := chooseMapping(cmd, c, imp, o)
@@ -148,7 +181,7 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 		return err
 	}
 	if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/mapping", req, nil); err != nil {
-		return err
+		return mappingError(err)
 	}
 	var accepted api.JobAccepted
 	if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/validate", nil, &accepted); err != nil {
@@ -162,10 +195,12 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 		return err
 	}
 	if detail.RowsNew+detail.RowsDuplicate+detail.RowsConflict == 0 {
-		return dataError(fmt.Errorf("The file has no valid rows: %d rows have errors. Run \"ccd imports show %s\" to see the problems, then try again", detail.RowsRejected, imp.ID))
+		return dataError(fmt.Errorf("The file has no valid rows: %s errors. Run \"ccd imports show %s\" to see the problems, then try again",
+			rowsVerb(detail.RowsRejected, detail.Kind, "has", "have"), imp.ID))
 	}
 	if detail.RowsConflict > 0 && choice == "" {
-		return dataError(fmt.Errorf("%d rows changed since an earlier import. Run the command again with --on-conflict replace, skip, or cancel", detail.RowsConflict))
+		return dataError(fmt.Errorf("%s since an earlier import. Run the command again with --on-conflict replace, skip, or cancel",
+			rowsVerb(detail.RowsConflict, domain.KindBilling, "changed", "changed")))
 	}
 	if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/commit", api.CommitRequest{ConflictChoice: choice}, &accepted); err != nil {
 		return err
@@ -174,6 +209,15 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 		return err
 	}
 	return waitAnalysis(cmd, c)
+}
+
+// mappingError gives a mapping that cannot read the file the fix of the CLI. The API tells a client to send a new mapping.
+func mappingError(err error) error {
+	var e *apiError
+	if errors.As(err, &e) && e.problem.Status == http.StatusUnprocessableEntity {
+		e.problem.Fix = "Run the command again with the right --kind, or with --mapping and a profile that fits the file."
+	}
+	return err
 }
 
 // chooseMapping returns the mapping of the --mapping profile, or the
@@ -229,7 +273,7 @@ func findProfile(cmd *cobra.Command, c *client, nameOrID string) (api.MappingPro
 	return api.MappingProfile{}, dataError(fmt.Errorf("No mapping profile has the name or ID %q. Run \"ccd mappings list\" to see them", nameOrID))
 }
 
-func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
+func printImportResult(cmd *cobra.Command, d api.ImportDetail, billing bool) {
 	out := cmd.OutOrStdout()
 	switch d.State {
 	case domain.ImportCancelled:
@@ -237,13 +281,16 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 		return
 	case domain.ImportCommitted:
 		if d.Kind != domain.KindBilling {
-			printObservationResult(cmd, d)
+			printObservationResult(cmd, d, billing)
 			return
 		}
-		fmt.Fprintf(out, "Imported %s: %d new rows, %d already in the workspace, %d changed, %d rejected.\n",
-			d.SourceName, d.RowsNew, d.RowsDuplicate, d.RowsConflict, d.RowsRejected)
-		if d.SupersededRecords > 0 {
-			fmt.Fprintf(out, "It replaced %d earlier records. If you delete this import, the tool restores them.\n", d.SupersededRecords)
+		fmt.Fprintf(out, "Imported %s: %s, %s already in the workspace, %s changed, %s rejected.\n",
+			d.SourceName, countOf(d.RowsNew, "new row"), digits(d.RowsDuplicate), digits(d.RowsConflict), digits(d.RowsRejected))
+		switch {
+		case d.SupersededRecords == 1:
+			fmt.Fprintln(out, "It replaced 1 earlier record. If you delete this import, the tool restores it.")
+		case d.SupersededRecords > 1:
+			fmt.Fprintf(out, "It replaced %s earlier records. If you delete this import, the tool restores them.\n", digits(d.SupersededRecords))
 		}
 		return
 	}
@@ -251,21 +298,59 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail) {
 }
 
 // printObservationResult prints the result of a metrics or an inventory import (section 13.5.2, step 4).
-func printObservationResult(cmd *cobra.Command, d api.ImportDetail) {
+func printObservationResult(cmd *cobra.Command, d api.ImportDetail, billing bool) {
 	out := cmd.OutOrStdout()
-	word, source, command := "sample", "metric", "ccd resources"
+	source, command := "metric", "ccd resources"
 	if d.Kind == domain.KindInventory {
-		word, source, command = "record", "inventory", "ccd resources --source inventory"
+		source, command = "inventory", "ccd resources --source inventory"
 	}
-	fmt.Fprintf(out, "Imported %s: %s, %d already in the workspace, %d rejected.\n",
-		d.SourceName, count(int(d.RowsNew), "new "+word), d.RowsDuplicate, d.RowsRejected)
-	switch {
-	case d.UnlinkedAliases == 1:
-		fmt.Fprintf(out, "1 %s resource has no link to the bill. Rules cannot use it. Run \"%s\" to match it.\n", source, command)
-	case d.UnlinkedAliases > 1:
-		fmt.Fprintf(out, "%d %s resources have no link to the bill. Rules cannot use them. Run \"%s\" to match them.\n",
-			d.UnlinkedAliases, source, command)
+	fmt.Fprintf(out, "Imported %s: %s, %s already in the workspace, %s rejected.\n",
+		d.SourceName, countOf(d.RowsNew, "new "+rowWord(d.Kind)), digits(d.RowsDuplicate), digits(d.RowsRejected))
+	if d.UnlinkedAliases == 0 {
+		return
 	}
+	fix := fmt.Sprintf("Run \"%s\" to match them.", command)
+	if d.UnlinkedAliases == 1 {
+		fix = fmt.Sprintf("Run \"%s\" to match it.", command)
+	}
+	if !billing {
+		fix = noBillingText
+	}
+	if d.UnlinkedAliases == 1 {
+		fmt.Fprintf(out, "1 %s resource has no link to the bill. Rules cannot use it. %s\n", source, fix)
+		return
+	}
+	fmt.Fprintf(out, "%s %s resources have no link to the bill. Rules cannot use them. %s\n", digits(d.UnlinkedAliases), source, fix)
+}
+
+// rowWord is the word for one row of a kind: row, sample, or record.
+func rowWord(kind domain.ImportKind) string {
+	switch kind {
+	case domain.KindMetrics:
+		return "sample"
+	case domain.KindInventory:
+		return "record"
+	}
+	return "row"
+}
+
+// digits groups the digits of a count, for example 600,000.
+func digits(n int64) string { return domain.Grouped(strconv.FormatInt(n, 10), "-") }
+
+// countOf is a count with grouped digits and its word, for example "1 sample" or "600,000 samples".
+func countOf(n int64, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return digits(n) + " " + word + "s"
+}
+
+// rowsVerb is a count of rows of a kind with the verb that agrees with it, for example "1 sample has".
+func rowsVerb(n int64, kind domain.ImportKind, singular, plural string) string {
+	if n == 1 {
+		return "1 " + rowWord(kind) + " " + singular
+	}
+	return countOf(n, rowWord(kind)) + " " + plural
 }
 
 func newImportsCommand() *cobra.Command {
@@ -326,36 +411,164 @@ func showImport(cmd *cobra.Command, args []string) error {
 	return withClient(cmd, func(c *client) error {
 		var d api.ImportDetail
 		if err := c.do(cmd.Context(), http.MethodGet, "/imports/"+args[0], nil, &d); err != nil {
-			return err
+			return missingID(err, "ccd imports")
 		}
 		if flagJSON(cmd) {
 			return printJSON(cmd, d)
 		}
 		out := cmd.OutOrStdout()
-		fmt.Fprintf(out, "Import %s: %s\nState: %s\nFingerprint: %s\nTime zone: %s\n", d.ID, d.SourceName, d.State, d.Fingerprint, d.SourceTimeZone)
-		fmt.Fprintf(out, "Rows: %d new, %d already in the workspace, %d changed, %d rejected\n", d.RowsNew, d.RowsDuplicate, d.RowsConflict, d.RowsRejected)
-		fmt.Fprintf(out, "Records: %d active, %d earlier records replaced\n", d.RecordCount, d.SupersededRecords)
+		fmt.Fprintf(out, "Import %s: %s\nFile type: %s\nState: %s\nFingerprint: %s\nTime zone: %s\n", d.ID, d.SourceName, d.Kind, d.State, d.Fingerprint, d.SourceTimeZone)
+		word := rowWord(d.Kind)
+		if d.Kind == domain.KindBilling {
+			fmt.Fprintf(out, "Rows: %s new, %s already in the workspace, %s changed, %s rejected\n",
+				digits(d.RowsNew), digits(d.RowsDuplicate), digits(d.RowsConflict), digits(d.RowsRejected))
+			fmt.Fprintf(out, "Records: %s active, %s earlier records replaced\n", digits(d.RecordCount), digits(d.SupersededRecords))
+		} else {
+			fmt.Fprintf(out, "%ss: %s new, %s already in the workspace, %s rejected\n",
+				strings.ToUpper(word[:1])+word[1:], digits(d.RowsNew), digits(d.RowsDuplicate), digits(d.RowsRejected))
+			fmt.Fprintf(out, "Active %ss: %s\n", word, digits(d.RecordCount))
+		}
 		for _, t := range d.Totals {
 			fmt.Fprintf(out, "Effective cost (%s): %s\n", t.CostKind, money(t.Amount))
 		}
-		if d.Validation != nil {
+		if len(d.MetricCounts) > 0 {
+			fmt.Fprintln(out, "Samples for each metric:")
+			t := newTable(out)
+			for _, m := range d.MetricCounts {
+				fmt.Fprintf(t, "  %s\t%s\n", m.MetricName, digits(m.Samples))
+			}
+			if err := t.Flush(); err != nil {
+				return err
+			}
+		}
+		if d.Kind != domain.KindBilling && d.State == domain.ImportCommitted {
+			fmt.Fprintf(out, "Resources with no link: %s\n", digits(d.UnlinkedAliases))
+		}
+		if d.Validation != nil && len(d.Validation.Problems) > 0 {
+			fmt.Fprintln(out, "Problems:")
 			for _, p := range d.Validation.Problems {
-				fmt.Fprintf(out, "%s: %d rows. %s\n", p.Level, p.RowCount, p.Message)
+				if err := printProblem(out, d.Kind, p); err != nil {
+					return err
+				}
 			}
 		}
 		for _, p := range d.Partitions {
-			fmt.Fprintf(out, "Partition %s %s %s: %d new, %d duplicate, %d changed, replaced: %t\n", p.Provider, p.BillingAccountID,
-				p.BillingPeriodStart, p.RowsNew, p.RowsDuplicate, p.RowsConflict, p.Replaced)
+			fmt.Fprintf(out, "Partition %s %s %s: %s new, %s duplicate, %s changed, replaced: %t\n", p.Provider, p.BillingAccountID,
+				p.BillingPeriodStart, digits(p.RowsNew), digits(p.RowsDuplicate), digits(p.RowsConflict), p.Replaced)
 		}
 		return nil
 	})
+}
+
+// fullLines are the problems whose message already counts the rows, so the line is the message.
+var fullLines = []domain.ProblemCode{
+	domain.ProblemMetricNameUnknown, domain.ProblemResourceTypeUnknown, domain.ProblemSamplesSparse, domain.ProblemDiffersFromWorkspace,
+	domain.ProblemAliasUnlinked, domain.ProblemOutsideBillingDates, domain.ProblemFileNoRows,
+}
+
+// maxShownExamples is the number of example rows of each problem that "ccd imports show" prints.
+const maxShownExamples = 5
+
+// problemText is one problem as full sentences, for example
+// "2 samples have an error. The value is too large. The import skips them."
+func problemText(kind domain.ImportKind, p api.ValidationProblem) string {
+	if slices.Contains(fullLines, p.Code) {
+		return p.Message
+	}
+	switch p.Level {
+	case domain.LevelError:
+		them := "them"
+		if p.RowCount == 1 {
+			them = "it"
+		}
+		return fmt.Sprintf("%s an error. %s The import skips %s.", rowsVerb(p.RowCount, kind, "has", "have"), p.Message, them)
+	case domain.LevelWarning:
+		return fmt.Sprintf("%s a warning. %s", rowsVerb(p.RowCount, kind, "has", "have"), p.Message)
+	}
+	return fmt.Sprintf("%s a note. %s", rowsVerb(p.RowCount, kind, "has", "have"), p.Message)
+}
+
+// printProblem prints one problem and its first example rows, with the columns of the kind (section 13.5.9).
+func printProblem(out io.Writer, kind domain.ImportKind, p api.ValidationProblem) error {
+	fmt.Fprintf(out, "  %s\n", problemText(kind, p))
+	if len(p.Examples) == 0 {
+		return nil
+	}
+	shown := p.Examples[:min(len(p.Examples), maxShownExamples)]
+	folder := slices.ContainsFunc(shown, func(e api.ProblemExample) bool { return e.SourceFile != "" })
+	columns := exampleColumns[kind]
+	extra := !slices.Contains(columns.fields, p.Field) && slices.ContainsFunc(shown, func(e api.ProblemExample) bool { return e.Value != "" })
+	t := newTable(out)
+	head := "    "
+	if folder {
+		head += "FILE\t"
+	}
+	head += "ROW\t" + strings.Join(columns.names, "\t")
+	if extra {
+		head += "\tVALUE"
+	}
+	fmt.Fprintln(t, head)
+	for _, e := range shown {
+		line := "    "
+		if folder {
+			line += e.SourceFile + "\t"
+		}
+		line += digits(e.SourceRow)
+		for _, v := range columns.values(e) {
+			if v == "" {
+				v = "-"
+			}
+			line += "\t" + v
+		}
+		if extra {
+			line += "\t" + e.Value
+		}
+		fmt.Fprintln(t, line)
+	}
+	if err := t.Flush(); err != nil {
+		return err
+	}
+	if more := p.RowCount - int64(len(shown)); more > 0 {
+		fmt.Fprintf(out, "    And %s more.\n", countOf(more, "row"))
+	}
+	return nil
+}
+
+// exampleColumn lists the columns of the example rows of a kind and the fields that they show.
+type exampleColumn struct {
+	names  []string
+	fields []domain.BillingField
+	values func(api.ProblemExample) []string
+}
+
+var exampleColumns = map[domain.ImportKind]exampleColumn{
+	domain.KindBilling: {
+		names:  []string{"CHARGE DATE", "SERVICE", "COST"},
+		fields: []domain.BillingField{domain.FieldChargePeriodStart, domain.FieldServiceName, domain.FieldBilledCost},
+		values: func(e api.ProblemExample) []string { return []string{e.ChargeDate, e.Service, e.Cost} },
+	},
+	domain.KindMetrics: {
+		names: []string{"RESOURCE", "TIME", "METRIC", "VALUE", "UNIT"},
+		fields: []domain.BillingField{domain.FieldResourceID, domain.FieldTimestamp, domain.FieldMetricName, domain.FieldValue,
+			domain.FieldUnit},
+		values: func(e api.ProblemExample) []string {
+			return []string{e.Resource, e.Time, e.Metric, e.MetricValue, e.Unit}
+		},
+	},
+	domain.KindInventory: {
+		names:  []string{"RESOURCE", "TYPE", "STATE", "OBSERVED AT"},
+		fields: []domain.BillingField{domain.FieldResourceID, domain.FieldResourceType, domain.FieldState, domain.FieldObservedAt},
+		values: func(e api.ProblemExample) []string {
+			return []string{e.Resource, e.ResourceType, e.State, e.ObservedAt}
+		},
+	},
 }
 
 func deleteImport(cmd *cobra.Command, args []string) error {
 	return withClient(cmd, func(c *client) error {
 		var accepted api.JobAccepted
 		if err := c.do(cmd.Context(), http.MethodDelete, "/imports/"+args[0], nil, &accepted); err != nil {
-			return err
+			return missingID(err, "ccd imports")
 		}
 		job, err := c.wait(cmd, accepted.Job)
 		if err != nil {

@@ -540,7 +540,7 @@ func TestJobEventsStream(t *testing.T) {
 	if err := json.Unmarshal([]byte(data), &j); err != nil {
 		t.Fatal(err)
 	}
-	if j.Status != domain.JobSucceeded || j.ImportID == "" {
+	if j.Status != domain.JobSucceeded || j.ImportID == "" || !strings.HasPrefix(j.Summary, "Imported the sample data") {
 		t.Fatalf("got last event %+v", j)
 	}
 	for query, want := range map[string]int{"status=succeeded": 1, "status=failed,cancelled": 0, "limit=1": 1} {

@@ -102,6 +102,15 @@ func (e *apiError) Error() string {
 	return text + " " + e.problem.Fix
 }
 
+// missingID gives a missing item the fix of the CLI. The fix of the API is for the address of a web page.
+func missingID(err error, list string) error {
+	var e *apiError
+	if errors.As(err, &e) && e.problem.Status == http.StatusNotFound {
+		e.problem.Fix = fmt.Sprintf("Run %q to see the IDs.", list)
+	}
+	return err
+}
+
 // asExit gives an API error the exit code of section 9: data problems exit with 2.
 func asExit(err error) error {
 	var e *apiError

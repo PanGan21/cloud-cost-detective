@@ -68,7 +68,7 @@ func TestMetricsFileIsDetectedAndValidated(t *testing.T) {
 	if p := problemOf(imp, domain.ProblemUnitInvalid); p.Message != "Use percent for cpu_utilization_pct. The tool does not convert units." {
 		t.Errorf("got %q", p.Message)
 	}
-	if p := problemOf(imp, domain.ProblemDateInvalid); p.Message != "Metric samples need a time." {
+	if p := problemOf(imp, domain.ProblemDateInvalid); p.Message != "Metric samples need a time. Use ISO 8601 times, for example 2026-09-01T10:00:00Z." {
 		t.Errorf("got %q", p.Message)
 	}
 	if p := problemOf(imp, domain.ProblemMetricNameUnknown); p.Message != "1 sample has metric names that no rule uses: disk_io." {

@@ -286,7 +286,7 @@ func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int
 		var date time.Time
 		var currency, cost string
 		var before sql.NullString
-		if err := rows.Scan(&e.SourceRow, &date, &e.Service, &currency, &cost, &before); err != nil {
+		if err := rows.Scan(&e.SourceFile, &e.SourceRow, &date, &e.Service, &currency, &cost, &before); err != nil {
 			return nil, fmt.Errorf("read changed rows of import %s: %w", importID, err)
 		}
 		e.ChargeDate = domain.DateOf(date).String()
@@ -304,8 +304,8 @@ func (s *Store) ConflictExamples(ctx context.Context, importID string, limit int
 }
 
 // conflictRows selects the staged rows of an import that conflict with an active record, in file order. It selects
-// the source row, the charge date, the service, the currency, the amount of the row, and the amount of the record.
-const conflictRows = `SELECT s.source_row, s.charge_date, s.service_name, s.currency,
+// the source file, the source row, the charge date, the service, the currency, the amount of the row, and the amount of the record.
+const conflictRows = `SELECT s.source_file, s.source_row, s.charge_date, s.service_name, s.currency,
 		CAST(s.billed_cost AS VARCHAR),
 		(SELECT CAST(ANY_VALUE(c.billed_cost) AS VARCHAR) FROM cost_record c
 		  WHERE c.superseded_by_import IS NULL AND c.row_key = s.row_key AND c.provider = s.provider
@@ -323,22 +323,22 @@ func (s *Store) WriteChangedRowsCSV(ctx context.Context, importID string, out io
 	}
 	defer func() { _ = rows.Close() }()
 	w := csv.NewWriter(out)
-	if err := w.Write([]string{"source_row", "charge_date", "service", "currency", "cost", "cost_before"}); err != nil {
+	if err := w.Write([]string{"source_file", "source_row", "charge_date", "service", "currency", "cost", "cost_before"}); err != nil {
 		return err
 	}
 	for rows.Next() {
 		var row int64
 		var date time.Time
-		var service, currency, cost string
+		var file, service, currency, cost string
 		var before sql.NullString
-		if err := rows.Scan(&row, &date, &service, &currency, &cost, &before); err != nil {
+		if err := rows.Scan(&file, &row, &date, &service, &currency, &cost, &before); err != nil {
 			return fmt.Errorf("read changed rows of import %s: %w", importID, err)
 		}
 		amounts, err := decimalTexts(cost, before)
 		if err != nil {
 			return err
 		}
-		line := append([]string{strconv.FormatInt(row, 10), domain.DateOf(date).String(), domain.SafeCSVText(service), currency}, amounts...)
+		line := append([]string{domain.SafeCSVText(file), strconv.FormatInt(row, 10), domain.DateOf(date).String(), domain.SafeCSVText(service), currency}, amounts...)
 		if err := w.Write(line); err != nil {
 			return err
 		}

@@ -56,7 +56,7 @@ func cancelJob(cmd *cobra.Command, args []string) error {
 	return withClient(cmd, func(c *client) error {
 		var j api.Job
 		if err := c.do(cmd.Context(), http.MethodPost, "/jobs/"+args[0]+"/cancel", nil, &j); err != nil {
-			return err
+			return missingID(err, "ccd jobs")
 		}
 		if flagJSON(cmd) {
 			return printJSON(cmd, j)

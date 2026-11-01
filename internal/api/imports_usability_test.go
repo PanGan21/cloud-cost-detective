@@ -107,8 +107,8 @@ func TestChangedRowsDownloadHasAllChangedRows(t *testing.T) {
 
 	rec := s.do(t, http.MethodGet, "/api/v1/imports/"+id+"/changed.csv", "", nil)
 	lines := strings.Split(strings.TrimSpace(rec.Body.String()), "\n")
-	if rec.Code != http.StatusOK || len(lines) != 26 || lines[0] != "source_row,charge_date,service,currency,cost,cost_before" ||
-		lines[1] != "2,2026-09-01,Compute,USD,-5.0040000000,-5.0010000000" || !strings.Contains(rec.Header().Get("Content-Disposition"), "sep-restated-changed.csv") {
+	if rec.Code != http.StatusOK || len(lines) != 26 || lines[0] != "source_file,source_row,charge_date,service,currency,cost,cost_before" ||
+		lines[1] != "sep-restated.csv,2,2026-09-01,Compute,USD,-5.0040000000,-5.0010000000" || !strings.Contains(rec.Header().Get("Content-Disposition"), "sep-restated-changed.csv") {
 		t.Fatalf("got %d with %d lines: %s", rec.Code, len(lines), rec.Body)
 	}
 	s.json(t, http.MethodPost, "/api/v1/imports/"+id+"/cancel", nil, http.StatusOK, nil)

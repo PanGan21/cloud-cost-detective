@@ -149,7 +149,7 @@ func TestKnownCurrencies(t *testing.T) {
 }
 
 func TestSafeCSVText(t *testing.T) {
-	for in, want := range map[string]string{"=1+1": "'=1+1", "+x": "'+x", "-x": "'-x", "@x": "'@x", "\tx": "'\tx", "plain": "plain", "": ""} {
+	for in, want := range map[string]string{"=1+1": "'=1+1", "+x": "'+x", "-x": "'-x", "-5": "-5", "-5.25": "-5.25", "-2+3": "'-2+3", "@x": "'@x", "\tx": "'\tx", "plain": "plain", "": ""} {
 		if got := SafeCSVText(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}

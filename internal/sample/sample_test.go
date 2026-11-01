@@ -14,6 +14,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+	"github.com/PanGan21/cloud-cost-detective/mappings"
 )
 
 func TestFilesAreDeterministic(t *testing.T) {
@@ -98,6 +99,96 @@ func TestImportReplacesTheRestatedRows(t *testing.T) {
 	}
 	if superseded == 0 {
 		t.Fatal("the restated import superseded no records")
+	}
+}
+
+func TestImportAddsOnlyTheMissingParts(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.OpenWorkspace(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	in := ingest.New(store)
+	// An older billing sample: the same file with one row less.
+	older := Files()[BillingFile]
+	older = older[:bytes.LastIndexByte(older[:len(older)-1], '\n')+1]
+	profile, err := store.GetProfile(ctx, mappings.IDSample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importFile(ctx, in, profile, BillingFile, older, "", func(int, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importFile(ctx, in, profile, RestatedFile, Files()[RestatedFile], domain.ConflictReplace, func(int, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Added the sample metrics and inventory. The billing sample is already in the workspace. " +
+		"The billing sample in the workspace is from an older version. The tool keeps it."
+	if plan.Complete() || plan.Summary() != want {
+		t.Fatalf("got %+v, %q", plan, plan.Summary())
+	}
+	var r reporter
+	if err := Import(ctx, in, store, &r); err != nil {
+		t.Fatal(err)
+	}
+	imports, err := store.ListImports(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, imp := range imports {
+		names = append(names, imp.SourceName)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{RestatedFile, BillingFile, InventoryFile, MetricsFile}) {
+		t.Fatalf("got the imports %v", names)
+	}
+	if plan, err = PlanImport(ctx, store); err != nil || !plan.Complete() {
+		t.Fatalf("got %+v, %v", plan, err)
+	}
+	patterns, err := store.IdentityPatterns(ctx)
+	if err != nil || !slices.Contains(patterns, IdentityPattern) {
+		t.Fatalf("got the patterns %v, %v", patterns, err)
+	}
+}
+
+func TestImportAddsTheRestOfAPartThatStopped(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.OpenWorkspace(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	in := ingest.New(store)
+	profile, err := store.GetProfile(ctx, mappings.IDSample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An earlier sample import stopped after the billing file, before the restated file.
+	if _, err := importFile(ctx, in, profile, BillingFile, Files()[BillingFile], "", func(int, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := PlanImport(ctx, store)
+	if err != nil || !slices.Contains(plan.Missing, "billing") {
+		t.Fatalf("got %+v, %v, want the billing part missing", plan, err)
+	}
+	var r reporter
+	if err := Import(ctx, in, store, &r); err != nil {
+		t.Fatal(err)
+	}
+	imports, err := store.ListImports(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(imports) != 4 || !slices.ContainsFunc(imports, func(imp storage.Import) bool {
+		return imp.SourceName == RestatedFile && imp.State == domain.ImportCommitted
+	}) {
+		t.Fatalf("got %d imports, want 4 with the restated file", len(imports))
 	}
 }
 

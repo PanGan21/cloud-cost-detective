@@ -116,7 +116,7 @@ func TestImportGoldenTotals(t *testing.T) {
 			example = p.Examples[0]
 		}
 	}
-	wantExample := storage.ProblemExample{SourceRow: 6, Value: "not-a-number", ChargeDate: "2026-09-03", Service: "Compute", Cost: "not-a-number"}
+	wantExample := storage.ProblemExample{SourceFile: "golden.csv", SourceRow: 6, Value: "not-a-number", ChargeDate: "2026-09-03", Service: "Compute", Cost: "not-a-number"}
 	if example != wantExample {
 		t.Errorf("got example %+v, want %+v", example, wantExample)
 	}

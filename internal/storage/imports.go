@@ -93,13 +93,24 @@ type Problem struct {
 	CheckDate string `json:"check_date,omitempty"`
 }
 
-// ProblemExample is one source row with a problem.
+// ProblemExample is one source row with a problem. A billing row has a charge date, a service, and a cost. A metric
+// sample has a resource, a time, a metric, a metric value, and a unit. An inventory record has a resource, a resource
+// type, a state, and an observation time.
 type ProblemExample struct {
-	SourceRow  int64  `json:"source_row"`
-	Value      string `json:"value,omitempty"`
-	ChargeDate string `json:"charge_date,omitempty"`
-	Service    string `json:"service,omitempty"`
-	Cost       string `json:"cost,omitempty"`
+	SourceFile   string `json:"source_file,omitempty"`
+	SourceRow    int64  `json:"source_row"`
+	Value        string `json:"value,omitempty"`
+	ChargeDate   string `json:"charge_date,omitempty"`
+	Service      string `json:"service,omitempty"`
+	Cost         string `json:"cost,omitempty"`
+	Resource     string `json:"resource,omitempty"`
+	Time         string `json:"time,omitempty"`
+	Metric       string `json:"metric,omitempty"`
+	MetricValue  string `json:"metric_value,omitempty"`
+	Unit         string `json:"unit,omitempty"`
+	ResourceType string `json:"resource_type,omitempty"`
+	State        string `json:"state,omitempty"`
+	ObservedAt   string `json:"observed_at,omitempty"`
 }
 
 // ImportEvent is one state change of an import.

@@ -121,7 +121,7 @@ func (n *normalizer) metricRow(values []string) (*storage.MetricSample, []issue)
 	}
 	// The rules add metric values as decimals, so a value above the limit is an error, not a sum that cannot be stored.
 	if valueOK && math.Abs(m.Value) > maxMetricValue {
-		o.add(domain.ProblemValueTooLarge, domain.FieldValue, "", "")
+		o.add(domain.ProblemValueTooLarge, domain.FieldValue, valueText, "")
 		valueOK = false
 	}
 	unit := o.text(domain.FieldUnit)
@@ -198,10 +198,23 @@ func (o *obsState) size(r *storage.InventoryRecord) {
 	}
 }
 
-// series is the time span of the samples of one series: one alias, one metric name, and one set of labels.
+// series is the sample times of one series: one alias, one metric name, and one set of labels. A time is in Unix seconds.
 type series struct {
-	first, last time.Time
-	count       int64
+	times []int64
+}
+
+// usualStep is the median time between two samples of the series, so that one gap in the data does not change it.
+func (sr *series) usualStep() time.Duration {
+	if len(sr.times) < 2 {
+		return 0
+	}
+	slices.Sort(sr.times)
+	steps := make([]int64, len(sr.times)-1)
+	for i := range steps {
+		steps[i] = sr.times[i+1] - sr.times[i]
+	}
+	slices.Sort(steps)
+	return time.Duration(steps[len(steps)/2]) * time.Second
 }
 
 // observationStats collects the facts of the valid rows that the validation summary gives as one line each.
@@ -224,10 +237,10 @@ func (s *observationStats) add(row storage.StagedObservation, issues []issue) {
 		key := m.Alias + "\x1f" + m.MetricName + "\x1f" + m.LabelKey
 		sr, ok := s.series[key]
 		if !ok {
-			sr = &series{first: m.Time, last: m.Time}
+			sr = &series{}
 			s.series[key] = sr
 		}
-		sr.first, sr.last, sr.count = minTime(sr.first, m.Time), maxTime(sr.last, m.Time), sr.count+1
+		sr.times = append(sr.times, m.Time.Unix())
 		d := domain.DateOf(m.Time.UTC())
 		s.period = widen(s.period, d, d)
 	}
@@ -250,12 +263,12 @@ func (s *observationStats) lines(p *problemSet, kind domain.ImportKind) {
 	}
 	if n, values := countNames(s.unknownTypes); n > 0 {
 		p.line(domain.ProblemResourceTypeUnknown, domain.FieldResourceType, n,
-			fmt.Sprintf("%s resource types that the tool does not know: %s. They become other.", rowsVerb(n, kind, "has", "have"), values))
+			fmt.Sprintf("%s resource types that the tool does not know: %s. The tool stores them with the type other.", rowsVerb(n, kind, "has", "have"), values))
 	}
 	var sparse int64
 	for _, sr := range s.series {
-		if sr.count > 1 && sr.last.Sub(sr.first) > time.Duration(sr.count-1)*time.Hour {
-			sparse += sr.count
+		if sr.usualStep() > time.Hour {
+			sparse += int64(len(sr.times))
 		}
 	}
 	if sparse > 0 {
@@ -303,7 +316,7 @@ func rowWord(kind domain.ImportKind) string {
 // validateObservations validates, normalizes, and stages all rows of a mapped
 // metrics or inventory import. It compares them with the workspace and writes
 // the rejected rows to a CSV file in the archive.
-func (in *Ingester) validateObservations(ctx context.Context, imp storage.Import, t *table, n *normalizer, rejectedPath string, progress storage.Progress) error {
+func (in *Ingester) validateObservations(ctx context.Context, imp storage.Import, t *table, n *normalizer, files *fileCheck, rejectedPath string, progress storage.Progress) error {
 	rejected, err := newRejectedWriter(rejectedPath, t.columns)
 	if err != nil {
 		return err
@@ -322,7 +335,10 @@ func (in *Ingester) validateObservations(ctx context.Context, imp storage.Import
 		}
 		row := storage.StagedObservation{Ordinal: ordinal, SourceFile: r.file, SourceRow: r.row}
 		var issues []issue
+		is, bad := files.row(r.file)
 		switch {
+		case bad:
+			issues = []issue{is}
 		case r.extra > 0:
 			issues = []issue{{code: domain.ProblemValueInvalid, value: strconv.Itoa(r.extra)}}
 		case imp.Kind == domain.KindMetrics:
@@ -330,7 +346,9 @@ func (in *Ingester) validateObservations(ctx context.Context, imp storage.Import
 		default:
 			row.Inventory, issues = n.inventoryRow(r.values)
 		}
-		problems.add(issues, storage.ProblemExample{SourceRow: r.row})
+		if len(issues) > 0 {
+			problems.add(issues, n.observationExample(imp.Kind, r))
+		}
 		if row.Metric == nil && row.Inventory == nil {
 			result.RowsRejected++
 			row.Values, row.Problems = rowValues(t.columns, r.values), rowProblems(issues)
@@ -348,6 +366,8 @@ func (in *Ingester) validateObservations(ctx context.Context, imp storage.Import
 	}
 	// Each unknown resource type has one line with all values, not one line for each row.
 	delete(problems.byKey, issue{code: domain.ProblemResourceTypeUnknown, field: domain.FieldResourceType})
+	files.lines(problems)
+	problems.dropRareHints(ordinal)
 	stats.lines(problems, imp.Kind)
 	progress(92, "Comparing rows with the workspace")
 	counts, err := in.store.CompareObservations(ctx, imp.ID, imp.Kind)

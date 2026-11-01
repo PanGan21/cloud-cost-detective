@@ -389,14 +389,14 @@ func TestChargeDatesAfterTodayUseTheTimeZoneOfEachRow(t *testing.T) {
 func TestAmountsWithAndWithoutASeparatorHintAreSeparateProblems(t *testing.T) {
 	in, _ := newTestIngester(t)
 	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n" +
-		"2026-09-01,abc,USD,Compute,aws,acct-1\n2026-09-02,\"6,50\",USD,Compute,aws,acct-1\n2026-09-03,1,USD,Compute,aws,acct-1\n"
+		"2026-09-01,abc,USD,Compute,aws,acct-1\n2026-09-02,\"6,50\",USD,Compute,aws,acct-1\n2026-09-03,\"7,25\",USD,Compute,aws,acct-1\n"
 	imp := receiveCSV(t, in, "hints.csv", text, "UTC")
 	var hints []string
 	for _, p := range imp.Validation.Problems {
 		if p.Code == domain.ProblemAmountInvalid {
 			hints = append(hints, p.DecimalHint)
-			if p.RowCount != 1 {
-				t.Errorf("problem %q has %d rows, want 1", p.Message, p.RowCount)
+			if want := map[string]int64{"": 1, "comma": 2}[p.DecimalHint]; p.RowCount != want {
+				t.Errorf("problem %q has %d rows, want %d", p.Message, p.RowCount, want)
 			}
 			if (p.DecimalHint == "comma") != strings.Contains(p.Message, "decimal comma") {
 				t.Errorf("hint %q does not fit the message %q", p.DecimalHint, p.Message)
@@ -405,5 +405,17 @@ func TestAmountsWithAndWithoutASeparatorHintAreSeparateProblems(t *testing.T) {
 	}
 	if !slices.Equal(hints, []string{"", "comma"}) {
 		t.Fatalf("got hints %q, want one problem without a hint and one with the comma hint", hints)
+	}
+}
+
+func TestAFewAmountsWithACommaGiveNoSeparatorHint(t *testing.T) {
+	in, _ := newTestIngester(t)
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n" +
+		"2026-09-01,\"6,50\",USD,Compute,aws,acct-1\n2026-09-02,abc,USD,Compute,aws,acct-1\n2026-09-03,1.5,USD,Compute,aws,acct-1\n"
+	imp := receiveCSV(t, in, "few.csv", text, "UTC")
+	for _, p := range imp.Validation.Problems {
+		if p.Code == domain.ProblemAmountInvalid && (p.DecimalHint != "" || p.RowCount != 2 || len(p.Examples) != 2 || p.Examples[0].SourceRow != 2) {
+			t.Errorf("got %+v, want one problem with 2 rows in file order and no hint", p)
+		}
 	}
 }

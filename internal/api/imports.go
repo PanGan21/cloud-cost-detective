@@ -71,6 +71,7 @@ type ImportDetail struct {
 	Events           []ImportEvent      `json:"events" doc:"The state changes, oldest first."`
 	MetricCounts     []MetricCount      `json:"metric_counts,omitempty" doc:"Only for a committed metrics import: the number of samples of each metric name, sorted by name."`
 	UnlinkedAliases  int64              `json:"unlinked_aliases,omitempty" minimum:"0" doc:"Only for a committed metrics or inventory import: the aliases with no link to a billing resource."`
+	SuggestedKind    domain.ImportKind  `json:"suggested_kind,omitempty" doc:"Only for a received billing import with no cost or date column that the tool knows: the kind whose required fields the header names give, metrics or inventory."`
 }
 
 // MetricCount is the number of samples of one metric name.
@@ -106,19 +107,28 @@ type ValidationProblem struct {
 	Level       domain.ProblemLevel `json:"level" doc:"error: the tool rejects the row. warning: the tool keeps the row and records the problem. info: the tool keeps the row."`
 	Field       domain.BillingField `json:"field,omitempty" doc:"The field with the problem, if the problem is about one field."`
 	Message     string              `json:"message" doc:"What happened, in plain words."`
-	RowCount    int64               `json:"row_count" minimum:"1"`
+	RowCount    int64               `json:"row_count" minimum:"0" doc:"The rows with the problem. It is 0 for file_no_rows."`
 	Examples    []ProblemExample    `json:"examples" doc:"Up to 20 rows with the problem."`
 	DecimalHint string              `json:"decimal_hint,omitempty" enum:"comma,point" doc:"Only for amount_invalid: the decimal separator that these amounts seem to use. The mapping uses the other one. Amounts with another hint, or with none, are a separate problem."`
 	CheckDate   string              `json:"check_date,omitempty" format:"date" doc:"Only for charge_date_future: the day of the check in the time zone of the first row with the problem. The rows have later charge dates."`
 }
 
-// ProblemExample is one source row with a problem.
+// ProblemExample is one source row with a problem. The fields of the row depend on the kind of the import.
 type ProblemExample struct {
-	SourceRow  int64  `json:"source_row"`
-	Value      string `json:"value,omitempty" doc:"The value with the problem, as it is in the source."`
-	ChargeDate string `json:"charge_date,omitempty" doc:"The charge date of the row, as it is in the source."`
-	Service    string `json:"service,omitempty" doc:"The service of the row, as it is in the source."`
-	Cost       string `json:"cost,omitempty" doc:"The cost of the row, as it is in the source."`
+	SourceFile   string `json:"source_file,omitempty" doc:"The file of the row. Set only when the import has more than one file."`
+	SourceRow    int64  `json:"source_row"`
+	Value        string `json:"value,omitempty" doc:"The value with the problem, as it is in the source."`
+	ChargeDate   string `json:"charge_date,omitempty" doc:"Billing: the charge date of the row, as it is in the source."`
+	Service      string `json:"service,omitempty" doc:"Billing: the service of the row, as it is in the source."`
+	Cost         string `json:"cost,omitempty" doc:"Billing: the cost of the row, as it is in the source."`
+	Resource     string `json:"resource,omitempty" doc:"Metrics and inventory: the resource ID of the row, as it is in the source."`
+	Time         string `json:"time,omitempty" doc:"Metrics: the time of the sample, as it is in the source."`
+	Metric       string `json:"metric,omitempty" doc:"Metrics: the metric name, as it is in the source."`
+	MetricValue  string `json:"metric_value,omitempty" doc:"Metrics: the value of the sample, as it is in the source."`
+	Unit         string `json:"unit,omitempty" doc:"Metrics: the unit, as it is in the source."`
+	ResourceType string `json:"resource_type,omitempty" doc:"Inventory: the resource type, as it is in the source."`
+	State        string `json:"state,omitempty" doc:"Inventory: the state, as it is in the source."`
+	ObservedAt   string `json:"observed_at,omitempty" doc:"Inventory: the observation time, as it is in the source."`
 }
 
 // SourcePartition is the rows of one cloud provider, billing account, and billing period.
@@ -402,8 +412,9 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 		out.Events[i] = ImportEvent{At: e.At, FromState: e.FromState, ToState: e.ToState, Note: e.Note}
 	}
 	if imp.Validation != nil {
-		out.Validation = validationOf(*imp.Validation)
+		out.Validation = validationOf(*imp.Validation, len(imp.Files) > 1)
 	}
+	out.SuggestedKind = ingest.SuggestKind(imp)
 	if imp.State == domain.ImportCommitted && imp.Kind != domain.KindBilling {
 		if err := s.observationDetail(ctx, imp, &out); err != nil {
 			return ImportDetail{}, err
@@ -416,7 +427,7 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 		}
 		out.ConflictExamples = make([]ProblemExample, len(examples))
 		for i, e := range examples {
-			out.ConflictExamples[i] = ProblemExample(e)
+			out.ConflictExamples[i] = exampleOf(e, len(imp.Files) > 1)
 		}
 	}
 	return out, nil
@@ -447,13 +458,21 @@ func costTotals(totals []storage.ImportTotal) []CostTotal {
 	return out
 }
 
-func validationOf(v storage.Validation) *ValidationSummary {
+// exampleOf names the file of a row only for an import with more than one file. One file is the import itself.
+func exampleOf(e storage.ProblemExample, folder bool) ProblemExample {
+	if !folder {
+		e.SourceFile = ""
+	}
+	return ProblemExample(e)
+}
+
+func validationOf(v storage.Validation, folder bool) *ValidationSummary {
 	out := &ValidationSummary{RowsReady: v.RowsReady, Currencies: v.Currencies, Problems: make([]ValidationProblem, len(v.Problems))}
 	for i, p := range v.Problems {
 		vp := ValidationProblem{Code: p.Code, Level: p.Level, Field: p.Field, Message: p.Message, RowCount: p.RowCount,
 			Examples: make([]ProblemExample, len(p.Examples)), DecimalHint: p.DecimalHint, CheckDate: p.CheckDate}
 		for j, e := range p.Examples {
-			vp.Examples[j] = ProblemExample(e)
+			vp.Examples[j] = exampleOf(e, folder)
 		}
 		out.Problems[i] = vp
 	}
@@ -535,18 +554,19 @@ func (s *server) importFromPath(ctx context.Context, in *importFromPathInput) (*
 }
 
 func (s *server) importSample(ctx context.Context, _ *struct{}) (*jobAcceptedOutput, error) {
-	imports, err := s.Store.ListImports(ctx)
+	plan, err := sample.PlanImport(ctx, s.Store)
 	if err != nil {
 		return nil, problemOf(err)
 	}
-	for _, imp := range imports {
-		if imp.InputMethod == domain.InputSample && imp.State == domain.ImportCommitted {
-			return nil, NewProblem(http.StatusConflict, "The sample data is already in the workspace.",
-				"Delete the sample imports first, or use a new workspace.")
-		}
+	if plan.Complete() {
+		return nil, NewProblem(http.StatusConflict, "The sample data is already in the workspace.",
+			"Delete the sample imports first, or use a new workspace.")
 	}
 	j, err := s.Jobs.Submit(ctx, domain.JobSampleImport, "", s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
-		return sample.Import(ctx, s.Ingest, s.Store, r)
+		if err := sample.Import(ctx, s.Ingest, s.Store, r); err != nil {
+			return err
+		}
+		return r.SetResult(plan.Summary())
 	}))
 	if err != nil {
 		return nil, problemOf(err)

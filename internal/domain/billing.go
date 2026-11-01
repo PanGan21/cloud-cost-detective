@@ -126,11 +126,18 @@ const (
 	ProblemOutsideBillingDates  ProblemCode = "outside_billing_dates"
 	ProblemSamplesSparse        ProblemCode = "samples_sparse"
 	ProblemDiffersFromWorkspace ProblemCode = "differs_from_workspace"
+
+	// Problems of one file of a folder import.
+	// ProblemFileColumnsMissing is a file without a column that a required field of the mapping uses. The tool skips all its rows.
+	ProblemFileColumnsMissing ProblemCode = "file_columns_missing"
+	// ProblemFileNoRows is a file with a header row and no data rows.
+	ProblemFileNoRows ProblemCode = "file_no_rows"
 )
 
 func (ProblemCode) Values() []ProblemCode {
+	// The problems of a whole file come first, because they explain the problems of its rows.
 	return []ProblemCode{
-		ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
+		ProblemFileColumnsMissing, ProblemFileNoRows, ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
 		ProblemValueInvalid, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
 		ProblemPurchaseNotSpread, ProblemChargeDateFuture, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
 		ProblemCountNegative, ProblemUnitInvalid, ProblemPercentOutOfRange, ProblemTimeFuture, ProblemMetricNameUnknown,
@@ -144,7 +151,7 @@ func (c ProblemCode) Valid() bool { return slices.Contains(c.Values(), c) }
 func (c ProblemCode) Level() ProblemLevel {
 	switch c {
 	case ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid, ProblemValueInvalid,
-		ProblemCountNegative, ProblemUnitInvalid, ProblemValueTooLarge:
+		ProblemCountNegative, ProblemUnitInvalid, ProblemValueTooLarge, ProblemFileColumnsMissing:
 		return LevelError
 	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture,
 		ProblemPercentOutOfRange, ProblemTimeFuture:

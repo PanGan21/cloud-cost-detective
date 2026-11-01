@@ -318,9 +318,9 @@ func (e *Engine) InventoryRecords(ctx context.Context, req InventoryRecordsReque
 // MetricsCoverage describes the metrics and the inventory of the workspace (section 5.3.2, coverage).
 type MetricsCoverage struct {
 	LinkedResources   int64      `json:"linked_resources" minimum:"0" doc:"The billing resources with links to aliases that have samples."`
-	FirstSample       *time.Time `json:"first_sample,omitempty"`
-	LastSample        *time.Time `json:"last_sample,omitempty"`
-	NewestObservation *time.Time `json:"newest_observation,omitempty" doc:"The newest observed_at of the inventory records."`
+	FirstSample       *time.Time `json:"first_sample,omitempty" doc:"The oldest sample time that is not after today in UTC."`
+	LastSample        *time.Time `json:"last_sample,omitempty" doc:"The newest sample time that is not after today in UTC. An import warns about a later time, so it does not count."`
+	NewestObservation *time.Time `json:"newest_observation,omitempty" doc:"The newest observed_at of the inventory records that is not after today in UTC. An import warns about a later date, so it does not count."`
 	Metrics           AliasCount `json:"metrics" doc:"The aliases of the metric samples."`
 	Inventory         AliasCount `json:"inventory" doc:"The aliases of the inventory records."`
 }
@@ -329,6 +329,11 @@ type MetricsCoverage struct {
 type AliasCount struct {
 	Linked   int64 `json:"linked" minimum:"0"`
 	Unlinked int64 `json:"unlinked" minimum:"0"`
+}
+
+// tomorrowUTC is the start of the next UTC day. A sample or an observation from that time on is in the future.
+func tomorrowUTC() time.Time {
+	return time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
 }
 
 // coverageMetrics adds the metrics and the inventory to the coverage.
@@ -345,9 +350,9 @@ func (e *Engine) coverageMetrics(ctx context.Context, c *Coverage) error {
 			count(*) FILTER (WHERE src = 'metrics' AND billing_resource_id IS NULL),
 			count(*) FILTER (WHERE src = 'inventory' AND billing_resource_id IS NOT NULL),
 			count(*) FILTER (WHERE src = 'inventory' AND billing_resource_id IS NULL),
-			(SELECT min(ts) FROM metric_sample), (SELECT max(ts) FROM metric_sample),
-			(SELECT max(observed_at) FROM inventory_record)
-		FROM l`).Scan(&m.LinkedResources, &m.Metrics.Linked, &m.Metrics.Unlinked, &m.Inventory.Linked, &m.Inventory.Unlinked,
+			(SELECT min(ts) FROM metric_sample WHERE ts < $1), (SELECT max(ts) FROM metric_sample WHERE ts < $1),
+			(SELECT max(observed_at) FROM inventory_record WHERE observed_at < $1)
+		FROM l`, tomorrowUTC()).Scan(&m.LinkedResources, &m.Metrics.Linked, &m.Metrics.Unlinked, &m.Inventory.Linked, &m.Inventory.Unlinked,
 		&first, &last, &newest)
 	if err != nil {
 		return fmt.Errorf("read the metrics coverage: %w", err)
