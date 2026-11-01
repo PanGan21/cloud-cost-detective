@@ -116,8 +116,35 @@ test('sends the chosen statuses, format, and option, downloads the file, and say
     redact: true,
   });
   expect(download).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }));
-  expect(await screen.findByText('Exported report-2026-09.md.')).toBeDefined();
+  // The status shows next to the button, not in a message at the bottom of the window that covers the list.
+  const exported = await screen.findByText('Exported report-2026-09.md.');
+  expect(exported.closest('form')).not.toBeNull();
   expect(document.activeElement).toBe(exportButton);
+});
+
+test('CSV disables Include AI explanations and says why, in the place of the help', async () => {
+  vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus());
+  const create = vi.spyOn(api, 'createReport').mockResolvedValue({ ...september, file_name: 'report-2026-09.csv', format: 'csv' });
+  vi.spyOn(api, 'downloadReport').mockResolvedValue('report-2026-09.csv');
+  await renderReady();
+  const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Include AI explanations' });
+  await userEvent.click(box);
+  await userEvent.click(screen.getByRole('radio', { name: 'CSV, one row per finding' }));
+  expect(box.disabled).toBe(true);
+  expect(box.checked).toBe(false);
+  const note = screen.getByText('A CSV report has no AI explanations. It has only one row for each finding.');
+  const help = screen.getByText(/^The model writes one paragraph for each currency\./);
+  // Both notes keep their place, and only one shows, so the form does not move.
+  expect(note.parentElement).toBe(help.parentElement);
+  expect(help.className).toMatch(/hiddenNote/);
+  expect(note.className).not.toMatch(/hiddenNote/);
+  await userEvent.click(screen.getByRole('button', { name: 'Export report' }));
+  await waitFor(() => {
+    expect(create).toHaveBeenCalledWith(expect.not.objectContaining({ ai: true }));
+  });
+  // Back to HTML, the choice of the user is there again.
+  await userEvent.click(screen.getByRole('radio', { name: 'HTML, prints to PDF' }));
+  expect(box.checked).toBe(true);
 });
 
 test('with no status, says what to choose and exports nothing', async () => {

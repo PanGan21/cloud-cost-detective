@@ -38,6 +38,7 @@ function valueText(assumption: Assumption, t: Translate, format: Formatters): st
 
 function allowedText(assumption: Assumption, t: Translate, format: Formatters): string | undefined {
   if (assumption.min === undefined || assumption.max === undefined) return undefined;
+  if (assumption.unit === 'days') return t('savings.allowedDays', { min: format.decimal(assumption.min), max: format.decimal(assumption.max) });
   return t('savings.allowed', { min: format.decimal(assumption.min), max: format.decimal(assumption.max), unit: unitText(assumption, t) });
 }
 
@@ -46,6 +47,8 @@ function valueProblem(assumption: Assumption, text: string, t: Translate, format
   const value = text.trim();
   if (assumption.unit === 'text') return value === '' ? t('savings.typeEmpty') : undefined;
   if (!isDecimal(value)) return t('settings.paramErrorNumber');
+  // A whole number can end with zeros after the point, as in 30.0, the same as on the server.
+  if (assumption.unit === 'days' && !/^\d+(\.0+)?$/.test(value)) return t('savings.wholeDays');
   const { min, max } = assumption;
   if (min !== undefined && max !== undefined && (compareDecimals(value, min) < 0 || compareDecimals(value, max) > 0)) {
     return t('savings.outOfRange', { min: format.decimal(min), max: format.decimal(max) });
@@ -57,6 +60,7 @@ function valueProblem(assumption: Assumption, text: string, t: Translate, format
 // Only optimization findings have it.
 export function SavingsSection({ finding, savings }: { finding: FindingDetail; savings: SavingsEstimate }) {
   const t = useT();
+  const format = useFormat();
   const client = useQueryClient();
   // A new estimate shows at once. The finding loads again for the new line of its history.
   const onResult = (result: AssumptionResult) => {
@@ -77,7 +81,7 @@ export function SavingsSection({ finding, savings }: { finding: FindingDetail; s
         </p>
       ) : (
         <>
-          <pre className={cx('mono', styles.formula)}>{savings.formula}</pre>
+          <pre className={cx('mono', styles.formula)}>{format.serverText(savings.formula)}</pre>
           {savings.assumptions.length === 0 ? null : (
             <>
               <h3 className={styles.subheading}>{t('savings.assumptions')}</h3>
@@ -95,7 +99,7 @@ export function SavingsSection({ finding, savings }: { finding: FindingDetail; s
             </>
           )}
           {/* The price source in plain words (section 13.5.6). */}
-          <p>{t('savings.price', { source: savings.price_source, detail: savings.price_source_detail ?? '' })}</p>
+          <p>{t('savings.price', { source: savings.price_source, detail: format.serverText(savings.price_source_detail ?? '') })}</p>
           <PotentialRange savings={savings} />
         </>
       )}
@@ -111,7 +115,7 @@ function PotentialRange({ savings }: { savings: SavingsEstimate }) {
   return (
     <div className={styles.range}>
       <span>{t('savings.potentialLabel')}</span>
-      {/* "95.75 ──●── 395.96 USD a month, potential": the low value, the bar, and the high value with its unit. */}
+      {/* "95.75 ──●── 395.96 USD a month": the low value, the bar, and the high value with its unit. */}
       <span className={styles.rangeLine}>
         <span className="mono">{format.moneyNumber(low)}</span>
         {expected === undefined ? null : <SavingsBar low={low} expected={expected} high={high} />}
@@ -210,7 +214,7 @@ function AssumptionRow({ findingKey, assumption, suggestions, onResult }: Assump
   return (
     <li className={styles.assumption}>
       <span className={styles.assumptionText} id={`${fieldId}-label`}>
-        {assumption.text}
+        {format.serverText(assumption.text)}
       </span>
       {editing ? (
         <form className={styles.assumptionForm} onSubmit={save} noValidate>
@@ -220,7 +224,7 @@ function AssumptionRow({ findingKey, assumption, suggestions, onResult }: Assump
               id={fieldId}
               className={cx('input', assumption.unit === 'text' ? styles.typeInput : styles.numberInput)}
               type="text"
-              inputMode={assumption.unit === 'text' ? 'text' : 'decimal'}
+              inputMode={assumption.unit === 'text' ? 'text' : assumption.unit === 'days' ? 'numeric' : 'decimal'}
               list={assumption.unit === 'text' ? `${fieldId}-types` : undefined}
               value={draft}
               aria-labelledby={`${fieldId}-label`}

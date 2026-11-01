@@ -53,6 +53,7 @@ export const findingList = (findings: FindingSummary[], open = findings.length):
   counts: { open, acknowledged: 2, dismissed: 4, resolved: 1, ended: 3 },
   currencies: ['USD'],
   savings_totals: [],
+  has_savings: findings.some((finding) => finding.type === 'optimize'),
 });
 
 export const spikeDetail: FindingDetail = {

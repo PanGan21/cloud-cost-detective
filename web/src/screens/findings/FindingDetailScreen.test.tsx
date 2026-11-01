@@ -424,6 +424,18 @@ test('a cost for each unit shows 4 decimals in every place, and money can have a
   expect(screen.getByRole('heading', { name: 'Evidence' }).parentElement?.textContent).toContain('1.29 USD\u00a0a week');
 });
 
+test('the tags of a resource show as pairs, with no escape characters', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue({
+    ...spikeDetail,
+    evidence: [{ id: 'E5', label: 'Tags', value: { tags: [{ key: 'env', value: 'prod' }, { key: 'owner', value: 'x, team=evil' }] } }],
+  });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  await screen.findByRole('heading', { name: 'Evidence' });
+  const evidence = screen.getByRole('heading', { name: 'Evidence' }).parentElement?.textContent ?? '';
+  expect(evidence).toContain('env=prod, owner=x, team=evil');
+  expect(evidence).not.toContain('\\');
+});
+
 test('the undo message goes away after 10 seconds', async () => {
   const event = reviewEvent({ action: 'resolve' });
   vi.spyOn(api, 'reviewFinding').mockResolvedValue({ event, finding: reviewed('resolved', event) });
@@ -745,7 +757,7 @@ test('a one-time event that reaches the last day with data does not say that it 
 
 test('the subtitle gives the date of the analysis run that found the finding', async () => {
   renderWithApp(<FindingDetailScreen />, { path: PATH });
-  expect(await screen.findByText('Spikes rule. Found on Oct 2, 2026.')).toBeDefined();
+  expect(await screen.findByText('Spikes rule. First found Oct 2, 2026.')).toBeDefined();
 });
 
 test('a finding that ended because of the limits says which run ended it', async () => {

@@ -100,7 +100,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
   });
   const suppressions = useSuppressions().data?.suppressions ?? [];
   const rule = useRules().data?.rules.find((item) => item.id === finding.rule_id);
-  useScreenTitle(finding.title);
+  useScreenTitle(format.serverText(finding.title));
 
   const afterChange = (next: FindingDetail) => {
     client.setQueryData(keys.finding(finding.key), next);
@@ -196,7 +196,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
       <div className={styles.layout}>
         <header className={styles.head}>
           <h1 ref={heading} className="screen-title" tabIndex={-1}>
-            {finding.title}
+            {format.serverText(finding.title)}
           </h1>
           <p className={styles.meta}>
             {t('finding.subtitle', {
@@ -234,7 +234,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             <h2 id="finding-saw" className="section-heading">
               {t('finding.whatWeSaw')}
             </h2>
-            <p className="text-block">{finding.observation.summary}</p>
+            <p className="text-block">{format.serverText(finding.observation.summary)}</p>
             <FindingChart finding={finding} />
             <Observation finding={finding} />
           </section>
@@ -243,7 +243,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
             <h2 id="finding-why" className="section-heading">
               {t('finding.whyItMatters')}
             </h2>
-            <p className="text-block">{finding.why_it_matters}</p>
+            <p className="text-block">{format.serverText(finding.why_it_matters)}</p>
           </section>
 
           {finding.evidence.length === 0 ? null : <Evidence finding={finding} />}
@@ -437,7 +437,9 @@ function ObservedText({ value, signed = false }: { value: ObservedValue; signed?
     const currency = RATE_UNIT.exec(unit)?.[1];
     return <>{withUnit(currency === undefined ? format.decimal(value.number) : format.rate(value.number, currency), unit)}</>;
   }
-  return <>{value.text ?? '–'}</>;
+  // Tags come as key and value pairs, so a comma or "=" inside a value shows as it is, with no escape characters.
+  if (value.tags !== undefined && value.tags.length > 0) return <>{value.tags.map((tag) => `${tag.key}=${tag.value}`).join(', ')}</>;
+  return <>{value.text === undefined ? '–' : format.serverText(value.text)}</>;
 }
 
 function Observation({ finding }: { finding: FindingDetail }) {
@@ -452,6 +454,15 @@ function Observation({ finding }: { finding: FindingDetail }) {
         <span className={styles.factNote}>{format.period(observation.period)}</span>
       </dd>
       {/* Some optimization findings, such as an unattached volume, have no baseline and no difference. */}
+      {/* A utilization rule compares with its limit, and its difference says how many points it is from the limit. */}
+      {observation.baseline !== undefined || observation.chart_limit === undefined ? null : (
+        <>
+          <dt>{t('finding.limit')}</dt>
+          <dd>
+            <ObservedText value={observation.chart_limit} />
+          </dd>
+        </>
+      )}
       {observation.baseline === undefined ? null : (
         <>
           <dt>{t('finding.baseline')}</dt>
@@ -472,7 +483,7 @@ function Observation({ finding }: { finding: FindingDetail }) {
         </>
       )}
       <dt>{t('finding.method')}</dt>
-      <dd>{observation.method}</dd>
+      <dd>{format.serverText(observation.method)}</dd>
     </dl>
   );
 }
@@ -495,9 +506,10 @@ function Evidence({ finding }: { finding: FindingDetail }) {
 
 function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDetail }) {
   const t = useT();
+  const format = useFormat();
   const overlay = useOverlayParam('records');
-  const samples = samplesTarget(item, finding.title);
-  const target = samples === undefined ? evidenceTarget(item, finding.title, t('records.usedForValue')) : undefined;
+  const samples = samplesTarget(item, format.serverText(finding.title));
+  const target = samples === undefined ? evidenceTarget(item, format.serverText(finding.title), t('records.usedForValue')) : undefined;
   const days = noCostDays(item);
   const emptyText =
     days === undefined
@@ -528,7 +540,7 @@ function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDe
           }
         />
       </span>
-      <span className={styles.evidenceLabel}>{item.label}</span>
+      <span className={styles.evidenceLabel}>{format.serverText(item.label)}</span>
       <span className={styles.evidenceValue}>
         {item.previous === undefined ? value : <Msg id="finding.evidenceChange" values={{ previous: <ObservedText value={item.previous} />, value }} />}
       </span>
@@ -556,11 +568,12 @@ function EvidenceRow({ item, finding }: { item: EvidenceItem; finding: FindingDe
 }
 
 function Reasons({ reasons }: { reasons: readonly string[] }) {
+  const format = useFormat();
   if (reasons.length === 0) return null;
   return (
     <ul className={styles.reasons}>
       {reasons.map((reason) => (
-        <li key={reason}>{reason}</li>
+        <li key={reason}>{format.serverText(reason)}</li>
       ))}
     </ul>
   );
@@ -568,6 +581,7 @@ function Reasons({ reasons }: { reasons: readonly string[] }) {
 
 function NextSteps({ finding }: { finding: FindingDetail }) {
   const t = useT();
+  const format = useFormat();
   const steps = finding.next_steps;
   return (
     <section className={styles.section} aria-labelledby="finding-next">
@@ -579,7 +593,7 @@ function NextSteps({ finding }: { finding: FindingDetail }) {
           <h3 className={styles.subheading}>{t('finding.investigate')}</h3>
           <ol className={styles.steps}>
             {steps.investigate.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{format.serverText(step)}</li>
             ))}
           </ol>
         </>
@@ -590,7 +604,7 @@ function NextSteps({ finding }: { finding: FindingDetail }) {
           {/* The numbers continue from the investigation steps, so each step has one number on the page. */}
           <ol className={styles.steps} start={steps.investigate.length + 1}>
             {steps.change.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{format.serverText(step)}</li>
             ))}
           </ol>
         </>

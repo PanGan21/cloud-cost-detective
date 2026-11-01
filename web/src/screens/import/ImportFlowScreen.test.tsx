@@ -107,7 +107,8 @@ describe('ImportFlowScreen, import steps', () => {
     await screen.findByText('Checking rows of big.csv, 40 %');
     await userEvent.click(screen.getByRole('button', { name: 'Cancel import' }));
 
-    expect(await screen.findByText('This import was cancelled. The tool wrote nothing.')).toBeDefined();
+    expect(await screen.findByText('Cancelled the import. The tool wrote nothing.')).toBeDefined();
+    expect(await screen.findByRole('heading', { name: 'Choose file' })).toBeDefined();
     expect(cancelImport).toHaveBeenCalledWith('imp-1');
     expect(cancelJob).not.toHaveBeenCalled();
   });

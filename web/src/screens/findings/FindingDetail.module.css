@@ -268,6 +268,11 @@
 }
 
 @media (max-width: 639px) {
+  /* The dismiss menu opens over the main column, as from 640 px, so it does not push the main column down. */
+  .actions details > div {
+    position: absolute;
+  }
+
   .evidenceItem {
     grid-template-columns: 2.5rem minmax(0, 1fr);
   }
@@ -354,7 +359,8 @@
 
 .assumption > * {
   min-width: 0;
-  overflow-wrap: anywhere;
+  /* A long name breaks only when it does not fit on its line, so short words like "Allowed:" never break. */
+  overflow-wrap: break-word;
 }
 
 .assumptionSource {
@@ -392,24 +398,30 @@
 }
 
 @media (max-width: 639px) {
-  /* The name has its own line. The value, or the open field, has a second line of the same height. */
+  /* The name has its own line. The value, or the open field, has a second line of the same height. The actions have a third line. */
   .assumption,
   .assumptionForm {
     /* The value takes its own width, so a long number never runs into the source next to it. */
-    grid-template-columns: fit-content(60%) minmax(0, 1fr) var(--assumption-actions);
-    grid-template-rows: auto minmax(40px, auto);
+    grid-template-columns: fit-content(60%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(40px, auto) auto;
     column-gap: var(--space-4);
     min-height: 0;
   }
 
-  .assumptionText {
+  .assumptionText,
+  .assumptionActions {
     grid-column: 1 / -1;
+  }
+
+  .assumptionActions {
+    justify-self: start;
   }
 
   .assumptionForm {
     grid-column: 1 / -1;
+    grid-row: 2 / span 2;
     grid-template-columns: subgrid;
-    grid-template-rows: minmax(40px, auto);
+    grid-template-rows: subgrid;
   }
 
   .numberInput {

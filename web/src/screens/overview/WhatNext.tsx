@@ -2,6 +2,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { FindingList } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { QueryStatus } from '../../components/ProblemNote.tsx';
+import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { findingHref, findingsHref } from '../findings/findingText.ts';
 import { ImpactText } from '../findings/FindingParts.tsx';
@@ -12,6 +13,7 @@ const NEXT_LIMIT = 3;
 // The top open findings of the currency by priority. Each row opens the finding (section 13.5.3).
 export function WhatNext({ currency, query }: { currency: string; query: UseQueryResult<FindingList> }) {
   const t = useT();
+  const format = useFormat();
   const list = query.data;
   return (
     <section className="section" aria-labelledby="overview-next">
@@ -30,7 +32,7 @@ export function WhatNext({ currency, query }: { currency: string; query: UseQuer
           {list.findings.slice(0, NEXT_LIMIT).map((finding) => (
             <li key={finding.key} className={styles.nextRow}>
               <AppLink href={findingHref(finding.key)} className={styles.nextTitle} data-nav-row>
-                {finding.title}
+                {format.serverText(finding.title)}
               </AppLink>
               <span className={styles.nextImpact}>
                 <ImpactText finding={finding} />

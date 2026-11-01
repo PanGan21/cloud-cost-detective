@@ -139,3 +139,53 @@ test('a saved price follows the analysis run that it started', async () => {
     expect(job).toHaveBeenCalledWith('job-9');
   });
 });
+
+test('the panel puts the focus in the first field and the currencies of the workspace first', async () => {
+  vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
+  vi.spyOn(api, 'coverage').mockResolvedValue({
+    ...findingsCoverage,
+    currencies: [
+      { currency: 'USD', resource_id_share: '1', tag_shares: [] },
+      { currency: 'EUR', resource_id_share: '1', tag_shares: [] },
+    ],
+  });
+  renderWithApp(<PricesSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add price' }));
+  const panel = await screen.findByRole('dialog');
+  await waitFor(() => {
+    expect(document.activeElement).toBe(within(panel).getByRole('combobox', { name: 'Cloud provider' }));
+  });
+  const currency = within(panel).getByRole<HTMLSelectElement>('combobox', { name: 'Currency' });
+  await waitFor(() => {
+    expect(Array.from(currency.options, (option) => option.value).slice(0, 2)).toEqual(['USD', 'EUR']);
+  });
+});
+
+test('a price with a decimal comma asks for a decimal point', async () => {
+  vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
+  const create = vi.spyOn(api, 'createPrice');
+  renderWithApp(<PricesSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add price' }));
+  const panel = await screen.findByRole('dialog');
+  await userEvent.type(within(panel).getByRole('combobox', { name: 'Cloud provider' }), 'aws');
+  await userEvent.type(within(panel).getByRole('combobox', { name: 'SKU or instance type' }), 'vm-standard-2');
+  await userEvent.type(within(panel).getByRole('textbox', { name: 'Unit' }), 'hour');
+  await userEvent.type(within(panel).getByRole('textbox', { name: 'Price for each unit' }), '0,10');
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
+  expect(within(panel).getByText('Use a decimal point, not a comma, for example 0.10.')).toBeDefined();
+  const amount = within(panel).getByRole('textbox', { name: 'Price for each unit' });
+  await userEvent.clear(amount);
+  await userEvent.type(amount, '1,000');
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
+  expect(within(panel).getByText('Type the price without thousands separators, for example 1000 or 0.10.')).toBeDefined();
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('the rows sort with no difference between capitals and small letters', async () => {
+  const second = { ...price, id: 'price-2', sku_or_type: 'VM-large' };
+  const third = { ...price, id: 'price-3', sku_or_type: 'vm-medium' };
+  vi.spyOn(api, 'prices').mockResolvedValue({ prices: [price, second, third] });
+  renderWithApp(<PricesSection />);
+  await screen.findByRole('rowheader', { name: 'vm-standard-2' });
+  expect(screen.getAllByRole('rowheader').map((cell) => cell.textContent)).toEqual(['VM-large', 'vm-medium', 'vm-standard-2']);
+});

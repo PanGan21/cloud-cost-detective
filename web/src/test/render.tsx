@@ -31,5 +31,5 @@ export function renderWithApp(
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { ...view, router };
+  return { ...view, router, client };
 }

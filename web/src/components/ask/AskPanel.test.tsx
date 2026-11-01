@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { AiConversation, Job } from '../../api/types.ts';
-import { AI_OFF, aiStatus, answered, answerJob, conversation } from '../../test/ai.ts';
+import { decodeRecordsTarget, decodeSamplesTarget } from '../../state/records.ts';
+import { AI_OFF, aiStatus, answered, answerJob, conversation, text } from '../../test/ai.ts';
 import { retentionDetail } from '../../test/findings.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { RecordsDrawer } from '../RecordsDrawer.tsx';
@@ -145,7 +146,7 @@ test('shows the three steps while the answer runs, and Stop cancels the job', as
   expect(steps.map((step) => step.textContent)).toEqual([
     'Getting evidence, Done',
     'Waiting for the model, In progress',
-    'Checking the answer, Not started',
+    'Validating the answer, Not started',
   ]);
   expect(screen.getByText('Why did spending increase?')).toBeDefined();
   await userEvent.click(within(progress).getByRole('button', { name: 'Stop' }));
@@ -203,6 +204,42 @@ test('an E-link opens the records above the panel, and Escape gives focus back t
   });
   expect(document.activeElement).toBe(chip);
   expect(screen.getByRole('dialog', { name: 'Ask' })).toBeDefined();
+});
+
+test('E-links of metric samples and of a unit cost open the same records as on the finding page', async () => {
+  vi.spyOn(api, 'metricSamples').mockResolvedValue({ samples: [], total_count: 0 } as never);
+  vi.spyOn(api, 'records').mockResolvedValue({ records: [], sources: [], total_count: 0, query_ref: { function: 'records', params: {} } });
+  const period = { from: '2026-09-01', to: '2026-09-30' };
+  const scope = { currencies: ['USD'], filters: [{ dimension: 'charge_category', values: ['usage'] }, { dimension: 'resource', values: ['chat-prod'] }] };
+  const turn = answered({
+    answer: { facts: [{ ...text('The CPU p95 is 18 % and a token costs 1.56 USD.'), evidence: ['E1', 'E2'] }], possible_causes: [], unknowns: [], next_steps: [] },
+    evidence: [
+      {
+        id: 'E1',
+        label: 'cpu_utilization_pct of i-web-2, Sep 1 to 30, 2026',
+        value: 'p95 18 %',
+        query_ref: { function: 'metric_samples', params: { resource: 'i-web-2', metric: 'cpu_utilization_pct', period, limit: 100 } },
+      },
+      {
+        id: 'E2',
+        label: 'Cost per 1 million tokens, Sep 1 to 30, 2026, in USD',
+        value: '1.56 USD per 1 million tokens',
+        query_ref: { function: 'unit_cost', params: { scope, period, driver: 'inference_tokens' } },
+      },
+    ],
+  });
+  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 1 })] });
+  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 1, turns: [turn] }));
+  const { router } = renderPanel();
+  const records = () => String((router.state.location.search as Record<string, unknown>).records);
+  await userEvent.click(await screen.findByRole('button', { name: 'Open evidence E1: cpu_utilization_pct of i-web-2, Sep 1 to 30, 2026' }));
+  expect(decodeSamplesTarget(records())).toMatchObject({ kind: 'metric_samples', request: { resource: 'i-web-2', metric: 'cpu_utilization_pct', period } });
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(router.state.location.search).toEqual({ ask: '1' });
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Open evidence E2: Cost per 1 million tokens, Sep 1 to 30, 2026, in USD' }));
+  expect(decodeRecordsTarget(records())).toMatchObject({ scope, periods: [period] });
 });
 
 test('a model with no valid answer shows the error, the evidence, and Try again', async () => {
@@ -493,14 +530,25 @@ test('a stopped question shows once, after the conversation lists it as a turn',
   expect(screen.getAllByText('Why so much?')).toHaveLength(1);
 });
 
-test('a conversation with another model says that it ended and offers the suggestions again', async () => {
+test('a conversation that ends while the panel shows it says so and offers the suggestions again', async () => {
+  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 1 })] });
+  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 1, turns: [answered()] }));
+  const { client } = renderPanel();
+  expect(await screen.findByRole('heading', { name: 'From your data' })).toBeDefined();
+  vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus({ model: 'qwen2.5:7b' }));
+  await act(() => client.invalidateQueries());
+  expect(await screen.findByText('The AI settings changed, so this conversation ended. Your next question starts a new one.')).toBeDefined();
+  expect(screen.getByRole('button', { name: 'What data is missing?' })).toBeDefined();
+  expect(screen.queryByRole('heading', { name: 'From your data' })).toBeNull();
+});
+
+test('a fresh panel does not say that a conversation it never showed ended', async () => {
   vi.spyOn(api, 'aiStatus').mockResolvedValue(aiStatus({ model: 'qwen2.5:7b' }));
   vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 1 })] });
   vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 1, turns: [answered()] }));
   renderPanel();
-  expect(await screen.findByText('The AI settings changed, so this conversation ended. Your next question starts a new one.')).toBeDefined();
-  expect(screen.getByRole('button', { name: 'What data is missing?' })).toBeDefined();
-  expect(screen.queryByRole('heading', { name: 'From your data' })).toBeNull();
+  expect(await screen.findByRole('button', { name: 'What data is missing?' })).toBeDefined();
+  expect(screen.queryByText('The AI settings changed, so this conversation ended. Your next question starts a new one.')).toBeNull();
 });
 
 test('on a finding page with an earlier conversation, the finding questions stay above the field', async () => {
@@ -549,15 +597,16 @@ test('a failed question folds its evidence, and only the latest question offers 
   delete failed.answer;
   const later = answered({ log_id: 'log-2', turn: 2, status: 'invalid', question: 'Which services?' });
   delete later.answer;
-  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 2 })] });
-  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 2, turns: [failed, later] }));
+  // A question with no answer does not count, so "Try again" does not use one of the 10 questions.
+  vi.spyOn(api, 'aiConversations').mockResolvedValue({ conversations: [conversation({ question_count: 0 })] });
+  vi.spyOn(api, 'aiConversation').mockResolvedValue(conversation({ question_count: 0, turns: [failed, later] }));
   renderPanel();
   expect(await screen.findByText('The AI provider had an error (500).')).toBeDefined();
   const folds = screen.getAllByText('Evidence (2)');
   expect(folds).toHaveLength(2);
   expect(folds[0]?.closest('details')?.open).toBe(false);
   expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
-  expect(screen.getByText('Question 3 of 10')).toBeDefined();
+  expect(screen.getByText('Question 1 of 10')).toBeDefined();
 });
 
 test('a unit cost answer is one line, and next steps say that the tool changes nothing', async () => {

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useId, useRef, useState, type RefObject, type SyntheticEvent } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useCoverage, usePrices } from '../../api/queries.ts';
@@ -68,7 +68,10 @@ function problemsOf(draft: Draft, t: Translate): Problems {
   if (draft.sku.trim() === '') problems.sku = t('prices.error.sku');
   if (draft.unit.trim() === '') problems.unit = t('prices.error.unit');
   const amount = draft.amount.trim();
-  if (!isDecimal(amount) || compareDecimals(amount, '0') <= 0) problems.amount = t('prices.error.amount');
+  // A comma with 3 digits after it, as in 1,000, is a thousands separator. Else a comma is a decimal comma, as in 0,10.
+  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(amount)) problems.amount = t('prices.error.thousands');
+  else if (/^\d*,\d+$/.test(amount)) problems.amount = t('prices.error.comma');
+  else if (!isDecimal(amount) || compareDecimals(amount, '0') <= 0) problems.amount = t('prices.error.amount');
   if (draft.currency === '') problems.currency = t('prices.error.currency');
   return problems;
 }
@@ -175,6 +178,14 @@ export function PricesSection() {
   );
 }
 
+// The rows sort by provider, then SKU or type, then region, with no difference between capitals and small letters.
+function sortedPrices(prices: readonly UserPrice[]): UserPrice[] {
+  const compare = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare;
+  return [...prices].sort(
+    (a, b) => compare(a.provider, b.provider) || compare(a.sku_or_type, b.sku_or_type) || compare(a.region_id ?? '', b.region_id ?? ''),
+  );
+}
+
 interface PriceTableProps {
   prices: readonly UserPrice[];
   onEdit: (price: UserPrice) => void;
@@ -204,7 +215,7 @@ function PriceTable({ prices, onEdit, onDelete }: PriceTableProps) {
           </tr>
         </thead>
         <tbody>
-          {prices.map((price) => (
+          {sortedPrices(prices).map((price) => (
             <tr key={price.id}>
               <td data-label={t('prices.provider')}>{price.provider}</td>
               <th scope="row" className="mono">
@@ -263,6 +274,10 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
   const mainCurrency = coverage?.currencies[0]?.currency ?? 'USD';
   const providers = [...new Set((coverage?.accounts ?? []).map((account) => account.provider))].sort();
   const skus = useSkuSuggestions();
+  // The currencies of the workspace come first, so the usual choice is at the top of the list.
+  const workspaceCurrencies = (coverage?.currencies ?? []).map((item) => item.currency);
+  const currencies = [...workspaceCurrencies, ...Intl.supportedValuesOf('currency').filter((code) => !workspaceCurrencies.includes(code))];
+  const firstField = useRef<HTMLInputElement>(null);
   const ids = { provider: useId(), sku: useId(), region: useId(), unit: useId(), amount: useId(), currency: useId(), note: useId() };
   const [draft, setDraft] = useState(() => draftOf(price, mainCurrency));
   const [shown, setShown] = useState<Problems>({});
@@ -310,10 +325,16 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
     }
   };
 
-  const text = (field: Field, label: MessageId, help: MessageId, options: { list?: readonly string[]; mono?: boolean; inputMode?: 'decimal' } = {}) => (
+  const text = (
+    field: Field,
+    label: MessageId,
+    help: MessageId,
+    options: { list?: readonly string[]; mono?: boolean; inputMode?: 'decimal'; ref?: RefObject<HTMLInputElement | null> } = {},
+  ) => (
     <div className={styles.field}>
       <label htmlFor={ids[field]}>{t(label)}</label>
       <input
+        ref={options.ref}
         id={ids[field]}
         className={cx('input', styles.fullInput, styles.listInput, options.mono === true && 'mono')}
         type="text"
@@ -338,9 +359,13 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
   );
 
   return (
-    <Drawer title={price === undefined ? t('prices.addTitle') : t('prices.editTitle', { name: price.sku_or_type })} onClose={onClose}>
+    <Drawer
+      title={price === undefined ? t('prices.addTitle') : t('prices.editTitle', { name: price.sku_or_type })}
+      onClose={onClose}
+      initialFocus={firstField}
+    >
       <form className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
-        {text('provider', 'prices.provider', 'prices.providerHelp', { list: providers })}
+        {text('provider', 'prices.provider', 'prices.providerHelp', { list: providers, ref: firstField })}
         {text('sku', 'prices.sku', 'prices.skuHelp', { list: skus, mono: true })}
         {text('region', 'prices.region', 'prices.regionHelp', { mono: true })}
         {text('unit', 'prices.unit', 'prices.unitHelp')}
@@ -357,7 +382,7 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
               set('currency', event.target.value);
             }}
           >
-            {Intl.supportedValuesOf('currency').map((code) => (
+            {currencies.map((code) => (
               <option key={code} value={code}>
                 {code}
               </option>

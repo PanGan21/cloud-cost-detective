@@ -123,7 +123,7 @@ function InventoryItem({ record }: { record: InventoryRecord }) {
     [t('inventory.observed'), format.instantDate(record.observed_at)],
     [t('inventory.type'), record.resource_type],
     [t('inventory.state'), record.state ?? '–'],
-    [t('inventory.attachedTo'), record.attached_to ?? t('inventory.notAttached')],
+    ...(record.attached_to === undefined ? [] : [[t('inventory.attachedTo'), record.attached_to] satisfies [string, string]]),
     [t('inventory.size'), record.size_bytes === undefined ? '–' : format.bytes(String(record.size_bytes))],
     [t('inventory.instanceType'), record.instance_type ?? '–'],
     [t('inventory.retention'), retentionText(record.retention_days, t)],
@@ -139,6 +139,8 @@ function InventoryItem({ record }: { record: InventoryRecord }) {
           </div>
         ))}
       </dl>
+      {/* Only a volume can be attached, so only a volume says that it is not. */}
+      {record.attached_to === undefined && record.resource_type === 'volume' ? <p>{t('inventory.notAttached')}</p> : null}
       <p className="small-note">{t('samples.row', { name: record.source_file, row: format.count(record.source_row) })}</p>
     </li>
   );

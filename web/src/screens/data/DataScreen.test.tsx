@@ -268,7 +268,7 @@ describe('DataScreen metrics', () => {
     // The dates are UTC dates, the same as the dates of the imports. The counts agree with Resource matching.
     expect(await screen.findByText('Metrics: 220 resources, September 2026. Inventory: 4 resources, observed Oct 3, 2026.')).toBeDefined();
     const matching = await screen.findByRole('region', { name: 'Resource matching' });
-    expect(within(matching).getByText('218 resources have a link. 6 have no link.')).toBeDefined();
+    expect(within(matching).getByText('Metrics: 214 resources have a link, 6 do not. Inventory: All 4 resources have a link.')).toBeDefined();
     expect(within(matching).getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
   });
 
@@ -276,8 +276,21 @@ describe('DataScreen metrics', () => {
     renderData({
       metrics: { linked_resources: 3, metrics: { linked: 3, unlinked: 0 }, inventory: { linked: 0, unlinked: 0 }, first_sample: '2026-09-02T23:30:00Z', last_sample: '2026-09-03T01:00:00Z' },
     });
-    expect(await screen.findByText('All 3 resources have a link.')).toBeDefined();
+    expect(await screen.findByText('Metrics: All 3 resources have a link.')).toBeDefined();
     expect(screen.getByText('Metrics: 3 resources, Sep 2 to Sep 3, 2026.')).toBeDefined();
+  });
+
+  test('with metrics and no cost data, the line shows and the matching section says to import a bill', async () => {
+    renderData({
+      ...emptyCoverage,
+      metrics: { linked_resources: 0, metrics: { linked: 0, unlinked: 8 }, inventory: { linked: 0, unlinked: 0 }, first_sample: '2026-09-02T00:00:00Z', last_sample: '2026-09-03T00:00:00Z' },
+    });
+    expect(await screen.findByText('Metrics: 8 resources, Sep 2 to Sep 3, 2026.')).toBeDefined();
+    const matching = await screen.findByRole('region', { name: 'Resource matching' });
+    expect(
+      within(matching).getByText('Metrics: 8 resources have no link. Import a billing file. The tool links the resources after the import.'),
+    ).toBeDefined();
+    expect(within(matching).queryByRole('link', { name: 'Match resources' })).toBeNull();
   });
 
   test('with no metrics or inventory, the line says that optimization rules need them', async () => {

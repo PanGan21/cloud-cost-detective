@@ -24,7 +24,15 @@
   margin-top: var(--space-2);
 }
 
-/* A date keeps to one line, like the amounts of the ledger. */
-.date {
+/* A date, a time, or a file with its row keeps to one line, like the amounts of the ledger. */
+.cell,
+.row {
   white-space: nowrap;
+}
+
+/* On a narrow screen, the table keeps the row, the resource, and the column with the problem. */
+@media (max-width: 480px) {
+  .minor {
+    display: none;
+  }
 }

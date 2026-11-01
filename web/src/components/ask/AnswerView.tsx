@@ -221,7 +221,8 @@ function WhatWasSent({ logId }: { logId: string }) {
       <summary>{t('ask.whatWasSent')}</summary>
       {open ? <QueryStatus query={entry} /> : null}
       {entry.data?.requests.map((request, index) => (
-        <pre key={index} aria-label={t('ask.request', { number: index + 1 })}>
+        // A request can be longer than its box, so the box takes focus and scrolls with the keyboard.
+        <pre key={index} tabIndex={0} aria-label={t('ask.request', { number: index + 1 })}>
           {JSON.stringify(request, null, 2)}
         </pre>
       ))}

@@ -22,7 +22,8 @@ function pick<T extends string>(allowed: readonly T[], value: string | undefined
 }
 
 export function parseListState(search: RawSearch): FindingsListState {
-  const currency = firstValue(search, 'currency');
+  // A currency code in lowercase, for example usd, names the same currency.
+  const currency = firstValue(search, 'currency')?.toUpperCase();
   return {
     tab: pick(FINDING_TABS, firstValue(search, 'status')) ?? 'open',
     type: pick(FINDING_TYPES, firstValue(search, 'type')),

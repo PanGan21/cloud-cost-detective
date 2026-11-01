@@ -236,8 +236,9 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
     }
   };
 
-  // The columns that made the tool pick the profile, while the user has not changed the choice.
-  const detected = detail.state === 'received' && proposedProfile !== '' && profileId === proposedProfile;
+  // The columns that made the tool pick the profile, while the user has not changed the choice. The note stays when the
+  // user continues the import later or returns to this step. A profile that this flow saved is the choice of the user.
+  const detected = proposedProfile !== '' && profileId === proposedProfile && savedProfile?.id !== proposedProfile;
   const matchedColumns = [...new Set((detail.mapping?.fields ?? []).flatMap((item) => item.columns ?? []))];
   const shownColumns = matchedColumns.slice(0, SHOWN_COLUMNS);
   if (matchedColumns.length > SHOWN_COLUMNS) shownColumns.push(t('mapping.moreColumns', { count: matchedColumns.length - SHOWN_COLUMNS }));
@@ -304,15 +305,30 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
       </div>
       {profiles.isError ? <ProblemNote error={profiles.error} /> : null}
       {/* The note keeps its line in a new proposal, so a new file type does not move the fields. */}
-      {detail.state === 'received' ? (
-        <p className={cx('small-note', styles.detectNote)}>{detected && matchedColumns.length > 0 ? t('mapping.pickedBecause', { columns: format.list(shownColumns) }) : '\u00a0'}</p>
-      ) : null}
+      <p className={cx('small-note', styles.detectNote)}>{detected && matchedColumns.length > 0 ? t('mapping.pickedBecause', { columns: format.list(shownColumns) }) : '\u00a0'}</p>
       {notABill ? (
         <div className={styles.notABill}>
-          <p>{t('mapping.notABill')}</p>
-          <button type="button" className="button" onClick={() => void chooseAnotherFile()}>
-            {t('flow.chooseAnother')}
-          </button>
+          <p>
+            {t('mapping.notABill')}
+            {detail.suggested_kind === undefined ? null : ` ${t('mapping.suggestKind', { kind: detail.suggested_kind })}`}
+          </p>
+          <div className="actions">
+            {detail.suggested_kind === undefined ? null : (
+              <button
+                type="button"
+                className="button"
+                aria-disabled={changingKind}
+                onClick={() => {
+                  if (detail.suggested_kind !== undefined) void chooseKind(detail.suggested_kind);
+                }}
+              >
+                {t('mapping.useKind', { kind: detail.suggested_kind })}
+              </button>
+            )}
+            <button type="button" className="button" onClick={() => void chooseAnotherFile()}>
+              {t('flow.chooseAnother')}
+            </button>
+          </div>
         </div>
       ) : null}
 

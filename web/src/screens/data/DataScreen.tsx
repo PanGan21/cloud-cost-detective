@@ -154,8 +154,14 @@ function CoverageSkeleton() {
 function CoverageDetails({ coverage }: { coverage: Coverage }) {
   const t = useT();
   const format = useFormat();
+  // Metrics and inventory can come before the bill, so their line shows also with no cost data.
   if (coverage.empty || coverage.first_date === undefined || coverage.data_end_date === undefined) {
-    return <NoData />;
+    return (
+      <>
+        <NoData />
+        <MetricsLine coverage={coverage} />
+      </>
+    );
   }
   const range: Period = { from: coverage.first_date, to: coverage.data_end_date };
   // With more than one currency, each account names its currencies, all in the same way.
@@ -244,15 +250,23 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
   );
 }
 
-// The aliases of the metrics and of the inventory, with and without a link.
-function aliasCounts(coverage: Coverage): { linked: number; unlinked: number } {
+function hasObservations(coverage: Coverage): boolean {
   const { metrics, inventory } = coverage.metrics;
-  return { linked: metrics.linked + inventory.linked, unlinked: metrics.unlinked + inventory.unlinked };
+  return metrics.linked + metrics.unlinked + inventory.linked + inventory.unlinked > 0;
 }
 
-function hasObservations(coverage: Coverage): boolean {
-  const { linked, unlinked } = aliasCounts(coverage);
-  return linked + unlinked > 0;
+// "Metrics: 8 resources have a link, 105 do not." One part for each kind that has resources.
+function matchingText(coverage: Coverage, t: Translate): string {
+  const parts: string[] = [];
+  for (const kind of ['metrics', 'inventory'] as const) {
+    const { linked, unlinked } = coverage.metrics[kind];
+    if (linked + unlinked === 0) continue;
+    let text = t('data.someLinked', { linked, unlinked });
+    if (unlinked === 0) text = t('data.allLinked', { count: linked });
+    if (linked === 0) text = t('data.noneLinked', { count: unlinked });
+    parts.push(t('data.kindPart', { kind, text }));
+  }
+  return parts.join(' ');
 }
 
 // The UTC date of an instant, the same day rule as the dates of a metrics or inventory import (section 5.1.8).
@@ -372,6 +386,7 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
         <thead>
           <tr>
             <th scope="col">{t('data.table.file')}</th>
+            <th scope="col">{t('data.table.type')}</th>
             <th scope="col">{t('data.table.imported')}</th>
             <th scope="col">{t('data.table.period')}</th>
             <th scope="col" className="number">
@@ -409,6 +424,7 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
                   </span>
                 ) : null}
               </th>
+              <td data-label={t('data.table.type')}>{t('mapping.kind.value', { kind: item.kind })}</td>
               {item.state === 'committed' || item.state === 'deleted' ? (
                 <td data-label={t('data.table.imported')}>{format.instantDate(item.created_at)}</td>
               ) : (
@@ -455,7 +471,8 @@ function ReplacedNote({ item }: { item: ImportSummary }) {
   );
 }
 
-// How many metric resources have a link to the bill, with the way to the Resource matching screen.
+// How many metric and inventory resources have a link to the bill, with the way to the Resource matching screen.
+// With no cost data, nothing can have a link yet, so the section says to import a bill first.
 function MatchingSection({ coverage }: { coverage: Coverage }) {
   const t = useT();
   return (
@@ -464,9 +481,12 @@ function MatchingSection({ coverage }: { coverage: Coverage }) {
         <h2 id="matching-heading" className="section-heading">
           {t('data.matching')}
         </h2>
-        <AppLink href="/data/resources">{t('flow.matchResources')}</AppLink>
+        {coverage.empty ? null : <AppLink href="/data/resources">{t('flow.matchResources')}</AppLink>}
       </div>
-      <p>{t('data.matchingText', aliasCounts(coverage))}</p>
+      <p>
+        {matchingText(coverage, t)}
+        {coverage.empty ? ` ${t('data.linkAfterBilling')}` : null}
+      </p>
     </section>
   );
 }

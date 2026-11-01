@@ -56,9 +56,13 @@ export function FindingsScreen() {
   const suppressions = useSuppressions().data?.suppressions;
   const madeBy = new Map((suppressions ?? []).map((item) => [item.id, item]));
   const workspace = useWorkspace();
-  // Potential savings never show next to a list of cost increases only (sections 5.4.4 and 13.5.5).
-  const showsSavings = state.type !== 'increase' && (data?.findings ?? []).some((finding) => finding.type === 'optimize');
-  const totals = showsSavings ? (data?.savings_totals ?? []) : [];
+  // With no optimization findings in the workspace, the line shows only the open count (section 13.5.5).
+  // Potential savings never show next to a list of cost increases only (section 5.4.4).
+  const hasSavings = data?.has_savings === true;
+  const showsSavings = hasSavings && state.type !== 'increase';
+  const totals = showsSavings ? data.savings_totals : [];
+  // The list shows one currency, so the line under the title gives its total. Else each table gives the total of its currency.
+  const oneCurrency = state.currency !== undefined || (data?.currencies.length ?? 0) <= 1;
   // A workspace with no cost data has nothing to analyze, so the list, its tabs, and its filters do not show.
   // Until the page knows the workspace, it shows only its title, so no list shows first and then disappears.
   if (workspace.data?.empty === true) return <NoData />;
@@ -77,14 +81,14 @@ export function FindingsScreen() {
         </h1>
         <div className={styles.summaryLine}>
           {/* A space while the counts load gives the line its text baseline, so the tabs below do not move. */}
-          <p className={styles.summary}>
+          {/* The place of the savings text stays when a filter hides it, so the tabs below do not move. */}
+          <p className={cx(styles.summary, hasSavings && oneCurrency && styles.savingsSummary)}>
             {data === undefined
               ? '\u00a0'
               : state.currency === undefined
                 ? t('findings.summary', { count: data.counts.open })
                 : t('findings.summaryCurrency', { count: data.counts.open, currency: state.currency })}
-            {/* With more than one currency, the line of each table gives the total of its currency. */}
-            {(data?.currencies.length ?? 0) <= 1 && totals[0] !== undefined ? (
+            {oneCurrency && totals[0] !== undefined ? (
               <>
                 {' '}
                 <SavingsTotalLine total={totals[0]} />
@@ -121,7 +125,7 @@ export function FindingsScreen() {
             <FindingsTables
               findings={data.findings}
               // With more than one currency, each table of the Open list gives the total of its currency.
-              totals={state.tab === 'open' && data.currencies.length > 1 ? totals : undefined}
+              totals={state.tab === 'open' && showsSavings && !oneCurrency ? totals : undefined}
               ranked={state.tab === 'open'}
               madeBy={madeBy}
               busy={list.isPlaceholderData}
@@ -252,7 +256,7 @@ function currencyGroups(findings: readonly FindingSummary[]): { currency: string
 // The priority rank applies only to open findings, so only the Open list shows it.
 interface FindingsTablesProps {
   findings: readonly FindingSummary[];
-  // The savings totals for a line above each table, or undefined for a list with no such lines.
+  // The savings totals for a line in the caption of each table, or undefined for a list with no such lines.
   totals: readonly SavingsTotal[] | undefined;
   ranked: boolean;
   // The active suppressions by their ID.
@@ -269,10 +273,13 @@ function FindingsTables({ findings, totals, ranked, madeBy, busy, deletion }: Fi
     <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
       {groups.map((group) => (
         <Fragment key={group.currency}>
-          {totals === undefined ? null : <GroupTotal total={totals.find((total) => total.currency === group.currency)} />}
           <TableFrame label={t('findings.group', { currency: group.currency })}>
             <table className={cx('ledger stack-table', styles.table)}>
-              <caption className={groups.length > 1 ? styles.caption : 'sr-only'}>{t('findings.group', { currency: group.currency })}</caption>
+              {/* The total of a currency is part of the caption of its table, so it reads with that table. */}
+              <caption className={groups.length > 1 || totals !== undefined ? styles.caption : 'sr-only'}>
+                {t('findings.group', { currency: group.currency })}
+                {totals === undefined ? null : <GroupTotal total={totals.find((total) => total.currency === group.currency)} />}
+              </caption>
               <thead>
                 <tr>
                   {ranked ? (
@@ -324,7 +331,7 @@ function SavingsTotalLine({ total }: { total: SavingsTotal }) {
 // The line keeps its place when a filter hides the total, so the table below does not move.
 function GroupTotal({ total }: { total: SavingsTotal | undefined }) {
   const t = useT();
-  return <p className={styles.groupTotal}>{total === undefined ? t('findings.noSavings') : <SavingsTotalLine total={total} />}</p>;
+  return <span className={styles.groupTotal}>{total === undefined ? t('findings.noSavings') : <SavingsTotalLine total={total} />}</span>;
 }
 
 interface FindingRowProps {
@@ -351,7 +358,7 @@ function FindingRow({ finding, ruleOff, rank, made, deletion }: FindingRowProps)
       )}
       <th scope="row" className={styles.findingCell}>
         <AppLink href={findingHref(finding.key)} className={cx('quiet-link', styles.title)} data-nav-row>
-          {finding.title}
+          {format.serverText(finding.title)}
         </AppLink>
         <span className={styles.secondary}>{event}</span>
         <EndedNote finding={finding} />

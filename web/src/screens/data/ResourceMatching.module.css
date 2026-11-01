@@ -63,9 +63,12 @@
   text-align: left;
 }
 
+/* The panel has a fixed height. The results scroll between the search field and the fixed choices. */
 .pickerPanel {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
+  height: 100%;
 }
 
 .options {
@@ -80,9 +83,50 @@
   overflow-wrap: anywhere;
 }
 
+.results {
+  position: relative;
+  flex: 1;
+  min-height: 32px;
+  overflow-y: auto;
+  /* Room for the focus ring, which the scroll box would cut. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.fixedOptions {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rule);
+}
+
+.searching {
+  position: absolute;
+  inset: var(--space-1) auto auto var(--space-2);
+}
+
+.results > ul[inert] {
+  visibility: hidden;
+}
+
+.linkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
 .footer {
   display: flex;
   justify-content: flex-end;
+}
+
+/* While choices wait for "Save links", the bar stays at the bottom of the screen. It sits in the page flow, so it
+   takes no extra room and comes to rest under the last row. */
+.pending {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  padding: var(--space-3) 0;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
 }
 
 /* The width of the longest usual label, so a new count does not move the button. */
@@ -133,12 +177,21 @@
   list-style: none;
 }
 
+/* Delete stays on the line of its pattern, and a long pattern wraps instead. */
 .patterns li {
   display: flex;
-  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.patternText {
+  min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.patterns li > :global(.link-button) {
+  flex-shrink: 0;
 }
 
 @media (max-width: 639px) {

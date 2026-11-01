@@ -3,7 +3,7 @@ import { useIntl } from 'react-intl';
 import type { Money, Period } from '../api/types.ts';
 import { isWholeMonth, parseIsoDate } from './dates.ts';
 import { compareDecimals } from './decimal.ts';
-import { formatBytes, formatCount, formatDecimal, formatMoneyNumber, formatPercentNumber, formatRateNumber, withUnit } from './number.ts';
+import { formatBytes, formatCount, formatDecimal, formatMoneyNumber, formatPercentNumber, formatRateNumber, localNumbers, withUnit } from './number.ts';
 
 export interface Formatters {
   // Plain text for places that cannot hold the Amount component, such as chart tooltips.
@@ -29,6 +29,8 @@ export interface Formatters {
   // A cost for each unit, such as "0.2300 USD per hour", with the same decimals in every place.
   rate: (value: string, currency: string) => string;
   count: (value: number) => string;
+  // A text that the server writes, such as a finding title, with its numbers in the number format of the user.
+  serverText: (text: string) => string;
   date: (iso: string) => string;
   dateWithYear: (iso: string) => string;
   month: (iso: string) => string;
@@ -94,6 +96,7 @@ export function useFormat(): Formatters {
       },
       rate: (value, currency) => formatRateNumber(locale, value, currency),
       count: (value) => formatCount(locale, value),
+      serverText: (text) => localNumbers(locale, text),
       date,
       dateWithYear,
       month: calendar({ month: 'long' }),

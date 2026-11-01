@@ -74,7 +74,11 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
     conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
   );
   const errors = validation.problems.filter((problem) => problem.level === 'error');
-  const others = validation.problems.filter((problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies');
+  // The samples that differ from the workspace are a part of the duplicates, so their line follows the duplicates line.
+  const differs = validation.problems.find((problem) => problem.code === 'differs_from_workspace');
+  const others = validation.problems.filter(
+    (problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies' && problem !== differs,
+  );
   const sentenceOptions = { zone: detail.source_time_zone, formatDate: format.date };
 
   const commit = async () => {
@@ -107,6 +111,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
               rows={{
                 examples: detail.conflict_examples ?? [],
                 total: detail.rows_conflict,
+                kind: detail.kind,
                 valueLabel: 'review.costBefore',
                 changedOf: detail.id,
               }}
@@ -152,7 +157,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
           <ProblemLine
             key={problemKey(problem)}
             text={problemSentence(problem, t, sentenceOptions)}
-            rows={problemRows(problem, detail.id)}
+            rows={problemRows(problem, kind)}
           />
         ))}
         {/* The line stays with both choices, so that the page does not move when the choice changes. */}
@@ -167,10 +172,11 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
             }
           />
         ) : null}
+        {differs === undefined ? null : <ProblemLine text={problemSentence(differs, t, sentenceOptions)} />}
         {others.map((problem) => {
           const note = fileNote(problem, detail, t);
           return note === undefined ? (
-            <ProblemLine key={problemKey(problem)} text={problemSentence(problem, t, sentenceOptions)} rows={problemRows(problem, detail.id)} />
+            <ProblemLine key={problemKey(problem)} text={problemSentence(problem, t, sentenceOptions)} rows={problemRows(problem, kind)} />
           ) : (
             <ProblemLine key={problemKey(problem)} text={note} />
           );

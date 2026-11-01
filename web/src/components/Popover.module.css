@@ -5,11 +5,10 @@
   white-space: nowrap;
 }
 
-/* The panel covers the rows below it, so the table does not move when it opens. */
+/* The panel covers the rows near it, so the table does not move when it opens. Its place and height come from the script. */
 .panel {
   position: fixed;
   z-index: 20;
-  max-height: min(22rem, 60vh);
   overflow-y: auto;
   padding: var(--space-3);
   background: var(--sheet);

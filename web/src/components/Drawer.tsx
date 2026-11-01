@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode, type RefObject } from 'react';
 import { useT } from '../i18n/t.ts';
 import styles from './Drawer.module.css';
 import { useFocusTrap } from './useFocusTrap.ts';
@@ -15,13 +15,15 @@ interface DrawerProps {
   className?: string | undefined;
   // False while another drawer is open above this one, so a press in that drawer does not close this one.
   closeOnOutsidePress?: boolean;
+  // The control that takes the focus when the drawer opens, for example the first field of a form. Else the first control does.
+  initialFocus?: RefObject<HTMLElement | null>;
 }
 
-export function Drawer({ title, onClose, children, footer, meta, className, closeOnOutsidePress = true }: DrawerProps) {
+export function Drawer({ title, onClose, children, footer, meta, className, closeOnOutsidePress = true, initialFocus }: DrawerProps) {
   const t = useT();
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
-  useFocusTrap(panel, onClose);
+  useFocusTrap(panel, onClose, initialFocus);
   useOutsidePress(panel, onClose, closeOnOutsidePress, 'click');
   return (
     <div

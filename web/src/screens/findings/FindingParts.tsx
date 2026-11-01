@@ -60,7 +60,7 @@ function LabeledImpact({ amount, label, stacked }: { amount: ReactNode; label: s
 export function SuppressionNote({ suppression, deletion }: { suppression: Suppression; deletion: SuppressionDeletion }) {
   const t = useT();
   const format = useFormat();
-  const source = suppression.source_finding_title;
+  const source = format.serverText(suppression.source_finding_title);
   return (
     <span className={styles.secondary}>
       {suppression.expires_at === undefined

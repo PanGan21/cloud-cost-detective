@@ -56,6 +56,10 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
       (settings !== undefined &&
         (latest.endpoint_host !== settings.endpoint_host || latest.model !== settings.model || latest.mode !== settings.mode)));
   const current = ended ? undefined : latest;
+  // The note that a conversation ended is only for a conversation that this panel showed. A fresh panel just starts a new one.
+  const [shownId, setShownId] = useState<string | undefined>(undefined);
+  if (current !== undefined && current.id !== shownId) setShownId(current.id);
+  const endedShown = ended && latest.id === shownId;
   const conversation = useQuery({
     queryKey: keys.aiConversation(current?.id ?? ''),
     queryFn: () => api.aiConversation(current?.id ?? ''),
@@ -93,9 +97,11 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
   }, [jobDone, client]);
 
   const conversationFull = current !== undefined && current.question_count >= current.question_limit;
-  // The questions of the conversation so far, also one that runs now and is not a turn yet.
+  // The questions of the conversation so far, also one that runs now and is not a turn yet. A question with no answer
+  // does not count, so that "Try again" does not use one of the questions (section 5.8.5).
+  const answered = turns.filter((turn) => turn.status === 'answered').length;
   const questionCount = {
-    asked: Math.max(current?.question_count ?? 0, turns.length + (shownPending === undefined ? 0 : 1)),
+    asked: Math.max(current?.question_count ?? 0, answered + (shownPending === undefined ? 0 : 1)),
     limit: current?.question_limit ?? QUESTION_LIMIT,
   };
 
@@ -222,7 +228,7 @@ export function useAskSession(active: boolean, findingKey: string | undefined) {
     },
     conversationFull,
     questionCount,
-    ended,
+    ended: endedShown,
     loadError: conversations.error ?? conversation.error,
     error,
     fieldProblem,

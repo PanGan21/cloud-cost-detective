@@ -252,7 +252,8 @@
     display: none;
   }
 
+  /* The full width of the row, so the split has fewer lines and moves the rows below less. */
   .split {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
   }
 }

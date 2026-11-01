@@ -120,6 +120,46 @@ describe('ReviewProblems, restated rows', () => {
   });
 });
 
+describe('ReviewProblems, metric lines', () => {
+  test('each metric problem is a full sentence that counts its rows', async () => {
+    const line = (code: 'count_negative' | 'unit_invalid' | 'percent_out_of_range' | 'time_future', level: 'error' | 'warning', row_count: number, rest: object) => ({
+      code,
+      level,
+      message: 'Use percent for cpu_utilization_pct. The tool does not convert units.',
+      row_count,
+      examples: [],
+      ...rest,
+    });
+    renderReview({
+      ...detail,
+      kind: 'metrics',
+      rows_rejected: 3,
+      validation: {
+        rows_ready: 5,
+        currencies: [],
+        problems: [
+          line('count_negative', 'error', 1, { field: 'Value' }),
+          line('unit_invalid', 'error', 2, { field: 'Unit' }),
+          line('percent_out_of_range', 'warning', 1, { field: 'Value' }),
+          line('time_future', 'warning', 2, { field: 'Timestamp', check_date: '2026-11-01' }),
+        ],
+      },
+    });
+    expect(
+      await screen.findByText(
+        '1 row has a value below 0. A count metric gives the new events since the previous sample, so it cannot be below 0. The tool skips the row.',
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText(
+        '2 rows have units that do not fit their metric. Use percent for cpu_utilization_pct. The tool does not convert units. The tool skips the rows.',
+      ),
+    ).toBeDefined();
+    expect(screen.getByText('1 row has a percent below 0 or above 100. The tool keeps it.')).toBeDefined();
+    expect(screen.getByText('2 rows have a time after the day of the check, Nov 1. Check the year or the time zone.')).toBeDefined();
+  });
+});
+
 describe('ReviewProblems, example rows', () => {
   test('shows each example row with its charge date, service, cost, and the value with the problem', async () => {
     renderReview({
@@ -155,7 +195,88 @@ describe('ReviewProblems, example rows', () => {
       '2026-13-01',
     ]);
     expect(screen.getByText('And 23 more rows.')).toBeDefined();
-    expect(screen.getAllByRole('button', { name: 'Download rejected rows' })).toHaveLength(2);
+    // The step has one download of the rejected rows, under all lines.
+    expect(screen.getAllByRole('button', { name: 'Download rejected rows' })).toHaveLength(1);
+  });
+
+  test('shows a metric sample with its own columns and the file of a folder import', async () => {
+    renderReview({
+      ...detail,
+      kind: 'metrics',
+      rows_rejected: 1,
+      validation: {
+        rows_ready: 5,
+        currencies: [],
+        problems: [
+          {
+            code: 'value_too_large',
+            level: 'error',
+            field: 'Value',
+            message: 'The value is too large.',
+            row_count: 1,
+            examples: [
+              {
+                source_file: 'sample-a.csv',
+                source_row: 2,
+                value: '2e15',
+                resource: 'i-web-1',
+                time: '2026-09-01T00:00:00Z',
+                metric: 'cpu_utilization_pct',
+                metric_value: '2e15',
+                unit: 'percent',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show rows' }));
+
+    const table = screen.getByRole('table');
+    expect(Array.from(table.querySelectorAll('th'), (cell) => cell.textContent)).toEqual(['Row', 'Resource', 'Time', 'Metric', 'Value', 'Unit']);
+    expect(Array.from(table.querySelectorAll('tbody td'), (cell) => cell.textContent)).toEqual([
+      'sample-a.csv, row 2',
+      'i-web-1',
+      '2026-09-01T00:00:00Z',
+      'cpu_utilization_pct',
+      '2e15',
+      'percent',
+    ]);
+  });
+
+  test('shows an inventory record with its own columns and the value of a field that has no column', async () => {
+    renderReview({
+      ...detail,
+      kind: 'inventory',
+      rows_rejected: 1,
+      validation: {
+        rows_ready: 5,
+        currencies: [],
+        problems: [
+          {
+            code: 'value_invalid',
+            level: 'error',
+            field: 'RetentionDays',
+            message: 'Retention days is not a whole number of 0 or more.',
+            row_count: 1,
+            examples: [{ source_row: 3, value: '-3', resource: 'i-y', resource_type: 'instance', observed_at: '2026-09-30' }],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByText('1 row has a retention that the tool does not know. The tool skips the row.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Show rows' }));
+
+    const table = screen.getByRole('table');
+    expect(Array.from(table.querySelectorAll('th'), (cell) => cell.textContent)).toEqual([
+      'Row',
+      'Resource',
+      'Type',
+      'State',
+      'Observed at',
+      'Retention days',
+    ]);
+    expect(Array.from(table.querySelectorAll('tbody td'), (cell) => cell.textContent)).toEqual(['3', 'i-y', 'instance', '–', '2026-09-30', '-3']);
   });
 });
 
@@ -455,7 +576,10 @@ describe('ReviewProblems, more lines', () => {
     expect(await screen.findByRole('button', { name: 'Import 1,920 records' })).toBeDefined();
   });
 
-  test('a metric value that is too large says the allowed range, and the row is skipped', async () => {
+  test.each([
+    ['en-US', '−1,000,000,000,000,000 to 1,000,000,000,000,000'],
+    ['de-DE', '−1.000.000.000.000.000 to 1.000.000.000.000.000'],
+  ])('a metric value that is too large says the allowed range in %s, and the row is skipped', async (locale, range) => {
     const metrics: ImportDetail = {
       ...detail,
       kind: 'metrics',
@@ -478,12 +602,10 @@ describe('ReviewProblems, more lines', () => {
         ],
       },
     };
-    renderWithApp(<ReviewProblems detail={metrics} onCommitting={() => undefined} onBack={() => undefined} onStale={() => undefined} />);
-    expect(
-      await screen.findByText(
-        '2 rows have a value that is too large. Use values from −1,000,000,000,000,000 to 1,000,000,000,000,000. The tool skips the rows.',
-      ),
-    ).toBeDefined();
+    renderWithApp(<ReviewProblems detail={metrics} onCommitting={() => undefined} onBack={() => undefined} onStale={() => undefined} />, {
+      locale,
+    });
+    expect(await screen.findByText(`2 rows have a value that is too large. Use values from ${range}. The tool skips the rows.`)).toBeDefined();
   });
 });
 

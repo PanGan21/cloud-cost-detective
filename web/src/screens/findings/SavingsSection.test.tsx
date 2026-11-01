@@ -44,10 +44,10 @@ test('shows the formula, the assumptions with their sources, the price, and the 
   // An observed value has no "Change".
   expect(rows[1]).toBe('New logs each day31Observed');
   expect(within(estimate).getByText('Price: from your bill.')).toBeDefined();
-  // "95.75 ──●── 395.96 USD a month, potential": the ends of the range sit at the ends of the bar.
+  // "95.75 ──●── 395.96 USD a month": the ends of the range sit at the ends of the bar.
   expect(within(estimate).getByText('95.75')).toBeDefined();
   expect(within(estimate).getByText('395.96')).toBeDefined();
-  expect(within(estimate).getByText(/USD a month, potential/)).toBeDefined();
+  expect(within(estimate).getByText(/USD a month$/)).toBeDefined();
   expect(within(estimate).getByText('191.50 USD')).toBeDefined();
   // The range shows once: an open optimization finding has no Impact section.
   expect(screen.queryByRole('region', { name: 'Impact' })).toBeNull();
@@ -59,16 +59,31 @@ test('"Change" opens a field in the row, and a value outside the range shows its
   await userEvent.click(await screen.findByRole('button', { name: 'Change “Keep logs for”' }));
   const field = within(section()).getByRole('textbox', { name: 'Keep logs for' });
   expect(document.activeElement).toBe(field);
-  expect(within(section()).getByText('Allowed: 7 to 3,650 days')).toBeDefined();
+  expect(within(section()).getByText('Allowed: 7 to 3,650 whole days')).toBeDefined();
 
   await userEvent.clear(field);
   await userEvent.type(field, '4000');
   await userEvent.click(within(section()).getByRole('button', { name: 'Save' }));
   expect(within(section()).getByText('Use a value from 7 to 3,650.')).toBeDefined();
-  expect(within(section()).queryByText('Allowed: 7 to 3,650 days')).toBeNull();
+  expect(within(section()).queryByText('Allowed: 7 to 3,650 whole days')).toBeNull();
   expect(field.getAttribute('aria-invalid')).toBe('true');
   expect(document.activeElement).toBe(field);
   expect(save).not.toHaveBeenCalled();
+});
+
+test('a number of days must be whole, and the field says so before a request', async () => {
+  const save = vi.spyOn(api, 'setAssumption').mockResolvedValue({ savings: retentionSavings, impact: usd('191.5'), priority: '103' });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  await userEvent.click(await screen.findByRole('button', { name: 'Change “Keep logs for”' }));
+  const field = within(section()).getByRole('textbox', { name: 'Keep logs for' });
+  await userEvent.clear(field);
+  await userEvent.type(field, '30.5{Enter}');
+  expect(within(section()).getByText('Enter a whole number of days, for example 30.')).toBeDefined();
+  expect(save).not.toHaveBeenCalled();
+  // 30.0 is a whole number, so the page sends it, the same as the server accepts it.
+  await userEvent.clear(field);
+  await userEvent.type(field, '30.0{Enter}');
+  expect(save).toHaveBeenCalledWith(retentionDetail.key, 'keep_days', '30.0');
 });
 
 test('a saved value updates the range at once, and focus returns to "Change"', async () => {
@@ -104,14 +119,14 @@ test('"Reset" shows only for your setting and deletes the change', async () => {
 
 test('a value that the server refuses shows the fix at the field', async () => {
   vi.spyOn(api, 'setAssumption').mockRejectedValue(
-    new ApiError('problem', 422, { type: 'about:blank', title: 'Invalid', status: 422, detail: 'keep_days must be 7 or more.', fix: 'Use a value from 7 to 3650.' }),
+    new ApiError('problem', 422, { type: 'about:blank', title: 'Invalid', status: 422, detail: 'keep_days must be 7 or more.', fix: 'Use a value from 7 to 3,650.' }),
   );
   renderWithApp(<FindingDetailScreen />, { path: PATH });
   await userEvent.click(await screen.findByRole('button', { name: 'Change “Keep logs for”' }));
   const field = within(section()).getByRole('textbox', { name: 'Keep logs for' });
   await userEvent.clear(field);
   await userEvent.type(field, '10{Enter}');
-  expect(await within(section()).findByText('Use a value from 7 to 3650.')).toBeDefined();
+  expect(await within(section()).findByText('Use a value from 7 to 3,650.')).toBeDefined();
   expect(field.getAttribute('aria-invalid')).toBe('true');
 });
 
@@ -220,6 +235,19 @@ test('the difference of an optimization finding is no cost increase, so it has n
   const saw = await screen.findByRole('region', { name: 'What we saw' });
   const difference = within(saw).getByText('64.00 USD');
   expect(difference.className).not.toContain('up');
+});
+
+test('a utilization finding compares with the limit of the rule, and its difference is in points', async () => {
+  const observation = { ...retentionDetail.observation, observed: { number: '18', unit: '%' }, difference: { text: '22 points below the limit' }, chart_limit: { number: '40', unit: '%' } };
+  delete observation.baseline;
+  delete observation.change_ratio;
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...retentionDetail, observation });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  const saw = await screen.findByRole('region', { name: 'What we saw' });
+  const facts = Array.from(saw.querySelectorAll('dt'), (term) => `${term.textContent}: ${term.nextElementSibling?.textContent ?? ''}`);
+  expect(facts).toContain('Limit of the rule: 40\u00a0%');
+  expect(facts).toContain('Difference: 22 points below the limit');
+  expect(facts.some((fact) => fact.startsWith('Baseline'))).toBe(false);
 });
 
 test('a money assumption shows two more decimals than its currency, a number one decimal, and the type field its suggestions', async () => {

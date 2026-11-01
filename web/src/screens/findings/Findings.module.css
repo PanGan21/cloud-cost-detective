@@ -258,12 +258,18 @@
 }
 
 .groupTotal {
-  margin: 0 0 var(--space-2);
+  display: block;
+  margin-top: var(--space-1);
+  font-weight: 400;
 }
 
-/* On a phone, the total of a currency can need two lines. Its place keeps them, so a filter does not move the table. */
+/* On a phone, the savings text can need more lines. Its place keeps them, so a filter does not move the list. */
 @media (max-width: 639px) {
   .groupTotal {
     min-height: 2lh;
+  }
+
+  .savingsSummary {
+    min-height: 4lh;
   }
 }

@@ -1,3 +1,11 @@
+/* An empty message has no size. Thus the message does not count as moved content when it shows. */
+.idle {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
 .toast {
   position: fixed;
   left: var(--gutter);

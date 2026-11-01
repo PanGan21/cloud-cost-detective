@@ -5,15 +5,16 @@ import styles from './Announcer.module.css';
 const VISIBLE_MS = 6000;
 
 export function Announcer({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState('');
+  // Each message has its own number, so a second message with the same text shows and reads again.
+  const [message, setMessage] = useState({ text: '', count: 0 });
   const announce = useCallback((next: string) => {
-    setMessage(next);
+    setMessage((current) => ({ text: next, count: current.count + 1 }));
   }, []);
 
   useEffect(() => {
-    if (message === '') return;
+    if (message.text === '') return;
     const timer = window.setTimeout(() => {
-      setMessage('');
+      setMessage((current) => ({ text: '', count: current.count }));
     }, VISIBLE_MS);
     return () => {
       window.clearTimeout(timer);
@@ -23,8 +24,9 @@ export function Announcer({ children }: { children: ReactNode }) {
   return (
     <AnnounceContext value={announce}>
       {children}
-      <div role="status" aria-live="polite" className={message === '' ? 'sr-only' : styles.toast}>
-        {message}
+      <div role="status" aria-live="polite" className={message.text === '' ? styles.idle : styles.toast}>
+        {/* A new node for each message, because a screen reader reads a live region only when its content changes. */}
+        <span key={message.count}>{message.text}</span>
       </div>
     </AnnounceContext>
   );

@@ -57,7 +57,7 @@ export function conversation(patch: Partial<AiConversation> = {}): AiConversatio
   };
 }
 
-const text = (value: string) => ({ text: value, parts: [{ text: value }] });
+export const text = (value: string) => ({ text: value, parts: [{ text: value }] });
 
 export function answered(patch: Partial<AiAnswerResult> = {}): AiAnswerResult {
   return {

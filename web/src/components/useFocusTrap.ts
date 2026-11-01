@@ -8,7 +8,8 @@ const openPanels: HTMLElement[] = [];
 
 // Keeps Tab inside the container, closes it with Escape, and returns focus to the trigger when it closes.
 // The trap reads the keys on the document, so they still work when focus leaves the panel, for example after a button becomes disabled.
-export function useFocusTrap(container: RefObject<HTMLElement | null>, onClose: () => void): void {
+// `initial` takes the focus when the container opens. Without it, the first control does.
+export function useFocusTrap(container: RefObject<HTMLElement | null>, onClose: () => void, initial?: RefObject<HTMLElement | null>): void {
   const closeRef = useRef(onClose);
   useEffect(() => {
     closeRef.current = onClose;
@@ -19,7 +20,7 @@ export function useFocusTrap(container: RefObject<HTMLElement | null>, onClose: 
     if (element === null) return;
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusables = () => Array.from(element.querySelectorAll<HTMLElement>(FOCUSABLE));
-    (focusables()[0] ?? element).focus();
+    (initial?.current ?? focusables()[0] ?? element).focus();
     openPanels.push(element);
 
     const onKeyDown = (event: KeyboardEvent) => {
@@ -56,5 +57,5 @@ export function useFocusTrap(container: RefObject<HTMLElement | null>, onClose: 
       openPanels.splice(openPanels.indexOf(element), 1);
       if (trigger?.isConnected === true) trigger.focus();
     };
-  }, [container]);
+  }, [container, initial]);
 }

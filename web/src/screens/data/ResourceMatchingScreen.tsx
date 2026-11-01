@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useDeferredValue, useId, useRef, useState } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useBillingResources, useIdentityLinks, useUnlinkedAliases } from '../../api/queries.ts';
-import type { AliasSource, IdentityChange, IdentityLink, Job, UnlinkedAlias } from '../../api/types.ts';
+import type { AliasSource, BillingResource, IdentityChange, IdentityLink, Job, UnlinkedAlias } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { useScreenTitle } from '../../components/AppShellPage.ts';
@@ -22,8 +22,15 @@ import styles from './ResourceMatching.module.css';
 
 type Tab = 'unlinked' | 'linked';
 
-// A choice in a picker: a link to one billing resource, or "Not a billing resource".
-type Choice = { method: 'manual'; resourceId: string } | { method: 'none_manual' };
+// A choice in a picker: a link to one billing resource, "Not a billing resource", or "Use automatic matching".
+type Choice = { method: 'manual'; resourceId: string } | { method: 'none_manual' } | { method: 'automatic' };
+
+// The result of a change, which "Undo" sends back.
+interface Undo {
+  id: number;
+  message: string;
+  earlier: IdentityChange[];
+}
 
 function aliasKey(item: { alias_source: AliasSource; alias: string }): string {
   return `${item.alias_source}:${item.alias}`;
@@ -45,7 +52,13 @@ export function ResourceMatchingScreen() {
   const client = useQueryClient();
   const announce = useAnnounce();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [undo, setUndo] = useState<{ id: number; message: string; earlier: IdentityChange[] }>();
+  // Each change has its own undo message. "Undo" ends the newest one, and the one before it shows again.
+  const [undos, setUndos] = useState<readonly Undo[]>([]);
+  const undo = undos.at(-1);
+  const nextUndoId = useRef(0);
+  // An undo in progress ignores more clicks. A failed undo keeps its message and starts its time again.
+  const undoing = useRef(false);
+  const [failedUndos, setFailedUndos] = useState(0);
   // The end of the undo message removes its button. Focus then goes to the heading, if it fell to the page body.
   const focusAfterUndo = useFocusAfterChange(undo);
   const [error, setError] = useState<unknown>(null);
@@ -74,7 +87,9 @@ export function ResourceMatchingScreen() {
     try {
       const result = await api.updateIdentity(changes);
       await refresh(result.job);
-      setUndo({ id: Date.now(), message, earlier: result.earlier });
+      nextUndoId.current += 1;
+      const id = nextUndoId.current;
+      setUndos((items) => [...items, { id, message, earlier: result.earlier }]);
       return true;
     } catch (failure) {
       setError(failure);
@@ -82,15 +97,22 @@ export function ResourceMatchingScreen() {
     }
   };
 
-  const restore = async (earlier: IdentityChange[]) => {
-    focusAfterUndo(() => heading.current);
-    setUndo(undefined);
+  const restore = async (item: Undo) => {
+    if (undoing.current) return;
+    undoing.current = true;
     setError(null);
     try {
-      await refresh((await api.updateIdentity(earlier)).job);
-      announce(t('resources.undone'));
+      const { job } = await api.updateIdentity(item.earlier);
+      focusAfterUndo(() => heading.current);
+      setUndos((items) => items.filter((other) => other !== item));
+      // An earlier undo message shows again instead, and the two never show together.
+      if (undos.length === 1) announce(t('resources.undone'));
+      await refresh(job);
     } catch (failure) {
       setError(failure);
+      setFailedUndos((count) => count + 1);
+    } finally {
+      undoing.current = false;
     }
   };
 
@@ -151,6 +173,12 @@ export function ResourceMatchingScreen() {
                   t('resources.unlinked', { name: link.alias }),
                 )
               }
+              onAutomatic={(link) =>
+                void change(
+                  [{ alias_source: link.alias_source, alias: link.alias, method: 'automatic' }],
+                  t('resources.automaticDone', { name: link.alias }),
+                )
+              }
             />
           )}
         </>
@@ -169,10 +197,11 @@ export function ResourceMatchingScreen() {
         <UndoMessage
           key={undo.id}
           message={undo.message}
-          onUndo={() => void restore(undo.earlier)}
+          attempt={failedUndos}
+          onUndo={() => void restore(undo)}
           onTimeout={() => {
             focusAfterUndo(() => heading.current);
-            setUndo(undefined);
+            setUndos([]);
           }}
         />
       )}
@@ -191,6 +220,11 @@ function UnlinkedTable({ aliases, onSave }: UnlinkedTableProps) {
   const format = useFormat();
   const [choices, setChoices] = useState<ReadonlyMap<string, Choice>>(new Map());
   const [saving, setSaving] = useState(false);
+  // New data can remove rows, for example after a change in another tab. Their choices go too, so the count is true.
+  const shown = new Set(aliases.map(aliasKey));
+  if (Array.from(choices.keys()).some((key) => !shown.has(key))) {
+    setChoices(new Map(Array.from(choices).filter(([key]) => shown.has(key))));
+  }
   if (aliases.length === 0) return <p>{t('resources.noUnlinked')}</p>;
 
   const choose = (item: UnlinkedAlias, choice: Choice | undefined) => {
@@ -206,7 +240,7 @@ function UnlinkedTable({ aliases, onSave }: UnlinkedTableProps) {
       const choice = choices.get(aliasKey(item));
       if (choice === undefined) return [];
       const base = { alias_source: item.alias_source, alias: item.alias };
-      return [choice.method === 'manual' ? { ...base, method: 'manual', billing_resource_id: choice.resourceId } : { ...base, method: 'none_manual' }];
+      return [choice.method === 'manual' ? { ...base, method: 'manual', billing_resource_id: choice.resourceId } : { ...base, method: choice.method }];
     });
     const linkCount = changes.filter((item) => item.method === 'manual').length;
     setSaving(true);
@@ -255,7 +289,7 @@ function UnlinkedTable({ aliases, onSave }: UnlinkedTableProps) {
                 </td>
                 <td data-label={t('resources.billingResource')} className={styles.pickerCell}>
                   <BillingPicker
-                    alias={item.alias}
+                    item={item}
                     choice={choices.get(aliasKey(item))}
                     onChoose={(choice) => {
                       choose(item, choice);
@@ -267,7 +301,7 @@ function UnlinkedTable({ aliases, onSave }: UnlinkedTableProps) {
           </tbody>
         </table>
       </TableFrame>
-      <div className={styles.footer}>
+      <div className={cx(styles.footer, choices.size > 0 && styles.pending)}>
         {/* aria-disabled keeps the button in the tab order, and its fixed width keeps it in place while the count changes. */}
         <button type="button" className={cx('button button-primary', styles.save)} aria-disabled={saving || choices.size === 0} onClick={() => void save()}>
           {t('resources.save', { count: choices.size })}
@@ -303,29 +337,47 @@ function Reason({ item, onUse }: { item: UnlinkedAlias; onUse: (resourceId: stri
 }
 
 interface BillingPickerProps {
-  alias: string;
+  item: UnlinkedAlias;
   choice: Choice | undefined;
   onChoose: (choice: Choice | undefined) => void;
 }
 
-// A picker with a search field. The resources with the largest cost of the last 30 days come first.
-// The last item is "Not a billing resource".
-function BillingPicker({ alias, choice, onChoose }: BillingPickerProps) {
+// A picker with a search field. The candidates of an ambiguous match come first. Then the resources with the largest
+// cost of the last 30 days. The last items are "Not a billing resource" and, after a decision, "Use automatic matching".
+function BillingPicker({ item, choice, onChoose }: BillingPickerProps) {
   const t = useT();
   const searchId = useId();
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
-  const deferred = useDeferredValue(search.trim());
+  const query = search.trim();
+  const deferred = useDeferredValue(query);
   const resources = useBillingResources(deferred, open);
+  // Only the results of the current search can be chosen, so a fast Enter never chooses a row of an earlier search.
+  const ready = resources.isError || (deferred === query && resources.data !== undefined && !resources.isPlaceholderData);
+  const found = resources.data?.resources ?? [];
+  const candidates = item.candidates.filter((id) => id.toLowerCase().includes(query.toLowerCase()));
+  // A candidate keeps each of its rows of the results, or gets a row with only its ID.
+  const rows = [
+    ...candidates.flatMap((id): { id: string; resource: BillingResource | undefined }[] => {
+      const matches = found.filter((resource) => resource.id === id);
+      return matches.length === 0 ? [{ id, resource: undefined }] : matches.map((resource) => ({ id, resource }));
+    }),
+    ...found.filter((resource) => !candidates.includes(resource.id)).map((resource) => ({ id: resource.id, resource })),
+  ];
+  // The note compares the results of the search with their total. Candidates outside the results do not count, so the
+  // note shows when the limit cut the results.
+  const shown = found.length;
   let label = t('resources.choose');
   if (choice?.method === 'manual') label = choice.resourceId;
   if (choice?.method === 'none_manual') label = t('resources.notBilling');
+  if (choice?.method === 'automatic') label = t('resources.automaticChosen');
   return (
     <Popover
       label={label}
       labelClassName={cx('select', styles.picker, choice?.method === 'manual' && 'mono')}
-      labelAria={t('resources.pickerLabel', { name: alias })}
+      labelAria={t('resources.pickerLabel', { name: item.alias })}
       onToggle={setOpen}
+      fixedHeight
     >
       <div className={styles.pickerPanel}>
         <label htmlFor={searchId} className="sr-only">
@@ -344,32 +396,30 @@ function BillingPicker({ alias, choice, onChoose }: BillingPickerProps) {
           }}
         />
         {resources.isError ? <ProblemNote error={resources.error} /> : null}
-        <ul className={styles.options} aria-busy={resources.isFetching}>
-          {(resources.data?.resources ?? []).map((resource) => (
-            <li key={`${resource.billing_account_id}:${resource.id}`}>
-              <Option
-                onChoose={() => {
-                  onChoose({ method: 'manual', resourceId: resource.id });
-                }}
-              >
-                <span className={cx('mono', styles.optionId)}>{resource.id}</span>
-                <span className="small-note">
-                  {/* A name that equals the ID would read the ID twice. The hidden comma separates the ID from the details. */}
-                  <span className="sr-only">, </span>
-                  {[resource.name === resource.id ? undefined : resource.name, resource.service, resource.billing_account_id]
-                    .filter((part) => part !== undefined && part !== '')
-                    .join(' · ')}
-                  {resource.cost_30_days.map((cost) => (
-                    <span key={cost.currency}>
-                      {' · '}
-                      <Amount money={cost} />
-                    </span>
-                  ))}
-                </span>
-              </Option>
-            </li>
-          ))}
-          {resources.data !== undefined && resources.data.resources.length === 0 ? <li className="small-note">{t('resources.noResults')}</li> : null}
+        <div className={styles.results}>
+          {ready ? null : <p className={cx('small-note', styles.searching)}>{t('common.loading')}</p>}
+          {/* The results of an earlier search keep their room while the next ones load, so the panel does not jump. */}
+          <ul className={styles.options} aria-busy={!ready} inert={!ready}>
+            {rows.map(({ id, resource }) => (
+              <li key={`${resource?.billing_account_id ?? ''}:${id}`}>
+                <Option
+                  onChoose={() => {
+                    onChoose({ method: 'manual', resourceId: id });
+                  }}
+                >
+                  <span className={cx('mono', styles.optionId)}>{id}</span>
+                  {resource === undefined ? null : <ResourceDetails resource={resource} />}
+                </Option>
+              </li>
+            ))}
+            {resources.data !== undefined && rows.length === 0 ? <li className="small-note">{t('resources.noResults')}</li> : null}
+            {resources.data !== undefined && resources.data.total > shown ? (
+              <li className="small-note">{t('resources.more', { shown, total: resources.data.total })}</li>
+            ) : null}
+          </ul>
+        </div>
+        {/* These choices stay at the bottom of the panel, so a new search does not move them. */}
+        <ul className={cx(styles.options, styles.fixedOptions)} inert={!ready}>
           <li>
             <Option
               onChoose={() => {
@@ -379,6 +429,17 @@ function BillingPicker({ alias, choice, onChoose }: BillingPickerProps) {
               {t('resources.notBilling')}
             </Option>
           </li>
+          {item.match_method === 'none_manual' ? (
+            <li>
+              <Option
+                onChoose={() => {
+                  onChoose({ method: 'automatic' });
+                }}
+              >
+                {t('resources.automatic')}
+              </Option>
+            </li>
+          ) : null}
           {choice === undefined ? null : (
             <li>
               <Option
@@ -397,8 +458,34 @@ function BillingPicker({ alias, choice, onChoose }: BillingPickerProps) {
   );
 }
 
-// One row for each link, with its method. "Unlink" stores "no link", and an undo message follows.
-function LinkedTable({ links, onUnlink }: { links: readonly IdentityLink[]; onUnlink: (link: IdentityLink) => void }) {
+// The name, the service, the account, and the cost of the last 30 days of a billing resource.
+function ResourceDetails({ resource }: { resource: BillingResource }) {
+  return (
+    <span className="small-note">
+      {/* A name that equals the ID would read the ID twice. The hidden comma separates the ID from the details. */}
+      <span className="sr-only">, </span>
+      {[resource.name === resource.id ? undefined : resource.name, resource.service, resource.billing_account_id]
+        .filter((part) => part !== undefined && part !== '')
+        .join(' · ')}
+      {resource.cost_30_days.map((cost) => (
+        <span key={cost.currency}>
+          {' · '}
+          <Amount money={cost} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+interface LinkedTableProps {
+  links: readonly IdentityLink[];
+  onUnlink: (link: IdentityLink) => void;
+  onAutomatic: (link: IdentityLink) => void;
+}
+
+// One row for each link, with its method. "Unlink" stores "no link". A link by the user also has "Use automatic
+// matching", which deletes the decision. An undo message follows each change.
+function LinkedTable({ links, onUnlink, onAutomatic }: LinkedTableProps) {
   const t = useT();
   if (links.length === 0) return <p>{t('resources.noLinked')}</p>;
   return (
@@ -427,16 +514,30 @@ function LinkedTable({ links, onUnlink }: { links: readonly IdentityLink[]; onUn
               </td>
               <td data-label={t('resources.method')}>{t('resources.methodName', { method: link.match_method })}</td>
               <td>
-                <button
-                  type="button"
-                  className="link-button"
-                  aria-label={t('resources.unlinkLabel', { name: link.alias })}
-                  onClick={() => {
-                    onUnlink(link);
-                  }}
-                >
-                  {t('resources.unlink')}
-                </button>
+                <div className={styles.linkActions}>
+                  <button
+                    type="button"
+                    className="link-button"
+                    aria-label={t('resources.unlinkLabel', { name: link.alias })}
+                    onClick={() => {
+                      onUnlink(link);
+                    }}
+                  >
+                    {t('resources.unlink')}
+                  </button>
+                  {link.match_method === 'manual' ? (
+                    <button
+                      type="button"
+                      className="link-button"
+                      aria-label={t('resources.automaticLabel', { name: link.alias })}
+                      onClick={() => {
+                        onAutomatic(link);
+                      }}
+                    >
+                      {t('resources.automatic')}
+                    </button>
+                  ) : null}
+                </div>
               </td>
             </tr>
           ))}

@@ -1,7 +1,7 @@
 import type { AiEvidence } from '../../api/types.ts';
 import { encodeRecordsTarget } from '../../state/records.ts';
 import { href, useGo, useOverlayParam } from '../../state/url.ts';
-import { queryTarget } from '../../screens/findings/evidence.ts';
+import { queryTarget, samplesTarget } from '../../screens/findings/evidence.ts';
 import { findingHref } from '../../screens/findings/findingText.ts';
 
 export interface EvidenceActions {
@@ -25,7 +25,13 @@ export function useEvidenceActions(): EvidenceActions {
           go(href(findingHref(key), wide ? { ask: '1' } : {}));
         };
       }
-      const target = item.query_ref === undefined ? undefined : queryTarget(item.query_ref, null, item.value === undefined ? [] : [item.value], item.label);
+      // The same targets as on the finding page: the metric samples or the inventory records of a resource, else the
+      // cost records of the query. The query of a unit cost selects only the records that the unit cost reads.
+      const value = item.value ?? '';
+      const target =
+        item.query_ref === undefined
+          ? undefined
+          : (samplesTarget(item, value) ?? queryTarget(item.query_ref, null, value === '' ? [] : [value], item.label));
       if (target === undefined) return undefined;
       return () => {
         records.open(encodeRecordsTarget(target));

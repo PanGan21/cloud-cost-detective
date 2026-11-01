@@ -21,11 +21,18 @@
   padding: var(--space-2) 0 var(--space-3);
 }
 
-/* The sentence and the notes keep the room of their longest text at the width of the page, counted in lines.
-   So a new answer never moves the bridge below them. A sentence with a long name or an explanation takes three
-   lines also on a wide page. The media rules at the end of the file give the counts of narrower pages. */
+/* The answer keeps the room of the longest real answer at the width of the page, notes included, so a new answer does
+   not move the bridge below it. The list cost can add a note. The heights come from the answers of the sample data.
+   The media rules at the end of the file give the narrower pages. */
+.answerRoom {
+  min-height: 170px;
+}
+
+.listNotesRoom {
+  min-height: 208px;
+}
+
 .answerSentence {
-  min-height: 3lh;
   max-width: 30em;
   font-size: 40px;
   line-height: 50px;
@@ -35,7 +42,6 @@
 }
 
 .answerNotes {
-  min-height: 1lh;
   max-width: none;
   font-size: 18px;
   line-height: 26px;
@@ -154,32 +160,64 @@
   }
 }
 
-/* The longest answers of each width, in lines of the sentence and of the notes. */
+/* The room of the longest answers at each width. The room of the list cost comes second, so it wins. */
+@media (max-width: 1279px) {
+  .answerRoom {
+    min-height: 234px;
+  }
+
+  .listNotesRoom {
+    min-height: 260px;
+  }
+}
+
 @media (max-width: 1023px) {
-  .answerNotes {
-    min-height: 2lh;
+  .listNotesRoom {
+    min-height: 284px;
+  }
+}
+
+@media (max-width: 899px) {
+  .answerRoom {
+    min-height: 156px;
+  }
+
+  .listNotesRoom {
+    min-height: 208px;
   }
 }
 
 @media (max-width: 779px) {
+  .answerRoom {
+    min-height: 218px;
+  }
+
+  .listNotesRoom {
+    min-height: 270px;
+  }
+
   .bridgeNote {
     min-height: 2lh;
   }
 }
 
 @media (max-width: 639px) {
-  .answerSentence {
-    min-height: 4lh;
+  .answerRoom {
+    min-height: 254px;
   }
 
-  .answerNotes {
-    min-height: 3lh;
+  .listNotesRoom {
+    min-height: 332px;
   }
 }
 
 @media (max-width: 479px) {
-  .answerSentence {
-    min-height: 5lh;
+  .answerRoom {
+    min-height: 316px;
+  }
+
+  .listNotesRoom {
+    min-height: 368px;
   }
 
   .bridgeNote {
@@ -188,35 +226,12 @@
 }
 
 @media (max-width: 389px) {
-  .answerSentence {
-    min-height: 7lh;
+  .answerRoom {
+    min-height: 388px;
   }
 
-  .answerNotes {
-    min-height: 4lh;
-  }
-}
-
-/* With the list cost, a note about the costs with no list cost can come with the answer, so the notes keep one more line. */
-.listMeasure .answerNotes {
-  min-height: 2lh;
-}
-
-@media (max-width: 1023px) {
-  .listMeasure .answerNotes {
-    min-height: 3lh;
-  }
-}
-
-@media (max-width: 639px) {
-  .listMeasure .answerNotes {
-    min-height: 4lh;
-  }
-}
-
-@media (max-width: 389px) {
-  .listMeasure .answerNotes {
-    min-height: 5lh;
+  .listNotesRoom {
+    min-height: 456px;
   }
 }
 

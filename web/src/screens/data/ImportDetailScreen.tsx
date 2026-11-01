@@ -275,7 +275,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
       {detail.rows_rejected > 0 || errors.length > 0 ? (
         <section className="section">
           <h2 className="section-heading">{t('importDetail.rejected')}</h2>
-          <ProblemList importId={detail.id} problems={errors} rejected={detail.rows_rejected} />
+          <ProblemList importId={detail.id} kind={kind} problems={errors} rejected={detail.rows_rejected} />
         </section>
       ) : null}
 

@@ -59,6 +59,23 @@ export function supportedLocale(preference: string, fallback: string): string {
   }
 }
 
+// A number in a text of the server, which writes numbers in English: a number with decimals, or a whole number with groups
+// of three digits. It does not start or end inside a word, an ID, a date, or a time, for example "i-0abc1.5" or "10:30".
+const SERVER_NUMBER = /(?<![\w.,/:])(?<!\w-)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+)(?!\w|[.,]\d|-\w)/g;
+// Intl.NumberFormat accepts at most this many decimals. A number with more stays as the server wrote it.
+const MAX_DECIMALS = 20;
+
+// A text of the server, such as a finding title or a savings formula, with its numbers in the number format of the user.
+// Each number keeps its decimals, for example "1.29 USD" is "1,29 USD" in de-DE. A whole number such as a year stays as it is.
+export function localNumbers(locale: string, text: string): string {
+  return text.replace(SERVER_NUMBER, (match, number: string) => {
+    const point = number.indexOf('.');
+    const decimals = point === -1 ? 0 : number.length - point - 1;
+    if (decimals > MAX_DECIMALS) return match;
+    return formatDecimal(locale, number.replaceAll(',', ''), { fractionDigits: { min: decimals, max: decimals }, signed: false });
+  });
+}
+
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
 const BYTE_STEP = 1000;
 

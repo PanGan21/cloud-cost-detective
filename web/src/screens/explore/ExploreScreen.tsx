@@ -228,7 +228,7 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
       {slow ? <p className="small-note">{t('explore.slow')}</p> : null}
       <div className={styles.lead}>
         {/* The notes have a fixed room, also when they are empty, so a new period never moves the page. */}
-        <p className={cx('small-note', styles.notes)}>{notes.join(' ')}</p>
+        <p className={cx('small-note', styles.notes, query.measure === 'list' && styles.listNotes)}>{notes.join(' ')}</p>
         <div className={styles.toolbar}>
           <Breadcrumbs query={query} />
           {compareRequest !== undefined ? (

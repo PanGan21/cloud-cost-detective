@@ -191,24 +191,25 @@ function OverviewPage({ state, search }: { state: OverviewState; search: RawSear
 
       {compare.data === undefined ? <h1 className="sr-only">{t('nav.overview')}</h1> : null}
       {/* While a changed question loads, the previous answer stays, dimmed, so the page keeps its height. */}
-      <div ref={keepAnswer} className={cx(answerStale && styles.stale, state.measure === 'list' && styles.listMeasure)} aria-busy={answerStale}>
-        {compare.isPending ? (
-          // The first load holds the same room as an answer, in the same lines, so the answer does not move the page.
-          <div className={styles.answer}>
-            <p className={styles.answerSentence}>{t('common.loading')}</p>
-            <p className={styles.answerNotes} />
-          </div>
-        ) : null}
-        {compare.isError ? <ProblemNote error={compare.error} /> : null}
-        {/* A new answer is new text, so it takes the place of the old one and does not move it word by word. */}
-        {compare.data === undefined ? null : (
-          <OverviewAnswer
-            key={JSON.stringify(compare.data.query_ref)}
-            state={shownState(state, compare.data.period_a.period, compare.data.period_b.period, format)}
-            compare={compare.data}
-            contributors={contributors.data}
-          />
-        )}
+      <div ref={keepAnswer} className={cx(answerStale && styles.stale)} aria-busy={answerStale}>
+        {/* The room of the longest answer, also before the first answer comes. The list cost adds room for its note. */}
+        <div className={cx(styles.answerRoom, state.measure === 'list' && styles.listNotesRoom)}>
+          {compare.isPending ? (
+            <div className={styles.answer}>
+              <p className={styles.answerSentence}>{t('common.loading')}</p>
+            </div>
+          ) : null}
+          {compare.isError ? <ProblemNote error={compare.error} /> : null}
+          {/* A new answer is new text, so it takes the place of the old one and does not move it word by word. */}
+          {compare.data === undefined ? null : (
+            <OverviewAnswer
+              key={JSON.stringify(compare.data.query_ref)}
+              state={shownState(state, compare.data.period_a.period, compare.data.period_b.period, format)}
+              compare={compare.data}
+              contributors={contributors.data}
+            />
+          )}
+        </div>
       </div>
 
       {/* The bridge keeps its room from its first answer on, not from the taller "Loading…" box. */}
@@ -349,7 +350,7 @@ function bridgeRows(state: OverviewState, response: ContributorsResponse, findin
       href: filter === undefined ? undefined : exploreHref(state, filters),
       records: records === undefined ? undefined : { ...records, periodAmounts: [contributor.b, contributor.a] },
       split: contributor.split,
-      finding: finding === undefined ? undefined : { href: findingHref(finding.key), title: finding.title },
+      finding: finding === undefined ? undefined : { href: findingHref(finding.key), title: format.serverText(finding.title) },
     });
   }
   if (group.rest !== undefined && group.rest.count > 0 && decimalSign(group.rest.change.amount) !== 0) {

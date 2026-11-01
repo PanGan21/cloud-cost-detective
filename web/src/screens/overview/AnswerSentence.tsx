@@ -156,8 +156,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
         </span>{' '}
         {comparison === null ? null : <span>{comparison}</span>} {explanation === null ? null : <span>{explanation}</span>}
       </h1>
-      {/* The notes line keeps its place when it is empty, so a new answer does not move the page. */}
-      <p className={styles.answerNotes}>{notes.join(' ')}</p>
+      {notes.length === 0 ? null : <p className={styles.answerNotes}>{notes.join(' ')}</p>}
     </div>
   );
 }

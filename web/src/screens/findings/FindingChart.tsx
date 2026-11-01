@@ -138,7 +138,7 @@ function Chart({ finding, request, response }: ChartProps) {
           : {
               amount: point.amount,
               costKind: group.cost_kind,
-              context: [finding.title, format.period({ from: point.start, to: point.end })],
+              context: [format.serverText(finding.title), format.period({ from: point.start, to: point.end })],
               scope: { ...(request.scope ?? {}), currencies: [group.currency], cost_kinds: [group.cost_kind] },
               periods: [{ from: point.start, to: point.end }],
               measure: request.measure,

@@ -168,6 +168,8 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
   const firstStatus = useRef<HTMLInputElement>(null);
   const [choices, setChoices] = useState(defaults);
   const [exporting, setExporting] = useState(false);
+  // The status of the export shows next to the button. A message at the bottom of the window would cover the list below.
+  const [status, setStatus] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [downloadError, setDownloadError] = useState<{
     name: string;
@@ -179,11 +181,15 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
       : monthsBetween(coverage.first_date, coverage.data_end_date);
   const earlier = months.filter((month) => month.from < choices.period.from);
   const noStatus = choices.statuses.length === 0;
+  // A CSV report has one row for each finding and no answers, so it cannot have AI explanations (section 5.7).
+  const aiFormat = choices.format !== 'csv';
+  const withAi = choices.ai && ai.allowed && aiFormat;
 
   const update = (patch: Partial<Choices>) => {
     // A choice of a status fixes the "Not exported" message, so that message ends.
     if (noStatus && patch.statuses !== undefined && patch.statuses.length > 0) announce('');
     setChoices({ ...choices, ...patch });
+    setStatus('');
     setError(null);
     setDownloadError(null);
   };
@@ -197,26 +203,27 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
       return;
     }
     setExporting(true);
+    setStatus('');
     setError(null);
     setDownloadError(null);
     const slow = setTimeout(() => {
-      announce(t('reports.exporting'));
+      setStatus(t('reports.exporting'));
     }, EXPORTING_NOTE_MS);
     try {
-      const report = await api.createReport({ ...reportRequest(choices), ...(choices.ai && ai.allowed ? { ai: true } : {}) });
+      const report = await api.createReport({ ...reportRequest(choices), ...(withAi ? { ai: true } : {}) });
       clearTimeout(slow);
       await client.invalidateQueries({ queryKey: keys.reports });
       // The report is stored now, so a failed download must not lead to a second export.
       try {
         const name = await api.downloadReport(report);
-        announce(t('reports.exported', { name }));
+        setStatus(t('reports.exported', { name }));
       } catch (failure) {
-        announce('');
+        setStatus('');
         setDownloadError({ name: report.file_name, failure });
       }
     } catch (failure) {
       clearTimeout(slow);
-      announce('');
+      setStatus('');
       setError(failure);
     } finally {
       setExporting(false);
@@ -340,11 +347,11 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
             {/* It shows only when the AI assistant is ready. A hosted endpoint needs consent first (section 13.5.8). */}
             {ai.shown ? (
               <>
-                <label className={cx(styles.choice, !ai.allowed && styles.choiceDisabled)}>
+                <label className={cx(styles.choice, (!ai.allowed || !aiFormat) && styles.choiceDisabled)}>
                   <input
                     type="checkbox"
-                    checked={choices.ai && ai.allowed}
-                    disabled={!ai.allowed}
+                    checked={withAi}
+                    disabled={!ai.allowed || !aiFormat}
                     aria-describedby={`${ids.ai}-help`}
                     onChange={(event) => {
                       update({ ai: event.target.checked });
@@ -352,26 +359,38 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
                   />
                   {t('reports.ai')}
                 </label>
-                <p id={`${ids.ai}-help`} className={cx('small-note', styles.choiceNote)}>
-                  {ai.allowed ? t('reports.aiHelp') : t('reports.aiConsent', { host: ai.host })}
-                  {ai.allowed ? null : (
-                    <>
-                      {' '}
-                      <button type="button" className="link-button" onClick={openAsk}>
-                        {t('reports.openAsk')}
-                      </button>
-                    </>
-                  )}
-                </p>
+                {ai.allowed ? (
+                  // The help and the CSV note share one place, so a change of format moves nothing.
+                  <div id={`${ids.ai}-help`} className={cx(styles.stackedNote, styles.choiceNote)}>
+                    <p className={cx('small-note', !aiFormat && styles.hiddenNote)} aria-hidden={!aiFormat}>
+                      {t('reports.aiHelp')}
+                    </p>
+                    <p className={cx('small-note', aiFormat && styles.hiddenNote)} aria-hidden={aiFormat}>
+                      {t('reports.aiCsv')}
+                    </p>
+                  </div>
+                ) : (
+                  <p id={`${ids.ai}-help`} className={cx('small-note', styles.choiceNote)}>
+                    {t('reports.aiConsent', { host: ai.host })}{' '}
+                    <button type="button" className="link-button" onClick={openAsk}>
+                      {t('reports.openAsk')}
+                    </button>
+                  </p>
+                )}
               </>
             ) : null}
           </div>
         </fieldset>
         <div className={styles.submit}>
           {/* aria-disabled, not disabled, so the button keeps focus while the report exports. */}
-          <button type="submit" className="button button-primary" aria-disabled={exporting || coverage === undefined}>
-            {t('reports.export')}
-          </button>
+          <div className={styles.exportRow}>
+            <button type="submit" className="button button-primary" aria-disabled={exporting || coverage === undefined}>
+              {t('reports.export')}
+            </button>
+            <p className="small-note" role="status">
+              {status}
+            </p>
+          </div>
           {error === null ? null : <ExportProblem error={error} />}
           {downloadError === null ? null : (
             <ProblemNote error={downloadError.failure} title={t('reports.downloadFailed', { name: downloadError.name })} />
@@ -383,7 +402,7 @@ function ExportForm({ coverage, defaults }: { coverage: Coverage | undefined; de
         ready={coverage !== undefined}
         noStatus={noStatus}
         aiShown={ai.shown}
-        withAi={choices.ai && ai.allowed}
+        withAi={withAi}
       />
     </div>
   );

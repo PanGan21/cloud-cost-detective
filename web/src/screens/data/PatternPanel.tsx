@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useDeferredValue, useId, useRef, useState, type SyntheticEvent } from 'react';
+import { useDeferredValue, useEffect, useId, useRef, useState, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, usePatterns } from '../../api/queries.ts';
 import type { AliasSource, IdentityPattern, Job } from '../../api/types.ts';
@@ -7,6 +7,7 @@ import { describedBy } from '../../components/describedBy.ts';
 import { Drawer } from '../../components/Drawer.tsx';
 import { FieldNotes } from '../../components/FieldNotes.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { UndoMessage } from '../../components/UndoMessage.tsx';
 import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
@@ -17,6 +18,23 @@ const SOURCES: readonly AliasSource[] = ['metrics', 'inventory'];
 // Each text of a pattern has exactly one "*" (section 5.1.10).
 function hasOneStar(text: string): boolean {
   return text.split('*').length === 2;
+}
+
+// Why the API would reject the pattern, as it checks it (section 8.2).
+type DraftProblem = 'star' | 'same' | 'duplicate';
+
+function draftProblem(draft: IdentityPattern, list: readonly IdentityPattern[]): DraftProblem | undefined {
+  if (!hasOneStar(draft.from) || !hasOneStar(draft.to)) return 'star';
+  if (draft.from === draft.to) return 'same';
+  if (list.some((item) => item.source === draft.source && item.from === draft.from && item.to === draft.to)) return 'duplicate';
+  return undefined;
+}
+
+// A deleted pattern and its place in the list, so that "Undo" puts it back.
+interface Deleted {
+  id: number;
+  pattern: IdentityPattern;
+  index: number;
 }
 
 interface PatternPanelProps {
@@ -39,14 +57,30 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const formId = useId();
   const draft: IdentityPattern = { source, from: from.trim(), to: to.trim() };
-  const fromProblem = hasOneStar(draft.from) ? undefined : t('resources.pattern.star');
-  const toProblem = hasOneStar(draft.to) ? undefined : t('resources.pattern.star');
-  const valid = fromProblem === undefined && toProblem === undefined;
   const list = patterns.data?.patterns ?? [];
-  // A delete removes its button. Focus then goes to the next Delete button, or to the name pattern after the last one.
+  const problem = draftProblem(draft, list);
+  const fromProblem = hasOneStar(draft.from) ? undefined : t('resources.pattern.star');
+  let toProblem = hasOneStar(draft.to) ? undefined : t('resources.pattern.star');
+  if (problem === 'same') toProblem = t('resources.pattern.same');
+  if (problem === 'duplicate') toProblem = t('resources.pattern.duplicate');
+  const valid = problem === undefined;
+  // Each delete has its own undo message. "Undo" ends the newest one, and the one before it shows again.
+  const [deleted, setDeleted] = useState<readonly Deleted[]>([]);
+  const undo = deleted.at(-1);
+  const nextUndoId = useRef(0);
+  const undoing = useRef(false);
+  const [failedUndos, setFailedUndos] = useState(0);
+  // The end of the undo message removes its button. Focus then goes to the first Delete button, or to the name pattern.
   const listRef = useRef<HTMLOListElement>(null);
-  const focusAfterDelete = useFocusAfterChange(patterns.data);
+  const focusAfterUndo = useFocusAfterChange(undo);
+  const focusList = () => listRef.current?.querySelector('button') ?? document.getElementById(ids.from);
+
+  // The drawer puts the focus on its first control, the Close button. The form starts at its first field instead.
+  useEffect(() => {
+    document.getElementById(ids.source)?.focus();
+  }, [ids.source]);
 
   const replace = async (next: IdentityPattern[], message: string): Promise<boolean> => {
     setSaving(true);
@@ -74,6 +108,7 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
       return;
     }
     if (await replace([...list, draft], t('resources.pattern.added'))) {
+      setDeleted([]);
       setFrom('');
       setTo('');
       setShowErrors(false);
@@ -81,9 +116,43 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
     }
   };
 
+  const remove = async (index: number) => {
+    const pattern = list[index];
+    if (saving || pattern === undefined) return;
+    if (await replace(list.filter((_, at) => at !== index), t('resources.pattern.deleted'))) {
+      nextUndoId.current += 1;
+      setDeleted((items) => [...items, { id: nextUndoId.current, pattern, index }]);
+    }
+  };
+
+  // An undo in progress ignores more clicks. A failed undo keeps its message and starts its time again.
+  const restore = async (item: Deleted) => {
+    if (saving || undoing.current) return;
+    undoing.current = true;
+    const next = [...list];
+    next.splice(item.index, 0, item.pattern);
+    // An earlier undo message shows again instead, and the two never show together.
+    if (await replace(next, deleted.length === 1 ? t('resources.undone') : '')) {
+      focusAfterUndo(focusList);
+      setDeleted((items) => items.filter((other) => other !== item));
+    } else {
+      setFailedUndos((count) => count + 1);
+    }
+    undoing.current = false;
+  };
+
   return (
-    <Drawer title={t('resources.addPattern')} onClose={onClose}>
-      <form className={styles.patternForm} onSubmit={(event) => void add(event)} noValidate>
+    <Drawer
+      title={t('resources.addPattern')}
+      onClose={onClose}
+      // The footer keeps "Add pattern" in view when the list of patterns is long.
+      footer={
+        <button type="submit" form={formId} className="button button-primary" aria-disabled={saving}>
+          {t('resources.pattern.add')}
+        </button>
+      }
+    >
+      <form id={formId} className={styles.patternForm} onSubmit={(event) => void add(event)} noValidate>
         <div className={styles.field}>
           <label htmlFor={ids.source}>{t('resources.source')}</label>
           <select
@@ -103,13 +172,8 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
         </div>
         <PatternField id={ids.from} label={t('resources.pattern.from')} help={t('resources.pattern.fromHelp')} value={from} problem={showErrors ? fromProblem : undefined} onChange={setFrom} />
         <PatternField id={ids.to} label={t('resources.pattern.to')} help={t('resources.pattern.toHelp')} value={to} problem={showErrors ? toProblem : undefined} onChange={setTo} />
-        <Preview pattern={valid ? draft : undefined} />
+        <Preview pattern={valid ? draft : undefined} problem={draft.from === '' || draft.to === '' ? undefined : problem} />
         {error === null ? null : <ProblemNote error={error} />}
-        <div className="actions">
-          <button type="submit" className="button button-primary" aria-disabled={saving}>
-            {t('resources.pattern.add')}
-          </button>
-        </div>
       </form>
       <section className={styles.patternList} aria-labelledby="patterns-heading">
         <h3 id="patterns-heading" className={styles.subheading}>
@@ -120,7 +184,7 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
         <ol ref={listRef} className={styles.patterns}>
           {list.map((pattern, index) => (
             <li key={`${pattern.source}:${pattern.from}:${pattern.to}`}>
-              <span>
+              <span className={styles.patternText}>
                 {t('resources.sourceName', { source: pattern.source })}: <span className="mono">{pattern.from}</span> →{' '}
                 <span className="mono">{pattern.to}</span>
               </span>
@@ -129,11 +193,7 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
                 className="link-button"
                 aria-disabled={saving}
                 aria-label={t('resources.pattern.deleteLabel', { from: pattern.from, to: pattern.to })}
-                onClick={() => {
-                  if (saving) return;
-                  focusAfterDelete(() => listRef.current?.querySelectorAll<HTMLElement>('button')[index] ?? document.getElementById(ids.from));
-                  void replace(list.filter((_, at) => at !== index), t('resources.pattern.deleted'));
-                }}
+                onClick={() => void remove(index)}
               >
                 {t('common.delete')}
               </button>
@@ -141,6 +201,18 @@ export function PatternPanel({ onClose, onSaved }: PatternPanelProps) {
           ))}
         </ol>
       </section>
+      {undo === undefined ? null : (
+        <UndoMessage
+          key={undo.id}
+          message={t('resources.pattern.deleted')}
+          attempt={failedUndos}
+          onUndo={() => void restore(undo)}
+          onTimeout={() => {
+            focusAfterUndo(focusList);
+            setDeleted([]);
+          }}
+        />
+      )}
     </Drawer>
   );
 }
@@ -175,8 +247,11 @@ function PatternField({ id, label, help, value, problem, onChange }: PatternFiel
   );
 }
 
-// "This links 4 resources" and the aliases with their billing resources. It waits until both texts are valid.
-function Preview({ pattern }: { pattern: IdentityPattern | undefined }) {
+const PREVIEW_PROBLEMS = { star: 'resources.pattern.previewStar', same: 'resources.pattern.previewSame', duplicate: 'resources.pattern.previewDuplicate' } as const;
+
+// "This links 4 resources" and the aliases with their billing resources. It waits until both texts are valid, and
+// until then it says what is wrong.
+function Preview({ pattern, problem }: { pattern: IdentityPattern | undefined; problem: DraftProblem | undefined }) {
   const t = useT();
   const deferred = useDeferredValue(pattern);
   // The previous preview stays while the next one loads, so the panel does not flash at each key.
@@ -189,13 +264,15 @@ function Preview({ pattern }: { pattern: IdentityPattern | undefined }) {
     enabled: deferred !== undefined,
     placeholderData: keepPreviousData,
   });
-  if (deferred === undefined) return <p className="small-note">{t('resources.pattern.previewWaits')}</p>;
+  if (pattern === undefined) return <p className="small-note">{t(problem === undefined ? 'resources.pattern.previewWaits' : PREVIEW_PROBLEMS[problem])}</p>;
+  if (deferred === undefined) return <p className="small-note">{t('common.loading')}</p>;
   if (preview.isError) return <ProblemNote error={preview.error} />;
   if (preview.data === undefined) return <p className="small-note">{t('common.loading')}</p>;
   const links = preview.data.links;
   return (
     <div className={styles.preview} aria-live="polite">
       <p>{t('resources.pattern.preview', { count: links.length })}</p>
+      {preview.data.manual_decisions === 0 ? null : <p className="small-note">{t('resources.pattern.kept', { count: preview.data.manual_decisions })}</p>}
       {links.length === 0 ? null : (
         <ul className={styles.previewList}>
           {links.map((link) => (

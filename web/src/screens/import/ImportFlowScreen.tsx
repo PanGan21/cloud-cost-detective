@@ -114,8 +114,10 @@ const WAITING_TEXT: Partial<Record<ImportDetail['state'], MessageId>> = {
   committing: 'flow.waitingCommit',
 };
 
-// The rows of the file, whatever happened to them, so that the count matches the file the user chose.
+// The rows of the file, whatever happened to them, so that the count matches the file the user chose. A metrics or
+// inventory import counts the samples or the records that it imported, like its import detail.
 function fileRows(detail: ImportDetail): number {
+  if (detail.kind !== 'billing') return detail.record_count;
   return detail.rows_new + detail.rows_duplicate + detail.rows_conflict + detail.rows_rejected;
 }
 
@@ -143,6 +145,7 @@ function AlreadyImported({ importId, earlier }: { importId: string; earlier: Imp
             ? t('flow.duplicate', {
                 date: format.instantDate(earlier.created_at),
                 rows: fileRows(earlier),
+                kind: earlier.kind,
               })
             : t(waiting, { date: format.instantDate(earlier.created_at) })}
         </p>
@@ -220,8 +223,14 @@ function ImportSteps({ importId, rematch }: { importId: string; rematch: boolean
       void client.invalidateQueries({ queryKey: keys.imports });
       void client.invalidateQueries({ queryKey: keys.activeJobs });
       // A commit can end in the moment before the cancellation reaches it. Then the rows stay.
-      setTooLate(after.state === 'committed');
-      announce(after.state === 'committed' ? t('flow.cancelTooLate') : t('flow.cancelled'));
+      if (after.state === 'committed') {
+        setTooLate(true);
+        announce(t('flow.cancelTooLate'));
+        return;
+      }
+      announce(t('flow.cancelled'));
+      // Step 1 comes at once, so the page does not first show a short cancelled step that moves the content.
+      go('/import');
     } catch (error) {
       setCancelError(error);
     }

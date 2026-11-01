@@ -90,13 +90,38 @@
   gap: var(--space-3);
 }
 
+/* The room of the longest real notes at each width, measured with the sample data. The list cost can add a note. */
 .notes {
-  min-height: 2lh;
+  min-height: 3lh;
+}
+
+.listNotes {
+  min-height: 4lh;
 }
 
 @media (max-width: 639px) {
+  .listNotes {
+    min-height: 5lh;
+  }
+}
+
+@media (max-width: 479px) {
+  .notes {
+    min-height: 4lh;
+  }
+
+  .listNotes {
+    min-height: 6lh;
+  }
+}
+
+@media (max-width: 389px) {
   .notes {
     min-height: 5lh;
+  }
+
+  .listNotes {
+    min-height: 8lh;
   }
 }
 
@@ -107,6 +132,14 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+/* On a narrow phone the column menu has its own line, so a longer dimension name does not push it to a new line. */
+@media (max-width: 389px) {
+  .toolbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 .chip {

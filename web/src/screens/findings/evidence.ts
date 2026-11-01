@@ -54,10 +54,11 @@ export function evidenceTarget(item: EvidenceItem, findingTitle: string, usedFor
 const SAMPLE_LIMIT = 100;
 
 // The metric samples or the inventory records behind an evidence item from metrics or inventory (section 13.5.6).
-export function samplesTarget(item: EvidenceItem, findingTitle: string): SamplesTarget | undefined {
+// The Ask panel uses it too, for the evidence of the AI assistant.
+export function samplesTarget(item: Pick<EvidenceItem, 'label' | 'query_ref'>, context: string): SamplesTarget | undefined {
   const ref = item.query_ref;
   if (ref === undefined || !isRecord(ref.params) || typeof ref.params.resource !== 'string') return undefined;
-  const base = { title: item.label, context: [findingTitle] };
+  const base = { title: item.label, context: [context] };
   if (ref.function === 'inventory_records') return { ...base, kind: 'inventory_records', resource: ref.params.resource };
   const { resource, metric, period, limit } = ref.params;
   if (ref.function !== 'metric_samples' || typeof metric !== 'string' || !isPeriod(period)) return undefined;

@@ -215,6 +215,21 @@ describe('MatchColumns, usability', () => {
     expect(screen.getByText('This file has no cost or date columns. Is it a billing export?')).toBeDefined();
   });
 
+  test('suggests the file type that the columns of the file fit', async () => {
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue({ ...detail, kind: 'metrics' });
+    await renderMatch({
+      ...detail,
+      columns: [{ name: 'instance', samples: ['i-1'] }, { name: 'timestamp', samples: ['2026-09-01T00:00:00Z'] }],
+      mapping: { source_time_zone: 'UTC', fields: [] },
+      suggested_kind: 'metrics',
+    });
+    expect(
+      screen.getByText('This file has no cost or date columns. Is it a billing export? It has the columns of a metrics file. Change the File type to Metrics.'),
+    ).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Change to Metrics' }));
+    expect(setMapping).toHaveBeenCalledWith(detail.id, { kind: 'metrics', mapping: { fields: [], source_time_zone: 'UTC' } });
+  });
+
   test('keeps the decimal comma of the proposal and sends the choice', async () => {
     const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(detail);
     vi.spyOn(api, 'validateImport').mockResolvedValue({

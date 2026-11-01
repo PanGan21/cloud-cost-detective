@@ -16,6 +16,10 @@ test('reads the list from the URL and ignores values that it does not know', () 
   });
 });
 
+test('reads a currency code in lowercase', () => {
+  expect(parseListState({ currency: 'usd' }).currency).toBe('USD');
+});
+
 test('keeps the defaults out of the URL and sends only the filters that are set', () => {
   const state = parseListState({ currency: 'USD' });
   expect(listSearch(state)).toEqual({ currency: 'USD' });

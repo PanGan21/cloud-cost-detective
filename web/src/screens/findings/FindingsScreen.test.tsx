@@ -383,7 +383,7 @@ test('a finding of a continuous rule has a date line too', async () => {
   delete growth.event_end;
   vi.spyOn(api, 'findings').mockResolvedValue(findingList([growth]));
   renderWithApp(<FindingsScreen />, { path: '/findings' });
-  expect(await screen.findByText('Found on Oct 2, 2026')).toBeDefined();
+  expect(await screen.findByText('First found Oct 2, 2026')).toBeDefined();
 });
 
 test('a dismissal note that ends with its own punctuation gets no second period', async () => {
@@ -519,21 +519,41 @@ test('an optimization rule that did not run says what data it needs, with the ac
 
 test('a list of cost increases only shows no potential savings total', async () => {
   const totals = [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0 }];
-  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals });
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals, has_savings: true });
   renderWithApp(<FindingsScreen />, { path: '/findings?type=increase' });
   expect(await screen.findByText('1 open finding.')).toBeDefined();
   expect(screen.queryByText(/Potential savings:/)).toBeNull();
+  // With no optimization findings in the workspace, the line shows only the open count.
   cleanup();
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals, has_savings: false });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
   expect(await screen.findByText('1 open finding.')).toBeDefined();
   expect(screen.queryByText(/Potential savings:/)).toBeNull();
 });
 
-test('with more than one currency, a list with no savings keeps the line of each table, so the tables do not move', async () => {
+test('with more than one currency, a table with no savings keeps its savings line, so the tables do not move', async () => {
+  const eur = { ...newCostSummary, key: 'anomaly.new_cost.eur', impact: { amount: '20', currency: 'EUR' } };
+  const usdTotal = { currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0 };
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([retentionSummary, eur]), currencies: ['USD', 'EUR'], savings_totals: [usdTotal] });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByRole('table', { name: /Findings in EUR\s*No potential savings in this list\./ })).toBeDefined();
+  expect(screen.getByRole('table', { name: /Findings in USD\s*Potential savings: 430\.00–780\.00 USD a month\./ })).toBeDefined();
+});
+
+test('a workspace with no optimization findings shows no savings line, also with more than one currency', async () => {
   const eur = { ...newCostSummary, key: 'anomaly.new_cost.eur', impact: { amount: '20', currency: 'EUR' } };
   vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary, eur]), currencies: ['USD', 'EUR'] });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText('2 open findings.')).toBeDefined();
+  expect(screen.queryByText(/potential savings:|no potential savings/i)).toBeNull();
+});
+
+test('a list of cost increases in a workspace with more than one currency shows no savings line', async () => {
+  const eur = { ...newCostSummary, key: 'anomaly.new_cost.eur', impact: { amount: '20', currency: 'EUR' } };
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary, eur]), currencies: ['USD', 'EUR'], has_savings: true });
   renderWithApp(<FindingsScreen />, { path: '/findings?type=increase' });
-  expect(await screen.findAllByText('No potential savings in this list.')).toHaveLength(2);
+  expect(await screen.findByText('2 open findings.')).toBeDefined();
+  expect(screen.queryByText(/potential savings:|no potential savings/i)).toBeNull();
 });
 
 test('a rule note about resources with no link offers "Match resources"', async () => {
