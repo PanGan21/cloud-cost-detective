@@ -19,6 +19,9 @@ type evidenceIndex struct {
 	known map[string]bool
 	// items are the evidence of this question, in the order of their IDs.
 	items []Evidence
+	// rows counts the evidence rows that the tools returned, also a row that repeats an item. A tool call with no
+	// rows adds no period to "Data used".
+	rows int
 }
 
 // newEvidenceIndex continues the IDs of the earlier questions of a conversation.
@@ -43,6 +46,7 @@ func newEvidenceIndex(earlier [][]Evidence) *evidenceIndex {
 // add gives a new E-ID to one evidence item. An item with the same label and query as an earlier item
 // of the question keeps the ID of that item, so two tools that read the same records do not repeat the evidence.
 func (ix *evidenceIndex) add(label, value string, ref *domain.QueryRef) string {
+	ix.rows++
 	for _, e := range ix.items {
 		if e.Label == label && sameQuery(e.QueryRef, ref) {
 			return e.ID

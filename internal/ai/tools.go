@@ -11,6 +11,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -48,11 +49,11 @@ type toolEnv struct {
 	set      AssistantSettings
 	red      *redaction
 	ev       *evidenceIndex
-	// periods are the periods of the tool calls that gave a result, for the line "Data used" (section 13.5.7).
+	// periods are the periods of the tool calls that returned evidence rows, for the line "Data used" (section 13.5.7).
 	periods []DataPeriod
 }
 
-// notePeriods records the periods of a tool call that gave a result. In a comparison, period_b is the newer period.
+// notePeriods records the periods of a tool call that returned evidence rows. In a comparison, period_b is the newer period.
 func (env *toolEnv) notePeriods(args json.RawMessage) {
 	var a struct {
 		Period  *domain.Period `json:"period"`
@@ -168,9 +169,10 @@ var tools = append([]tool{
 	{
 		name: "list_findings", description: "Findings of the rules, by priority. Each finding gets an ID such as F1. An optimization finding also has its savings range, its price source, and its measured savings.",
 		params: map[string]any{
-			"status":   map[string]any{"type": "string", "enum": []string{"open", "acknowledged", "dismissed", "resolved", "ended"}, "description": "Default open."},
-			"currency": map[string]any{"type": "string", "description": "An ISO 4217 code, for example USD."},
-			"limit":    intSchema(maxLimit, "Default 10."),
+			"status":       map[string]any{"type": "string", "enum": []string{"open", "acknowledged", "dismissed", "resolved", "ended"}, "description": "Default open."},
+			"currency":     map[string]any{"type": "string", "description": "An ISO 4217 code, for example USD."},
+			"limit":        intSchema(maxLimit, "Default 10."),
+			"with_savings": map[string]any{"type": "boolean", "description": "Only the findings with a savings estimate."},
 		},
 		sends: "Findings with their title, impact, confidence, risk, status, dates, scope, and savings range, at most 10",
 		label: "The list of findings", run: runListFindings,
@@ -263,9 +265,7 @@ func (env *toolEnv) dimension(d string) (domain.Dimension, error) {
 	return dim, nil
 }
 
-func (env *toolEnv) tagShared(key string) bool {
-	return slices.ContainsFunc(env.set.TagKeys, func(k string) bool { return strings.EqualFold(k, key) })
-}
+func (env *toolEnv) tagShared(key string) bool { return redact.TagShared(env.set.TagKeys, key) }
 
 // shared reports whether a dimension goes to the AI provider: each dimension except the tag keys that are not on the allowlist.
 func (env *toolEnv) shared(d domain.Dimension) bool {
@@ -805,9 +805,10 @@ func splitOut(s analytics.PriceVolumeSplit) map[string]any {
 
 func runListFindings(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, error) {
 	var a struct {
-		Status   domain.FindingTab `json:"status"`
-		Currency domain.Currency   `json:"currency"`
-		Limit    int               `json:"limit"`
+		Status      domain.FindingTab `json:"status"`
+		Currency    domain.Currency   `json:"currency"`
+		Limit       int               `json:"limit"`
+		WithSavings bool              `json:"with_savings"`
 	}
 	if err := decodeArgs(raw, &a); err != nil {
 		return nil, err
@@ -822,9 +823,19 @@ func runListFindings(ctx context.Context, env *toolEnv, raw json.RawMessage) (an
 	if err != nil {
 		return nil, err
 	}
-	list, err := env.findings.List(ctx, findings.Filter{Tab: a.Status, Currency: a.Currency, Limit: limit})
+	filter := findings.Filter{Tab: a.Status, Currency: a.Currency, Limit: limit}
+	if a.WithSavings {
+		// The limit applies after the filter, so that an estimate with a lower priority also counts.
+		filter.Limit = 0
+	}
+	list, err := env.findings.List(ctx, filter)
 	if err != nil {
 		return nil, asToolError(err)
+	}
+	if a.WithSavings {
+		list.Findings = slices.DeleteFunc(list.Findings, func(f storage.Finding) bool { return f.Savings == nil })
+		list.Total = len(list.Findings)
+		list.Findings = list.Findings[:min(limit, len(list.Findings))]
 	}
 	out := []map[string]any{}
 	for _, f := range list.Findings {
@@ -885,9 +896,16 @@ func (env *toolEnv) findingOut(fid string, d findings.Detail) map[string]any {
 	evidence := []map[string]any{}
 	for _, e := range f.Evidence {
 		label, value := e.Label, observedText(e.Value, e.Previous)
-		if env.unsharedTag(e.QueryRef) {
+		switch {
+		case env.unsharedTag(e.QueryRef):
 			// The label and the value can name a value of a tag key that is not shared, for example a contributor.
 			label, value = "Evidence about a tag key that is not shared", "(not shared)"
+		case len(e.Value.Tags) > 0:
+			value = sharedTagsText(e.Value.Tags, env.set.TagKeys)
+		case e.Label == redact.TagsLabel && e.Value.Text != domain.NoTagsText:
+			// A finding of an older version stored its tags as one text. The text cannot show which part is a key, so
+			// no part of it goes until the next analysis stores the tags as pairs.
+			value = "(not shared)"
 		}
 		id := env.ev.add(f.Title+": "+label, value, e.QueryRef)
 		evidence = append(evidence, map[string]any{"id": id, "label": label, "value": value})
@@ -904,6 +922,18 @@ func (env *toolEnv) findingOut(fid string, d findings.Detail) map[string]any {
 		out["savings"] = env.savingsEvidence(f.Title, f.Savings)
 	}
 	return out
+}
+
+// sharedTagsText shows the tags of the allowlist, and says when the tool left out other tags (section 5.8.3).
+func sharedTagsText(tags []domain.Tag, keys []string) string {
+	kept, dropped := redact.FilterTags(tags, keys, false)
+	switch {
+	case len(kept) == 0:
+		return "(not shared)"
+	case dropped:
+		return domain.TagsText(kept) + ", (other tags not shared)"
+	}
+	return domain.TagsText(kept)
 }
 
 // unsharedTag reports whether a query reference uses a tag key that is not on the allowlist.
@@ -955,6 +985,8 @@ func valueText(v domain.ObservedValue) string {
 		s = fmtMoney(*v.Money)
 	case v.Number != nil:
 		s = v.Number.String()
+	case len(v.Tags) > 0:
+		s = domain.TagsText(v.Tags)
 	default:
 		s = v.Text
 	}

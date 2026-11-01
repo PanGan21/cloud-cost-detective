@@ -19,12 +19,13 @@ type Conversation struct {
 	// Privacy is the JSON text of the sharing switches and the tag allowlist of the conversation.
 	Privacy string
 	EndedAt *time.Time
-	// QuestionCount is the number of AI log rows of the conversation. The reads set it.
+	// QuestionCount is the number of answered questions of the conversation. A question with no answer does not
+	// count, so that "Try again" does not use one of the questions. The reads set it.
 	QuestionCount int
 }
 
 const conversationColumns = `c.id, c.created_at, c.endpoint, c.model, c.mode, c.privacy, c.ended_at,
-	(SELECT count(*) FROM ai_log l WHERE l.conversation_id = c.id AND l.deleted_at IS NULL)`
+	(SELECT count(*) FROM ai_log l WHERE l.conversation_id = c.id AND l.deleted_at IS NULL AND l.status = 'answered')`
 
 func scanConversation(r rowScanner) (Conversation, error) {
 	var c Conversation

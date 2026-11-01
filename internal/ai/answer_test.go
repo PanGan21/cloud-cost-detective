@@ -125,6 +125,10 @@ func TestClassifier(t *testing.T) {
 		"How can I save money?":                    QuestionSavings,
 		"Show me the savings":                      QuestionSavings,
 		"What is the cost per request?":            QuestionUnitCost,
+		"What do tokens cost?":                     QuestionUnitCost,
+		"Did the token cost rise?":                 QuestionUnitCost,
+		"What is the price of a million tokens?":   QuestionUnitCost,
+		"What is the cost of a request?":           QuestionUnitCost,
 		"Tell me about my bill":                    QuestionGeneral,
 		"Does support cost much?":                  QuestionGeneral,
 		"Where does the money go?":                 QuestionBreakdown,
@@ -133,6 +137,14 @@ func TestClassifier(t *testing.T) {
 	for q, want := range cases {
 		if got := classify(q, ""); got != want {
 			t.Errorf("%q: got %s, want %s", q, got, want)
+		}
+	}
+	for q, want := range map[string]string{
+		"What do tokens cost?": domain.MetricInferenceToks, "What does a million tokens cost?": domain.MetricInferenceToks,
+		"What is the cost of a request?": domain.MetricInferenceReqs,
+	} {
+		if got := unitDriver(strings.ToLower(q)); got != want {
+			t.Errorf("%q: driver %s, want %s", q, got, want)
 		}
 	}
 	if classify("What should I save?", "anomaly.spike.0123456789abcdef") != QuestionFinding {
@@ -206,5 +218,35 @@ func TestPlainEvidenceDates(t *testing.T) {
 	}
 	if got := "Compute, " + days(domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}) + in(analytics.CostGroup{Currency: "EUR", CostKind: domain.CostKindActual}); got != "Compute, Sep 1 to 30, 2026, in EUR" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The AI paragraph of a report uses the true minus sign, as the rest of the report does.
+func TestReportParagraphUsesTheMinusSign(t *testing.T) {
+	text := "Cost fell -10.58 EUR (-2.8 %) on 2026-09-30 in account-1."
+	r := AnswerResult{Answer: &Answer{Facts: []AnswerFact{{AnswerText: AnswerText{Text: text, Parts: []TextPart{{Text: text}}}}}}}
+	if got := paragraphOf("EUR", "AI", r).Text; got != "Cost fell −10.58 EUR (−2.8 %) on 2026-09-30 in account-1." {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// A finding shows its real title in the evidence and in the answer text, not the title with the stand-in names
+// changed back to resource IDs.
+func TestResultShowsTheRealFindingTitles(t *testing.T) {
+	w := newWorkspace(t)
+	r := redact.New(storage.Identifiers{Resources: []string{"arn:x:endpoint/chat-prod"}, ResourceNames: map[string]string{"chat-prod": "arn:x:endpoint/chat-prod"}})
+	r.Scan("arn:x:endpoint/chat-prod")
+	if err := r.Assign(context.Background(), w.store, true); err != nil {
+		t.Fatal(err)
+	}
+	sent := r.Replace("Cost of chat-prod rose")
+	text := "See " + sent + "."
+	row := logRow{
+		answer:   &Answer{Facts: []AnswerFact{{AnswerText: AnswerText{Text: text, Parts: []TextPart{{Text: text}}}, Evidence: []string{"F1"}}}},
+		evidence: []Evidence{{ID: "F1", Label: sent, FindingKey: "k1"}, {ID: "E1", Label: sent + ": Tags", Value: "env=prod"}},
+	}
+	res := resultOf(row, ModeTool, &redaction{r: r}, map[string]string{"k1": "Cost of chat-prod rose"})
+	if res.Evidence[0].Label != "Cost of chat-prod rose" || res.Evidence[1].Label != "Cost of chat-prod rose: Tags" || res.Answer.Facts[0].Text != "See Cost of chat-prod rose." {
+		t.Fatalf("got %+v and %q", res.Evidence, res.Answer.Facts[0].Text)
 	}
 }

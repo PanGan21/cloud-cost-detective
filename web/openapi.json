@@ -827,10 +827,16 @@
               "$ref": "#/components/schemas/BillingResource"
             },
             "type": "array"
+          },
+          "total": {
+            "description": "The number of billing resources that match the search. It can be more than the limit.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "resources"
+          "resources",
+          "total"
         ],
         "type": "object"
       },
@@ -1410,6 +1416,7 @@
             "type": "string"
           },
           "question_count": {
+            "description": "The questions with an answer. A question with no answer does not count toward the limit.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1482,6 +1489,7 @@
             "type": "string"
           },
           "question_count": {
+            "description": "The questions with an answer. A question with no answer does not count toward the limit.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -2370,8 +2378,12 @@
             },
             "type": "array"
           },
+          "has_savings": {
+            "description": "True when the workspace has optimization findings in some list, with no filter. With false, the list shows no savings line.",
+            "type": "boolean"
+          },
           "savings_totals": {
-            "description": "The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one.",
+            "description": "The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. The totals use the same type, confidence, and currency filters as the list.",
             "items": {
               "$ref": "#/components/schemas/SavingsTotal"
             },
@@ -2389,7 +2401,8 @@
           "total",
           "counts",
           "currencies",
-          "savings_totals"
+          "savings_totals",
+          "has_savings"
         ],
         "type": "object"
       },
@@ -2779,6 +2792,10 @@
           },
           "state": {
             "$ref": "#/components/schemas/ImportState"
+          },
+          "suggested_kind": {
+            "$ref": "#/components/schemas/ImportKind",
+            "description": "Only for a received billing import with no cost or date column that the tool knows: the kind whose required fields the header names give, metrics or inventory."
           },
           "superseded_records": {
             "description": "Earlier records that this import replaced. Deletion of this import makes them active again.",
@@ -3200,6 +3217,10 @@
           },
           "status": {
             "$ref": "#/components/schemas/JobStatus"
+          },
+          "summary": {
+            "description": "What a sample_import job added, in plain words, for example \"Added the sample metrics and inventory. The billing sample is already in the workspace.\" Only when the status is succeeded.",
+            "type": "string"
           }
         },
         "required": [
@@ -3743,7 +3764,7 @@
             "$ref": "#/components/schemas/MeasuredStatus"
           },
           "unit": {
-            "description": "The unit of value_per_unit.",
+            "description": "The unit of value_per_unit, in singular lowercase words, for example \"hour\".",
             "type": "string"
           },
           "value": {
@@ -4125,6 +4146,7 @@
         "additionalProperties": false,
         "properties": {
           "first_sample": {
+            "description": "The oldest sample time that is not after today in UTC.",
             "format": "date-time",
             "type": "string"
           },
@@ -4133,6 +4155,7 @@
             "description": "The aliases of the inventory records."
           },
           "last_sample": {
+            "description": "The newest sample time that is not after today in UTC. An import warns about a later time, so it does not count.",
             "format": "date-time",
             "type": "string"
           },
@@ -4147,7 +4170,7 @@
             "description": "The aliases of the metric samples."
           },
           "newest_observation": {
-            "description": "The newest observed_at of the inventory records.",
+            "description": "The newest observed_at of the inventory records that is not after today in UTC. An import warns about a later date, so it does not count.",
             "format": "date-time",
             "type": "string"
           }
@@ -4340,6 +4363,13 @@
             "$ref": "#/components/schemas/Decimal",
             "description": "Set when the value is a number that is not money, for example a quantity."
           },
+          "tags": {
+            "description": "Set when the value is the tags of a resource, sorted by key and value.",
+            "items": {
+              "$ref": "#/components/schemas/Tag"
+            },
+            "type": "array"
+          },
           "text": {
             "description": "Set when the value is a name, for example a resource ID.",
             "type": "string"
@@ -4370,10 +4400,16 @@
               "$ref": "#/components/schemas/ResourceLink"
             },
             "type": "array"
+          },
+          "manual_decisions": {
+            "description": "The aliases that the pattern would link but that have a manual decision. The decision stays.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "links"
+          "links",
+          "manual_decisions"
         ],
         "type": "object"
       },
@@ -4645,6 +4681,8 @@
       },
       "ProblemCode": {
         "enum": [
+          "file_columns_missing",
+          "file_no_rows",
           "required_field_empty",
           "amount_invalid",
           "date_invalid",
@@ -4676,20 +4714,56 @@
         "additionalProperties": false,
         "properties": {
           "charge_date": {
-            "description": "The charge date of the row, as it is in the source.",
+            "description": "Billing: the charge date of the row, as it is in the source.",
             "type": "string"
           },
           "cost": {
-            "description": "The cost of the row, as it is in the source.",
+            "description": "Billing: the cost of the row, as it is in the source.",
+            "type": "string"
+          },
+          "metric": {
+            "description": "Metrics: the metric name, as it is in the source.",
+            "type": "string"
+          },
+          "metric_value": {
+            "description": "Metrics: the value of the sample, as it is in the source.",
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "Inventory: the observation time, as it is in the source.",
+            "type": "string"
+          },
+          "resource": {
+            "description": "Metrics and inventory: the resource ID of the row, as it is in the source.",
+            "type": "string"
+          },
+          "resource_type": {
+            "description": "Inventory: the resource type, as it is in the source.",
             "type": "string"
           },
           "service": {
-            "description": "The service of the row, as it is in the source.",
+            "description": "Billing: the service of the row, as it is in the source.",
+            "type": "string"
+          },
+          "source_file": {
+            "description": "The file of the row. Set only when the import has more than one file.",
             "type": "string"
           },
           "source_row": {
             "format": "int64",
             "type": "integer"
+          },
+          "state": {
+            "description": "Inventory: the state, as it is in the source.",
+            "type": "string"
+          },
+          "time": {
+            "description": "Metrics: the time of the sample, as it is in the source.",
+            "type": "string"
+          },
+          "unit": {
+            "description": "Metrics: the unit, as it is in the source.",
+            "type": "string"
           },
           "value": {
             "description": "The value with the problem, as it is in the source.",
@@ -5682,7 +5756,7 @@
             "description": "measured when the measured savings of a resolved finding exist."
           },
           "type_suggestions": {
-            "description": "The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. Only for optimize.oversized.",
+            "description": "The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. The current type is not one of them. Only for optimize.oversized.",
             "items": {
               "type": "string"
             },
@@ -6229,6 +6303,22 @@
         ],
         "type": "object"
       },
+      "Tag": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "type": "object"
+      },
       "TagShare": {
         "additionalProperties": false,
         "properties": {
@@ -6740,8 +6830,9 @@
             "type": "string"
           },
           "row_count": {
+            "description": "The rows with the problem. It is 0 for file_no_rows.",
             "format": "int64",
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           }
         },
@@ -11826,7 +11917,7 @@
         ]
       },
       "put": {
-        "description": "Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422.",
+        "description": "Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422 with the type unknown-alias or unknown-billing-resource.",
         "operationId": "change-resource-links",
         "requestBody": {
           "content": {
@@ -11918,7 +12009,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422.",
+        "description": "Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422. A new or changed pattern with the same name pattern and billing ID pattern, or one equal to another pattern, also gives 422. Stored patterns that stay unchanged do not.",
         "operationId": "replace-identity-patterns",
         "requestBody": {
           "content": {
@@ -11980,7 +12071,7 @@
     },
     "/api/v1/resources/patterns/preview": {
       "post": {
-        "description": "The aliases with no link now that one pattern would link, each with its billing resource ID. It stores nothing.",
+        "description": "The aliases with no link now that one pattern would link, each with its billing resource ID, and the number of aliases that keep a manual decision. It stores nothing.",
         "operationId": "preview-identity-pattern",
         "requestBody": {
           "content": {

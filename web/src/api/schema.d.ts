@@ -1210,7 +1210,7 @@ export interface paths {
         get: operations["list-resource-links"];
         /**
          * Change resource links
-         * @description Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422.
+         * @description Stores manual decisions for some aliases, matches all aliases again, and starts an analysis run. The answer gives the earlier state of each alias. Send it back to undo the change. An unknown alias or billing resource ID gives 422 with the type unknown-alias or unknown-billing-resource.
          */
         put: operations["change-resource-links"];
         post?: never;
@@ -1234,7 +1234,7 @@ export interface paths {
         get: operations["list-identity-patterns"];
         /**
          * Replace identity patterns
-         * @description Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422.
+         * @description Replaces the full list of patterns, matches all aliases again, and starts an analysis run. A text without exactly one * gives 422. A new or changed pattern with the same name pattern and billing ID pattern, or one equal to another pattern, also gives 422. Stored patterns that stay unchanged do not.
          */
         put: operations["replace-identity-patterns"];
         post?: never;
@@ -1255,7 +1255,7 @@ export interface paths {
         put?: never;
         /**
          * Preview a pattern
-         * @description The aliases with no link now that one pattern would link, each with its billing resource ID. It stores nothing.
+         * @description The aliases with no link now that one pattern would link, each with its billing resource ID, and the number of aliases that keep a manual decision. It stores nothing.
          */
         post: operations["preview-identity-pattern"];
         delete?: never;
@@ -1763,6 +1763,11 @@ export interface components {
         BillingResourcesOutputBody: {
             /** @description The largest cost of the last 30 days first. */
             resources: components["schemas"]["BillingResource"][];
+            /**
+             * Format: int64
+             * @description The number of billing resources that match the search. It can be more than the limit.
+             */
+            total: number;
         };
         BreakdownGroup: {
             cost_kind: components["schemas"]["CostKind"];
@@ -1977,7 +1982,10 @@ export interface components {
             id: string;
             mode: components["schemas"]["AssistantMode"];
             model: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The questions with an answer. A question with no answer does not count toward the limit.
+             */
             question_count: number;
             /**
              * Format: int64
@@ -2003,7 +2011,10 @@ export interface components {
             id: string;
             mode: components["schemas"]["AssistantMode"];
             model: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The questions with an answer. A question with no answer does not count toward the limit.
+             */
             question_count: number;
             /**
              * Format: int64
@@ -2340,7 +2351,9 @@ export interface components {
             currencies: components["schemas"]["Currency"][];
             /** @description At most limit findings, after the offset. */
             findings: components["schemas"]["FindingSummary"][];
-            /** @description The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. Only the currency of the filter, when it has one. */
+            /** @description True when the workspace has optimization findings in some list, with no filter. With false, the list shows no savings line. */
+            has_savings: boolean;
+            /** @description The potential savings total of each currency: open, active optimization findings with an estimate, each resource one time. The main currency comes first. The totals use the same type, confidence, and currency filters as the list. */
             savings_totals: components["schemas"]["SavingsTotal"][];
             /**
              * Format: int64
@@ -2489,6 +2502,8 @@ export interface components {
             /** @description Set when the import has a mapping. */
             source_time_zone?: string;
             state: components["schemas"]["ImportState"];
+            /** @description Only for a received billing import with no cost or date column that the tool knows: the kind whose required fields the header names give, metrics or inventory. */
+            suggested_kind?: components["schemas"]["ImportKind"];
             /**
              * Format: int64
              * @description Earlier records that this import replaced. Deletion of this import makes them active again.
@@ -2643,6 +2658,8 @@ export interface components {
             /** Format: date-time */
             started_at?: string;
             status: components["schemas"]["JobStatus"];
+            /** @description What a sample_import job added, in plain words, for example "Added the sample metrics and inventory. The billing sample is already in the workspace." Only when the status is succeeded. */
+            summary?: string;
         };
         JobAccepted: {
             job: components["schemas"]["Job"];
@@ -2812,7 +2829,7 @@ export interface components {
             /** @description The resolve date R in the reporting time zone. */
             resolved_on: components["schemas"]["Date"];
             status: components["schemas"]["MeasuredStatus"];
-            /** @description The unit of value_per_unit. */
+            /** @description The unit of value_per_unit, in singular lowercase words, for example "hour". */
             unit?: string;
             /** @description The monthly saving: (cost before ÷ 30 − cost after ÷ 30) × 30.44. Only for measured. */
             value?: components["schemas"]["Money"];
@@ -2968,11 +2985,17 @@ export interface components {
             resource: string;
         };
         MetricsCoverage: {
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description The oldest sample time that is not after today in UTC.
+             */
             first_sample?: string;
             /** @description The aliases of the inventory records. */
             inventory: components["schemas"]["AliasCount"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description The newest sample time that is not after today in UTC. An import warns about a later time, so it does not count.
+             */
             last_sample?: string;
             /**
              * Format: int64
@@ -2983,7 +3006,7 @@ export interface components {
             metrics: components["schemas"]["AliasCount"];
             /**
              * Format: date-time
-             * @description The newest observed_at of the inventory records.
+             * @description The newest observed_at of the inventory records that is not after today in UTC. An import warns about a later date, so it does not count.
              */
             newest_observation?: string;
         };
@@ -3051,6 +3074,8 @@ export interface components {
             money?: components["schemas"]["Money"];
             /** @description Set when the value is a number that is not money, for example a quantity. */
             number?: components["schemas"]["Decimal"];
+            /** @description Set when the value is the tags of a resource, sorted by key and value. */
+            tags?: components["schemas"]["Tag"][];
             /** @description Set when the value is a name, for example a resource ID. */
             text?: string;
             /** @description The unit of number, shown after it, for example "GB", "%", or "USD per GB". With money: the time that the amount covers, shown after it, for example "a week". */
@@ -3060,6 +3085,11 @@ export interface components {
         ParamUnit: "number" | "percent" | "times" | "currency_units" | "days" | "weeks";
         PatternPreview: {
             links: components["schemas"]["ResourceLink"][];
+            /**
+             * Format: int64
+             * @description The aliases that the pattern would link but that have a manual decision. The decision stays.
+             */
+            manual_decisions: number;
         };
         Period: {
             from: components["schemas"]["Date"];
@@ -3164,16 +3194,34 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        ProblemCode: "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged" | "count_negative" | "unit_invalid" | "percent_out_of_range" | "time_future" | "metric_name_unknown" | "resource_type_unknown" | "alias_unlinked" | "outside_billing_dates" | "samples_sparse" | "differs_from_workspace" | "value_too_large";
+        ProblemCode: "file_columns_missing" | "file_no_rows" | "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged" | "count_negative" | "unit_invalid" | "percent_out_of_range" | "time_future" | "metric_name_unknown" | "resource_type_unknown" | "alias_unlinked" | "outside_billing_dates" | "samples_sparse" | "differs_from_workspace" | "value_too_large";
         ProblemExample: {
-            /** @description The charge date of the row, as it is in the source. */
+            /** @description Billing: the charge date of the row, as it is in the source. */
             charge_date?: string;
-            /** @description The cost of the row, as it is in the source. */
+            /** @description Billing: the cost of the row, as it is in the source. */
             cost?: string;
-            /** @description The service of the row, as it is in the source. */
+            /** @description Metrics: the metric name, as it is in the source. */
+            metric?: string;
+            /** @description Metrics: the value of the sample, as it is in the source. */
+            metric_value?: string;
+            /** @description Inventory: the observation time, as it is in the source. */
+            observed_at?: string;
+            /** @description Metrics and inventory: the resource ID of the row, as it is in the source. */
+            resource?: string;
+            /** @description Inventory: the resource type, as it is in the source. */
+            resource_type?: string;
+            /** @description Billing: the service of the row, as it is in the source. */
             service?: string;
+            /** @description The file of the row. Set only when the import has more than one file. */
+            source_file?: string;
             /** Format: int64 */
             source_row: number;
+            /** @description Inventory: the state, as it is in the source. */
+            state?: string;
+            /** @description Metrics: the time of the sample, as it is in the source. */
+            time?: string;
+            /** @description Metrics: the unit, as it is in the source. */
+            unit?: string;
             /** @description The value with the problem, as it is in the source. */
             value?: string;
         };
@@ -3522,7 +3570,7 @@ export interface components {
             price_source_detail?: string;
             /** @description measured when the measured savings of a resolved finding exist. */
             status: components["schemas"]["Status"];
-            /** @description The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. Only for optimize.oversized. */
+            /** @description The types that the assumption smaller_type suggests: the SKUs of the bill in the services of the resource with its consumed unit, and the types of your prices with that unit. The current type is not one of them. Only for optimize.oversized. */
             type_suggestions?: string[];
         };
         SavingsRange: {
@@ -3729,6 +3777,10 @@ export interface components {
         SuppressionList: {
             suppressions: components["schemas"]["Suppression"][];
         };
+        Tag: {
+            key: string;
+            value: string;
+        };
         TagShare: {
             key: string;
             /** @description From 0 to 1. */
@@ -3915,7 +3967,10 @@ export interface components {
             level: components["schemas"]["ProblemLevel"];
             /** @description What happened, in plain words. */
             message: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description The rows with the problem. It is 0 for file_no_rows.
+             */
             row_count: number;
         };
         ValidationSummary: {

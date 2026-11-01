@@ -75,6 +75,7 @@ func parseAnswer(content string) (rawAnswer, error) {
 	if a.Facts == nil && a.PossibleCauses == nil && a.Unknowns == nil && a.NextSteps == nil {
 		return rawAnswer{}, errors.New("the answer has none of the lists facts, possible_causes, unknowns, and next_steps")
 	}
+	statements := 0
 	for _, list := range []*[]rawItem{a.Facts, a.PossibleCauses, a.Unknowns, a.NextSteps} {
 		if list == nil {
 			continue
@@ -84,8 +85,17 @@ func parseAnswer(content string) (rawAnswer, error) {
 				return rawAnswer{}, errors.New("a list item has an empty text")
 			}
 		}
+		statements += len(*list)
+	}
+	if statements == 0 {
+		return rawAnswer{}, errors.New("all lists are empty: give at least one item in facts, possible_causes, unknowns, or next_steps")
 	}
 	return a, nil
+}
+
+// empty reports whether an answer has no statements, for example after answer validation removed all its facts.
+func (a Answer) empty() bool {
+	return len(a.Facts)+len(a.PossibleCauses)+len(a.Unknowns)+len(a.NextSteps) == 0
 }
 
 func items(list *[]rawItem) []rawItem {
@@ -236,13 +246,13 @@ func split(s string, marks [][]int) []TextPart {
 }
 
 // reverseText changes the known stand-in names of a text back to the real names (section 5.8.3).
-func reverseText(t AnswerText, red *redact.Redactor) AnswerText {
+func reverseText(t AnswerText, reverse func(string) string) AnswerText {
 	out := AnswerText{Parts: make([]TextPart, len(t.Parts))}
 	var b strings.Builder
 	for i, p := range t.Parts {
 		text := p.Text
 		if !p.NotInEvidence {
-			text = red.Reverse(text)
+			text = reverse(text)
 		}
 		out.Parts[i] = TextPart{Text: text, NotInEvidence: p.NotInEvidence}
 		b.WriteString(text)
@@ -251,23 +261,23 @@ func reverseText(t AnswerText, red *redact.Redactor) AnswerText {
 	return out
 }
 
-// reverseAnswer changes the stand-in names of an answer back to the real names.
-func reverseAnswer(a Answer, red *redact.Redactor) Answer {
+// reverseAnswer changes the stand-in names of an answer back to the real names with reverse.
+func reverseAnswer(a Answer, reverse func(string) string) Answer {
 	out := Answer{
 		Facts: make([]AnswerFact, len(a.Facts)), PossibleCauses: make([]AnswerCause, len(a.PossibleCauses)),
 		Unknowns: make([]AnswerText, len(a.Unknowns)), NextSteps: make([]AnswerText, len(a.NextSteps)),
 	}
 	for i, f := range a.Facts {
-		out.Facts[i] = AnswerFact{AnswerText: reverseText(f.AnswerText, red), Evidence: f.Evidence}
+		out.Facts[i] = AnswerFact{AnswerText: reverseText(f.AnswerText, reverse), Evidence: f.Evidence}
 	}
 	for i, c := range a.PossibleCauses {
-		out.PossibleCauses[i] = AnswerCause{AnswerText: reverseText(c.AnswerText, red), Evidence: c.Evidence, Test: reverseText(c.Test, red)}
+		out.PossibleCauses[i] = AnswerCause{AnswerText: reverseText(c.AnswerText, reverse), Evidence: c.Evidence, Test: reverseText(c.Test, reverse)}
 	}
 	for i, t := range a.Unknowns {
-		out.Unknowns[i] = reverseText(t, red)
+		out.Unknowns[i] = reverseText(t, reverse)
 	}
 	for i, t := range a.NextSteps {
-		out.NextSteps[i] = reverseText(t, red)
+		out.NextSteps[i] = reverseText(t, reverse)
 	}
 	return out
 }

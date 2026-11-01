@@ -62,6 +62,10 @@ func runUnitCost(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, e
 	if err != nil {
 		return nil, asToolError(err)
 	}
+	refScope, err := env.unitCostScope(ctx, scope, strings.TrimSpace(a.Driver))
+	if err != nil {
+		return nil, err
+	}
 	var r rows
 	for _, g := range resp.Groups {
 		if !r.room() {
@@ -69,7 +73,7 @@ func runUnitCost(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, e
 		}
 		unit := fmtMoney(g.UnitCost) + " " + g.Scale
 		id := env.ev.add("Cost "+g.Scale+", "+days(a.Period)+", in "+string(g.Currency), unit,
-			queryRef(domain.QueryUnitCost, analytics.UnitCostRequest{Scope: inCurrency(scope, g.Currency), Period: a.Period, Driver: a.Driver}))
+			queryRef(domain.QueryUnitCost, analytics.UnitCostRequest{Scope: inCurrency(refScope, g.Currency), Period: a.Period, Driver: a.Driver}))
 		r.add(map[string]any{
 			"id": id, "currency": g.Currency, "cost": fmtMoney(g.Cost), "driver_total": g.DriverTotal.Round(1).String(),
 			"unit_cost": fmtMoney(g.UnitCost), "scale": g.Scale, "days_used": g.DaysUsed,
@@ -81,6 +85,31 @@ func runUnitCost(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, e
 	}
 	r.into(out, "rows")
 	return out, nil
+}
+
+// unitCostScope is the scope of the evidence of a unit cost. It selects the records that the unit cost reads: the usage
+// records, and for a metric driver only those of the resources with samples of the metric. Thus the evidence link opens
+// these records and not all records of the scope (section 13.5.7).
+func (env *toolEnv) unitCostScope(ctx context.Context, scope domain.Scope, driver string) (domain.Scope, error) {
+	out := withFilter(scope, domain.Filter{Dimension: domain.DimensionChargeCategory, Values: []string{string(domain.ChargeCategoryUsage)}})
+	metric := driver == domain.MetricInferenceReqs || driver == domain.MetricInferenceToks
+	if !metric || slices.ContainsFunc(scope.Filters, func(f domain.Filter) bool { return f.Dimension == domain.DimensionResource }) {
+		return out, nil
+	}
+	resources, err := env.engine.MetricResources(ctx)
+	if err != nil {
+		return domain.Scope{}, err
+	}
+	var ids []string
+	for _, r := range resources {
+		if slices.Contains(r.Metrics, driver) {
+			ids = append(ids, r.ResourceID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	return withFilter(out, domain.Filter{Dimension: domain.DimensionResource, Values: ids}), nil
 }
 
 func inCurrency(s domain.Scope, c domain.Currency) domain.Scope {
@@ -199,9 +228,10 @@ func measuredOut(m *savings.Measurement, c domain.Currency) string {
 // savingsEvidence adds the savings range, the formula, the assumptions, and the measured savings of an optimization finding as E-IDs.
 func (env *toolEnv) savingsEvidence(title string, sv *storage.Savings) map[string]any {
 	e := sv.Estimate
+	formula := formulaText(e.Formula)
 	out := map[string]any{
 		"range":        map[string]any{"id": env.ev.add(title+": Savings range", rangeOut(e), nil), "value": rangeOut(e)},
-		"formula":      map[string]any{"id": env.ev.add(title+": Savings formula", e.Formula, nil), "value": e.Formula},
+		"formula":      map[string]any{"id": env.ev.add(title+": Savings formula", formula, nil), "value": formula},
 		"price_source": e.PriceSource,
 	}
 	assumptions := []map[string]any{}
@@ -216,6 +246,18 @@ func (env *toolEnv) savingsEvidence(title string, sv *storage.Savings) map[strin
 		out["measured"] = map[string]any{"id": env.ev.add(title+": Measured savings", text, nil), "value": text}
 	}
 	return out
+}
+
+// formulaText puts the lines of a savings formula on one line. Redaction deletes line breaks, so without a
+// separator the words of two lines run together.
+func formulaText(formula string) string {
+	var lines []string
+	for _, l := range strings.Split(formula, "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, "; ")
 }
 
 // hasDriver reports whether the workspace has samples of the driver metric of a unit cost question.

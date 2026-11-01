@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -164,6 +166,12 @@ func (s *Service) answer(ctx context.Context, st stored, q question, progress fu
 	}
 	answer, checked := v.validate(raw)
 	r.val.LeftOut, r.val.UnmatchedNumbers, r.val.UnknownNames = checked.LeftOut, checked.UnmatchedNumbers, checked.UnknownNames
+	// An answer with no statements tells the user nothing, so it is not a valid answer.
+	if answer.empty() {
+		r.val.Errors = append(r.val.Errors, "The answer has no statements that cite valid evidence.")
+		r.val.Error, r.val.Fix = invalidAnswerText, invalidAnswerFix
+		return r.finish(ctx, AnswerInvalid, nil)
+	}
 	return r.finish(ctx, AnswerAnswered, &answer)
 }
 
@@ -364,6 +372,7 @@ func (r *runner) callTool(ctx context.Context, call toolCall, used int) (message
 		return r.toolReply(ctx, call, toolErrorResult("This tool does not exist. Use only the tools of the list."))
 	}
 	saved := r.ix.clone()
+	rows := r.ix.rows
 	result, err := t.run(ctx, r.env, json.RawMessage(call.Function.args()))
 	var te toolError
 	if errors.As(err, &te) {
@@ -378,7 +387,9 @@ func (r *runner) callTool(ctx context.Context, call toolCall, used int) (message
 		return msg, err
 	}
 	if used+len(msg.Content) <= r.budget {
-		r.env.notePeriods(json.RawMessage(call.Function.args()))
+		if r.ix.rows > rows {
+			r.env.notePeriods(json.RawMessage(call.Function.args()))
+		}
 		return msg, nil
 	}
 	r.ix.restore(saved)
@@ -621,7 +632,11 @@ func (r *runner) finish(ctx context.Context, status AnswerStatus, answer *Answer
 	if err := r.s.store.AddAILog(ctx, l); err != nil {
 		return outcome{}, err
 	}
-	return outcome{result: resultOf(logRow{log: l, val: r.val, answer: answer, evidence: items}, r.mode, r.red), log: l}, nil
+	titles, err := r.s.findingTitles(ctx)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{result: resultOf(logRow{log: l, val: r.val, answer: answer, evidence: items}, r.mode, r.red, titles), log: l}, nil
 }
 
 func nonNilRaw(list []json.RawMessage) []json.RawMessage {
@@ -631,8 +646,23 @@ func nonNilRaw(list []json.RawMessage) []json.RawMessage {
 	return list
 }
 
-// resultOf is the result of a question for the user, with the real names.
-func resultOf(row logRow, mode AssistantMode, red *redaction) AnswerResult {
+// findingTitles returns the title of each finding by its key.
+func (s *Service) findingTitles(ctx context.Context) (map[string]string, error) {
+	list, err := s.store.Findings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(list))
+	for _, f := range list {
+		out[f.Key] = f.Title
+	}
+	return out, nil
+}
+
+// resultOf is the result of a question for the user, with the real names. A finding shows its title from titles,
+// the same as on the Findings screen. A stand-in name changes back to a resource ID, but a title can name the resource
+// by its name. The evidence items of a finding start with its title, so they get it too.
+func resultOf(row logRow, mode AssistantMode, red *redaction, titles map[string]string) AnswerResult {
 	l, val := row.log, row.val
 	out := AnswerResult{
 		LogID: l.ID, ConversationID: l.ConversationID, Turn: l.Turn, At: l.At, Question: l.Question, SentQuestion: val.SentQuestion,
@@ -642,12 +672,33 @@ func resultOf(row logRow, mode AssistantMode, red *redaction) AnswerResult {
 	if out.Periods == nil {
 		out.Periods = []DataPeriod{}
 	}
+	shownTitles := map[string]string{}
+	for _, e := range row.evidence {
+		if title, ok := titles[e.FindingKey]; ok && e.FindingKey != "" {
+			shownTitles[e.Label] = title
+		}
+	}
 	if row.answer != nil {
-		shown := reverseAnswer(*row.answer, red.r)
+		// The model can copy the title that it got. The answer then shows the real title, the same as the evidence.
+		sent := slices.SortedFunc(maps.Keys(shownTitles), func(a, b string) int { return len(b) - len(a) })
+		pairs := make([]string, 0, 2*len(sent))
+		for _, t := range sent {
+			pairs = append(pairs, t, shownTitles[t])
+		}
+		withTitles := strings.NewReplacer(pairs...)
+		shown := reverseAnswer(*row.answer, func(s string) string { return red.reverse(withTitles.Replace(s)) })
 		out.Answer = &shown
 	}
 	for i, e := range row.evidence {
-		out.Evidence[i] = Evidence{ID: e.ID, Label: red.reverse(e.Label), Value: red.reverse(e.Value), QueryRef: e.QueryRef, FindingKey: e.FindingKey}
+		label := red.reverse(e.Label)
+		for sent, title := range shownTitles {
+			if e.Label == sent {
+				label = title
+			} else if rest, ok := strings.CutPrefix(e.Label, sent+": "); ok {
+				label = title + ": " + red.reverse(rest)
+			}
+		}
+		out.Evidence[i] = Evidence{ID: e.ID, Label: label, Value: red.reverse(e.Value), QueryRef: e.QueryRef, FindingKey: e.FindingKey}
 	}
 	return out
 }

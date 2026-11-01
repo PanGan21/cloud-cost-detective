@@ -23,7 +23,7 @@ var wordRules = []struct {
 	words []string
 }{
 	{QuestionSavings, []string{"save", "saving", "cheaper", "reduce", "waste"}},
-	{QuestionUnitCost, []string{"per unit", "per request", "per token", "unit cost"}},
+	{QuestionUnitCost, []string{"per unit", "per request", "per token", "unit cost", "tokens cost", "token cost", "million tokens", "cost of a request"}},
 	{QuestionMissingData, []string{"missing", "gap", "coverage", "complete", "not checked"}},
 	{QuestionIncrease, []string{"increase", "rise", "rose", "up", "grow", "spike", "jump", "change", "drop", "decrease", "why"}},
 	{QuestionPriority, []string{"look at first", "check first", "start with", "priority", "should i look", "should i check"}},
@@ -88,9 +88,9 @@ type guidedParams struct {
 	question string
 }
 
-// unitDriver returns the driver of a unit cost question: "per token" selects tokens, each other match requests.
+// unitDriver returns the driver of a unit cost question: a question about tokens selects tokens, each other question requests.
 func unitDriver(lower string) string {
-	if strings.Contains(lower, "per token") {
+	if strings.Contains(lower, "token") {
 		return domain.MetricInferenceToks
 	}
 	return domain.MetricInferenceReqs
@@ -249,7 +249,9 @@ func plan(qtype QuestionType, p guidedParams, fid string) []plannedCall {
 	case QuestionFinding:
 		return []plannedCall{{Tool: "get_finding", Arguments: map[string]any{"finding": fid}}}
 	case QuestionSavings:
-		return []plannedCall{findings(10)}
+		savings := findings(10)
+		savings.Arguments["with_savings"] = true
+		return []plannedCall{savings}
 	case QuestionUnitCost:
 		driver := unitDriver(p.question)
 		return []plannedCall{
@@ -298,6 +300,7 @@ func runPlan(ctx context.Context, env *toolEnv, calls []plannedCall) ([]guidedRe
 		if err != nil {
 			return nil, fmt.Errorf("write tool arguments: %w", err)
 		}
+		rows := env.ev.rows
 		result, err := t.run(ctx, env, args)
 		var te toolError
 		switch {
@@ -306,7 +309,9 @@ func runPlan(ctx context.Context, env *toolEnv, calls []plannedCall) ([]guidedRe
 		case err != nil:
 			return nil, err
 		default:
-			env.notePeriods(args)
+			if env.ev.rows > rows {
+				env.notePeriods(args)
+			}
 			out = append(out, guidedResult{Tool: c.Tool, Arguments: c.Arguments, Result: result})
 		}
 	}

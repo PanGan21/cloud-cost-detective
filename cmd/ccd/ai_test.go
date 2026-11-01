@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -93,8 +94,12 @@ func TestAskAndAICommands(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	// The evidence has short labels, and the queries show only with --json. The first line names the period.
-	if strings.Contains(out, `{"`) || !strings.HasPrefix(out, "Data used: ") {
+	if strings.Contains(out, `{"`) || !strings.HasPrefix(out, "Data used: September 2026") {
 		t.Fatalf("got %s", out)
+	}
+	// The amounts of the evidence have groups of thousands, as in the UI.
+	if !regexp.MustCompile(`\d,\d{3}\.\d{2} USD`).MatchString(out) {
+		t.Fatalf("the evidence has no grouped amount: %s", out)
 	}
 	fake.Push(aitest.Text("no"), aitest.Text("still no"))
 	out, err = run(t, ctx, "ask", "Where does the money go?", "--workspace", ws, "--json")
@@ -105,6 +110,13 @@ func TestAskAndAICommands(t *testing.T) {
 	var res ai.AnswerResult
 	if json.Unmarshal([]byte(out), &res) != nil || res.Status != ai.AnswerInvalid || len(res.Evidence) == 0 {
 		t.Fatalf("got %s", out)
+	}
+	// An answer with no statements is not valid either.
+	empty := `{"facts":[],"possible_causes":[],"unknowns":[],"next_steps":[]}`
+	fake.Push(aitest.Text(empty), aitest.Text(empty))
+	if _, err := run(t, ctx, "ask", "Where does the money go?", "--workspace", ws); exitCode(err) != exitAI ||
+		!strings.HasPrefix(err.Error(), "The model did not return a valid answer.") {
+		t.Fatalf("an answer with no statements: got %v (exit %d)", err, exitCode(err))
 	}
 	fake.Push(aitest.Status(503))
 	out, err = run(t, ctx, "ask", "Where does the money go?", "--workspace", ws)
@@ -205,11 +217,26 @@ func TestPeriodsText(t *testing.T) {
 	}
 	sep, aug := p("2026-09-01", "2026-09-30"), p("2026-08-01", "2026-08-31")
 	list := []ai.DataPeriod{{Period: sep, ComparedWith: &aug}, {Period: aug}, {Period: p("2026-07-01", "2026-07-31")}}
-	want := "2026-09-01 to 2026-09-30 compared with 2026-08-01 to 2026-08-31, 2026-08-01 to 2026-08-31, and 2026-07-01 to 2026-07-31"
+	want := "September 2026 compared with August 2026, August 2026, and July 2026"
 	if got := periodsText(list); got != want {
 		t.Fatalf("got %q", got)
 	}
-	if got := periodsText(list[1:2]); got != "2026-08-01 to 2026-08-31" {
+	if got := periodsText([]ai.DataPeriod{{Period: p("2026-10-04", "2026-10-10")}}); got != "Oct 4 to Oct 10, 2026" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestGroupedEvidenceValues(t *testing.T) {
+	for in, want := range map[string]string{
+		"5447.45 USD":                       "5,447.45 USD",
+		"4291.00 → 12413.20 USD (+42.0 %)":  "4,291.00 → 12,413.20 USD (+42.0 %)",
+		"Sep 1 to 30, 2026, 2 days missing": "Sep 1 to 30, 2026, 2 days missing",
+		"version 1234.5.6, v1234.5, 1.5":    "version 1234.5.6, v1234.5, 1.5",
+		"-1234.50 EUR":                      "-1,234.50 EUR",
+		"release=1234.56, team=a":           "release=1234.56, team=a",
+	} {
+		if got := grouped(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
 	}
 }

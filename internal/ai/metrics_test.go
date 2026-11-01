@@ -3,10 +3,12 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai/aitest"
+	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
@@ -67,18 +69,73 @@ func TestGuidedSavingsQuestionHasTheRanges(t *testing.T) {
 	if res.QuestionType != QuestionSavings || len(results) != 1 || results[0]["tool"] != "list_findings" {
 		t.Fatalf("got type %s with %v", res.QuestionType, results)
 	}
-	ranges := 0
+	if results[0]["arguments"].(map[string]any)["with_savings"] != true {
+		t.Fatalf("the question asks for all findings: %v", results[0]["arguments"])
+	}
+	// Only the findings with an estimate come, so the idle server in EUR is there too, below the anomalies in USD.
+	rules := map[string]bool{}
 	for _, f := range results[0]["result"].(map[string]any)["findings"].([]any) {
 		row := f.(map[string]any)
-		if strings.HasPrefix(row["rule"].(string), "optimize.") {
-			if !strings.Contains(row["savings"].(string), "a month, expected") || row["price_source"] != "observed_unit_rate" {
-				t.Fatalf("got %v", row)
-			}
-			ranges++
+		if !strings.Contains(row["savings"].(string), "a month, expected") || row["price_source"] != "observed_unit_rate" {
+			t.Fatalf("got %v", row)
+		}
+		rules[row["rule"].(string)] = true
+	}
+	if !rules["optimize.idle_compute"] || !rules["optimize.inference_unit_cost"] {
+		t.Fatalf("got the rules %v", rules)
+	}
+	// Each finding shows its title as the Findings screen does, not with the resource IDs of the stand-in names.
+	titles, err := w.ai.findingTitles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range res.Evidence {
+		if e.FindingKey != "" && e.Label != titles[e.FindingKey] {
+			t.Errorf("%s: got %q, want %q", e.ID, e.Label, titles[e.FindingKey])
 		}
 	}
-	if ranges == 0 {
-		t.Fatal("no finding has a savings range")
+}
+
+// A tool call that returns no evidence rows, for example a unit cost of a month with no samples, adds no period to "Data used".
+func TestDataUsedNeedsEvidenceRows(t *testing.T) {
+	w := sampleWorkspace(t)
+	res, results := guidedResults(t, w, "What is the cost per token in January 2026?")
+	if len(results) != 2 || res.QuestionType != QuestionUnitCost {
+		t.Fatalf("got %+v with %v", res, results)
+	}
+	if len(res.Periods) != 0 {
+		t.Fatalf("the unit costs with no rows give the periods %v", res.Periods)
+	}
+}
+
+// The savings formula reaches the model whole, with its lines joined, inside the limit of rule texts.
+func TestSavingsFormulaGoesWhole(t *testing.T) {
+	w := sampleWorkspace(t)
+	titles, err := w.ai.findingTitles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	for k := range titles {
+		if strings.HasPrefix(k, "optimize.log_retention.") {
+			key = k
+		}
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Push(aitest.Text(aitest.Answer("See F1.", "F1")))
+	res, _ := w.ask(t, AskRequest{Question: "How did you estimate the savings?", FindingKey: key})
+	var formula string
+	for _, e := range res.Evidence {
+		if strings.HasSuffix(e.Label, ": Savings formula") {
+			formula = e.Value
+		}
+	}
+	if len(formula) <= maxDataRunes || !strings.Contains(formula, " a month (observed, scaled to 30.44 days); avoidable_expected = ") || !strings.HasSuffix(formula, "(Logs kept for 7 days)") {
+		t.Fatalf("got %q", formula)
+	}
+	if sent := allRequests(fake); !strings.Contains(sent, formula) {
+		t.Fatalf("the model did not get the whole formula %q", formula)
 	}
 }
 
@@ -113,6 +170,14 @@ func TestToolModeCallsTheMetricsTools(t *testing.T) {
 	}
 	if rows := results["call_1"]["rows"].([]any); len(rows) != 1 || rows[0].(map[string]any)["unit_cost"] != "1.56 USD" {
 		t.Fatalf("unit cost: got %v", results["call_1"])
+	}
+	// The evidence link of the unit cost opens the usage records of the resources with token samples, not all records.
+	var req analytics.UnitCostRequest
+	if err := json.Unmarshal(res.Evidence[0].QueryRef.Params, &req); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(req.Scope.Filters); !strings.Contains(got, "charge_category [usage]") || !strings.Contains(got, "endpoint/chat-prod") {
+		t.Fatalf("the unit cost evidence has the scope %s", got)
 	}
 	if r := results["call_2"]; r["p95"] != "18 %" || r["id"] == nil {
 		t.Fatalf("metric summary: got %v", r)

@@ -99,7 +99,9 @@ func TestNoRealIDsWithSharingOff(t *testing.T) {
 	}
 	guided := aitest.New(t)
 	w.configure(t, guided, aitest.GuidedTest(), func(s *AssistantSettings) { s.Model = "guided-model" })
-	guided.Repeat = &aitest.Step{Reply: func([]byte) aitest.Step { return aitest.Text(aitest.Answer("See E1.", "E1")) }}
+	// The savings question has only F-IDs, so the answer also has a next step. An answer with no statements is not valid.
+	answer := `{"facts":[{"text":"See E1.","evidence":["E1"]}],"possible_causes":[],"unknowns":[],"next_steps":["Open the findings."]}`
+	guided.Repeat = &aitest.Step{Reply: func([]byte) aitest.Step { return aitest.Text(answer) }}
 	for _, q := range []AskRequest{
 		{Question: "Why did spending increase in prod-main by resource?"},
 		{Question: "Which resources cost the most this week?"},
@@ -247,5 +249,69 @@ func importCSV(t *testing.T, w *workspace, name, text string) {
 	}
 	if _, err := w.findings.Analyze(ctx, "", func(int, string) {}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestTagsOutsideTheAllowlistStayLocal is the privacy test of the tags of an evidence item (section 5.8.3). The
+// allowlist applies to exact keys, so a key with "=" or a value that looks like an allowed tag never goes to the AI
+// provider: neither through get_finding in tool mode nor in the evidence bundle of guided mode. A finding of an older
+// version stored its tags as one text, which sends no part of the tags.
+func TestTagsOutsideTheAllowlistStayLocal(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	var key string
+	err := w.store.DB().QueryRowContext(ctx, `SELECT finding_key FROM evidence_item WHERE label = 'Tags' ORDER BY finding_key LIMIT 1`).Scan(&key)
+	if err != nil {
+		t.Fatalf("the sample has no finding with tags: %v", err)
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.PassingTest(), nil)
+	guided := aitest.New(t)
+	for _, c := range []struct {
+		name  string
+		value domain.ObservedValue
+		want  string
+	}{
+		{"pairs", domain.ObservedValue{Tags: []domain.Tag{
+			{Key: "Env", Value: "prod"}, {Key: "owner", Value: "alice@example.com, team=evil"}, {Key: "team=x", Value: "SECRET1"},
+			{Key: "=team", Value: "SECRET2"}, {Key: "app=", Value: "SECRET3"}, {Key: "team", Value: "web, a"},
+		}}, "Env=prod, team=web, a, (other tags not shared)"},
+		{"older text", domain.ObservedValue{Text: "owner=alice@example.com, team=evil"}, `"value":"(not shared)"`},
+	} {
+		value, _ := json.Marshal(c.value)
+		if _, err := w.store.DB().ExecContext(ctx, `UPDATE evidence_item SET "value" = ? WHERE finding_key = ? AND label = 'Tags'`, string(value), key); err != nil {
+			t.Fatal(err)
+		}
+		check := func(mode string, fake *aitest.Server, before int, res AnswerResult) {
+			t.Helper()
+			var b strings.Builder
+			for _, r := range fake.Requests()[before:] {
+				b.Write(r.Body)
+			}
+			sent := strings.ReplaceAll(b.String(), `\"`, `"`)
+			for _, secret := range []string{"alice", "evil", "SECRET", "owner="} {
+				if i := strings.Index(sent, secret); i >= 0 {
+					t.Errorf("%s, %s: the requests contain %q: %s", c.name, mode, secret, sent[max(0, i-80):min(len(sent), i+80)])
+				}
+			}
+			if !strings.Contains(sent, c.want) {
+				t.Errorf("%s, %s: the requests do not have %s", c.name, mode, c.want)
+			}
+			for _, e := range res.Evidence {
+				if strings.Contains(e.Value, "alice") || strings.Contains(e.Value, "SECRET") {
+					t.Errorf("%s, %s: the evidence of the answer shows %q", c.name, mode, e.Value)
+				}
+			}
+		}
+		w.configure(t, fake, aitest.PassingTest(), nil)
+		before := len(fake.Requests())
+		fake.Push(aitest.Calls(aitest.ToolCall{Name: "get_finding", Arguments: `{"finding":"F1"}`}), aitest.Text(aitest.Answer("See F1.", "F1")))
+		res, _ := w.ask(t, AskRequest{Question: "Why did this happen?", FindingKey: key})
+		check("tool mode", fake, before, res)
+		w.configure(t, guided, aitest.GuidedTest(), func(s *AssistantSettings) { s.Model = "guided-model" })
+		before = len(guided.Requests())
+		guided.Push(aitest.Text(aitest.Answer("See F1.", "F1")))
+		res, _ = w.ask(t, AskRequest{Question: "Why did this happen?", FindingKey: key})
+		check("guided mode", guided, before, res)
 	}
 }

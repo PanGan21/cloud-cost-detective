@@ -84,9 +84,13 @@ func paragraphOf(cur domain.Currency, label string, r AnswerResult) reports.AIPa
 		p.LeftOut = "The report has no AI explanation for " + string(cur) + ", because no statement of the model named evidence."
 		return p
 	}
-	p.Text = strings.Join(sentences, " ")
+	p.Text = minusSign.ReplaceAllString(strings.Join(sentences, " "), "$1−$2")
 	return p
 }
+
+// minusSign finds a hyphen that is the sign of a number, for example in "-10.58 EUR". A report uses the true minus
+// sign (section 5.7), so the AI paragraph uses it too. A hyphen inside a word or a date, as in "account-1", stays.
+var minusSign = regexp.MustCompile(`(^|[\s(])-(\d)`)
 
 // idList matches evidence IDs in brackets or parentheses, for example "[E2]", "(E2, E3)", or "(see finding F1)".
 var idList = regexp.MustCompile(`\s*[\[(]\s*(?i:(?:see|evidence)\s*:?\s*)?(?i:findings?\s+)?\b[EF][0-9]+\b(?:\s*(?:,|;|(?i:and))\s*(?i:findings?\s+)?\b[EF][0-9]+\b)*\s*[\])]`)

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,7 +19,9 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 )
 
 // aiError gives an error the exit code 4: the AI assistant gave no answer (section 9).
@@ -217,13 +220,14 @@ func ids(list []string) string {
 	return "  [" + strings.Join(list, "] [") + "]"
 }
 
-// periodsText says which periods the evidence covers, for example "2026-09-01 to 2026-09-30 compared with 2026-08-01 to 2026-08-31".
+// periodsText says which periods the evidence covers, with the dates of the app, for example "September 2026 compared
+// with August 2026".
 func periodsText(list []ai.DataPeriod) string {
 	parts := make([]string, len(list))
 	for i, p := range list {
-		parts[i] = p.Period.From.String() + " to " + p.Period.To.String()
+		parts[i] = reports.PeriodText(p.Period)
 		if c := p.ComparedWith; c != nil {
-			parts[i] += " compared with " + c.From.String() + " to " + c.To.String()
+			parts[i] += " compared with " + reports.PeriodText(*c)
 		}
 	}
 	if len(parts) < 2 {
@@ -283,11 +287,35 @@ func printAnswer(out io.Writer, r api.AnswerResult) {
 	// Each item has a short label. --json shows the query of each item.
 	t := newTable(w)
 	for _, e := range r.Evidence {
-		// A value with more lines, for example a savings formula, keeps its lines in the value column.
-		fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, strings.ReplaceAll(e.Value, "\n", "\n\t\t"))
+		fmt.Fprintf(t, "%s\t%s\t%s\n", e.ID, e.Label, grouped(e.Value))
 	}
 	_ = t.Flush()
 	fmt.Fprintf(w, "\nConversation %s, question %d.\n", r.ConversationID, r.Turn)
+}
+
+// decimalNumber is a number with a decimal part, for example an amount. A number with no decimal part can be a year, so it stays.
+var decimalNumber = regexp.MustCompile(`[0-9]+\.[0-9]+`)
+
+// grouped puts a comma between the groups of thousands of each decimal number of an evidence value, as in the UI:
+// "5447.45 USD" becomes "5,447.45 USD". A number inside a word, a name, or a version, such as "1.2.3", stays.
+func grouped(value string) string {
+	var b strings.Builder
+	last := 0
+	for _, loc := range decimalNumber.FindAllStringIndex(value, -1) {
+		start, end := loc[0], loc[1]
+		sign := start > 0 && value[start-1] == '-' && (start == 1 || strings.IndexByte(" (", value[start-2]) >= 0)
+		if (start > 0 && !sign && joined(value[start-1])) || (end < len(value) && joined(value[end])) {
+			continue
+		}
+		b.WriteString(value[last:start] + domain.Grouped(value[start:end], "-"))
+		last = end
+	}
+	return b.String() + value[last:]
+}
+
+// joined reports whether a character next to a number makes the number part of a longer token.
+func joined(c byte) bool {
+	return strings.IndexByte(".,-_:/=", c) >= 0 || ('a' <= c|0x20 && c|0x20 <= 'z')
 }
 
 // safeWriter deletes the control and format characters except line breaks and

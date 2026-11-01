@@ -418,9 +418,13 @@ func (s *Service) Conversation(ctx context.Context, id string) (Conversation, er
 	if err != nil {
 		return Conversation{}, err
 	}
+	titles, err := s.findingTitles(ctx)
+	if err != nil {
+		return Conversation{}, err
+	}
 	out := Conversation{ConversationSummary: s.summary(ctx, c), Turns: make([]AnswerResult, len(decoded))}
 	for i, row := range decoded {
-		out.Turns[i] = resultOf(row, AssistantMode(c.Mode), red)
+		out.Turns[i] = resultOf(row, AssistantMode(c.Mode), red, titles)
 	}
 	return out, nil
 }
@@ -593,7 +597,11 @@ func (s *Service) LogEntry(ctx context.Context, id string) (LogEntry, error) {
 	if err != nil {
 		return LogEntry{}, err
 	}
-	shown := resultOf(row, "", red)
+	titles, err := s.findingTitles(ctx)
+	if err != nil {
+		return LogEntry{}, err
+	}
+	shown := resultOf(row, "", red, titles)
 	out := LogEntry{LogSummary: logSummary(l), Answer: row.answer, Evidence: row.evidence, ShownAnswer: shown.Answer, ShownEvidence: shown.Evidence,
 		ValidationResult: &row.val}
 	if err := errors.Join(json.Unmarshal(l.Requests, &out.Requests), json.Unmarshal(l.Responses, &out.Responses)); err != nil {

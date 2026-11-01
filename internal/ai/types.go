@@ -164,7 +164,7 @@ type ConversationSummary struct {
 	Model         string        `json:"model"`
 	Mode          AssistantMode `json:"mode"`
 	EndedAt       *time.Time    `json:"ended_at,omitempty" doc:"When a change to the endpoint, the model, or the mode ended the conversation. A question to an ended conversation gives 409."`
-	QuestionCount int           `json:"question_count" minimum:"0"`
+	QuestionCount int           `json:"question_count" minimum:"0" doc:"The questions with an answer. A question with no answer does not count toward the limit."`
 	QuestionLimit int           `json:"question_limit" doc:"The most questions in one conversation: 10."`
 	RunningJobID  string        `json:"running_job_id,omitempty" doc:"The ai_answer job of the question that runs now. Only one question runs at a time."`
 }

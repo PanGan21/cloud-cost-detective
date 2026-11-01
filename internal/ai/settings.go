@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 )
 
@@ -34,7 +35,7 @@ const (
 func DefaultSettings() AssistantSettings {
 	return AssistantSettings{
 		Endpoint:              "http://127.0.0.1:11434/v1",
-		TagKeys:               []string{"env", "environment", "team", "project", "app", "application"},
+		TagKeys:               slices.Clone(redact.DefaultTagKeys),
 		AskBeforeNewProvider:  true,
 		ContextTokens:         8192,
 		AnswerTokens:          1024,

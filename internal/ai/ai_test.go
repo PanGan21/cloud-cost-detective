@@ -494,6 +494,48 @@ func TestInvalidAnswerRetriesOnce(t *testing.T) {
 	}
 }
 
+// An answer with no statements is not valid. Empty lists get the retry. An answer whose facts all cite evidence that
+// does not exist has no statements after answer validation, so it is not valid either.
+func TestAnswerWithNoStatementsIsInvalid(t *testing.T) {
+	w := sampleWorkspace(t)
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	empty := `{"facts":[],"possible_causes":[],"unknowns":[],"next_steps":[]}`
+	fake.Push(aitest.Text(empty), aitest.Text(empty))
+	res, _ := w.ask(t, AskRequest{Question: "Where does the money go?"})
+	if res.Status != AnswerInvalid || res.Error != invalidAnswerText || res.Fix != invalidAnswerFix || res.Answer != nil || fake.Left() != 0 {
+		t.Fatalf("got %+v with %d steps left", res, fake.Left())
+	}
+	fake.Push(aitest.Text(aitest.Answer("The cost is 5 USD.", "E99")))
+	res, _ = w.ask(t, AskRequest{Question: "Where does the money go?"})
+	if res.Status != AnswerInvalid || res.LeftOut != 1 || res.Answer != nil || fake.Left() != 0 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+// A question with no answer does not use one of the questions of a conversation, so that "Try again" is free.
+func TestQuestionWithNoAnswerDoesNotCount(t *testing.T) {
+	w := sampleWorkspace(t)
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	ctx := context.Background()
+	c, err := w.ai.CreateConversation(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.Push(aitest.Text("not json"), aitest.Text("not json"), aitest.Text(aitest.Answer("See the evidence.", "E1")))
+	if res, _ := w.askIn(t, c.ID, AskRequest{Question: "Where does the money go?"}); res.Status != AnswerInvalid {
+		t.Fatalf("got %+v", res)
+	}
+	if res, _ := w.askIn(t, c.ID, AskRequest{Question: "Where does the money go?"}); res.Status != AnswerAnswered || res.Turn != 2 {
+		t.Fatalf("got %+v", res)
+	}
+	conv, err := w.ai.Conversation(ctx, c.ID)
+	if err != nil || len(conv.Turns) != 2 || conv.QuestionCount != 1 {
+		t.Fatalf("got %d turns and %d questions, %v", len(conv.Turns), conv.QuestionCount, err)
+	}
+}
+
 func TestProviderFailureFailsTheJob(t *testing.T) {
 	w := sampleWorkspace(t)
 	fake := aitest.New(t)

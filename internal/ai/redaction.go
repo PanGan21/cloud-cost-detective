@@ -22,6 +22,8 @@ const (
 var textFields = map[string]bool{
 	"title": true, "observation": true, "method": true, "why_it_matters": true, "label": true,
 	"missing_data": true, "investigate": true, "change": true, "reason": true, "notes": true,
+	// The values of evidence items, the savings formula, and the assumption texts are rule texts too.
+	"value": true, "text": true,
 }
 
 // redaction applies the privacy settings to the data that goes to the AI
