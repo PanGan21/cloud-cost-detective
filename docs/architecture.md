@@ -191,6 +191,13 @@ The tool accepts two input methods:
 
 For a folder, the import fingerprint is the SHA-256 hash of the sorted list of file hashes. The local path method is available only when the server binds to `127.0.0.1` (section 10.1).
 
+The columns of a folder import come from all its files. Validation examines the header row of each file against the mapping:
+
+- A file without a column of a required field of the mapping is an error. Ingestion rejects all rows of the file and commits none of them. The message names the file and the columns, for example "sample-b.csv does not have the columns of this mapping: Timestamp, Value."
+- A file with a header row and no data rows gets an information line, for example "sample-c.csv has a header row but no data rows."
+- Column names of two files that differ only in letter case are one column, for example `resourceid` and `ResourceId`.
+- Each example row of a folder import names its file next to its row number, for example "sample-a.csv, row 2". The CLI, the API, and the UI show it.
+
 #### 5.1.2 Import states
 
 An import moves through these states. Each state change is a row in the `import_event` table.
@@ -270,7 +277,7 @@ Ingestion sets the comma in the proposal when these two conditions are true:
 1. A CSV file of the import has a delimiter that is not a comma, for example `;` or a tab. Only such a file can have a decimal comma without quotes.
 2. In the first 20 rows, the cost column has only numbers with a decimal comma. At least one value has a part after the comma that is not three digits. Thus `1,234` alone does not set the comma, because it can be 1234 with a thousands comma. If no column is the cost column, any column can meet this condition.
 
-The comma is part of the mapping, so a saved profile keeps it. The user can change it in the import flow. Sometimes an amount is not a number, but it is a number with the other decimal separator. Then the problem message tells the user to change the decimal separator.
+The comma is part of the mapping, so a saved profile keeps it. The user can change it in the import flow. Sometimes an amount is not a number, but it is a number with the other decimal separator. Then the problem message tells the user to change the decimal separator. The message gives this hint only when more than half of the rows have such an amount. Thus a few values such as `1,000` in a file with a decimal point give no hint.
 
 #### 5.1.4 Dates and time zones
 
@@ -325,6 +332,8 @@ Validation never changes a value without a record of the change.
 | Charge period of 24 hours or less covers two dates in the source time zone | Information | Ingestion keeps the row. The daily rollup splits it over the two dates (section 5.1.4). |
 | File contains more than one currency | Information | Ingestion keeps all rows. The UI shows the currencies separately. |
 | Two tag keys become one key after normalization | Information | Ingestion keeps the last value and records both originals in `tags_raw`. |
+| A file of a folder does not have the columns of the mapping | Error | Ingestion rejects all rows of the file (section 5.1.1). |
+| A file of a folder has no data rows | Information | Ingestion reads the other files. |
 
 The user sees a validation summary before the commit step. The user can commit the valid rows, fix the mapping, or cancel. Ingestion writes rejected rows, with the reason for each row, to a rejected-rows CSV file in the archive.
 
@@ -377,7 +386,13 @@ Optimization rules need usage metrics. Before connectors exist (milestone M6), t
 2. A header with `ResourceType` or `ObservedAt` is an inventory file.
 3. Each other header is a billing file.
 
+A saved user profile can decide the kind before these rules. When all columns of the profile are in the header, the kind of the profile wins. If more than one profile fits, the profile with the most fields wins. Thus a user who saved a profile for a Prometheus export gets the metrics kind for the next export.
+
+A file with a header row and no data rows stops the import. The fix uses the words of the kind, for example "Export a period that has samples."
+
 A mapping profile has a kind too. The default kind is `billing`, so older profile files stay valid. When the user selects a profile, its kind wins. Step 2 of the import flow shows the kind, and the user can change it (section 13.5.2). The CLI option `--kind` sets it. The built-in profiles "Generic metrics" and "Generic inventory" use UTC.
+
+Sometimes a billing file has no cost or date column that the tool knows. If its header names give all required fields of a metrics or an inventory file, the API gives `suggested_kind`. Step 2 says "Change the File type to Metrics", and the CLI says "Run the command again with --kind metrics." The CLI does not cancel that import, so the next run continues it.
 
 **Columns.**
 
@@ -407,7 +422,7 @@ Milestone M6 adds the Kubernetes metric names with the Kubernetes connector.
 - **Units.** The comparison of `Unit` ignores case and the spaces at the ends. These aliases are valid: `%`, `pct`, and `percent` for percent. `B`, `byte`, and `bytes` are valid for bytes. `request`, `requests`, `token`, and `tokens` are also valid. Ingestion does not convert units. Each other unit is an error, for example "Use percent for cpu_utilization_pct. The tool does not convert units."
 - **Gauge and count.** A gauge sample is the level at its time. A count sample is the number of new events since the previous sample of the same series. A series is one alias, one metric name, and one set of labels. Thus the sum of the count samples in a period is the count of the period. A Prometheus counter only increases, so export `increase(...)` for each step, not the raw counter.
 - **Other metric names.** Ingestion keeps a sample with a name that is not on the list. The validation summary gives one information line, for example "120 samples have metric names that no rule uses: disk_io, net_rx." `metric_summary` can read these samples. Their unit is the `Unit` value of the samples.
-- **Resolution.** The tool keeps each sample and does not reduce the data. An export with a step of 5 minutes or 1 hour is enough for all rules. If samples are more than 1 hour apart, the summary says "Samples are more than 1 hour apart. Coverage counts whole hours."
+- **Resolution.** The tool keeps each sample and does not reduce the data. An export with a step of 5 minutes or 1 hour is enough for all rules. The usual step of a series is the median time between two of its samples. Thus one gap in the data does not change it. A usual step of more than 1 hour gives the line "Samples are more than 1 hour apart. Coverage counts whole hours." The line counts the samples of these series.
 
 **Validation.** The levels are the same as in section 5.1.6.
 
@@ -415,7 +430,7 @@ Milestone M6 adds the Kubernetes metric names with the Kubernetes connector.
 |---|---|---|
 | Required field is empty | Error | Ingestion rejects the row. |
 | Value is not a number | Error | Ingestion rejects the row. |
-| Timestamp is not valid or has no time | Error | Ingestion rejects the row. The message is "Metric samples need a time." |
+| Timestamp is not valid or has no time | Error | Ingestion rejects the row. The message is "Metric samples need a time. Use ISO 8601 times, for example 2026-09-01T10:00:00Z." A Unix time is not valid. |
 | A count metric has a negative value | Error | Ingestion rejects the row. |
 | The absolute value is more than 10^15 (1,000,000,000,000,000) | Error | Ingestion rejects the row. The message is "The value is too large." |
 | The unit is not the unit of the metric name | Error | Ingestion rejects the row. |
@@ -423,9 +438,9 @@ Milestone M6 adds the Kubernetes metric names with the Kubernetes connector.
 | Timestamp is after the day of the validation | Warning | Ingestion keeps the row. |
 | Metric name is not on the list | Information | Ingestion keeps the row. |
 | Alias has no link to a billing resource | Information | Ingestion keeps the row. The line is "6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import." |
-| Sample is outside the dates of the billing data | Information | Ingestion keeps the row. |
+| Sample is outside the dates of the billing data | Information | Ingestion keeps the row. A workspace with no billing data gets no line, because the result already says to import a billing file. |
 
-**Duplicates.** Metrics have no source partitions and no conflict question. The row key of a sample is the alias, the metric name, the timestamp, and the sorted labels. The import fingerprint stops an exact re-import (section 5.1.7). A sample with the row key of a sample in the workspace is a duplicate, and ingestion skips it. If the value differs, step 3 says "1,200 samples differ from samples already in the workspace. The tool keeps the earlier values." The deletion of an import deletes only its own samples.
+**Duplicates.** Metrics have no source partitions and no conflict question. The row key of a sample is the alias, the metric name, the timestamp, and the sorted labels. The import fingerprint stops an exact re-import (section 5.1.7). A sample with the row key of a sample in the workspace is a duplicate, and ingestion skips it. If the value differs, step 3 says "1,200 samples differ from samples already in the workspace. The tool keeps the earlier values." The line follows the line of the samples that are already in the workspace. The deletion of an import deletes only its own samples.
 
 **Day and hour of a sample.** A daily result puts a sample on a calendar day. The day uses the source time zone of the billing records of the linked resource. If these records use more than one time zone, the day uses UTC. Thus metric days and charge dates agree, and no UI setting changes a result. Coverage and idle hours use whole UTC hours.
 
@@ -484,6 +499,7 @@ A manual decision of the user wins over these methods. It is a link to one billi
 - From `*:9100` to `*` changes `i-web-2:9100` into `i-web-2`.
 - From `*` to `arn:aws:ec2:us-east-1:111122223333:instance/*` adds an ARN prefix.
 - Patterns apply in their order. The first pattern whose result matches wins.
+- A pattern whose "from" and "to" texts are the same changes no name. Thus such a new pattern is not valid. A new pattern that is equal to another pattern is not valid. A stored pattern that stays unchanged is not checked again, so a delete always works.
 - The setting `identity_patterns` of the workspace stores the patterns. Thus a pattern applies to all imports of its source.
 
 A pattern cannot find an instance ID from an IP address. For such an alias, the user makes a manual link, or exports the metrics with the instance ID as `ResourceId`.
@@ -500,9 +516,9 @@ The `resource_identity` table stores one row for each alias. The match methods a
 
 Storage owns the DuckDB database file and all schema migrations. Other components do not write SQL that changes tables. They call storage functions.
 
-- Each workspace has one database file: `<workspace>/ccd.duckdb`.
+- Each workspace has one database file: `<workspace>/ccd.duckdb`. The file and its write-ahead log get the permission `0600`. A file system that does not accept the change, for example exFAT, does not stop the workspace. The server log then has a warning.
 - The default workspace is `~/.cloud-cost-detective/default`. The `--workspace` option selects a different folder.
-- Storage applies numbered migrations at start. Storage writes a backup copy of the database before each migration.
+- Storage applies numbered migrations at start. Storage writes a backup copy of an existing database before each migration. The backup has the permission `0600`. A new database has no data, so it gets no backup.
 - All settings are in the `setting` table, with the workspace data. Thus an analysis run and the settings that it used are in one transaction. The CLI can export and import settings as YAML.
 
 **Write access.** DuckDB permits only one process to open a database file with write access.
@@ -721,12 +737,12 @@ These rules need metric samples or inventory records with resource identity link
 
 **Rules for all optimization rules.**
 
-1. **Observation window.** The window is the 30 days that end at the reference date of the account of the resource. A rule examines a resource only when its samples cover 14 or more days of the window. Else the rule omits the resource and gives a note. Examples are "Metrics for 3 resources end before Sep 24. Import newer metrics." and "2 resources have samples on fewer than 14 days." If the rule can examine no resource, its status is `not_enough_history`.
+1. **Observation window.** The window is the 30 days that end at the reference date of the account of the resource. A rule examines a resource only when its samples cover 14 or more days of the window. Else the rule omits the resource and gives a note. Examples are "Metrics for 3 resources end before Sep 24. Import newer metrics." and "2 resources have samples on fewer than 14 days." If the rule can examine no resource, its status is `not_enough_history`. Old metrics can be the only cause. Then the line in "Rules that did not run" gives the note about the end of the metrics. The need of the metric gives the action, for example [Import a metrics file]. The CLI command `ccd analyze` gives the same text.
 2. **Cost of a resource.** The cost is the effective cost of the `usage` rows of the resource ID. It uses the account and the currency of these rows (section 5.4.2). The baseline cost is the cost of the window × 30.44 ÷ 30. With fewer days of cost, analytics scales the cost to 30.44 days, with the label "scaled from N days" (section 5.3.4, rule 6). A resource with no cost in the window gets no finding.
 3. **Minimum savings.** Each rule has the limit "Minimum savings", by default 5 currency units a month. If the expected savings are below it, the rule makes no finding. The check uses the default values of the assumptions. Thus an assumption override never removes a finding (section 5.5).
 4. **GPU resources.** Only `optimize.gpu_utilization` examines a resource with `gpu_utilization_pct` samples.
 5. **Omitted resources.** A finding whose resource the rule omitted keeps its detection state (section 5.6). The rule note names these resources. The rule also omits a resource with no data that it can read. An example is a resource whose metrics lost their link to the bill.
-6. **Names in texts.** The title and the texts of a finding use a short name of the resource. The short name is the resource name in the bill, if it is not the same as the resource ID. Else it is a linked alias that ends the resource ID after "/" or ":", for example `chat-prod` for `arn:...:endpoint/chat-prod`. Else it is the resource ID. The scope, the evidence queries, and the details keep the resource ID. Redaction gives a linked alias the pseudonym of its billing resource.
+6. **Names in texts.** The title and the texts of a finding use a short name of the resource. The short name is the resource name in the bill, if it is not the same as the resource ID. Else it is a linked alias that ends the resource ID after "/" or ":", for example `chat-prod` for `arn:...:endpoint/chat-prod`. Else it is the resource ID. Two resources can have the same name in the bill. Their short names then add the resource ID, for example "worker (i-0abc12)". Thus their titles are different. The notes of a rule also use the short names. The scope, the evidence queries, and the details keep the resource ID. Redaction gives a linked alias the pseudonym of its billing resource.
 
 **Confidence.** Low utilization alone never makes a high-confidence finding. A utilization rule starts at `high`. It lowers the confidence one level for each point below, to a minimum of `low`. The finding lists each point in its confidence reasons, and a missing value also under "Missing data".
 
@@ -734,6 +750,8 @@ These rules need metric samples or inventory records with resource identity link
 2. **Window length.** The resource has samples on fewer than 30 days of the window.
 3. **Coverage.** Fewer than 90 % of the hours of the window have samples.
 4. **Tags.** The resource has no tags, or a tag shows redundancy. A redundancy tag has the key `role`, `purpose`, or `tier`, and the value `standby`, `replica`, `dr`, `failover`, `backup`, or `ha`. The reason is "The tool cannot tell if i-web-2 is a standby."
+
+**Observation.** The utilization rules compare the observed value with a limit of the rule, not with a baseline. "What we saw" then shows "Limit of the rule" and the difference in percentage points, for example "22 points below the limit". For `optimize.idle_compute` and `optimize.oversized`, the limit is the "CPU p95 limit". For `optimize.gpu_utilization`, the limit is the "Minimum idle share".
 
 A production tag does not change the confidence. It raises the risk (section 5.6). Points 1 to 4 apply to `optimize.idle_compute`, `optimize.oversized`, and `optimize.gpu_utilization`. The other rules give their own points below.
 
@@ -748,7 +766,7 @@ A production tag does not change the confidence. It raises the risk (section 5.6
 **`optimize.oversized`.**
 
 - Scope: one billing resource with CPU samples and no GPU samples, which the idle condition does not match. Thus one resource gets at most one of the two findings. The check uses the limits of `optimize.idle_compute` in the settings, also when that rule is off.
-- Condition: the CPU p95 is 40 % or less, and the CPU maximum is 80 % or less. When memory samples exist, the memory p95 is also 40 % or less. A size of one half then keeps the p95 at 80 % or less.
+- Condition: the CPU p95 is 40 % or less, and the CPU maximum is 80 % or less. When memory samples exist, the memory p95 is also 40 % or less. A size of one half then keeps the p95 at 80 % or less. The help texts of the limits in the settings say "at or below". The description of the rule says that the rule omits the servers that the limits of Idle compute find.
 - The rule reads the instance type from the newest inventory record. Without it, the rule still makes the finding. "The instance type of i-web-2" goes under "Missing data", and the confidence decreases one more level.
 - Limits: "CPU p95 limit" 40 %, "CPU maximum limit" 80 %, "Memory p95 limit" 40 %, "Minimum days with samples" 14, and "Minimum savings" 5.
 - Title: "Instance i-web-2 may be oversized".
@@ -764,7 +782,7 @@ A production tag does not change the confidence. It raises the risk (section 5.6
 **`optimize.log_retention`.**
 
 - Log storage: an inventory record with `ResourceType` `log_group`, or with `ResourceType` `bucket` and the label `purpose=logs`. The rule makes no guess from names.
-- Stored size: each week is 7 days, and the last week ends at the reference date. The size of a week is the average of the `storage_used_bytes` samples in that week. The rule omits a resource with no samples in one of the last 7 weeks.
+- Stored size: each week is 7 days, and the last week ends at the reference date. The size of a week is the average of the `storage_used_bytes` samples in that week. The rule omits a resource with no samples in one of the last 7 weeks. The texts name the two sizes. The observation and the evidence use "weekly average". S in the estimate uses "newest sample" (section 5.5).
 - Condition: the stored size rises in 4 or more of the last 6 changes from week to week. Also, `RetentionDays` is empty, 0, or more than the assumption "Keep logs for" (section 5.5). If `RetentionDays` is set and is not more than that value, the rule makes no finding.
 - Confidence: starts at `high`. An empty `RetentionDays` lowers it one level, with "The retention setting of logs-archive" under "Missing data". No `log_ingested_bytes` samples lower it one level, with "The daily log volume of logs-archive" under "Missing data".
 - Limits: "Weeks with growth" 4 and "Minimum savings" 5.
@@ -839,17 +857,22 @@ Each savings estimate contains these fields:
   1. The observed rate of that SKU in the bill in the window. The rows must have the account, region, currency, and consumed unit of the resource.
   2. A user price (see below).
 
-  Then p = the price of the type ÷ the current rate of the resource. The current rate is the cost ÷ the consumed quantity of the resource in the window. If the resource has no consumed quantity in one unit, or no price exists, the estimate uses t. The formula then says why, for example "No price for vm-standard-2. The estimate uses the smaller size." The value of p is at most 1.
+  Then p = the price of the type ÷ the current rate of the resource. The current rate is the cost ÷ the consumed quantity of the resource in the window. If the resource has no consumed quantity in one unit, or no price exists, the estimate uses t. The formula then says why, for example "No price for vm-standard-2. The estimate uses the smaller size." A user price for the type can have another provider, unit, region, or currency. The formula then names the difference, for example "Your price for vm-standard-2 has the unit GB. This resource has the unit Hours." The value of p is at most 1.
+
+  A type that does not cost less gives no savings. The formula then says "vm-memory-8 costs more than the current type, so no savings."
+
+  When the type has a price, the estimate does not use t. The assumptions then do not show "Smaller size". The suggestions for "Smaller type" are the SKUs of the bill with the consumed unit of the resource, in the services of the resource. The types of the user prices with that unit are also suggestions. The current type of the resource is not a suggestion.
 - **Log retention.** S is the newest `storage_used_bytes` sample up to the end of the reference date. I is the daily log volume: the sum of the `log_ingested_bytes` samples of the window ÷ the days with samples. With no such samples, I is the Theil-Sen slope of the daily stored size in the window. This is correct when no logs expire now. The estimate then lists the assumption "No logs expire now", with the source `observed`.
 - **Idle GPUs.** h is the observed share of idle hours (section 5.4.3).
 - **Inference unit cost.** u1 and u0 are the unit costs of the current and the earlier window. V is the monthly volume: the sum of the samples on the days used × 30.44 ÷ the number of these days.
 - **Observed values.** The assumptions also list each observed input with the source `observed`. Examples are the CPU p95 and the stored size. The user cannot change an observed value.
 - **Order.** The tool keeps low ≤ expected ≤ high ≤ B. A value outside this order becomes the nearest limit.
+- **Baseline line.** The first line of the formula is "baseline_cost = 803.62 USD a month (observed, scaled to 30.44 days)". Thus the user can link it to the cost of the last 30 days in the evidence.
 
 Example: `optimize.oversized` on a resource that costs 300 USD each month.
 
 ```text
-baseline_cost        = 300.00 USD   (observed, last 30.44 days)
+baseline_cost        = 300.00 USD a month   (observed, scaled to 30.44 days)
 observed p95 CPU     = 18 %
 target size          = half of current size   (assumption: default)
 price ratio          = 0.50   (assumption: same instance family, linear price)
@@ -884,7 +907,8 @@ The amount is more than 0. Two prices with the same provider, SKU or type, regio
 **Assumption overrides.** The user can change the value of an assumption inside its allowed range. The `assumption_override` table stores the change for the finding. The source of the assumption becomes `user_setting`.
 
 - The API request calculates the estimate, the impact, and the priority again at once. It does not wait for an analysis run.
-- The finding history gets a line, for example "Changed "Keep logs for" from 90 to 30 days."
+- The finding history gets a line, for example "Changed "Keep logs for" from 90 to 30 days." An empty text value is "Not set". A save of the value that the estimate uses already, or a reset with no change, adds no line.
+- A value in days is a whole number. The field says "Allowed: 7 to 3,650 whole days". A value with a fraction gets the error "Enter a whole number of days, for example 30." The range texts and the errors use the same number format.
 - "Reset" deletes the override, and the estimate uses the default again.
 - Each later analysis run applies the stored overrides.
 - An override never removes a finding, because the "Minimum savings" check uses the default values (section 5.4.3).
@@ -896,7 +920,7 @@ The amount is more than 0. Two prices with the same provider, SKU or type, regio
 2. Each analysis run calculates the measurement when the after window ends on or before the reference date of the account. Until then, the status is `waiting`. The UI says "Measured savings need complete data up to Dec 6, 2026." The date is R + 36.
 3. The scope is the resource of the finding, in its account and currency, with the cost of section 5.4.3. Both windows need data of the account on all days, with no missing and no provisional days. Else the status is `not_measurable`, with the reason. An example is "prod-main has no data on 3 days of the after window." A resource with no cost in the after window has a cost of 0 there. This is the expected result of a deletion.
 4. The raw result is (cost before ÷ 30 − cost after ÷ 30) × 30.44.
-5. The tool also calculates the result for each unit when both windows have one consumed unit. For `optimize.inference_unit_cost`, the unit is the driver metric. The result is (rate before − rate after) × quantity after ÷ 30 × 30.44, and a rate is the cost ÷ the quantity. This result ignores the effect of a change in usage.
+5. The tool also calculates the result for each unit when both windows have one consumed unit. The text names the unit in the singular and in lowercase, for example "From the cost for each hour". The UI and the CLI use the same words. For `optimize.inference_unit_cost`, the unit is the driver metric. The result is (rate before − rate after) × quantity after ÷ 30 × 30.44, and a rate is the cost ÷ the quantity. This result ignores the effect of a change in usage.
 6. The result lists these caveats. Another finding of the same resource has a resolve date inside the windows. An `anomaly.unit_rate_change` event of a SKU of the resource overlaps the windows. The usage quantity changed by 10 % or more between the windows, for example "Usage grew 12 % in the same period".
 7. The result has a confidence. It starts at `high`, and each caveat lowers it one level, to a minimum of `low`.
 8. Each analysis run calculates the measurement again while the finding stays resolved. Thus a later import of the same days can change it. The history records each change of the value. "Undo" of the resolve, or "Reopen", deletes the measurement. A new resolve sets a new R.
@@ -976,7 +1000,7 @@ The user can undo the delete. The undo restores the suppression with its expiry 
 
 **Analysis runs.** Each analysis run stores the reference date, the rule IDs, the rule versions, the parameters, and the data coverage. A finding links to the analysis run that last updated it. If a rule version changes, the finding history shows the change. Thus the user can reproduce each result.
 
-The tool starts an analysis run after each import, after each deletion of an import, and after each change to rule settings. It also starts one after each change to user prices, resource links, or patterns. The user can also start one from the UI or the CLI.
+The tool starts an analysis run after each import, after each deletion of an import, and after each change to rule settings. It also starts one after each change to user prices, resource links, or patterns. The user can also start one from the UI or the CLI. A new version of the tool can add rules. When `ccd start` finds that the latest run with data did not know a rule, it adds one analysis run to the job queue. Thus "Rules that did not run" shows the new rules with their data needs.
 
 ### 5.7 Reports
 
@@ -1007,9 +1031,9 @@ The reports component makes a report from a snapshot of findings and analytics r
   - The finding keys, if the report is not redacted.
   - A method appendix.
 - **Savings section.** The section has one part for each currency, with the findings of the report that have an estimate:
-  - The potential savings total of section 5.5, for these findings.
-  - A table with the finding, the range, the price source, the formula, and the assumptions with their sources.
-  - The measured savings of each resolved finding, with its caveats. Else the line says "Not measured yet: needs data up to Dec 6, 2026." or "Not measurable: <reason>".
+  - The potential savings total of section 5.5, for these findings. The line says that the total counts only the open findings.
+  - One block for each finding. The block has the title, the range, the price source, the formula, and the assumptions with their sources. In print, a block does not break across two pages.
+  - A resolved finding starts its last line with the date, for example "Resolved on Oct 30, 2026.". Then the line gives the measured savings with their caveats, or "Not measured yet: needs data up to Dec 6, 2026.", or "Not measurable: <reason>".
 
   The estimates come from the latest analysis run, not from the report period. The section says so, for example "Estimates from the analysis on Oct 25, 2026." With no such findings, the section says "No savings estimates in this report."
 - **Savings in CSV and JSON.** CSV adds the columns `savings_low`, `savings_expected`, `savings_high`, `price_source`, `measured_savings`, and `measured_status`. They are plain decimals, the same as the other number columns. JSON adds the full savings estimate of each finding.
@@ -1032,7 +1056,7 @@ The reports component makes a report from a snapshot of findings and analytics r
 - **AI text and redaction.** A redacted report keeps the pseudonyms in the AI paragraph. A report that is not redacted changes them back to the real IDs. Each format escapes AI text the same as billing text.
 
   The preview never calls the model. It says "The model writes the AI explanations at export." The option `--ai` of `ccd report` selects AI text.
-- **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:".
+- **AI text in detail.** Each paragraph is a guided question, also when the mode is `tool`. Its scope is the currency, and its dimension is service. The paragraph has the facts and then the possible causes. Each possible cause comes after the words "Possible cause:". The paragraph uses the true minus sign, the same as the rest of the report.
 
   A number that is not in the evidence gets the note "(not in evidence)". The note comes after the full token with its unit, for example "99 % (not in evidence)". The paragraph has no evidence IDs such as "E2" or "finding F1", because a report has no evidence links. The tool removes the evidence IDs in brackets or parentheses, for example "[E2]" or "(see E1 and E4)". It replaces an evidence ID that is part of a sentence with the label of its evidence item, in quotes. Thus a sentence such as "The value of E2 is 10.00 USD." stays complete.
 
@@ -1051,6 +1075,7 @@ The reports component makes a report from a snapshot of findings and analytics r
   - The aliases of `resource_identity`, the aliases of the metric samples and the inventory records, and the `AttachedTo` values. Their kind is `resource`. Labels never go in a report.
 
   Redaction replaces these identifiers in each text of the snapshot. This includes titles, observations, evidence labels, query references, next steps, rule notes, and the names of the top changes. It also includes the formulas and the assumption texts of the savings section.
+- **Tags in a redacted report.** A redacted report applies the tag allowlist of the AI settings (`tag_keys`, section 5.8.1). A tag with a key on the allowlist keeps its value, for example "env=prod". A tag with another key keeps its key, and its value becomes "hidden", for example "owner=hidden". The rule applies to the tags of the evidence, the scopes, the changes by tag, and the query references. The tags of the evidence are pairs of a key and a value, so the rule uses the exact key. A hidden value can come from a scope, a change, or a query reference. If it has 3 or more characters, it also changes in each text of the snapshot. The label of a largest change by such a tag key names no value, for example "Largest change: tag owner hidden". A largest change of an older version has no dimension, so its label is "Largest change: hidden". Thus all four formats and the JSON snapshot obey the rule. A report that is not redacted shows all tags. The AI assistant uses the same allowlist function. But the AI provider gets no key that is not on the allowlist (section 5.8.3).
 - **Redaction matches.** A resource name gets the pseudonym of its resource ID. A match must start and end at a word boundary. A match is case-sensitive, because the rule texts copy each ID with no change. A test makes sure of this. Letters, digits, and "_" are word characters.
 
   Thus the ID "db" does not change "mongodb", but the ID "prod" changes "prod-backup" to "account-1-backup". A redacted report has no finding keys, because a key is a hash of the real scope.
@@ -1122,8 +1147,8 @@ In guided mode, a deterministic classifier puts each question into one of eight 
 | Rule | Question type | Match | Evidence |
 |---|---|---|---|
 | 1 | Finding | The user asks on a finding page. | `get_finding` for the finding on the screen |
-| 2 | Savings | save, saving, cheaper, reduce, waste | `list_findings` with the open findings by priority, at most 10. Each row has the savings range, the price source, and the measured value. |
-| 3 | Unit cost | per unit, per request, per token, unit cost | `get_unit_cost` for the last full month and for the month before. "per token" selects `inference_tokens`. Each other match selects `inference_requests`. With no samples of the driver, the assistant calls no model. The fixed answer is "Unit cost needs a metrics file with inference_requests or inference_tokens." |
+| 2 | Savings | save, saving, cheaper, reduce, waste | `list_findings` with `with_savings`: the open findings with a savings estimate, by priority, at most 10. Each row has the savings range, the price source, and the measured value. |
+| 3 | Unit cost | per unit, per request, per token, unit cost, tokens cost, token cost, million tokens, cost of a request | `get_unit_cost` for the last full month and for the month before. A question with the word "token" selects `inference_tokens`. Each other question selects `inference_requests`. With no samples of the driver, the assistant calls no model. The fixed answer is "Unit cost needs a metrics file with inference_requests or inference_tokens." |
 | 4 | Missing data | missing, gap, coverage, complete, not checked | `get_coverage` |
 | 5 | Increase | increase, rise, rose, up, grow, spike, jump, change, drop, decrease, why | `compare_periods` by the dimension, `get_top_contributors` with a limit of 5, and the top 5 open findings |
 | 6 | Priority | look at first, check first, start with, priority, should I look, should I check | `get_summary` and the top 5 open findings |
@@ -1147,10 +1172,10 @@ The language model cannot read the database. It can only call a fixed set of rea
 | `get_trend` | `analytics.trend` | `period`, `grain` (`day`, `week`, or `month`), optional `scope` | At most 50 points, each with an amount and a provisional flag |
 | `compare_periods` | `analytics.compare` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `top_n` up to 20 | Totals, daily averages, change, change in percent, share of change, and data-day averages |
 | `get_top_contributors` | `analytics.contributors` | `period_a`, `period_b`, optional `dimension`, optional `scope`, `limit` up to 10 | Changes with the price and volume split, with `without_quantity` and its reason |
-| `list_findings` | `findings.list` | Optional `status` (default `open`), optional `currency`, `limit` up to 10 | F-IDs with title, rule, impact and impact label, confidence, risk, status, event dates, and redacted scope. An optimization finding also has the savings range, the price source, and the measured value. |
+| `list_findings` | `findings.list` | Optional `status` (default `open`), optional `currency`, `limit` up to 10, optional `with_savings` (only the findings with a savings estimate) | F-IDs with title, rule, impact and impact label, confidence, risk, status, event dates, and redacted scope. An optimization finding also has the savings range, the price source, and the measured value. |
 | `get_finding` | `findings.get` | `finding` (an F-ID) | Observation, evidence as E-IDs, missing data, and next steps. For an optimization finding, also the savings range, the formula, the assumptions, and the measured savings, each as an E-ID. |
 | `get_coverage` | `analytics.coverage` | None | Dates, reference date, missing days, accounts, currencies, resource-ID share, and the shares of the allowed tag keys. Also the rules that did not run, with their reasons. |
-| `get_unit_cost` | `analytics.unit_cost` | `period`, `driver` (`inference_requests`, `inference_tokens`, or `quantity:<unit>`), optional `scope` | For each currency: the cost, the driver total, the unit cost with its scale text, the days used, and the period status |
+| `get_unit_cost` | `analytics.unit_cost` | `period`, `driver` (`inference_requests`, `inference_tokens`, or `quantity:<unit>`), optional `scope` | For each currency: the cost, the driver total, the unit cost with its scale text, the days used, and the period status. The query of the evidence selects the usage records, and for a metric driver only the resources with samples of the metric. |
 | `get_metric_summary` | `analytics.metric_summary` | `resource` (a pseudonym when sharing is off), `metric` (a name of section 5.1.8), `period` | Average, p50, p95, maximum, sample count, and the percent of hours with samples, each with its unit |
 
 The plain labels of the two metrics tools in the consent sheet are "Cost for each unit" and "Usage metrics of a resource".
@@ -1158,6 +1183,10 @@ The plain labels of the two metrics tools in the consent sheet are "Cost for eac
 A scope filter can also use the dimension `currency`, with ISO 4217 codes as values. Without a dimension, `get_top_contributors` does not include the changes of tag keys that are not on the allowlist. The rules store the dimension of the largest change in its query.
 
 `get_finding` hides the label and the value of an evidence item whose query uses such a tag key. It also hides them for a `contributors` query with no dimension, because such a query covers all dimensions.
+
+The evidence item "Tags" of an optimization finding keeps only the tags of the allowed keys. The words "(other tags not shared)" replace the other tags. The item keeps each tag as a key and a value apart, and the allowlist applies to the exact key. The tool never reads tags from a text. Thus a key such as "team=x", or a value such as "x, team=evil", can never become another tag.
+
+A finding of an older version stored its tags as one text. The AI provider then gets "(not shared)" for the item, and a redacted report shows "hidden" for it. The next analysis stores the tags as pairs. The finding page and the CLI show the item as it is stored.
 
 The arguments of a call must not have unknown fields. A tool error, for example a field that is not valid, goes to the model as the tool result `{"error": "..."}`. A tool error never repeats the arguments or the tool name of the model. Thus the model cannot add a number to the evidence through an error.
 
@@ -1219,7 +1248,7 @@ Tag values, resource names, and service names come from user files. They can con
    In guided mode, `evidence` has the reference date and the results of the tools of the question type. In tool mode, `evidence` has the reference date, the first date, the data end date, and the last full month. It also has the currencies and the F-ID of the finding on the screen.
 3. Redaction first deletes control characters (Unicode Cc) and format characters (Unicode Cf). An example of a format character is a zero-width space or a soft hyphen. Thus such a character cannot hide an ID. Redaction does this also for the question. An ID also matches in its clean form.
 
-   Then redaction replaces the identifiers. It cuts each data string to 128 characters. It cuts the texts that the rules write to 400 characters, for example finding titles, observations, labels, and next steps. Redaction replaces the identifiers first and then cuts, so that a cut never leaves a part of a real ID.
+   Then redaction replaces the identifiers. It cuts each data string to 128 characters. It cuts the texts that the rules write to 400 characters, for example finding titles, observations, labels, evidence values, savings formulas, assumptions, and next steps. Redaction deletes line breaks, so the lines of a savings formula go as one line, with "; " between them. Redaction replaces the identifiers first and then cuts, so that a cut never leaves a part of a real ID.
 
    The reverse map deletes the same characters from the real values. `ccd ask` deletes them from all output. Thus an escape sequence in billing data cannot change the terminal.
 4. The model has no tools except read-only tools. Text in the data cannot make the tool change anything.
@@ -1228,7 +1257,7 @@ Tag values, resource names, and service names come from user files. They can con
 
 #### 5.8.5 Conversations
 
-A conversation contains a maximum of 10 questions. The 11th question gets status 409 and a message that tells the user to start a new conversation. The `ai_conversation` table stores each conversation. The user can start a new conversation at any time.
+A conversation contains a maximum of 10 questions. Only a question with an answer counts. Thus "Try again" after an error does not use one of the 10 questions. The 11th question gets status 409 and a message that tells the user to start a new conversation. The `ai_conversation` table stores each conversation. The user can start a new conversation at any time.
 
 Each follow-up question sends the earlier questions, the earlier answers, and the evidence IDs, inside the token budget. If the budget is too small, the assistant drops the oldest evidence first, and then the oldest questions. The earlier questions, answers, and evidence go through redaction again before each request. In tool mode, the earlier questions use at most half of the room that the new question leaves. Thus the tool results fit.
 
@@ -1236,7 +1265,9 @@ A conversation keeps its endpoint, its model, its mode, and its privacy settings
 
 Only one question at a time runs in a conversation. A second question gets status 409. The Ask panel shows only the latest conversation. The AI log keeps the earlier conversations.
 
-Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. The result also has `periods`: the periods of the data that the tools read, each with its comparison period. The UI shows them under the question. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
+Each question runs as a job of kind `ai_answer` (section 5.10). The result of the job holds the answer. The result also has `periods`: the periods of the data that the tools read, each with its comparison period. Only a tool call that returned evidence rows adds its periods.
+
+The UI shows the periods under the question. An answer keeps the numbers of the time of the question. An evidence link opens the records of its query reference with the current data.
 
 The assistant does not stream the answer text. Answer validation needs the full JSON. The UI shows progress steps instead: "Getting evidence", "Waiting for the model", and "Validating the answer". These steps are the messages of the job.
 
@@ -1274,6 +1305,7 @@ Answer validation runs before the UI shows the answer:
 3. If the JSON does not parse or does not obey the schema, the tool asks the model one more time. The schema accepts a list item as a string or as an object with `text`. Each item needs a text that is not empty. A list with more than 8 items keeps the first 8. A possible cause keeps its known IDs and loses the unknown ones. This request includes the parse error.
 
    If the second answer is also not valid, the UI shows the error text of section 13.5.7. It also shows the evidence list with E-links.
+4. An answer must have at least one statement. If all four lists are empty, the tool asks the model one more time, as in rule 3. If answer validation removed all statements, the answer is not valid. Thus the status and the texts are the same as for an answer that is not valid. `ccd ask` stops with exit code 4.
 
 **Number rules.**
 
@@ -1579,6 +1611,13 @@ The migration `0008_metrics.sql` adds these tables: `staged_metric`, `staged_inv
 
 The file `expected_findings.yaml` lists the expected findings. The rule tests compare the results with this file.
 
+**Missing parts.** The sample has three parts: the billing files, the metrics file, and the inventory file. `ccd sample` and `POST /imports/sample` import only the parts that the workspace does not have, and add the identity pattern if it is missing. The workspace has a part when it has a committed sample import of each file of the part. If an earlier sample import stopped in a part, the import adds only the files that are missing. A billing sample from an older version stays, because the user can have reviewed its findings already. The job gives a summary of what it added, for example "Added the sample metrics and inventory."
+
+- The summary names the parts that the workspace has, for example "The billing sample is already in the workspace."
+- An older billing sample adds "The billing sample in the workspace is from an older version. The tool keeps it."
+
+If the workspace has all parts, the request fails with 409.
+
 **Sample metrics and inventory (milestone M5).** The sample import adds these items:
 
 1. **Inference endpoint.** Milestone M5 adds one usage series to the billing data. The account is `prod-main`, and the service is `AI Inference`. The resource ID is `arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod`. The SKU is `endpoint-hours`, with 24 hours each day at 0.5000 USD an hour and the tags `env=prod;team=ml`. All other billing rows stay the same. This series changes the golden totals of the sample from milestones M1 to M4. The commit that adds the series also updates these goldens.
@@ -1679,9 +1718,15 @@ The API has no endpoint that changes external systems.
 - `POST /imports` and `POST /imports/from-path` return the detected `kind` (section 5.1.8). `POST /imports/{id}/mapping` accepts `kind`. A new kind returns a new mapping proposal.
 - `GET /resources/unlinked` returns one row for each alias with no link. The fields are `alias_source`, `alias`, `samples`, `last_sample`, `match_method` (`none` or `none_manual`), `reason`, and `candidates`.
 - `GET /resources/identity` returns the links: `alias_source`, `alias`, `billing_resource_id`, and `match_method`.
-- `PUT /resources/identity` takes `{"changes": [{"alias_source", "alias", "method", "billing_resource_id"}]}`. The `method` is `manual` (with a billing resource ID), `none_manual` (no link), or `automatic` (deletes the manual decision). The answer gives the earlier state of each alias in the same form. The UI sends it back to undo the change. An unknown billing resource ID gives 422. The request starts matching and an analysis run, and returns the job ID.
-- `GET /resources/billing?search=&limit=` returns billing resource IDs and names for the manual link. Each row has the service, the account, and the cost of the last 30 days for each currency. The rows sort by cost, the largest first. The default limit is 20.
-- `GET /resources/patterns` and `PUT /resources/patterns` read and replace the full list of patterns. A text without exactly one `*` gives 422 with the fix "Use exactly one * in each text." `POST /resources/patterns/preview` takes one pattern. It returns the aliases that the pattern would link, each with its billing resource ID.
+- `GET /resources/unlinked` and `GET /resources/identity` sort the rows by source, metrics first, and then by alias in natural order. A number in an alias sorts by its value, so `10.1.0.5` comes before `10.1.0.10`.
+- `PUT /resources/identity` takes `{"changes": [{"alias_source", "alias", "method", "billing_resource_id"}]}`. The `method` is `manual` (with a billing resource ID), `none_manual` (no link), or `automatic` (deletes the manual decision). The answer gives the earlier state of each alias in the same form. The UI sends it back to undo the change. An unknown alias gives 422 with the type `unknown-alias`. An unknown billing resource ID gives 422 with the type `unknown-billing-resource`. The request starts matching and an analysis run, and returns the job ID.
+- `GET /resources/billing?search=&limit=` returns billing resource IDs and names for the manual link. Each row has the service, the account, and the cost of the last 30 days for each currency. The rows sort by cost, the largest first. The default limit is 20. The field `total` gives the number of all billing resources that match the search.
+- `GET /resources/patterns` and `PUT /resources/patterns` read and replace the full list of patterns. These patterns give 422:
+  - A text without exactly one `*`. The fix is "Use exactly one * in each text."
+  - A new or changed pattern with the same name pattern and billing ID pattern. The fix is "Use a billing ID pattern that is different from the name pattern."
+  - A new or changed pattern that is equal to an earlier pattern. The fix is "Use other texts in pattern N."
+  The error names the pattern by its number and never repeats its texts. Stored patterns that stay unchanged do not give 422, so a delete always works.
+- `POST /resources/patterns/preview` takes one pattern. It returns the aliases that the pattern would link, each with its billing resource ID. The field `manual_decisions` counts the aliases that the pattern would link but that have a manual decision. The decision stays.
 - `POST /query/metric-samples` takes `resource`, `metric`, `period`, and `limit`. Each row has `ts`, `alias`, `metric_name`, `value`, `unit`, `labels`, `source_file`, and `source_row`. The `.csv` path gives the same rows as a file. `POST /query/inventory-records` takes `resource` and returns its records with the source file and row.
 - `POST /query/metric-daily` takes `resource`, `metric`, `period`, and the optional `idle_below`. It returns `kind`, `unit`, and one point for each day with samples. Each point has `date` and `samples`. The `kind` tells the other values of a point:
   - `levels` for a gauge metric: `p95`, `max`, and `average`.
@@ -1690,7 +1735,7 @@ The API has no endpoint that changes external systems.
 
   The `chart` of the observation of an optimization finding is this query. Its `chart_limit` is the limit of the rule (section 13.5.6).
 - `GET /findings/{key}` of an oversized finding also has `type_suggestions` in `savings`. These are the SKUs of the bill with the consumed unit of the resource, in the services of the resource. They also include the types of the user prices with that unit.
-- `GET /findings` adds `savings_totals`: one item for each currency, with `low`, `high`, `findings_counted`, and `not_estimated` (section 5.5). The filter `type` accepts `increase` and `savings`.
+- `GET /findings` adds `savings_totals`: one item for each currency, with `low`, `high`, `findings_counted`, and `not_estimated` (section 5.5). The totals use the same filters as the list. `has_savings` is true when the workspace has optimization findings in some list. The filter `type` accepts `increase` and `savings`.
 - `GET /findings/{key}` adds `savings` for an optimization finding. It has `baseline_cost`, `low`, `expected`, `high`, `formula`, `assumptions`, `price_source`, `price_source_detail`, and `measured`. Each assumption has `id`, `text`, `value`, `unit`, `min`, `max`, `default`, and `source`. `measured` has `status`, `value`, `value_per_unit`, `unit`, `confidence`, `caveats`, `reason`, `needs_data_to`, and the two windows.
 - `PUT /findings/{key}/assumptions/{assumption_id}` takes `{"value": "30"}`. It returns the new `savings`, `impact`, and `priority` at once. A value outside the range gives 422 with the fix "Use a value from 7 to 3650." An anomaly finding gives 404. `DELETE` on the same path resets the assumption and returns the same fields.
 - `POST /prices` and `PUT /prices/{id}` take `provider`, `sku_or_type`, `region_id` (optional), `unit`, `amount` (a money object), and `note` (optional). A currency that is not ISO 4217, or an amount of 0 or less, gives 422. A second price with the same provider, SKU or type, region, unit, and currency gives 409. The fix is "Edit the price that exists." Each change starts an analysis run.
@@ -1720,23 +1765,23 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | Command | Action |
 |---|---|
 | `ccd start [--host H] [--port P]` | Start the local server and open the browser. |
-| `ccd sample` | Import the synthetic sample data: the 2 billing files, the metrics file, and the inventory file (section 7.1). |
-| `ccd import PATH [--kind billing\|metrics\|inventory] [--mapping NAME] [--time-zone TZ] [--on-conflict replace\|skip\|cancel]` | Import a file or a folder. Without `--kind`, the command detects the kind from the header row (section 5.1.8). |
-| `ccd resources [unlinked\|linked\|link ALIAS BILLING_ID\|unlink ALIAS\|reset ALIAS] [--source metrics\|inventory]` | Show and change resource links. `unlink` stores "no link". `reset` deletes the manual decision, so the automatic methods apply again. The default source is `metrics`. |
-| `ccd resources patterns [list\|add FROM TO\|delete NUMBER] [--source metrics\|inventory]` | Show and change the identity patterns (section 5.1.10). `add` prints the aliases that the pattern links. |
-| `ccd prices [list\|add --provider P --sku S --unit U --amount A --currency C [--region R] [--note N]\|delete ID]` | Show and change user prices (section 5.5). |
-| `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. |
+| `ccd sample` | Import the synthetic sample data: the 2 billing files, the metrics file, and the inventory file (section 7.1). The command imports only the parts that the workspace does not have and prints what it added. |
+| `ccd import PATH [--kind billing\|metrics\|inventory] [--mapping NAME] [--time-zone TZ] [--on-conflict replace\|skip\|cancel]` | Import a file or a folder. Without `--kind`, the command detects the kind from the header row (section 5.1.8). A mapping that cannot read the file gives the fix "Run the command again with the right --kind, or with --mapping and a profile that fits the file." Counts have a comma between the groups of thousands, for example 600,000. Before the first billing import, a metrics or inventory result says "Import a billing file. The tool links the resources after the import." |
+| `ccd resources [unlinked\|linked\|link ALIAS BILLING_ID\|unlink ALIAS\|reset ALIAS] [--source metrics\|inventory]` | Show and change resource links. `unlink` stores "no link". `reset` deletes the manual decision, so the automatic methods apply again. The default source is `metrics`. An unknown name gives an error that names it, for example `No metrics resource has the name "nosuch". Run "ccd resources" to see the names.` A wrong number of arguments gives an example of the command. The count column is `SAMPLES` for metrics and `RECORDS` for inventory. Before the first billing import, the lists say "Import a billing file. The tool links the resources after the import." |
+| `ccd resources patterns [list\|add FROM TO\|delete NUMBER] [--source metrics\|inventory]` | Show and change the identity patterns (section 5.1.10). `list` with `--source` shows only the patterns of that source, with their numbers in the full list. The JSON output also has these numbers. `add` prints the aliases that the pattern links. An error of `add` starts with "Cannot add the pattern:". |
+| `ccd prices [list\|add --provider P --sku S --unit U --amount A --currency C [--region R] [--note N]\|delete ID]` | Show and change user prices (section 5.5). A second price with the same provider, SKU or type, region, unit, and currency gives the fix "Delete it with "ccd prices delete ID", then add it again." with the ID of the price that exists. All errors of the values are usage errors with exit code 1. |
+| `ccd imports [list\|show ID\|delete ID]` | List, show, or delete imports. `show` uses the words of the kind, for example "Samples: 365 new", and lists the samples of each metric name. Each problem is full sentences, for example "1 sample has an error. The value is too large. The import skips it." Up to 5 example rows follow each problem, with the columns of section 13.5.9. |
 | `ccd mappings [list\|export ID FILE\|import FILE]` | Manage mapping profiles. |
 | `ccd summary [--period P] [--by DIMENSION] [--measure M]` | Print a spend summary. |
 | `ccd compare --from P1 --to P2 [--by DIMENSION]` | Print a period comparison with the price and volume split. Each change is the exact difference, rounded (section 10.3). The price and volume split shows only when both periods have data on the same share of their days. This is the same as in the UI. It names the part without usage quantity and its reason. Thus the sum of the parts is equal to the change. If the later period is not complete, the changes use only its settled days and the same days of the earlier period. The command then shows the note of the report (section 13.5.8). A missing value has the words of the UI, for example "(no tag)" or "(no resource ID)". |
 | `ccd analyze` | Start an analysis run. The result gives the days of the lookback window that the rules examined and the days of data in all. |
 | `ccd findings [--status open] [--min-confidence medium] [--fail-on CONDITION]` | List findings. The impact has the label of section 5.4.4, for example "a month if it continues". |
-| `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. An optimization finding also shows the savings range, the formula, the assumptions with their sources, and the measured savings. The command cannot change an assumption. The UI and the API can. |
+| `ccd findings show KEY` | Show one finding with its evidence, next steps, and history. An optimization finding also shows the savings range, the formula, the assumptions with their sources, and the measured savings. The command cannot change an assumption. The UI and the API can. The values use the number format of the finding page, for example "5.1 TB" and "1,234,567 tokens". The history lines use the words of the finding page, for example "Found by analysis run 14", not the codes of the API. |
 | `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Review a finding. `reopen` is the same as `undo`. A dismissal with the reason `expected` says until when future findings stay hidden. `--suppress` with another reason is a usage error. |
-| `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. |
+| `ccd rules [list\|set ID PARAM VALUE]` | Show or change rule parameters. A rule that waits for a connector, such as Kubernetes requests, shows no "on" or "off", the same as the settings in the UI. |
 | `ccd settings [get KEY\|set KEY VALUE\|export FILE\|import FILE]` | Show or change settings. The AI settings are not part of this command. |
 | `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact] [--ai] [--yes]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. A `--compare` period that does not end before the period, and `--ai` with `--format csv`, are usage errors with exit code 1. |
-| `ccd ask "QUESTION" [--yes] [--conversation ID] [--json]` | Ask the AI assistant. The command prints the four answer sections and then the evidence list: E-ID, label, value, and query. Each call starts a new conversation, unless `--conversation` gives one. If the endpoint needs consent, a terminal shows the preview and asks "Send? [y/N]". With no terminal, the command stops with exit code 4 and the fix "Run it in a terminal or add --yes." A workspace with no cost data stops the command with exit code 2. |
+| `ccd ask "QUESTION" [--yes] [--conversation ID] [--json]` | Ask the AI assistant. The command prints the four answer sections and then the evidence list: E-ID, label, value, and query. Each call starts a new conversation, unless `--conversation` gives one. The line "Data used" names the periods with the dates of the UI, for example "September 2026 compared with August 2026". The amounts of the evidence have a comma between the groups of thousands. If the endpoint needs consent, a terminal shows the preview and asks "Send? [y/N]". With no terminal, the command stops with exit code 4 and the fix "Run it in a terminal or add --yes." A workspace with no cost data stops the command with exit code 2. |
 | `ccd ai [status\|test\|set KEY VALUE\|set-key\|delete-key\|log\|delete-log]` | Show or change the AI settings, test the model, and manage the API key and the AI log. `set-key` reads the key from standard input, never from an argument. `set` takes the JSON name of a setting, for example `ccd ai set model llama3.1:8b`. A list setting takes values separated by commas. `test` prints the mode and the result of each test prompt. `delete-log` deletes the AI log permanently. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
@@ -1752,7 +1797,11 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | 2 | Data error, for example a file with no valid rows. |
 | 3 | Another process holds the workspace lock. |
 | 4 | The AI assistant gave no answer. Possible causes: AI is off, the model is not ready, consent is missing, the AI provider failed, or no answer is valid. |
-| 10 | A finding matched the `--fail-on` condition, for example `--fail-on "confidence>=high and impact>=100"`. The condition `savings>=N` compares the expected savings of an optimization finding. |
+| 10 | A finding matched the `--fail-on` condition, for example `--fail-on "confidence>=high and impact>=100"`. The operators are `>=`, `<=`, `>`, `<`, `=`, `==`, and `!=`. |
+
+**Savings condition.** The condition `savings>=N CUR`, for example `savings>=100 USD`, compares the expected savings of the optimization findings in the currency CUR. The tool never compares amounts in different currencies, so the currency is necessary.
+
+A condition with no currency is a usage error. A currency that no finding uses is also a usage error. An example is "No finding is in UDS. The findings use USD, EUR." A workspace with no findings accepts each currency, because no finding can match. The comparison uses the shown value, rounded to the minor units of the currency. Thus `savings<=321.45 USD` matches a finding that shows 321.45 USD.
 
 ## 10. Cross-cutting rules
 
@@ -2008,6 +2057,8 @@ The tool must never let an estimate look like an actual amount. The UI uses one 
 
 Every chart with more than one value type shows a legend with these marks.
 
+The server writes its texts in English, for example the finding titles, the summaries, the savings formulas, and the assumptions. The UI shows the numbers in these texts in the number format setting. Each number keeps its decimals. An example is "rose 15,0 %" for the number format de-DE. Whole numbers, names, IDs, dates, and times do not change, for example "vm-standard-4" and "Sep 6".
+
 The measure (section 5.3.1) is a separate choice. A switch shows the three options side by side, each with one line of help text. The switch has a fixed size, so a new choice never moves the controls around it:
 
 - **Effective cost** (default): "Purchases such as reserved instances are spread over the months that they cover."
@@ -2226,7 +2277,8 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - The time zone comes from the profile, for example `America/Los_Angeles` for Google Cloud. The user changes it only when the profile is wrong.
 - Tags can come from one column or from all columns with a prefix, for example `label_`. If the samples of the Tags column are not tags, the field shows a warning.
 - The decimal separator is a point or a comma. A file with the delimiter `;` and amounts such as `5,41` starts with a comma (section 5.1.3). A profile with no decimal separator keeps the current choice.
-- The proposal can find no date column and no cost column. Then the step asks: "This file has no cost or date columns. Is it a billing export?" The action "Choose another file" cancels the import and returns to step 1.
+- The proposal can find no date column and no cost column. Then the step asks: "This file has no cost or date columns. Is it a billing export?" The action "Choose another file" cancels the import and returns to step 1. If the header fits a metrics or an inventory file, the step adds "It has the columns of a metrics file. Change the File type to Metrics." and the action "Change to Metrics" (section 5.1.8).
+- The note "Picked because the column names match: …" stays while the profile of the proposal is the choice. It also stays when the user continues the import later or returns to this step.
 - A saved profile can expect a column that the file does not have. The field then has no match. A required or an optional field says why, for example "Generic FOCUS expects EffectiveCost, which is not in this file." The fields under "More fields" keep their help text.
 - If "Continue" finds errors, the focus moves to the first field with an error. Thus a small screen shows the error.
 - "Save as profile" saves the mapping as a new profile. If the user returns to this step and continues again, the flow updates the profile that it saved. The field then shows "Updates the profile My AWS export".
@@ -2261,7 +2313,7 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - The question about restated charges comes first, before the other problems. The help text of each choice is on a line under the choice.
 - An optional field can be empty in every row. Then it is one note about the file, for example "Sub-account is empty in this file." The note has no rows to show.
 - The user can keep the old data when no row is new. Then the button says "Nothing new to import" and is off. The button keeps the same width for both choices.
-- "Cancel import" is in the page header from step 2. Before step 2, nothing has started, so the header has no action.
+- "Cancel import" is in the page header from step 2. Before step 2, nothing has started, so the header has no action. After the cancellation, the flow goes to step 1 and says "Cancelled the import. The tool wrote nothing."
 - Another tab or window can commit the same import. The flow then shows the real state when the window gets the focus again. It also shows it when its own commit fails: "This file is already imported (…)" with "Open that import".
 
 **Step 4: Import.** The import runs as a job. A progress bar shows the step and the percent. "Cancel import" stops the job and writes nothing. The user can leave the page. The top bar then shows the progress.
@@ -2274,7 +2326,9 @@ At the end, a message says "Imported 12,402 rows. 3 new findings." with the acti
 
 - **File type.** Step 2 shows "File type: [ Metrics ▾ ]" next to "Saved profile". The tool detects the type (section 5.1.8). A change of the type loads a new proposal. The selector keeps its place and its width, so a change does not move it.
 - **Fields.** Step 2 shows the fields of the type. For metrics: "Required: Resource, Time, Metric name, Value. Optional: Unit, Labels." For inventory: "Required: Resource, Resource type, Observed at." The other inventory fields are optional.
-- **Step 3 lines.** Examples are "84,000 samples are ready to import.", "6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import.", and "1,200 samples are already in the workspace. The tool will skip them." Metrics and inventory have no question about restated charges.
+- **Step 3 lines.** Examples are "84,000 samples are ready to import.", "6 metric resources have no link to the bill. Rules cannot use them. You can match them after the import.", and "1,200 samples are already in the workspace. The tool will skip them." The line "… samples differ from samples already in the workspace." follows that line. Metrics and inventory have no question about restated charges.
+- **Example rows.** The columns of the example rows depend on the type. Billing rows show Row, Charge date, Service, and Cost. Metric samples show Row, Resource, Time, Metric, Value, and Unit. Inventory records show Row, Resource, Type, State, and Observed at. A field with a problem and no column of its own adds a column with its value, for example "Retention days". On a narrow screen, a metrics or inventory table shows the row, the resource, and the column with the problem. Step 3, the import detail, and `ccd imports show` use the same columns.
+- **Duplicate file.** For metrics and inventory, the message counts the samples or the records of the earlier import. An example is "This file is already imported (Oct 2, 2026, 365 samples)."
 - **Button.** The button names the count, for example "Import 84,000 samples" or "Import 1,920 records".
 - **Step 4.** The message is "Imported 84,000 samples. 2 new findings." If some aliases have no link, the message adds the action "Match resources".
 - The first start screen stays for billing files only.
@@ -2350,6 +2404,8 @@ If the earlier period has no data, the sentence says "There is no data for May. 
 - If the two periods have data on a different share of their days, the totals do not compare. The changes then have no `up` and `down` colors. The note adds "Thus the bars have no up or down colors."
 - A value is "New" only when the earlier period has data on all its days. A value is "Removed" only when the later period has data on all its days. Otherwise a missing day can hold the cost of the value. The same rule applies to each account of the currency. An account with no data on some days of a period gets a note, for example "kunde-österreich has no data for August."
 
+**Stable layout.** The answer sentence and its notes keep the room of the longest real answer at the width of the page. Thus a new answer does not move the bridge chart. List cost gets more room, for its note about the costs with no list cost. While a changed question loads, the previous answer stays, dimmed.
+
 **What to check next.** This section shows the top three open findings by priority. Each row opens the finding detail.
 
 **Where the money goes.** This section shows share bars for service, account, and the most used tag key. A click on a segment opens Explore with that filter. The "Other" segment opens Explore with a filter that removes the shown values. With no cost in the period, the section says so and asks the user to choose another month. If less than 50 % of the cost has tags, a note says so: "Only 34 % of costs have tags. Tag views may be incomplete."
@@ -2419,7 +2475,7 @@ Explore answers any cost question. The query is a sentence with editable parts. 
 
   Each view in the menu has "Rename" and "Delete". After a delete, "Undo" shows for 10 seconds. A second delete in that time replaces the "Undo" of the first delete. The first delete then stays.
 - **Empty workspace.** A box offers "Import a billing file" and "Try the sample data", as on the other screens.
-- **Partial periods.** If a period has missing or provisional days, the chart shows them, and a note under the sentence says so.
+- **Partial periods.** If a period has missing or provisional days, the chart shows them. A note under the sentence also says so. The notes keep the room of the longest real notes at the width of the page. Thus a new period does not move the table. On a screen narrower than 390 px, the "Columns" menu has its own line below the breadcrumbs.
 - **Slow views.** A tag key outside the daily rollup reads the cost records. Before the query runs, a note says "This view can be slow on large data."
 
 #### 13.5.5 Findings list
@@ -2453,12 +2509,13 @@ The Findings list answers "What should we investigate or change next?".
 - The numbers in the first column show the priority rank. The rank is a real order, so numbers are appropriate here.
 - "How we rank these" expands to show the priority formula in plain words. The text is "Costs that continue, and events that ended in the last 30 days, come first. Events that ended more than 30 days ago come after them. In each group, the tool sorts by the impact, reduced for lower confidence and higher change risk." The formula line gives the factors of section 5.6.
 - The risk column has the name "Change risk", because it is the risk of the change, not of the cost.
-- **Potential savings total.** The line under the title gives the total of section 5.5 for the shown currency. It counts each resource one time, and only open, active findings. Findings with no estimate add a note. An example is "3 findings are not estimated." With no optimization findings, the line shows only the open count. With more than one currency, each currency table has its own line.
+- **Potential savings total.** The line under the title gives the total of section 5.5 for the shown currency. It counts each resource one time, and only open, active findings. The total uses the same type, confidence, and currency filters as the list. Findings with no estimate add a note. An example is "3 findings are not estimated." With no optimization findings in the workspace, the line shows only the open count. With more than one currency, each currency table has its own line. The line is in the caption, under the name of the table. A table with no savings in the list says "No potential savings in this list.", so the tables do not move when a filter changes.
+- **Address.** The currency in the address can be in lowercase, for example `?currency=usd`.
 - **Type filter.** The values are "All", "Cost increases" (anomaly rules), and "Potential savings" (optimization rules). The address uses `type=increase` and `type=savings`.
 - **Long titles.** A title wraps to a second line. The other cells stay on the first line.
 - Anomaly findings show a cost increase, not savings. The column has the name "Impact", because it shows monthly amounts and one-time totals. Each cell shows its unit with the label from section 5.4.4. Examples are "+190 USD, a month if it continues" and "+64 USD, one-time, ended Aug 26". The date of a label stays on one line.
 - **Currencies.** Each currency has its own table. The table of the main currency comes first (section 5.6).
-- **Loading.** The page shows the list, the tabs, and the filters when it knows that the workspace has cost data. The section "Rules that did not run" shows after the list. Thus no part of the page shows and then moves or disappears.
+- **Loading.** The page shows the list, the tabs, and the filters when it knows that the workspace has cost data. The section "Rules that did not run" shows after the list. Thus no part of the page shows and then moves or disappears. While a new filter loads, the earlier rows stay in place, dimmed. On a phone, the line under the title keeps the height of the savings text. Thus the tabs do not move when a filter hides it.
 - **Ended.** An open finding that the latest analysis run did not reproduce moves to the Ended list. Its row says "Not detected since Oct 12". If the run used other limits, the row says "Ended: no longer passes the limits you set" (section 5.6). If a later run detects the condition again, the finding returns to Open.
 - **Date line.** Each row has a date line under its title. An event shows its days. A finding of a continuous rule shows "First found Oct 2, 2026".
 - **Rule that is off.** A rule that is off does not examine its findings again. Their rows show: "The Spikes rule is off in Settings, so the analysis does not check this finding again." A link opens the rule in Settings.
@@ -2545,12 +2602,13 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
 - **Evidence marks.** Each evidence item has a number (E1, E2, E3). The chart and the text mark the same data with `marker` and the same number.
 - **Chart period.** The chart starts at the start of the baseline, so that it shows the baseline and the finding. If the rule gives a usual cost for one bar, the chart shows a dashed line at that value. While the chart loads, its place has the height of a chart. Thus the facts below it do not move.
 - **How we estimated this.** Only optimization findings have this section. The formula shows in Mono with each input value. Each assumption shows its source: "Observed", "Your setting", or "Default".
-  - "Change" opens a field in the same row, with the unit and the range, for example "Allowed: 7 to 3650 days". The row keeps its height, so nothing below it moves.
-  - "Save" sends the value. The range and the formula update at once, and the history gets a line. A value outside the range shows its error in the place of the range.
+  - "Change" opens a field in the same row, with the unit and the range, for example "Allowed: 7 to 3,650 whole days". The row keeps its height, so nothing below it moves. On a phone, the name, the value, and the actions each have their own line, and no word breaks.
+  - "Save" sends the value. The range and the formula update at once, and the history gets a line. A value outside the range shows its error in the place of the range. The status message reads each successful save, also when its text is the same as the message before.
   - "Reset" shows for a value with the source "Your setting". It deletes the change.
-  - "Smaller type" of an oversized finding is a text field. It suggests the SKUs of the bill and the types of the user prices.
+  - "Smaller type" of an oversized finding is a text field. It suggests the SKUs of the bill and the types of the user prices. The current type is not a suggestion (section 5.5).
+  - The range shows its unit one time: "95.75 ──●── 395.96 USD a month", under the label "Potential savings".
   - The price source shows in plain words: "Price: from your bill", "Price: your price for vm-standard-2", or "Price: list price in your bill".
-- **Metric evidence.** An evidence item from metrics has the action "See samples". It opens the records drawer with the samples: time, metric, value, source file, and row, with "Download CSV". An inventory item has the action "See record" and shows the record with its file and row.
+- **Metric evidence.** An evidence item from metrics has the action "See samples". It opens the records drawer with the samples: time, metric, value, source file, and row, with "Download CSV". An inventory item has the action "See record" and shows the record with its file and row. A volume with no attachment says only "Not attached".
 - **Chart of an optimization finding.** The chart shows the daily p95 and the daily maximum of the main metric. It covers the observation window. The limit of the rule is a dashed line. For log retention, the chart shows the daily stored size. For idle GPUs, the chart shows the share of idle hours of each day. The "Minimum idle share" is the dashed line. For inference unit cost, the chart shows the daily total of requests or tokens of both windows, with no limit.
 - **No price data.** If the price source is `none`, the section says: "Savings not estimated. The tool has no price data for this resource. Add a price in Settings to get an estimate."
 - **Impact.** The impact line shows the label from section 5.4.4, for example "a month if it continues" or "one-time".
@@ -2564,7 +2622,7 @@ The finding detail is a full page with its own URL. A user can link to it. It ha
   The note of a dismissal gives the reason and until when future findings stay hidden. This note and the actions "Dismiss" and "Mark resolved" use the same place below the first action. The place keeps the height of the actions when they hide. Thus "Acknowledge", "Mark resolved", and "Reopen" do not move the actions or the explanation. A dismissal note with more lines than the actions makes the place taller. Then the content below the place moves by those lines.
 - **Focus.** An action can remove the control that has focus. Focus then goes to the first review action. The page does not scroll when that action is in view.
 - **Dismiss menu.** On a short screen, the open menu scrolls into view, so that its "Dismiss finding" button shows.
-- **History.** A dismissal that made a suppression says until when future findings stay hidden. If the user undid the dismissal, or the suppression no longer exists, the line does not say it. Undone review actions with the same text in a row show as one line with a count, for example "Acknowledged (3 times, each undone, last on Oct 12)".
+- **History.** A line of measured savings names the run one time. An example is "Analysis run 21: Measured savings: 12.00 USD a month." A dismissal that made a suppression says until when future findings stay hidden. If the user undid the dismissal, or the suppression no longer exists, the line does not say it. Undone review actions with the same text in a row show as one line with a count, for example "Acknowledged (3 times, each undone, last on Oct 12)".
 - **Rule that is off.** The rule of the finding can be off. Then the page says "The Spikes rule is off in Settings, so the analysis does not check this finding again." A link opens the rule.
 - **No such finding.** A key can name no finding. Then the page shows the heading "This finding does not exist" and the link "Open the findings list". The API gives status 404 for each such key, also for a key with a wrong format.
 
@@ -2636,7 +2694,7 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
 - **Data used.** A line under each question names the periods of the evidence, for example "Data used: September 2026 compared with August 2026". The line comes from `periods` of the answer (section 5.8.5).
 - **Numbers.** Each number stays on one line with its unit. A matched amount uses the number format of the user, for example "5,447.45 USD".
 - **Copy answer.** The copied text has the question, the "Data used" line, and the sections. Each cited evidence item shows with its label.
-- **Evidence chips.** `[E1]` opens the evidence in the records drawer, above the Ask panel. `[F1]` opens the finding. Escape closes the records drawer and puts focus on the chip again. The URL state is then `?ask=1&records=<query_ref>`. The chips are buttons in the tab order.
+- **Evidence chips.** `[E1]` opens the evidence in the records drawer, above the Ask panel. The view is the same as on the finding page. Evidence from metrics or inventory opens the samples or the inventory records of the resource. Other evidence opens the cost records of the query. `[F1]` opens the finding. Its label is the title of the finding, the same as on the Findings screen. Escape closes the records drawer and puts focus on the chip again. The URL state is then `?ask=1&records=<query_ref>`. The chips are buttons in the tab order.
 - **Number validation.** A number that answer validation cannot match to the evidence has a dotted underline and the note "Not in evidence". An unknown pseudonym gets the same note.
 - **Removed statements.** If answer validation removed facts, the panel says "The tool removed N statements. They did not cite valid evidence."
 - **AI provider line.** The header always shows where the question goes, for example "Local model: on" or "Hosted: api.example.com".
@@ -2651,10 +2709,10 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
   - AI off: the panel shows the first mock above.
 - **Nothing moves.** The question field stays at the bottom of the panel in all states. If the user scrolled the panel, new content does not scroll it.
 - **Keyboard.** Enter sends the question, and Shift+Enter makes a new line. Focus stays in the question field. A polite live region says "Answer ready."
-- **Narrow screens.** Below 640 px, the panel covers the full screen. The question field stays above the on-screen keyboard. The back button closes the panel.
-- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. It shows one time, in the header. The panel shows only the latest conversation, and the AI log keeps the earlier ones. The note under the field says "Question 3 of 10".
+- **Narrow screens.** Below 640 px, the panel covers the full screen. The question field stays above the on-screen keyboard. The back button closes the panel. Below 480 px, "Send" goes below the note under the field. Thus the note does not become a narrow column.
+- **Conversation.** Follow-up questions use the earlier answers. "New conversation" starts again. It shows one time, in the header. The panel shows only the latest conversation, and the AI log keeps the earlier ones. The note under the field says "Question 3 of 10". A question with no answer does not count (section 5.8.5).
 
-  After 10 questions, the note says "This conversation is full." in the same place, and the place of "Send" starts a new conversation. Thus the footer keeps its height. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5). Its note shows below the suggested questions, so that a late note does not move them.
+  After 10 questions, the note says "This conversation is full." in the same place, and the place of "Send" starts a new conversation. Thus the footer keeps its height. A change to the endpoint, the model, or the mode also ends the conversation (section 5.8.5). Its note shows below the suggested questions, so that a late note does not move them. The note shows only for a conversation that the panel showed. A new panel starts a new conversation with no note.
 - **Plain text.** The panel shows answer text as plain text. It never renders links or HTML from the model.
 - **First question.** Before the first question to a new hosted endpoint, a consent sheet shows what the question sends (section 5.8.3):
 
@@ -2671,10 +2729,10 @@ The Ask panel is a drawer, the same as the records drawer (section 13.4.2). It i
                                    Cancel   [ Send ]
   ```
 
-  In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. A local endpoint needs no consent.
+  In guided mode, "Show full data" shows the exact evidence bundle. In tool mode, the sheet lists the data that the model can ask for, one plain line for each kind. When the question has stand-in names, a note under the question says what they mean. After each answer, "What was sent" shows the exact requests. Each request is in a box that scrolls and is in the tab order. A local endpoint needs no consent.
 
 - **Suggested questions.** The suggested questions are "Why did spending change last month?", "Which services explain the change?", "What should I check first?", and "What data is missing?". On a finding page, the panel offers "Why did this happen?" and "What should I check first?". From milestone M5, the list adds "Where can we save money?". On an optimization finding, the panel also offers "How did you estimate the savings?".
-- **Errors.** The error text is "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." The evidence list below the error has E-links. "Try again" sends the question again.
+- **Errors.** The error text is "The model did not return a valid answer. The evidence is below. Try again or rephrase the question." An answer with no statements gets the same text (section 5.8.6). The evidence list below the error has E-links. "Try again" sends the question again.
 
 #### 13.5.8 Reports
 
@@ -2707,9 +2765,11 @@ Reports has one form and one preview.
 - The preview shows the start of the report with the current choices. It changes when a choice changes, and it keeps its size while it loads.
 - "Include AI explanations" shows only when the AI assistant is ready (milestone M4). It is disabled until the endpoint has consent, if the endpoint needs consent (section 5.8.3). AI paragraphs in the report have the label "AI explanation (model <name>, not checked by a person)".
 
+  A CSV report has no answers. Thus the CSV format disables the option. The note under the option says: "A CSV report has no AI explanations. It has only one row for each finding." The note takes the place of the help text, so the form does not move.
+
   The preview never calls the model. It says "The model writes the AI explanations at export." An export with a failure of the AI provider stores nothing. An export with no valid answer of the model also stores nothing. The screen shows the fix of section 5.7.
 - The report uses the same tokens, cost-kind marks, and print styles. It is a calm document that a manager can read.
-- If the export takes more than 300 ms, the status line says "Exporting…". After export, the message says: "Exported report-2026-09.html.". All messages of the screen end with a full stop.
+- If the export takes more than 300 ms, the status line next to "Export report" says "Exporting…". After export, the same line says: "Exported report-2026-09.html.". Thus the message does not cover "Earlier reports". All messages of the screen end with a full stop.
 - With no review status, the preview says that the user must choose a status. If the preview does not load, the last preview stays, dimmed. A note says why, and a "Try again" button loads the preview again.
 - In dark mode, the preview shows the light report on a dark frame, a little less bright.
 - If another window deleted a report, a download or a delete of it loads the list again. The message says: "This report was deleted in another window."
@@ -2733,14 +2793,14 @@ Data answers "What data does the tool have, and where did it come from?".
 │ Daily totals use dates in 2 time zones: UTC and America/Los_Angeles.         │
 │                                                                              │
 │ Imports                                                                      │
-│ File               Imported   Period          Rows     Skipped  Problems     │
-│ billing-sep.csv    Oct 2      Sep 1–30        12,402   1,204    3 rejected   │
-│ billing-aug.csv    Sep 3      Aug 1–31        11,870   0        –            │
-│ metrics-sep.csv    Oct 3      Sep 1–30        84,000   0        –            │
-│ inventory-oct.csv  Oct 3      Oct 3           1,920    0        –            │
+│ File               Type       Imported Period    Rows     Skipped  Problems  │
+│ billing-sep.csv    Billing    Oct 2    Sep 1–30  12,402   1,204    3 rejected│
+│ billing-aug.csv    Billing    Sep 3    Aug 1–31  11,870   0        –         │
+│ metrics-sep.csv    Metrics    Oct 3    Sep 1–30  84,000   0        –         │
+│ inventory-oct.csv  Inventory  Oct 3    Oct 3     1,920    0        –         │
 │                                                                              │
 │ Resource matching                                                            │
-│ 214 metric resources have a link. 6 have no link.    Match resources         │
+│ Metrics: 214 resources have a link, 6 do not.        Match resources         │
 │                                                                              │
 │ Mapping profiles                                                             │
 │ Generic FOCUS (built-in), Sample data (built-in), My AWS export              │
@@ -2750,11 +2810,11 @@ Data answers "What data does the tool have, and where did it come from?".
 - A click on an import opens its detail. The detail shows the source file, the fingerprint, the mapping profile, the source time zone, and all counts. It also shows these items:
   - The source partitions.
   - The records that a replacement superseded.
-  - Rejected rows with reasons.
+  - Rejected rows with reasons, and one "Download rejected rows" action for all of them.
   - A link to Explore for that import.
-- **Resource matching** opens the Resource matching screen (see below).
-- **Metrics coverage.** One line under the coverage bars gives the metrics and the inventory. An example is "Metrics: 220 resources, Sep 1 to Sep 30. Inventory: observed Oct 3." With none, the line says "No metrics or inventory yet. Optimization rules need them." with the action "Import a file".
-- **Metrics and inventory imports.** The "Period" column shows the dates of the samples or of the observations. "Rows" counts the samples or the records. The detail has no source partitions and no totals. It shows the count of samples for each metric name and the number of aliases with no link.
+- **Resource matching** opens the Resource matching screen (see below). The line names each kind, for example "Metrics: 8 resources have a link, 105 do not. Inventory: All 4 resources have a link." With no cost data, no resource can have a link. The line then adds "Import a billing file. The tool links the resources after the import." and has no "Match resources" action.
+- **Metrics coverage.** One line under the coverage bars gives the metrics and the inventory. An example is "Metrics: 220 resources, Sep 1 to Sep 30. Inventory: observed Oct 3." With none, the line says "No metrics or inventory yet. Optimization rules need them." with the action "Import a file". The line shows also when the workspace has no cost data. The sample dates and the observation date use only times that are not in the future. An import warns about a later time, so that time does not show here.
+- **Metrics and inventory imports.** The "Type" column names the file type of each import. The "Period" column shows the dates of the samples or of the observations. "Rows" counts the samples or the records. The detail has no source partitions and no totals. It shows the count of samples for each metric name and the number of aliases with no link.
 - **Delete of a metrics or inventory import.** The dialog is "Delete metrics-sep.csv? This deletes 84,000 metric samples. Totals do not change. Findings update after the deletion." The dialog stays, because findings change.
 - **Sources (M8).** Each sync source shows its cloud provider and the result of the last sync. It also shows the times of the last and the next sync. The action "Sync now" starts a sync. A failed sync shows what happened and how to fix it.
 - **Delete unfinished import.** An import that is not committed has "Continue import" and "Delete import" in the import list and in its detail. "Delete import" cancels the import with no dialog, because it changes no totals.
@@ -2800,10 +2860,15 @@ Data answers "What data does the tool have, and where did it come from?".
 ```
 
 - **No link tab.** The tab has one row for each alias with no link. A row shows the name, the source, the sample count, the last sample, and the reason. The reasons are "No match", "Matches 2", and "Not linked by you". A click on "Matches 2" shows the candidates.
-- **Billing resource picker.** Each row has a picker with a search field. It lists the billing resources with the service and the account. The resource with the largest cost in the last 30 days comes first. The last item is "Not a billing resource".
-- **Save links.** A choice in a picker does not save it, so the rows do not move. "Save links (N)" is the one filled button of the screen. It saves all choices in one request. Then the message "Linked 3 resources. Findings update after the analysis." shows with "Undo". The saved rows then leave the table.
-- **Linked tab.** One row for each link: the name, the source, the billing resource, and the method. The method words are "Same ID", "End of ID", "Name", "Pattern", and "By you". "Unlink" stores "no link", and an undo message shows.
-- **Add a pattern.** The button opens a form in a panel. The fields are the source, "Name pattern" (for example `*:9100`), and "Billing ID pattern" (for example `*`). A preview under the fields says "This links 4 resources" and lists them. "Add pattern" saves it. The panel also lists the patterns with "Delete" for each one.
+- **Order.** The rows sort by name in natural order, so `10.1.0.5` comes before `10.1.0.10`.
+- **Billing resource picker.** Each row has a picker with a search field. It lists the billing resources with the service and the account. For a row with "Matches 2", the candidates come first. The other resources follow by their cost in the last 30 days, the largest first. The last item is "Not a billing resource". A row with "Not linked by you" also has "Use automatic matching".
+  - The picker shows 20 resources. If more match, a note says "Showing 20 of 69. Type to see more."
+  - While the results of a new search load, the list keeps its height and has no options to choose. Thus a fast Enter never chooses a result of an earlier search.
+  - The picker opens above its button when the room below the button is too small. Its height stays inside the screen.
+  - The picker keeps its place and its height while it is open. The results scroll between the search field and the last items. A new search does not move the last items.
+- **Save links.** A choice in a picker does not save it, so the rows do not move. "Save links (N)" is the one filled button of the screen. N counts only the choices for rows in the table. While choices wait, the button stays at the bottom of the screen. At the end of the table, it stays under the last row. It saves all choices in one request. Then the message "Linked 3 resources. Findings update after the analysis." shows with "Undo". The saved rows then leave the table.
+- **Linked tab.** One row for each link: the name, the source, the billing resource, and the method. The method words are "Same ID", "End of ID", "Name", "Pattern", and "By you". "Unlink" stores "no link". A link "By you" also has "Use automatic matching", which deletes the decision. An undo message shows after each change. Each change has its own "Undo". After an undo, the message of the change before it shows again.
+- **Add a pattern.** The button opens a form in a panel, and the focus goes to the first field. The fields are the source, "Name pattern" (for example `*:9100`), and "Billing ID pattern" (for example `*`). A preview under the fields says "This links 4 resources" and lists them. Manual decisions stay. The preview counts them, for example "1 resource has your decision, so the pattern does not change it." For a pattern that is not valid, the preview says why. "Add pattern" is at the bottom of the panel and saves the pattern. The panel also lists the patterns with "Delete" for each one. A delete shows an undo message, not a dialog.
 - **No metrics.** With no metrics or inventory, the screen shows "No metrics or inventory yet. Import a file to match resources."
 - **No aliases without a link.** The No link tab then says "All resources have a link."
 
@@ -2818,7 +2883,7 @@ Settings has one page with sections and a left list of anchors.
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2048 MB). Each number field looks like a rule limit: a text field, its unit, and its default next to it. The default has no group separators, so the user can copy it into the field. The section has its own "Save data settings". |
 | Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
-| Prices | Optional unit prices for savings estimates when the bill has no unit rate. A table shows the provider, the SKU or instance type, the region, the unit, the amount with its currency, and the note. "Add price" opens a form in a panel. The provider and the SKU fields suggest values from the data. Each row has "Edit" and "Delete". A delete shows an undo message, not a dialog. The empty state says "No prices yet. Add a price when a finding says that savings are not estimated." |
+| Prices | Optional unit prices for savings estimates when the bill has no unit rate. A table shows the provider, the SKU or instance type, the region, the unit, the amount with its currency, and the note. "Add price" opens a form in a panel, with the focus in the first field. The provider and the SKU fields suggest values from the data. The currency list starts with the currencies of the workspace. A price with a decimal comma, such as "0,10", gets the error "Use a decimal point, not a comma, for example 0.10." The rows sort by provider, SKU or type, and region, with no difference between capitals and small letters. Each row has "Edit" and "Delete". A delete shows an undo message, not a dialog. The empty state says "No prices yet. Add a price when a finding says that savings are not estimated." |
 | Connections | Connectors (later milestone). Each connector shows the read permissions it needs before the user saves it. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
 | Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
