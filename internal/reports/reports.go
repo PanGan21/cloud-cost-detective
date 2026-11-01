@@ -228,8 +228,8 @@ func (s *Service) build(ctx context.Context, o Options, save bool) (Snapshot, er
 	}
 	// An export of a period with no data stops here, before redaction can store stand-in names.
 	if save && snap.Coverage.Period.DaysWithData == 0 {
-		return Snapshot{}, domain.Errorf(domain.KindConflict, "The data covers "+periodText(dataSpan(snap.Coverage))+". Choose a period in that range.",
-			"No cost data in %s.", periodText(snap.Period))
+		return Snapshot{}, domain.Errorf(domain.KindConflict, "The data covers "+PeriodText(dataSpan(snap.Coverage))+". Choose a period in that range.",
+			"No cost data in %s.", PeriodText(snap.Period))
 	}
 	if err := s.addFindings(ctx, &snap); err != nil {
 		return Snapshot{}, err

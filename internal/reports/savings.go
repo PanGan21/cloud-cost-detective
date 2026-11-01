@@ -165,7 +165,8 @@ func totalText(s Snapshot, c domain.Currency) string {
 	}
 	t := totals[0]
 	if t.Counted > 0 {
-		text = "Potential savings: " + rangeOf(domain.Money{Amount: t.Low, Currency: c}, domain.Money{Amount: t.High, Currency: c}) + " a month."
+		text = "Potential savings: " + rangeOf(domain.Money{Amount: t.Low, Currency: c}, domain.Money{Amount: t.High, Currency: c}) +
+			" a month. The total counts only the open findings."
 	}
 	switch t.NotEstimated {
 	case 0:
@@ -190,8 +191,11 @@ func savingsRowOf(f Finding) savingsRow {
 	for _, a := range sv.Assumptions {
 		r.Assumptions = append(r.Assumptions, a.Text+": "+savings.ValueText(a)+" ("+sourceWords[a.Source]+")")
 	}
-	if m := sv.Measured; m != nil && f.Status == domain.ReviewResolved {
-		r.Measured = measuredText(*m)
+	if f.Status == domain.ReviewResolved {
+		r.Measured = "Resolved."
+		if m := sv.Measured; m != nil {
+			r.Measured = "Resolved on " + dayText(m.ResolvedOn) + ". " + measuredText(*m)
+		}
 	}
 	return r
 }
@@ -206,7 +210,7 @@ func measuredText(m Measured) string {
 	}
 	text := "Measured: " + moneyText(*m.Value) + " a month, confidence " + string(m.Confidence) + "."
 	if m.ValuePerUnit != nil {
-		text += " From the price for each " + m.Unit + ": " + moneyText(*m.ValuePerUnit) + " a month."
+		text += " From the cost for each " + savings.UnitWords(m.Unit, true) + ": " + moneyText(*m.ValuePerUnit) + " a month."
 	}
 	if len(m.Caveats) > 0 {
 		text += " " + strings.Join(m.Caveats, " ")

@@ -39,10 +39,10 @@ func FileName(p domain.Period, f domain.ReportFormat, redacted bool) string {
 }
 
 // Title is the title of a report, for example "Cost report, September 2026".
-func Title(p domain.Period) string { return "Cost report, " + periodText(p) }
+func Title(p domain.Period) string { return "Cost report, " + PeriodText(p) }
 
-// periodText is "September 2026" for a whole month, else for example "Sep 1 to Sep 15, 2026".
-func periodText(p domain.Period) string {
+// PeriodText is "September 2026" for a whole month, else for example "Sep 1 to Sep 15, 2026".
+func PeriodText(p domain.Period) string {
 	from, to := p.From.Time(), p.To.Time()
 	switch {
 	case wholeMonth(p):
@@ -141,6 +141,8 @@ func valueText(v domain.ObservedValue) string {
 		return withUnit(moneyText(*v.Money), v.Unit)
 	case v.Number != nil:
 		return withUnit(numberText(*v.Number, v.Unit), v.Unit)
+	case len(v.Tags) > 0:
+		return domain.TagsText(v.Tags)
 	}
 	return v.Text
 }
@@ -221,7 +223,7 @@ func reviewText(f Finding) string {
 func eventText(f Finding) string {
 	switch {
 	case f.EventStart != nil && f.EventEnd != nil:
-		return periodText(domain.Period{From: *f.EventStart, To: *f.EventEnd})
+		return PeriodText(domain.Period{From: *f.EventStart, To: *f.EventEnd})
 	case f.EventStart != nil:
 		return "From " + dayText(*f.EventStart)
 	}
@@ -387,14 +389,14 @@ func coveredDays(c Coverage, p domain.Period) (domain.Period, bool) {
 func coverageText(s Snapshot) string {
 	days, ok := coveredDays(s.Coverage, s.Period)
 	if !ok {
-		return "No data in " + periodText(s.Period) + "."
+		return "No data in " + PeriodText(s.Period) + "."
 	}
-	return "Data: " + periodText(days) + ", " + plural(len(s.Coverage.Accounts), "account") + "."
+	return "Data: " + PeriodText(days) + ", " + plural(len(s.Coverage.Accounts), "account") + "."
 }
 
 // compareText names the comparison period, and says so when it has no data.
 func compareText(s Snapshot) string {
-	text := "Compared with " + periodText(s.ComparePeriod)
+	text := "Compared with " + PeriodText(s.ComparePeriod)
 	if s.Coverage.ComparePeriod.DaysWithData == 0 {
 		text += ", which has no data"
 	}
@@ -404,7 +406,7 @@ func compareText(s Snapshot) string {
 // spentText names the period of an answer, with the days with data when they are not the whole period,
 // for example "October 2026 so far (Oct 1 to 10)".
 func spentText(s Snapshot) string {
-	text := periodText(s.Period)
+	text := PeriodText(s.Period)
 	days, ok := coveredDays(s.Coverage, s.Period)
 	if !ok || days.Equal(s.Period) {
 		return text
@@ -420,11 +422,11 @@ func noDataSubject(s Snapshot) string {
 	a, b := s.Coverage.ComparePeriod.DaysWithData == 0, s.Coverage.Period.DaysWithData == 0
 	switch {
 	case a && b:
-		return periodText(s.ComparePeriod) + " and " + periodText(s.Period) + " have"
+		return PeriodText(s.ComparePeriod) + " and " + PeriodText(s.Period) + " have"
 	case a:
-		return periodText(s.ComparePeriod) + " has"
+		return PeriodText(s.ComparePeriod) + " has"
 	}
-	return periodText(s.Period) + " has"
+	return PeriodText(s.Period) + " has"
 }
 
 // partialSubject names the periods that have days with no data, with the verb, for example "October 2026 has".
@@ -435,7 +437,7 @@ func partialSubject(s Snapshot) string {
 		status analytics.PeriodStatus
 	}{{s.ComparePeriod, s.Coverage.ComparePeriod}, {s.Period, s.Coverage.Period}} {
 		if p.status.DaysWithData < p.status.DayCount {
-			names = append(names, periodText(p.period))
+			names = append(names, PeriodText(p.period))
 		}
 	}
 	if len(names) == 1 {
@@ -455,14 +457,14 @@ const explainingChanges = 3
 // of each day with data. changes are the top changes of the group, or nil.
 func answerOf(s Snapshot, g SpendGroup, changes *analytics.ContributorsGroup) answerView {
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
-	prev := periodText(s.ComparePeriod)
+	prev := PeriodText(s.ComparePeriod)
 	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + spentText(s) + "."
 	direction, same, sentence := sign(g.Compare.Change.Amount), false, ""
 	switch {
 	case a.DaysWithData == 0:
 		sentence = "There is no data for " + prev + ". Import it to compare."
 	case b.DaysWithData == 0:
-		sentence = "There is no data for " + periodText(s.Period) + ". Import it to compare."
+		sentence = "There is no data for " + PeriodText(s.Period) + ". Import it to compare."
 	case partial(s):
 		if d := g.DataDayAverages; d != nil {
 			direction, same = sign(d.Change.Amount), aboutSame(d.RelativeChange)
@@ -604,7 +606,7 @@ func answerNotes(s Snapshot) []string {
 		out = append(out, "The last "+strconv.Itoa(b.ProvisionalDays)+" days can still change"+averages)
 	}
 	if a := s.Coverage.ComparePeriod; a.DaysWithData > 0 && a.DaysWithData < a.DayCount {
-		out = append(out, periodText(s.ComparePeriod)+" has data on "+strconv.Itoa(a.DaysWithData)+" of "+strconv.Itoa(a.DayCount)+" days.")
+		out = append(out, PeriodText(s.ComparePeriod)+" has data on "+strconv.Itoa(a.DaysWithData)+" of "+strconv.Itoa(a.DayCount)+" days.")
 	}
 	return out
 }
@@ -616,7 +618,7 @@ func SameDaysNote(earlier, later domain.Period, days int) string {
 	if days != 1 {
 		first = strconv.Itoa(days) + " days"
 	}
-	return periodText(later) + " is not complete, so the changes compare its first " + first + " with the same days of " + periodText(earlier) + "."
+	return PeriodText(later) + " is not complete, so the changes compare its first " + first + " with the same days of " + PeriodText(earlier) + "."
 }
 
 // partialNotes says which periods have days with no data, for the notes under the totals.
@@ -627,7 +629,7 @@ func partialNotes(s Snapshot) string {
 		status analytics.PeriodStatus
 	}{{s.ComparePeriod, s.Coverage.ComparePeriod}, {s.Period, s.Coverage.Period}} {
 		if p.status.DaysWithData < p.status.DayCount {
-			out = append(out, periodText(p.period)+" has data on "+strconv.Itoa(p.status.DaysWithData)+" of "+strconv.Itoa(p.status.DayCount)+" days.")
+			out = append(out, PeriodText(p.period)+" has data on "+strconv.Itoa(p.status.DaysWithData)+" of "+strconv.Itoa(p.status.DayCount)+" days.")
 		}
 	}
 	return strings.Join(out, " ")

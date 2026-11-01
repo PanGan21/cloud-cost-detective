@@ -113,6 +113,8 @@ rect.down { fill: var(--down); }
   h2 { margin-top: 24px; }
   h2, h3, h4 { break-after: avoid; }
   /* The tables of a report are short, so each one moves to the next page whole, with its header and its heading. */
-  figure, tr, .wf-row, .columns > div, .keep, .facts, .table-wrap { break-inside: avoid; }
+  figure, tr, .wf-row, .columns > div, .keep, .facts, .table-wrap, .saving { break-inside: avoid; }
+  /* The total of a currency stays on the page of its first savings block. */
+  .saving-total { break-after: avoid; }
   thead { display: table-header-group; }
 }

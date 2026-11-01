@@ -11,6 +11,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 
@@ -81,7 +84,20 @@ func open(ctx context.Context, dir string, lock *Lock) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	// After the first writes, so that the write-ahead log exists too.
+	privateFiles(path, path+".wal")
 	return s, nil
+}
+
+// privateFiles gives the database files the permission 0600, the same as the backups, because they hold the same
+// data. Some file systems, for example SMB or exFAT, and files of another user do not accept the change. That
+// must not stop the workspace, so a failure is only a warning in the log.
+func privateFiles(paths ...string) {
+	for _, p := range paths {
+		if err := os.Chmod(p, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("cannot make the database file private", "file", p, "error", err)
+		}
+	}
 }
 
 // Close closes the database and releases the workspace lock.

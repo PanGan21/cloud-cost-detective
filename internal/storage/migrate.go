@@ -46,7 +46,8 @@ func migrations() ([]migration, error) {
 }
 
 // migrate applies the migrations that the database does not have yet. Before
-// each migration of a database with data, it writes a backup copy of the file.
+// each migration of an existing database, it writes a backup copy of the file.
+// A new database has no data, so it gets no backup.
 func migrate(ctx context.Context, db *sql.DB, dbPath string) error {
 	all, err := migrations()
 	if err != nil {
@@ -66,8 +67,9 @@ func runMigrations(ctx context.Context, db *sql.DB, dbPath string, all []migrati
 	if current > len(all) {
 		return fmt.Errorf("the workspace has schema version %d, but this ccd knows only version %d: install a newer ccd", current, len(all))
 	}
+	existing := current > 0
 	for _, m := range all[current:] {
-		if current > 0 && dbPath != "" {
+		if existing && dbPath != "" {
 			if err := backup(ctx, db, dbPath, current); err != nil {
 				return err
 			}

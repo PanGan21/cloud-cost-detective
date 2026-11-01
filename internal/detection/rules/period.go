@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -246,8 +247,15 @@ func topContributor(rf *refs, top analytics.ContributorsResponse, g group, a, b 
 		}
 		c := cg.Contributors[0]
 		label := fmt.Sprintf("Largest change: %s %s", dimensionWord(c.Dimension), contributorName(c.Key))
+		// The query also keeps the value of the change as a filter, so that redaction finds the value of a tag
+		// in the query and not only in the label.
+		scope := g.query
+		if c.Key.Kind == analytics.KeyValue {
+			scope.Filters = append(slices.DeleteFunc(slices.Clone(scope.Filters), func(f domain.Filter) bool { return f.Dimension == c.Dimension }),
+				domain.Filter{Dimension: c.Dimension, Values: []string{c.Key.Value}})
+		}
 		ref := rf.make(domain.QueryContributors, analytics.ContributorsRequest{
-			QueryOptions: options(g.query), PeriodA: a, PeriodB: b, Dimension: c.Dimension, Limit: 1,
+			QueryOptions: options(scope), PeriodA: a, PeriodB: b, Dimension: c.Dimension, Limit: 1,
 		})
 		return domain.EvidenceItem{ID: "E3", Label: label, Value: moneyValue(c.Change), QueryRef: ref}, true
 	}

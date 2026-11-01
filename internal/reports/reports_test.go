@@ -1078,7 +1078,7 @@ func TestAnswerSharesItsCasesWithTheOverview(t *testing.T) {
 				Change: domain.MustMoney(k["change"], c.Currency), ShareOfChange: &share,
 			})
 		}
-		want := " " + strings.ReplaceAll(c.Sentence, "{previous}", periodText(compare))
+		want := " " + strings.ReplaceAll(c.Sentence, "{previous}", PeriodText(compare))
 		if got := plain(answerOf(s, g, &changes).Text); !strings.HasSuffix(got, want) {
 			t.Errorf("%s: got %q, want the end %q", c.Name, got, want)
 		}
@@ -1096,7 +1096,9 @@ func TestSavingsSection(t *testing.T) {
 	md := string(w.download(t, r.ID).Body)
 	for _, want := range []string{
 		"## Savings", "Estimates from the analysis on", "### USD", "### EUR", "Potential savings: 458.30–1,148.60",
-		"Potential savings: 76.71–153.42", "From your bill", "Keep logs for: 90 days (default)",
+		"Potential savings: 76.71–153.42 EUR a month. The total counts only the open findings.", "From your bill", "Keep logs for: 90 days (default)",
+		// The formula shows the volume with the decimal place of its assumption, so that the product is right.
+		"avoidable_expected = (1.5625 − 1.2500) × 233.8 = 73.06 USD",
 	} {
 		if !strings.Contains(plain(md), want) {
 			t.Errorf("the Markdown report has no %q", want)
@@ -1130,6 +1132,13 @@ func TestSavingsSection(t *testing.T) {
 	}
 	if estimated == 0 {
 		t.Error("no CSV row has savings")
+	}
+	// A resolved finding says when it was resolved, before its measured savings.
+	f := s.Findings[i]
+	f.Status = domain.ReviewResolved
+	f.Savings.Measured = &Measured{Status: savings.MeasuredWaiting, ResolvedOn: domain.MustDate("2026-10-30"), After: domain.Period{To: domain.MustDate("2026-12-06")}}
+	if got := savingsRowOf(f).Measured; got != "Resolved on Oct 30, 2026. Not measured yet: needs data up to Dec 6, 2026." {
+		t.Errorf("got %q", got)
 	}
 	// A snapshot of version 1 is from before milestone M5, so it has no savings section.
 	s.Version = 1

@@ -506,7 +506,8 @@ func riskOf(ctx context.Context, rc detection.RuleContext, d draft) (domain.Risk
 	}
 	levels := domain.Risk("").Values()
 	risk := levels[min(slices.Index(levels, d.baseRisk)+1, len(levels)-1)]
-	reasons = append(reasons, fmt.Sprintf("The costs have the tag value %q, so a change can affect production.", values[i]))
+	// The reason does not repeat the value, because the key need not be on the tag allowlist of the AI provider.
+	reasons = append(reasons, "The costs have a production tag, so a change can affect production.")
 	return risk, reasons, nil
 }
 

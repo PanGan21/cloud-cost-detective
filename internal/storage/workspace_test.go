@@ -31,6 +31,25 @@ func TestSecondOpenOfAWorkspaceIsLocked(t *testing.T) {
 	_ = s.Close()
 }
 
+func TestNewWorkspaceDatabaseIsPrivateAndHasNoBackups(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenWorkspace(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	info, err := os.Stat(filepath.Join(dir, DatabaseFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("got permission %v, want 0600", info.Mode().Perm())
+	}
+	if backups, _ := filepath.Glob(filepath.Join(dir, DatabaseFile+".v*.bak")); len(backups) > 0 {
+		t.Fatalf("a new workspace got the backups %v", backups)
+	}
+}
+
 func TestServerInfoIsPrivate(t *testing.T) {
 	dir := t.TempDir()
 	want := ServerInfo{PID: 42, Host: "127.0.0.1", Port: 8740, Token: "secret"}
@@ -64,19 +83,22 @@ func TestMigrationWritesABackupOfAnExistingDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	first := []migration{{version: 1, name: "0001_a.sql", sql: "CREATE TABLE a (x INTEGER)"}}
+	first := []migration{
+		{version: 1, name: "0001_a.sql", sql: "CREATE TABLE a (x INTEGER)"},
+		{version: 2, name: "0002_b.sql", sql: "CREATE TABLE b (x INTEGER)"},
+	}
 	if err := runMigrations(ctx, db, path, first); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(path + ".v0.bak"); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a new database got a backup")
+	if backups, _ := filepath.Glob(path + ".v*.bak"); len(backups) > 0 {
+		t.Fatalf("a new database got the backups %v", backups)
 	}
-	both := append(first, migration{version: 2, name: "0002_b.sql", sql: "CREATE TABLE b (x INTEGER)"})
+	both := append(first, migration{version: 3, name: "0003_c.sql", sql: "CREATE TABLE c (x INTEGER)"})
 	if err := runMigrations(ctx, db, path, both); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(path + ".v1.bak"); err != nil {
-		t.Fatalf("no backup before migration 2: %v", err)
+	if _, err := os.Stat(path + ".v2.bak"); err != nil {
+		t.Fatalf("no backup before migration 3: %v", err)
 	}
 	if err := runMigrations(ctx, db, path, first); err == nil {
 		t.Fatal("an older executable opened a newer schema")

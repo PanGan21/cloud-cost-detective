@@ -199,7 +199,7 @@ func viewOf(s Snapshot, preview bool) view {
 	}
 	// With no data in the comparison period, each value is new, so the top changes only repeat the spend.
 	if s.Coverage.ComparePeriod.DaysWithData == 0 && len(s.Changes) > 0 {
-		v.NoChanges = "No top changes: " + periodText(s.ComparePeriod) + " has no data to compare with."
+		v.NoChanges = "No top changes: " + PeriodText(s.ComparePeriod) + " has no data to compare with."
 	} else {
 		for _, g := range s.Changes {
 			v.Changes = append(v.Changes, changeViewOf(s, g))
@@ -335,11 +335,11 @@ func driverText(s Snapshot, g analytics.ContributorsGroup, label string) string 
 		return ""
 	}
 	c := g.Contributors[0]
-	name, prev := KeyText(c.Dimension, c.Key), periodText(s.ComparePeriod)
+	name, prev := KeyText(c.Dimension, c.Key), PeriodText(s.ComparePeriod)
 	// With the same days of both periods, the amounts are of those days, so the text names them.
 	in := ""
 	if len(s.ChangesPeriods) == 2 {
-		prev, in = periodText(s.ChangesPeriods[0].Period), " in "+periodText(s.ChangesPeriods[1].Period)
+		prev, in = PeriodText(s.ChangesPeriods[0].Period), " in "+PeriodText(s.ChangesPeriods[1].Period)
 	}
 	switch c.Status {
 	case analytics.ContributorNew:
@@ -362,7 +362,7 @@ func impactShare(s Snapshot, f Finding) string {
 	for _, g := range s.Spend {
 		if g.Currency == f.Impact.Currency && g.CostKind == domain.CostKindActual && sign(g.Net.Amount) > 0 {
 			r := f.Impact.Amount.AbsValue().Quo(g.Net.Amount)
-			return strings.TrimPrefix(percentText(&r), "+") + " of the " + periodText(s.Period) + " total"
+			return strings.TrimPrefix(percentText(&r), "+") + " of the " + PeriodText(s.Period) + " total"
 		}
 	}
 	return ""
@@ -528,10 +528,10 @@ const zoomBelow = 0.5
 // changeViewOf makes the waterfall from the total of the comparison period to the
 // total of the period. It also makes its table: each top change, the rest, and the two totals.
 func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
-	prev, cur := periodText(s.ComparePeriod), periodText(s.Period)
+	prev, cur := PeriodText(s.ComparePeriod), PeriodText(s.Period)
 	v := changeView{Name: groupText(g.CostGroup)}
 	if len(s.ChangesPeriods) == 2 {
-		prev, cur = periodText(s.ChangesPeriods[0].Period), periodText(s.ChangesPeriods[1].Period)
+		prev, cur = PeriodText(s.ChangesPeriods[0].Period), PeriodText(s.ChangesPeriods[1].Period)
 		v.Note = SameDaysNote(s.ComparePeriod, s.Period, s.ChangesPeriods[1].DayCount)
 	}
 	type span struct{ from, to float64 }
