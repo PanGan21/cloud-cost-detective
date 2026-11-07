@@ -192,6 +192,8 @@ const FULL: Answers = {
   'GET /imports': imports,
   'GET /imports/imp-1': importDetail,
   'GET /mappings': mappings,
+  'GET /connections': { connections: [] },
+  'GET /connectors': { connectors: [] },
   'GET /views': { views: [] },
   'POST /query/compare': compare,
   'POST /query/contributors': contributors,

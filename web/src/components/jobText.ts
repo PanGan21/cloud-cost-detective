@@ -9,6 +9,7 @@ export const JOB_KIND_LABELS: Record<Job['kind'], MessageId> = {
   sample_import: 'job.kind.sample_import',
   analysis_run: 'job.kind.analysis_run',
   ai_answer: 'job.kind.ai_answer',
+  connector_fetch: 'job.kind.connector_fetch',
 };
 
 export const JOB_STATUS_LABELS: Record<Job['status'], MessageId> = {

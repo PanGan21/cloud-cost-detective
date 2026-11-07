@@ -22,7 +22,7 @@ const PRICES_HREF = '/settings#prices';
 
 // The unit after a value. A money value has its currency.
 function unitText(assumption: Assumption, t: Translate): string {
-  return assumption.unit === 'money' ? (assumption.currency ?? '') : t('savings.unit', { unit: assumption.unit });
+  return assumption.unit === 'money' || assumption.unit === 'amount' ? (assumption.currency ?? '') : t('savings.unit', { unit: assumption.unit });
 }
 
 function valueText(assumption: Assumption, t: Translate, format: Formatters): string {
@@ -32,6 +32,8 @@ function valueText(assumption: Assumption, t: Translate, format: Formatters): st
   if (assumption.unit === 'money' && assumption.currency !== undefined) {
     return t('format.money', { number: format.rate(assumption.value, assumption.currency), currency: assumption.currency });
   }
+  // A total, such as a cost each month, has the decimals of its currency.
+  if (assumption.unit === 'amount' && assumption.currency !== undefined) return format.money({ amount: assumption.value, currency: assumption.currency });
   if (assumption.unit === 'number') return format.oneDecimal(assumption.value);
   return withUnit(format.decimal(assumption.value), unitText(assumption, t));
 }

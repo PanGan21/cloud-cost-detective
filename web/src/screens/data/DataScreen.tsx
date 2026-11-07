@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useCoverage, useImports, useMappings } from '../../api/queries.ts';
+import { keys, useConnections, useCoverage, useImports, useMappings } from '../../api/queries.ts';
 import type { AccountCoverage, Coverage, ImportSummary, Period } from '../../api/types.ts';
 import { CoverageBar } from '../../charts/CoverageBar.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
@@ -19,6 +19,7 @@ import styles from './Data.module.css';
 import { IMPORT_STATE_LABELS, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { cx } from '../../components/cx.ts';
 import { TableFrame } from '../../components/TableFrame.tsx';
+import { ConnectionsSection } from './ConnectionsSection.tsx';
 
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
 export function DataScreen() {
@@ -26,8 +27,9 @@ export function DataScreen() {
   const coverage = useCoverage();
   const imports = useImports();
   const mappings = useMappings();
+  const connections = useConnections();
   // The sections below the coverage appear together when all data is there, so that nothing moves down as it loads.
-  const loaded = !coverage.isPending && !imports.isPending && !mappings.isPending;
+  const loaded = !coverage.isPending && !imports.isPending && !mappings.isPending && !connections.isPending;
   return (
     <div className="page">
       <div className="section-header">
@@ -40,6 +42,7 @@ export function DataScreen() {
       {loaded ? (
         <>
           <ImportsSection />
+          <ConnectionsSection />
           {coverage.data !== undefined && hasObservations(coverage.data) ? (
             <MatchingSection coverage={coverage.data} />
           ) : null}
@@ -352,7 +355,9 @@ function ImportsSection() {
   const t = useT();
   const imports = useImports();
   const deletion = useDeleteUnfinished();
-  const list = imports.data?.imports ?? [];
+  // The imports of connections are on the page of each connection, so an hourly fetch does not fill this table.
+  const all = imports.data?.imports ?? [];
+  const list = all.filter((item) => item.connection_id === undefined);
   // Cancelled, failed, and deleted imports wrote nothing that counts, so they wait under "Earlier attempts".
   const current = list.filter((item) => !WITHOUT_RECORDS.includes(item.state));
   const earlier = list.filter((item) => WITHOUT_RECORDS.includes(item.state));
@@ -373,6 +378,7 @@ function ImportsSection() {
           <ImportTable items={earlier} onDelete={(item) => void deletion.remove(item)} />
         </details>
       )}
+      {all.length > list.length ? <p className="small-note">{t('connections.importsLine')}</p> : null}
     </section>
   );
 }

@@ -26,6 +26,18 @@ export type BreakdownGroup = Schemas['BreakdownGroup'];
 export type BreakdownRequest = Schemas['BreakdownRequest'];
 export type BreakdownResponse = Schemas['BreakdownResponse'];
 export type CommitRequest = Schemas['CommitRequest'];
+export type Connection = Schemas['Connection'];
+export type ConnectionChange = Schemas['ConnectionChange'];
+export type ConnectionCreate = Schemas['ConnectionCreate'];
+export type ConnectionList = Schemas['ConnectionList'];
+export type ConnectionTest = Schemas['ConnectionTest'];
+export type Connector = Schemas['Connector'];
+export type ConnectorField = Schemas['ConnectorField'];
+export type ConnectorList = Schemas['ConnectorList'];
+export type ConnectorPolicy = Schemas['ConnectorPolicy'];
+export type FetchList = Schemas['FetchList'];
+export type FetchRun = Schemas['FetchRun'];
+export type TestCheck = Schemas['TestCheck'];
 export type CompareGroup = Schemas['CompareGroup'];
 export type CompareRequest = Schemas['CompareRequest'];
 export type CompareResponse = Schemas['CompareResponse'];
@@ -153,8 +165,20 @@ export type UnlinkedAliasList = Schemas['UnlinkedAliasList'];
 export type UserPrice = Schemas['Price'];
 export type UserPriceRequest = Schemas['PriceRequest'];
 
+// A query of a Prometheus connection, as in its config (section 5.9.6).
+export interface PrometheusQuery {
+  label: string;
+  metric: string;
+  expression: string;
+  alias_label: string;
+}
+
 const DONE_JOB_STATUSES: readonly JobStatus[] = ['succeeded', 'failed', 'cancelled'];
 
+export function isDoneStatus(status: JobStatus): boolean {
+  return DONE_JOB_STATUSES.includes(status);
+}
+
 export function isJobDone(job: Job): boolean {
-  return DONE_JOB_STATUSES.includes(job.status);
+  return isDoneStatus(job.status);
 }

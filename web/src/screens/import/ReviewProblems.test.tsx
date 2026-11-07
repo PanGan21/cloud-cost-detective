@@ -147,7 +147,7 @@ describe('ReviewProblems, metric lines', () => {
     });
     expect(
       await screen.findByText(
-        '1 row has a value below 0. A count metric gives the new events since the previous sample, so it cannot be below 0. The tool skips the row.',
+        '1 row has a value below 0. Counts and Kubernetes requests and usage cannot be below 0. The tool skips the row.',
       ),
     ).toBeDefined();
     expect(

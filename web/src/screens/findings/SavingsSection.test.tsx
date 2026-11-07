@@ -157,6 +157,14 @@ test('a user price names the type, and the list price has its own words', async 
   expect(await screen.findByText('Price: your price for vm-standard-2.')).toBeDefined();
 });
 
+test('allocated cost names the parts of the workload cost', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(
+    withSavings({ price_source: 'allocated_cost', price_source_detail: 'Allocated cost of checkout: CPU 304.40 USD and memory 152.20 USD a month' }),
+  );
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText('Allocated cost of checkout: CPU 304.40 USD and memory 152.20 USD a month.')).toBeDefined();
+});
+
 test('after "Mark resolved", the page says until when measured savings need data', async () => {
   vi.spyOn(api, 'finding').mockResolvedValue(
     withSavings({ measured: { ...windows, status: 'waiting' } }, { status: 'resolved' }),
@@ -248,6 +256,35 @@ test('a utilization finding compares with the limit of the rule, and its differe
   expect(facts).toContain('Limit of the rule: 40\u00a0%');
   expect(facts).toContain('Difference: 22 points below the limit');
   expect(facts.some((fact) => fact.startsWith('Baseline'))).toBe(false);
+});
+
+test('a limit in another unit than the chart line shows in the unit of the observed value', async () => {
+  const observation = {
+    ...retentionDetail.observation,
+    observed: { number: '25', unit: '%' },
+    difference: { text: '25 points below the limit' },
+    limit: { number: '50', unit: '%' },
+    chart_limit: { number: '2', unit: 'cores' },
+  };
+  delete observation.baseline;
+  delete observation.change_ratio;
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...retentionDetail, observation });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  const saw = await screen.findByRole('region', { name: 'What we saw' });
+  const facts = Array.from(saw.querySelectorAll('dt'), (term) => `${term.textContent}: ${term.nextElementSibling?.textContent ?? ''}`);
+  expect(facts).toContain('Limit of the rule: 50\u00a0%');
+  expect(facts).toContain('Difference: 25 points below the limit');
+});
+
+test('a total shows the decimals of its currency', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(
+    withSavings({
+      assumptions: [{ id: 'cpu_cost', text: 'Allocated CPU cost each month', value: '116.8896', unit: 'amount', currency: 'USD', default: '', source: 'observed' }],
+    }),
+  );
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  const estimate = await screen.findByRole('region', { name: 'How we estimated this' });
+  expect(within(estimate).getAllByRole('listitem')[0]?.textContent).toBe('Allocated CPU cost each month116.89 USDObserved');
 });
 
 test('a money assumption shows two more decimals than its currency, a number one decimal, and the type field its suggestions', async () => {

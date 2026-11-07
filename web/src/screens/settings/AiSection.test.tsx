@@ -31,6 +31,8 @@ beforeEach(() => {
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
   vi.spyOn(api, 'suppressions').mockResolvedValue({ suppressions: [] });
   vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: [] });
   vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
   vi.spyOn(api, 'aiSettings').mockResolvedValue(aiSettings());
   vi.spyOn(api, 'aiLog').mockResolvedValue({ entries: [], count: 12, size_bytes: 348_160 });

@@ -172,3 +172,90 @@
 .metricCounts li > :first-child {
   overflow-wrap: anywhere;
 }
+
+/* An address such as 127.0.0.1:9090 or a socket path can be long, so it breaks at any character. */
+.placeCell {
+  overflow-wrap: anywhere;
+}
+
+.nextFetch {
+  display: block;
+}
+
+/* "Fetch now" and "Fetching" have the same width, so the column does not move when a fetch starts or ends. */
+.fetchButton {
+  display: inline-grid;
+  min-width: 5.5rem;
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+/* The name and the button of the connection page while it loads. The height is the height of the title. */
+.skeletonTitle {
+  width: 14rem;
+  max-width: 100%;
+  height: 36px;
+  background: var(--rule);
+  border-radius: 3px;
+}
+
+.skeletonLine {
+  display: inline-block;
+  width: 24rem;
+  max-width: 100%;
+  height: 12px;
+  background: var(--rule);
+  border-radius: 3px;
+}
+
+.skeletonWide {
+  height: 12px;
+  margin: 4px 0;
+  background: var(--rule);
+  border-radius: 3px;
+}
+
+/* Gray rows in the form of the table of fetches. */
+.skeletonRows {
+  display: grid;
+  gap: var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.skeletonRows li {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+/* One block, so that in the narrow table the lines stack next to the label and long text wraps. */
+.result {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resultLine {
+  display: block;
+}
+
+.fileTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.importLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.connectionLine {
+  max-width: var(--text-width);
+}
+
+/* "Fetch now" and "Fetching" have the same width, so the button keeps its place at the end of the line. */
+.fetchPrimary {
+  min-width: 8rem;
+}

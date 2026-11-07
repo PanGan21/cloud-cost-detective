@@ -1,9 +1,13 @@
 import { act, cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
 import type { ImportSummary } from '../../api/types.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { DataScreen } from './DataScreen.tsx';
+
+beforeEach(() => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+});
 
 afterEach(() => {
   cleanup();
@@ -45,6 +49,23 @@ function anImport(id: string, state: ImportSummary['state']): ImportSummary {
 }
 
 describe('DataScreen imports', () => {
+  test('the imports table lists only the files of the user, and a line says where the fetched imports are', async () => {
+    vi.spyOn(api, 'imports').mockResolvedValue({
+      imports: [
+        { ...anImport('billing-sep', 'committed'), record_count: 500 },
+        { ...anImport('prometheus-20261107T1000Z.metrics', 'committed'), connection_id: 'c1', connection_name: 'Prometheus' },
+      ],
+    });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    vi.spyOn(api, 'coverage').mockResolvedValue(emptyCoverage);
+    renderWithApp(<DataScreen />, { path: '/data' });
+
+    expect(await screen.findByRole('link', { name: 'billing-sep.csv' })).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'prometheus-20261107T1000Z.metrics.csv' })).toBeNull();
+    expect(screen.getByText('Imports of connections are on the page of each connection.')).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Connections' })).toBeDefined();
+  });
+
   test('says what to do with an unfinished import and shows no counts for a deleted one', async () => {
     vi.spyOn(api, 'imports').mockResolvedValue({
       imports: [anImport('big', 'mapped'), anImport('old', 'deleted'), { ...anImport('stop', 'cancelled'), charge_period: { from: '2026-09-01', to: '2026-09-30' } }],

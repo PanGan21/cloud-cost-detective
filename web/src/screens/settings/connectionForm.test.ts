@@ -1,0 +1,85 @@
+import { expect, test } from 'vitest';
+import { ApiError } from '../../api/client.ts';
+import { aConnection, dockerConnector, prometheusConnector } from '../../test/connections.ts';
+import { defaultName, draftOf, problemsOf, requestOf, scheduleChoices, secretGoesAway, serverProblems } from './connectionForm.ts';
+
+test('the schedule choices of Docker stop at 2 hours, and a value from the CLI shows in its order', () => {
+  expect(scheduleChoices(prometheusConnector, 24)).toEqual([1, 6, 24, 0]);
+  expect(scheduleChoices(prometheusConnector, 12)).toEqual([1, 6, 12, 24, 0]);
+  expect(scheduleChoices(dockerConnector, 1)).toEqual([1, 0]);
+  expect(scheduleChoices(dockerConnector, 2)).toEqual([1, 2, 0]);
+});
+
+test('a new name ignores case and takes the next free number', () => {
+  expect(defaultName(prometheusConnector, [])).toBe('Prometheus');
+  expect(defaultName(prometheusConnector, [aConnection({ name: 'prometheus' }), aConnection({ name: 'Prometheus 2' })])).toBe('Prometheus 3');
+});
+
+test('a list field takes commas or semicolons, and the request has no secret', () => {
+  const draft = draftOf(prometheusConnector, []);
+  const request = requestOf(prometheusConnector, { ...draft, secret: 'hidden', values: { ...draft.values, url: ' http://127.0.0.1:9090 ' } });
+  expect(request.config).not.toHaveProperty('secret');
+  expect(request.config?.url).toBe('http://127.0.0.1:9090');
+  expect(request.interval_hours).toBe(24);
+  expect(draftOf(dockerConnector, []).intervalHours).toBe(1);
+});
+
+test('a query with an empty field names the query by its number', () => {
+  const draft = draftOf(prometheusConnector, []);
+  const queries = draft.queries.map((query, index) => (index === 1 ? { ...query, expression: ' ' } : query));
+  expect(problemsOf(prometheusConnector, { ...draft, queries }).queries).toEqual({ id: 'connections.error.query', number: 2 });
+  expect(problemsOf(prometheusConnector, { ...draft, queries: [] }).queries).toEqual({ id: 'connections.error.queries' });
+});
+
+test('the user name is necessary only for a password', () => {
+  const draft = draftOf(prometheusConnector, []);
+  expect(problemsOf(prometheusConnector, draft).username).toBeUndefined();
+  expect(problemsOf(prometheusConnector, { ...draft, values: { ...draft.values, auth: 'basic' } }).username).toEqual({ id: 'connections.error.required' });
+});
+
+test('a new address or a change between password and token removes the stored secret', () => {
+  const stored = aConnection({ config: { url: 'http://127.0.0.1:9090', auth: 'basic' }, secret_set: true, secret_store: 'keychain' });
+  const draft = draftOf(prometheusConnector, [], stored);
+  expect(secretGoesAway(stored, draft)).toBe(false);
+  expect(secretGoesAway(stored, { ...draft, values: { ...draft.values, url: 'https://prom.example.com' } })).toBe(true);
+  expect(secretGoesAway(stored, { ...draft, values: { ...draft.values, auth: 'bearer' } })).toBe(true);
+  // A secret from the environment goes to each address.
+  expect(secretGoesAway({ ...stored, secret_store: 'env' }, { ...draft, values: { ...draft.values, url: 'https://x.example.com' } })).toBe(false);
+});
+
+test('a server error names its field, and a name in use belongs to the name field', () => {
+  const invalid = new ApiError('problem', 422, {
+    type: 'connection-invalid',
+    title: 'Unprocessable Entity',
+    status: 422,
+    detail: 'queries: Query 2 has no alias label.',
+    errors: [
+      { location: 'body.config.queries[1].alias_label', message: 'Query 2 has no alias label.' },
+      { location: 'body.interval_hours', message: 'interval_hours must be 0, 1, or 2 for Docker.' },
+    ],
+  });
+  const shown = ['name', 'interval_hours', 'url', 'queries'];
+  expect(serverProblems(invalid, shown)).toEqual({ queries: 'Query 2 has no alias label.', interval_hours: 'interval_hours must be 0, 1, or 2 for Docker.' });
+  const taken = new ApiError('problem', 409, { type: 'connection-name-taken', title: 'Conflict', status: 409, detail: 'A connection has this name.', fix: 'Use another name.' });
+  expect(serverProblems(taken, shown)).toEqual({ name: 'A connection has this name. Use another name.' });
+  expect(serverProblems(new ApiError('network', 0), shown)).toBeUndefined();
+});
+
+test('a server error of a field that does not show goes to the general error note', () => {
+  const invalid = new ApiError('problem', 422, {
+    type: 'connection-invalid',
+    title: 'Unprocessable Entity',
+    status: 422,
+    detail: 'config: The configuration is not valid.',
+    errors: [{ location: 'body.config', message: 'The configuration is not valid.' }],
+  });
+  expect(serverProblems(invalid, ['name', 'interval_hours', 'url'])).toBeUndefined();
+  const hidden = new ApiError('problem', 422, {
+    type: 'connection-invalid',
+    title: 'Unprocessable Entity',
+    status: 422,
+    detail: 'username: Add a user name.',
+    errors: [{ location: 'body.config.username', message: 'Add a user name.' }],
+  });
+  expect(serverProblems(hidden, ['name', 'interval_hours', 'url'])).toBeUndefined();
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFindings } from '../api/queries.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
@@ -22,8 +22,8 @@ function isCurrent(pathname: string, sectionHref: string): boolean {
   return sectionHref === '/' ? pathname === '/' : pathname === sectionHref || pathname.startsWith(`${sectionHref}/`);
 }
 
-// On the first-start screen the bar shows the product name only.
-export function TopBar({ minimal }: { minimal: boolean }) {
+// On the first-start screen the bar shows the product name only. The children, such as the job line, are part of the banner landmark.
+export function TopBar({ minimal, children }: { minimal: boolean; children?: ReactNode }) {
   const t = useT();
   const pathname = usePathname();
   // The menu remembers the page where it opened, so it closes after a navigation.
@@ -121,6 +121,7 @@ export function TopBar({ minimal }: { minimal: boolean }) {
           </>
         )}
       </div>
+      {children}
     </header>
   );
 }

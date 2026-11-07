@@ -303,7 +303,7 @@ test('the turned-off note shows on the line of the rule name, so the rows below 
   expect(name.parentElement?.textContent).toBe('SpikesOff. Its findings stay in the list.');
 });
 
-test('the Kubernetes rule says that it comes with its connector and has no switch', async () => {
+test('the Kubernetes rule has a switch and limits like the other rules', async () => {
   vi.spyOn(api, 'rules').mockResolvedValue({
     rules: [
       {
@@ -312,16 +312,14 @@ test('the Kubernetes rule says that it comes with its connector and has no switc
         kind: 'continuous',
         type: 'optimize',
         name: 'Kubernetes requests',
-        description: 'Kubernetes requests much higher than usage. It comes with the Kubernetes connector.',
+        description: 'Kubernetes workloads that request much more CPU or memory than they use.',
         requires: ['kubernetes'],
-        params: [],
-        last_run: { run_id: 14, rule_id: 'optimize.k8s_requests', version: '1.0', status: 'missing_data', reason: 'Needs Kubernetes data.', needs: ['kubernetes'], params: {}, finding_count: 0 },
+        last_run: { run_id: 14, rule_id: 'optimize.k8s_requests', version: '1.0', status: 'missing_data', reason: 'Needs Kubernetes requests, usage, and allocated cost.', needs: ['kubernetes'], params: {}, finding_count: 0 },
       },
     ],
   });
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
-  expect(await screen.findByText('Kubernetes requests much higher than usage. It comes with the Kubernetes connector.')).toBeDefined();
-  expect(screen.getAllByText(/Kubernetes connector/)).toHaveLength(1);
-  expect(screen.queryByRole('checkbox')).toBeNull();
-  expect(screen.queryByText(/Did not run in the last analysis/)).toBeNull();
+  expect(await screen.findByRole('checkbox', { name: 'Kubernetes requests On' })).toBeDefined();
+  expect(screen.getByText(/Needs Kubernetes requests, usage, and allocated cost\./)).toBeDefined();
+  expect(screen.getByRole('button', { name: /Save limits/ })).toBeDefined();
 });

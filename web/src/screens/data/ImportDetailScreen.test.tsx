@@ -241,6 +241,26 @@ describe('ImportDetailScreen, partitions', () => {
     expect(dialog.textContent).toContain('Findings update after the deletion.');
   });
 
+  test('an import of a connection names the connection, and its delete dialog says that the next fetch skips these days', async () => {
+    renderDetail(
+      anImport({
+        kind: 'metrics',
+        source_name: 'prometheus-20261107T1000Z.metrics.csv.gz',
+        input_method: 'connector',
+        connection_id: 'c1',
+        connection_name: 'Prometheus',
+        fetch_id: 'f1',
+        fetch_started_at: '2026-11-07T10:00:00Z',
+        record_count: 86400,
+      }),
+    );
+    expect((await screen.findByText(/^From the connection/)).textContent).toBe('From the connection Prometheus, fetch of Nov 7 at 10:00 AM');
+    expect(screen.getByRole('link', { name: 'Prometheus' }).getAttribute('href')).toBe('/data/connections/c1');
+    expect(screen.queryByText('Mapping profile')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete import' }));
+    expect(screen.getByRole('dialog').textContent).toContain('The next fetch does not read these days again.');
+  });
+
   test('the delete dialog of an inventory import names its records', async () => {
     renderDetail(anImport({ kind: 'inventory', source_name: 'inventory-oct.csv', record_count: 1920 }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));

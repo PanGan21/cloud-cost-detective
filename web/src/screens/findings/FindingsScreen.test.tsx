@@ -444,7 +444,7 @@ test('the rules that did not run show only after the list, so they never show fi
 test('potential savings show as a range with their label, never mixed with cost increases', async () => {
   vi.spyOn(api, 'findings').mockResolvedValue({
     ...findingList([retentionSummary, newCostSummary]),
-    savings_totals: [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 3 }],
+    savings_totals: [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 3, overlap: false }],
   });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
   expect(await screen.findByText('2 open findings. Potential savings: 430.00–780.00 USD a month. 3 findings are not estimated.')).toBeDefined();
@@ -479,8 +479,8 @@ test('with more than one currency, each table of the Open list has its own savin
     ...findingList([retentionSummary, eur]),
     currencies: ['USD', 'EUR'],
     savings_totals: [
-      { currency: 'USD', low: usd('95.75'), high: usd('395.96'), findings_counted: 1, not_estimated: 0 },
-      { currency: 'EUR', low: { amount: '10', currency: 'EUR' }, high: { amount: '30', currency: 'EUR' }, findings_counted: 1, not_estimated: 0 },
+      { currency: 'USD', low: usd('95.75'), high: usd('395.96'), findings_counted: 1, not_estimated: 0, overlap: false },
+      { currency: 'EUR', low: { amount: '10', currency: 'EUR' }, high: { amount: '30', currency: 'EUR' }, findings_counted: 1, not_estimated: 0, overlap: false },
     ],
   });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
@@ -511,14 +511,21 @@ test('an optimization rule that did not run says what data it needs, with the ac
   expect(lines).toContain('Idle compute: needs CPU metrics. Import a metrics file');
   expect(lines).toContain('Log retention: needs metrics or inventory with a link to the bill. Match resources');
   expect(lines).toContain('Unattached storage: needs an inventory file. Import an inventory file');
-  expect(lines).toContain(
-    'Kubernetes requests: needs Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors. ',
-  );
+  expect(lines).toContain('Kubernetes requests: needs Kubernetes requests, usage, and allocated cost. Add an OpenCost connection');
   expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
+  // The panel of a new connection opens with OpenCost chosen (section 13.5.5).
+  expect(screen.getByRole('link', { name: 'Add an OpenCost connection' }).getAttribute('href')).toBe('/settings?add=opencost#connections');
+});
+
+test('a total with node and workload findings says that their savings can overlap', async () => {
+  const totals = [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0, overlap: true }];
+  vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals, has_savings: true });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText(/Potential savings: 430\.00–780\.00 USD a month\. Node and workload savings can overlap\./)).toBeDefined();
 });
 
 test('a list of cost increases only shows no potential savings total', async () => {
-  const totals = [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0 }];
+  const totals = [{ currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0, overlap: false }];
   vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([newCostSummary]), savings_totals: totals, has_savings: true });
   renderWithApp(<FindingsScreen />, { path: '/findings?type=increase' });
   expect(await screen.findByText('1 open finding.')).toBeDefined();
@@ -533,7 +540,7 @@ test('a list of cost increases only shows no potential savings total', async () 
 
 test('with more than one currency, a table with no savings keeps its savings line, so the tables do not move', async () => {
   const eur = { ...newCostSummary, key: 'anomaly.new_cost.eur', impact: { amount: '20', currency: 'EUR' } };
-  const usdTotal = { currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0 };
+  const usdTotal = { currency: 'USD', low: usd('430'), high: usd('780'), findings_counted: 2, not_estimated: 0, overlap: false };
   vi.spyOn(api, 'findings').mockResolvedValue({ ...findingList([retentionSummary, eur]), currencies: ['USD', 'EUR'], savings_totals: [usdTotal] });
   renderWithApp(<FindingsScreen />, { path: '/findings' });
   expect(await screen.findByRole('table', { name: /Findings in EUR\s*No potential savings in this list\./ })).toBeDefined();

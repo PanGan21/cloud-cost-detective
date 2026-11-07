@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useCallback, useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useAiSettings, usePrices, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
+import { keys, useAiSettings, useConnections, useConnectors, usePrices, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { Settings, Theme } from '../../api/types.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -15,6 +15,7 @@ import { useAnnounce } from '../../state/announce.ts';
 import { applyTheme } from '../../state/theme.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
 import { AiSection } from './AiSection.tsx';
+import { ConnectionsSection } from './ConnectionsSection.tsx';
 import { FieldNotes } from '../../components/FieldNotes.tsx';
 import { describedBy } from '../../components/describedBy.ts';
 import { PricesSection } from './PricesSection.tsx';
@@ -38,6 +39,7 @@ const SECTIONS = [
   { id: 'appearance', label: 'settings.appearance' },
   { id: 'suppressions', label: 'settings.suppressions' },
   { id: 'prices', label: 'settings.prices' },
+  { id: 'connections', label: 'settings.connections' },
   { id: 'workspace', label: 'settings.workspace' },
 ] as const satisfies readonly { id: string; label: MessageId }[];
 const THEMES: readonly { value: Theme; label: MessageId }[] = [
@@ -49,13 +51,15 @@ const LOCALES = ['en-US', 'en-GB', 'en-IN', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 
 const NUMBER_EXAMPLE = '-1234.5';
 
 // One page with sections and a list of anchors (section 13.5.10). This release has the AI assistant, Rules, Data,
-// Appearance, Suppressions, Prices, and Workspace sections.
+// Appearance, Suppressions, Prices, Connections, and Workspace sections.
 export function SettingsScreen() {
   const t = useT();
   const settings = useSettings();
   const aiSettings = useAiSettings();
   // The sections appear together when their data is in, so that a late section does not push the others down.
-  const loading = [settings, aiSettings, useRules(), useSuppressions(), usePrices(), useWorkspace()].some((query) => query.isPending);
+  const loading = [settings, aiSettings, useRules(), useSuppressions(), usePrices(), useConnections(), useConnectors(), useWorkspace()].some(
+    (query) => query.isPending,
+  );
   useScrollToAnchor(!loading);
   // One settings save at a time, so that a save never sends the old values of the other section.
   const saving = useState(false);
@@ -91,6 +95,7 @@ export function SettingsScreen() {
               )}
               <SuppressionsSection />
               <PricesSection />
+              <ConnectionsSection />
               <WorkspaceSection />
             </>
           )}
@@ -148,15 +153,20 @@ function LeaveDialog({ unsaved }: { unsaved: boolean }) {
 }
 
 // The sections appear after the page loads, so the page scrolls to the anchor of the address itself.
-// A link to a rule, such as "/settings#rule-anomaly-spike", also focuses the switch of the rule, or its name.
+// A link to a rule, such as "/settings#rule-anomaly-spike", also focuses the switch of the rule.
 function useScrollToAnchor(loaded: boolean) {
   const hash = useLocation({ select: (location) => location.hash });
   useEffect(() => {
     if (!loaded || hash === '') return;
     const target = document.getElementById(hash);
-    target?.scrollIntoView({ block: 'start' });
-    // A rule with no switch, such as one that waits for a connector, focuses its name.
-    if (hash.startsWith('rule-')) (target?.querySelector<HTMLElement>('input[type="checkbox"]') ?? target?.querySelector('h3'))?.focus({ preventScroll: true });
+    // "Edit in Settings" links to the Edit button of a connection, so the page scrolls to the row of the button.
+    (target?.closest('tr') ?? target)?.scrollIntoView({ block: 'start' });
+    if (hash.startsWith('rule-')) target?.querySelector<HTMLElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
+    // A link to a connection row, such as "Test it in Settings", focuses its "Test", or its "Edit" when it cannot be tested.
+    if (hash.startsWith('connection-')) {
+      const control = target instanceof HTMLButtonElement ? target : (target?.querySelector<HTMLElement>('button[data-connection-test]') ?? target?.querySelector<HTMLElement>('button'));
+      control?.focus({ preventScroll: true });
+    }
   }, [loaded, hash]);
 }
 

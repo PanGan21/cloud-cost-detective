@@ -446,6 +446,7 @@ function Observation({ finding }: { finding: FindingDetail }) {
   const t = useT();
   const format = useFormat();
   const observation = finding.observation;
+  const limit = observation.limit ?? observation.chart_limit;
   return (
     <dl className={styles.facts}>
       <dt>{t('finding.observed')}</dt>
@@ -455,11 +456,11 @@ function Observation({ finding }: { finding: FindingDetail }) {
       </dd>
       {/* Some optimization findings, such as an unattached volume, have no baseline and no difference. */}
       {/* A utilization rule compares with its limit, and its difference says how many points it is from the limit. */}
-      {observation.baseline !== undefined || observation.chart_limit === undefined ? null : (
+      {observation.baseline !== undefined || limit === undefined ? null : (
         <>
           <dt>{t('finding.limit')}</dt>
           <dd>
-            <ObservedText value={observation.chart_limit} />
+            <ObservedText value={limit} />
           </dd>
         </>
       )}

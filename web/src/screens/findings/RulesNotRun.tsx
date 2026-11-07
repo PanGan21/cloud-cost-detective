@@ -7,8 +7,8 @@ import { useT, type Translate } from '../../i18n/t.ts';
 import { aboutLinks, didNotRun, ruleSettingsHref, skippedData } from './findingText.ts';
 import styles from './Findings.module.css';
 
-// The action that adds the data of a need (section 5.4.3, Data needs). A schedule is a setting of a later release, and
-// Kubernetes data comes with a connector, so these needs have no action.
+// The action that adds the data of a need (section 5.4.3, Data needs). A schedule is a setting of a later release, so
+// this need has no action. Kubernetes data comes from an OpenCost connection.
 const NEED_ACTIONS: Partial<Record<DataNeed, { href: string; label: MessageId }>> = {
   cost_daily: { href: '/import', label: 'findings.notRun.import' },
   consumed_quantity: { href: '/import', label: 'findings.notRun.import' },
@@ -20,6 +20,7 @@ const NEED_ACTIONS: Partial<Record<DataNeed, { href: string; label: MessageId }>
   metric_gpu: { href: '/import', label: 'findings.notRun.importMetrics' },
   metric_inference: { href: '/import', label: 'findings.notRun.importMetrics' },
   identity_links: { href: '/data/resources', label: 'findings.notRun.match' },
+  kubernetes: { href: '/settings?add=opencost#connections', label: 'findings.notRun.addOpenCost' },
 };
 
 // The first need that is not available gives the line and its action (section 13.5.5).

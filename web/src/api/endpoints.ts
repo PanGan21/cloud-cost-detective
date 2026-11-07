@@ -32,6 +32,14 @@ import type {
   BreakdownRequest,
   BreakdownResponse,
   CommitRequest,
+  Connection,
+  ConnectionList,
+  ConnectionChange,
+  ConnectionCreate,
+  ConnectionTest,
+  ConnectorList,
+  ConnectorPolicy,
+  FetchList,
   CompareRequest,
   CompareResponse,
   ContributorsRequest,
@@ -189,6 +197,22 @@ export const api = {
   aiLogEntry: (entryId: string) => apiJson<AiLogEntry>('GET', `/ai/log/${id(entryId)}`),
   deleteAiLog: () => apiNoContent('DELETE', '/ai/log'),
   restoreAiLog: () => apiJson<AiLogList>('POST', '/ai/log/restore'),
+
+  connectors: () => apiJson<ConnectorList>('GET', '/connectors'),
+  connectorPolicy: (connectorId: string) => apiJson<ConnectorPolicy>('GET', `/connectors/${id(connectorId)}/policy`),
+  connections: () => apiJson<ConnectionList>('GET', '/connections'),
+  connection: (connectionId: string) => apiJson<Connection>('GET', `/connections/${id(connectionId)}`),
+  createConnection: (request: ConnectionCreate) => apiJson<Connection>('POST', '/connections', request),
+  updateConnection: (connectionId: string, request: ConnectionChange) =>
+    apiJson<Connection>('PUT', `/connections/${id(connectionId)}`, request),
+  deleteConnection: (connectionId: string) => apiNoContent('DELETE', `/connections/${id(connectionId)}`),
+  restoreConnection: (connectionId: string) => apiJson<Connection>('POST', `/connections/${id(connectionId)}/restore`),
+  setConnectionSecret: (connectionId: string, secret: string) =>
+    apiJson<Connection>('PUT', `/connections/${id(connectionId)}/secret`, { secret }),
+  testConnection: (connectionId: string) => apiJson<ConnectionTest>('POST', `/connections/${id(connectionId)}/test`),
+  fetchConnection: (connectionId: string) => apiJson<JobAccepted>('POST', `/connections/${id(connectionId)}/fetch`),
+  connectionFetches: (connectionId: string, limit: number) =>
+    apiJson<FetchList>('GET', `/connections/${id(connectionId)}/fetches?limit=${String(limit)}`),
 
   settings: () => apiJson<Settings>('GET', '/settings'),
   updateSettings: (settings: Settings) => apiJson<SettingsUpdate>('PUT', '/settings', settings),

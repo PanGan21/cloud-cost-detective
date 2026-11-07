@@ -2,7 +2,7 @@ import { keepPreviousData, QueryClient, useQuery, useQueryClient } from '@tansta
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
-import { isJobDone, type FindingsQuery, type ReportRequest } from './types.ts';
+import { isDoneStatus, isJobDone, type Connection, type FindingsQuery, type ReportRequest } from './types.ts';
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -44,6 +44,10 @@ export const keys = {
   reports: ['reports', 'list'] as const,
   reportPreview: (request: ReportRequest | undefined) => ['reports', 'preview', request] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
+  connectors: ['connectors'] as const,
+  connections: ['connections'] as const,
+  connection: (connectionId: string) => ['connections', connectionId] as const,
+  connectionFetches: (connectionId: string, limit: number) => ['connections', connectionId, 'fetches', limit] as const,
   ai: ['ai'] as const,
   aiStatus: ['ai', 'status'] as const,
   aiSettings: ['ai', 'settings'] as const,
@@ -239,6 +243,48 @@ export function useNewAnalysisRuns(): void {
     void client.invalidateQueries({ queryKey: keys.rules });
     void client.invalidateQueries({ queryKey: keys.suppressions });
   }, [latest, client]);
+}
+
+export function useConnectors() {
+  return useQuery({ queryKey: keys.connectors, queryFn: api.connectors });
+}
+
+const FETCH_POLL_MS = 2000;
+
+// While a fetch waits or runs, the list asks again, so the result shows when the fetch ends. A fetch that the schedule
+// starts shows after the next request of the list, for example when the window gets focus.
+function fetchRuns(list: readonly Connection[]): boolean {
+  return list.some((connection) => connection.last_fetch !== undefined && !isDoneStatus(connection.last_fetch.status));
+}
+
+export function useConnections() {
+  return useQuery({
+    queryKey: keys.connections,
+    queryFn: api.connections,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data !== undefined && fetchRuns(query.state.data.connections) ? FETCH_POLL_MS : false),
+  });
+}
+
+export function useConnection(connectionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.connection(connectionId ?? ''),
+    queryFn: () => api.connection(connectionId ?? ''),
+    enabled: connectionId !== undefined,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data !== undefined && fetchRuns([query.state.data]) ? FETCH_POLL_MS : false),
+  });
+}
+
+// The previous rows stay while "Show more" loads, so the table does not collapse.
+export function useConnectionFetches(connectionId: string | undefined, limit: number) {
+  return useQuery({
+    queryKey: keys.connectionFetches(connectionId ?? '', limit),
+    queryFn: () => api.connectionFetches(connectionId ?? '', limit),
+    enabled: connectionId !== undefined,
+    placeholderData: keepPreviousData,
+    refetchOnWindowFocus: true,
+  });
 }
 
 export function useReports() {

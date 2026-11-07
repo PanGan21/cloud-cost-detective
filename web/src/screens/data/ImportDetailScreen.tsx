@@ -6,6 +6,7 @@ import { keys, useImport, useJob, useMappings, useRefreshData } from '../../api/
 import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { jobText } from '../../components/jobText.ts';
 import { JobErrorNote, ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -19,6 +20,7 @@ import { DEFAULT_EXPLORE_QUERY, exploreSearch } from '../../state/exploreQuery.t
 import { periodToken } from '../../state/periods.ts';
 import { href, useGo, usePathname } from '../../state/url.ts';
 import styles from './Data.module.css';
+import { connectionHref } from './connectionText.ts';
 import { IMPORT_EVENT_LABELS, IMPORT_STATE_LABELS, partitionName, UNFINISHED, WITHOUT_RECORDS } from './importLabels.ts';
 import { ProblemList } from './ProblemList.tsx';
 import { TableFrame } from '../../components/TableFrame.tsx';
@@ -96,7 +98,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   return (
     <>
       <div className="section-header">
-        <h1 className="screen-title">{detail.source_name}</h1>
+        <h1 className={cx('screen-title', styles.fileTitle)}>{detail.source_name}</h1>
         <div className="actions">
           {UNFINISHED.includes(detail.state) ? (
             <>
@@ -140,8 +142,19 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
         </dd>
         <dt>{t('importDetail.fingerprint')}</dt>
         <dd className="mono">{detail.fingerprint}</dd>
-        <dt>{t('importDetail.profile')}</dt>
-        <dd>{profile?.name ?? t('importDetail.noProfile')}</dd>
+        {detail.connection_id === undefined ? (
+          <>
+            <dt>{t('importDetail.profile')}</dt>
+            <dd>{profile?.name ?? t('importDetail.noProfile')}</dd>
+          </>
+        ) : (
+          <>
+            <dt>{t('importDetail.source')}</dt>
+            <dd>
+              <ConnectionSource connectionId={detail.connection_id} name={detail.connection_name} fetchStartedAt={detail.fetch_started_at} />
+            </dd>
+          </>
+        )}
         <dt>{t('importDetail.timeZone')}</dt>
         <dd>{detail.source_time_zone ?? '–'}</dd>
         <dt>{detail.state === 'committed' || detail.state === 'deleted' ? t('importDetail.imported') : t('importDetail.started')}</dt>
@@ -378,6 +391,17 @@ function ReplacedCell({ partition }: { partition: SourcePartition }) {
   return partition.replaced ? t('common.yes') : '–';
 }
 
+// "From the connection Prometheus, fetch of Nov 7 at 10:00" (section 13.5.9). The name opens the page of the
+// connection, which lists its fetches. After the permanent delete of the connection, the import has no connection name.
+function ConnectionSource({ connectionId, name, fetchStartedAt }: { connectionId: string; name: string | undefined; fetchStartedAt: string | undefined }) {
+  const t = useT();
+  const format = useFormat();
+  if (name === undefined) return <>{t('importDetail.fromDeletedConnection')}</>;
+  const link = <AppLink href={connectionHref(connectionId)}>{name}</AppLink>;
+  if (fetchStartedAt === undefined) return <Msg id="importDetail.fromConnection" values={{ name: link }} />;
+  return <Msg id="importDetail.fromConnectionFetch" values={{ name: link, date: format.instantDay(fetchStartedAt), time: format.time(fetchStartedAt) }} />;
+}
+
 // The only confirmation dialog in the tool, because a deletion changes totals (section 13.5.9).
 function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; onCancel: () => void; onConfirm: () => void }) {
   const t = useT();
@@ -434,6 +458,8 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
           <Msg id="delete.change" values={{ amounts: <ListOf items={changes} /> }} />
         </p>
       ) : null}
+      {/* The fetch keeps its fetched_to, so the deleted days stay out of the workspace (section 5.9.3). */}
+      {detail.connection_id === undefined ? null : <p>{t('delete.connectionDays')}</p>}
       <p>{t('delete.findings')}</p>
     </Dialog>
   );

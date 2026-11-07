@@ -320,10 +320,12 @@ function FindingsTables({ findings, totals, ranked, madeBy, busy, deletion }: Fi
 }
 
 // "Potential savings: 430.00–780.00 USD a month. 3 findings are not estimated." (section 5.5).
+// Node findings and Kubernetes workload findings can count the same money, so the line then says so.
 function SavingsTotalLine({ total }: { total: SavingsTotal }) {
   const t = useT();
   const format = useFormat();
   const parts = total.findings_counted > 0 ? [t('findings.savingsTotal', { range: format.moneyRange(total.low, total.high) })] : [];
+  if (total.overlap) parts.push(t('findings.overlap'));
   if (total.not_estimated > 0) parts.push(t('findings.notEstimated', { count: total.not_estimated }));
   return <>{parts.join(' ')}</>;
 }

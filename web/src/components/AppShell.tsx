@@ -105,9 +105,10 @@ function Shell({ network }: { network: boolean }) {
       <a href="#main" className={styles.skip}>
         {t('app.skip')}
       </a>
-      <TopBar minimal={minimal} />
+      <TopBar minimal={minimal}>
+        <JobLine />
+      </TopBar>
       {network ? <ConnectionMessage /> : null}
-      <JobLine />
       {start.state.status === 'idle' ? null : (
         <div className={styles.banner}>
           <StartStatus state={start.state} />

@@ -38,9 +38,27 @@ export interface Formatters {
   period: (period: Period) => string;
   instant: (iso: string) => string;
   instantDate: (iso: string) => string;
+  // The day of an instant in the reporting time zone, for example "Nov 8".
+  instantDay: (iso: string) => string;
+  // The time of an instant in the reporting time zone, for example "10:00 AM".
+  time: (iso: string) => string;
+  // How long ago an instant was, for example "2 hours ago". Less than one minute counts as one minute.
+  ago: (iso: string, now: number) => string;
   // Metric samples and their hours and days are in UTC (section 5.1.8), so their times say "UTC".
   utcInstant: (iso: string) => string;
   utcDate: (iso: string) => string;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MINUTES = 60;
+const DAY_MINUTES = 1440;
+
+// The largest whole unit of a duration: minutes below one hour, hours below one day, else days.
+function elapsed(ms: number): { value: number; unit: 'minute' | 'hour' | 'day' } {
+  const minutes = Math.max(1, Math.floor(ms / MINUTE_MS));
+  if (minutes < HOUR_MINUTES) return { value: minutes, unit: 'minute' };
+  if (minutes < DAY_MINUTES) return { value: Math.floor(minutes / HOUR_MINUTES), unit: 'hour' };
+  return { value: Math.floor(minutes / DAY_MINUTES), unit: 'day' };
 }
 
 // Calendar dates have no time zone. Instants show in the reporting time zone of the IntlProvider.
@@ -59,6 +77,7 @@ export function useFormat(): Formatters {
       return (iso: string) => format.format(new Date(iso));
     };
     const date = calendar({ month: 'short', day: 'numeric' });
+    const relative = new Intl.RelativeTimeFormat(language, { numeric: 'always' });
     const utcInstant = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
     const dateWithYear = calendar({ month: 'short', day: 'numeric', year: 'numeric' });
     const monthYear = calendar({ month: 'long', year: 'numeric' });
@@ -109,6 +128,12 @@ export function useFormat(): Formatters {
       },
       instant: instant({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
       instantDate: instant({ month: 'short', day: 'numeric', year: 'numeric' }),
+      instantDay: instant({ month: 'short', day: 'numeric' }),
+      time: instant({ hour: 'numeric', minute: '2-digit' }),
+      ago: (iso, now) => {
+        const { value, unit } = elapsed(now - new Date(iso).getTime());
+        return relative.format(-value, unit);
+      },
       utcInstant: (iso) => intl.formatMessage({ id: 'format.utc' }, { time: utcInstant.format(new Date(iso)) }),
       utcDate: (iso) => dateWithYear(iso.slice(0, 10)),
     };

@@ -1,0 +1,244 @@
+import { useState } from 'react';
+import { ApiError } from '../../api/client.ts';
+import { useConnection, useConnectionFetches, useConnectors } from '../../api/queries.ts';
+import type { Connection, FetchRun } from '../../api/types.ts';
+import { AppLink } from '../../components/AppLink.tsx';
+import { cx } from '../../components/cx.ts';
+import { useScreenTitle } from '../../components/AppShellPage.ts';
+import { JOB_STATUS_LABELS } from '../../components/jobText.ts';
+import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { TableFrame } from '../../components/TableFrame.tsx';
+import { useFormat } from '../../format/useFormat.ts';
+import { useT } from '../../i18n/t.ts';
+import { usePathname } from '../../state/url.ts';
+import { useConnectionFetch } from '../../state/useConnectionFetch.ts';
+import { connectionEditHref, connectionSettingsHref, fetchDays, rowsText, scheduleText } from './connectionText.ts';
+import styles from './Data.module.css';
+
+const PAGE_PATH = /^\/data\/connections\/([^/]+)$/;
+const PAGE_SIZE = 20;
+
+// The connection page answers "What did this connection fetch, and did it work?" (section 13.5.9).
+export function ConnectionScreen() {
+  const t = useT();
+  const match = PAGE_PATH.exec(usePathname());
+  const id = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
+  const connection = useConnection(id);
+  useScreenTitle(connection.data?.name);
+  if (connection.error instanceof ApiError && connection.error.status === 404) return <ConnectionNotFound />;
+  return (
+    <div className="page">
+      <AppLink href="/data">{t('importDetail.back')}</AppLink>
+      {connection.data === undefined ? (
+        connection.isPending ? (
+          <PageSkeleton />
+        ) : (
+          <QueryStatus query={connection} />
+        )
+      ) : (
+        <ConnectionView connection={connection.data} />
+      )}
+    </div>
+  );
+}
+
+function ConnectionNotFound() {
+  const t = useT();
+  useScreenTitle(t('connection.notFound'));
+  return (
+    <div className="page">
+      <h1 className="screen-title">{t('connection.notFound')}</h1>
+      <p>{t('connection.notFoundText')}</p>
+      <p>
+        <AppLink href="/data">{t('importDetail.openData')}</AppLink>
+      </p>
+    </div>
+  );
+}
+
+function ConnectionView({ connection }: { connection: Connection }) {
+  const t = useT();
+  const fetch = useConnectionFetch(connection);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const fetches = useConnectionFetches(connection.id, limit);
+  const rows = fetches.data?.fetches ?? [];
+  return (
+    <>
+      <div className="section-header">
+        <h1 className="screen-title">{connection.name}</h1>
+        {connection.available ? (
+          <button
+            type="button"
+            className={cx('button button-primary', styles.fetchPrimary)}
+            aria-disabled={fetch.fetching}
+            onClick={() => {
+              if (!fetch.fetching) void fetch.start();
+            }}
+          >
+            {t(fetch.fetching ? 'connections.fetching' : 'connections.fetchNow')}
+          </button>
+        ) : null}
+      </div>
+      <SummaryLine connection={connection} />
+      {fetch.error === null ? null : <ProblemNote error={fetch.error} />}
+      <section className="section" aria-label={t('table.fetches')}>
+        {fetches.isPending ? <FetchesSkeleton /> : <QueryStatus query={fetches} />}
+        {fetches.data !== undefined && rows.length === 0 ? (
+          <p>
+            {t('connection.noFetches')} <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>
+          </p>
+        ) : null}
+        {rows.length === 0 ? null : <FetchTable rows={rows} />}
+        {/* A full page means that more fetches can exist. */}
+        {rows.length >= limit ? (
+          <div>
+            <button
+              type="button"
+              className="button"
+              aria-disabled={fetches.isFetching}
+              onClick={() => {
+                if (!fetches.isFetching) setLimit(limit + PAGE_SIZE);
+              }}
+            >
+              {t('connection.showMore')}
+            </button>
+          </div>
+        ) : null}
+      </section>
+      <p>
+        <AppLink href={connectionEditHref(connection.id)}>{t('connection.editInSettings')}</AppLink>
+      </p>
+    </>
+  );
+}
+
+// "Prometheus at 127.0.0.1:9090. Every 24 hours. Next fetch Nov 8 at 10:00."
+function SummaryLine({ connection }: { connection: Connection }) {
+  const t = useT();
+  const format = useFormat();
+  const connectors = useConnectors();
+  const connectorName = connectors.data?.connectors.find((item) => item.id === connection.connector)?.name ?? connection.connector;
+  const next = connection.next_fetch_at;
+  return (
+    <p className={styles.connectionLine}>
+      {t('connection.line', { connector: connectorName, target: connection.target, schedule: scheduleText(connection.interval_hours, t) })}
+      {next === undefined || connection.interval_hours === 0
+        ? null
+        : ` ${t('connection.nextFetch', { date: format.instantDay(next), time: format.time(next) })}`}
+      {connection.available ? null : ` ${connection.reason ?? t('connections.needsLocal')}`}
+    </p>
+  );
+}
+
+function FetchTable({ rows }: { rows: readonly FetchRun[] }) {
+  const t = useT();
+  return (
+    <TableFrame label={t('table.fetches')}>
+      <table className="ledger stack-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('connection.table.started')}</th>
+            <th scope="col">{t('connection.table.result')}</th>
+            <th scope="col">{t('connection.table.period')}</th>
+            <th scope="col">{t('connection.table.imports')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <FetchRow key={row.id} row={row} />
+          ))}
+        </tbody>
+      </table>
+    </TableFrame>
+  );
+}
+
+function FetchRow({ row }: { row: FetchRun }) {
+  const t = useT();
+  const format = useFormat();
+  const period =
+    row.period_from === undefined || row.period_to === undefined || row.status !== 'succeeded'
+      ? '–'
+      : format.period(fetchDays(row.period_from, row.period_to));
+  return (
+    <tr>
+      <th scope="row" className={styles.fileCell}>
+        {format.instant(row.started_at)}
+      </th>
+      <td data-label={t('connection.table.result')}>
+        <FetchRunResult row={row} />
+      </td>
+      <td data-label={t('connection.table.period')}>{period}</td>
+      <td data-label={t('connection.table.imports')}>
+        {row.imports.length === 0 ? (
+          '–'
+        ) : (
+          <span className={styles.importLinks}>
+            {row.imports.map((item) => (
+              <AppLink key={item.id} href={`/data/imports/${encodeURIComponent(item.id)}`}>
+                {t('mapping.kind.value', { kind: item.kind })}
+              </AppLink>
+            ))}
+          </span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+// The rows of a fetch, its error with the fix, or its state while it runs. The notes and the problem lines of each
+// import follow the result (section 5.9.3).
+function FetchRunResult({ row }: { row: FetchRun }) {
+  const t = useT();
+  const format = useFormat();
+  const notes = [...row.notes, ...row.imports.flatMap((item) => item.problems)];
+  let result: string;
+  if (row.status === 'failed') result = t('connection.failed', { detail: row.error?.detail ?? '' });
+  else if (row.status === 'succeeded') result = rowsText(row.rows, t, format) ?? t('connections.noNewData');
+  else result = t(JOB_STATUS_LABELS[row.status]);
+  return (
+    <span className={styles.result}>
+      <span className={styles.resultLine}>{result}</span>
+      {row.status === 'failed' && row.error?.fix !== undefined ? <span className={styles.resultLine}>{row.error.fix}</span> : null}
+      {/* Two imports can have the same problem line, so the text is not a key. The list of a fetch does not change. */}
+      {notes.map((note, index) => (
+        <span key={index} className={cx('small-note', styles.resultLine)}>
+          {format.serverText(note)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// The name line and the table while the connection loads, so that the table does not move when the data arrives.
+function PageSkeleton() {
+  const t = useT();
+  return (
+    <>
+      <div className={styles.skeletonTitle} aria-hidden="true" />
+      <p>
+        <span className="sr-only">{t('common.loading')}</span>
+        <span className={styles.skeletonLine} aria-hidden="true" />
+      </p>
+      <section className="section" aria-hidden="true">
+        <FetchesSkeleton />
+      </section>
+    </>
+  );
+}
+
+const SKELETON_ROWS = 3;
+
+// Gray rows in the form of the table of fetches.
+function FetchesSkeleton() {
+  return (
+    <ul className={styles.skeletonRows} aria-hidden="true">
+      {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+        <li key={index}>
+          <div className={styles.skeletonText} />
+          <div className={styles.skeletonWide} />
+        </li>
+      ))}
+    </ul>
+  );
+}
