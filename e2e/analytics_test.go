@@ -132,8 +132,8 @@ func checkCoverage(t *testing.T, cov obj) {
 	if !slices.Equal(currencies, []string{"EUR", "USD"}) {
 		t.Errorf("coverage currencies %v, want EUR and USD", currencies)
 	}
-	if n := len(cov.list("accounts")); n != 2 {
-		t.Errorf("coverage has %d accounts, want 2", n)
+	if n := len(cov.list("accounts")); n != 3 {
+		t.Errorf("coverage has %d accounts, want 3", n)
 	}
 }
 

@@ -82,8 +82,8 @@ func TestSampleImportTwiceChangesNothing(t *testing.T) {
 	all := dataPeriod(importSample(t, s))
 	before := snapshot(t, s, all)
 	importsBefore := committedImports(t, s)
-	if len(importsBefore) != 4 {
-		t.Fatalf("after the sample import: %d committed imports, want 4 (billing, restated September, metrics, and inventory)", len(importsBefore))
+	if len(importsBefore) != 6 {
+		t.Fatalf("after the sample import: %d committed imports, want 6 (billing, restated September, metrics, inventory, and 2 Kubernetes files)", len(importsBefore))
 	}
 	switch r := s.api(http.MethodPost, "/imports/sample", nil); r.status {
 	case http.StatusAccepted:
@@ -163,7 +163,14 @@ func TestRestatedImportReplaceAndDelete(t *testing.T) {
 	}
 	viaSample := startServer(t)
 	importSample(t, viaSample)
-	if d := diff(replaced, snapshot(t, viaSample, all)); len(d) > 0 {
+	// The sample also has the allocated cost of the Kubernetes cluster, which the two billing files do not have.
+	billingOnly := totals{}
+	for k, v := range snapshot(t, viaSample, all) {
+		if !strings.HasSuffix(k, "/allocated") {
+			billingOnly[k] = v
+		}
+	}
+	if d := diff(replaced, billingOnly); len(d) > 0 {
 		t.Errorf("the sample import and the two file imports with replace give different totals: %v", d)
 	}
 

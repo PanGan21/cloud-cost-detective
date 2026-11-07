@@ -54,8 +54,8 @@ func TestCLIWithRunningServer(t *testing.T) {
 			}
 		}
 		list := obj(decode(t, []byte(cliOK(t, ws("imports", "list", "--json")...))).(map[string]any))
-		if n := len(list.list("imports")); n != 4 {
-			t.Errorf("ccd imports list --json has %d imports, want 4", n)
+		if n := len(list.list("imports")); n != 6 {
+			t.Errorf("ccd imports list --json has %d imports, want 6", n)
 		}
 	})
 

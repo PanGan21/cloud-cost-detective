@@ -24,7 +24,7 @@ const ccdBin = resolve(process.env.CCD_BIN ?? join(here, '..', '..', 'bin', 'ccd
 const SPIKE = /Data Transfer cost in prod-main spiked on Aug 26/;
 const GROWTH = /Cost of logs-archive \(Object Storage\) in prod-main grew/;
 // The open findings of the sample data. A milestone with new sample findings changes this line and the rule list below.
-const SAMPLE_OPEN = 11;
+const SAMPLE_OPEN = 12;
 
 let workspace: string;
 let server: ChildProcess;
@@ -143,6 +143,7 @@ test('the sample gives its findings', async ({ page }) => {
     'optimize.gpu_utilization',
     'optimize.idle_compute',
     'optimize.inference_unit_cost',
+    'optimize.k8s_requests',
     'optimize.log_retention',
     'optimize.oversized',
     'optimize.unattached_storage',
@@ -379,6 +380,20 @@ test('a unit price reads "USD per hour"', async ({ page }) => {
   await expect(page.getByText(/0\.2300\sUSD per hour/).first()).toBeVisible();
   await expect(page.getByText(/USD per Hours/)).toHaveCount(0);
   await shot(page, 'unit-rate-1440');
+  expect(errors).toEqual([]);
+});
+
+test('the Kubernetes requests finding of the sample shows its estimate', async ({ page }) => {
+  const errors = watchErrors(page);
+  await signIn(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openFinding(page, /^Workload checkout may request too much CPU and memory/);
+  // The range is a bar from the low to the high value, so its numbers are in separate elements.
+  const estimate = page.locator('div', { has: page.getByText('Potential savings', { exact: true }) }).last();
+  await expect(estimate.getByText(/^48\.22$/)).toBeVisible();
+  await expect(estimate.getByText(/^109\.58\sUSD a month$/)).toBeVisible();
+  await expect(estimate.getByText(/^Expected: 96\.43\sUSD a month$/)).toBeVisible();
+  await shot(page, 'k8s-requests-1440');
   expect(errors).toEqual([]);
 });
 

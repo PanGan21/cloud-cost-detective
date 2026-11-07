@@ -115,7 +115,8 @@ test('with AI off, the Ask panel says how to set it up, and the other screens wo
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   await nav(page, 'Explore').click();
-  await expect(page.getByRole('region', { name: 'USD' }).getByRole('table')).toBeVisible();
+  // The sample has allocated cost, which has its own table after the table of actual cost.
+  await expect(page.getByRole('region', { name: 'USD' }).getByRole('table').first()).toBeVisible();
   await nav(page, /Findings/).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Findings' })).toBeVisible();
   await expect(page.getByRole('link', { name: /^New service: Vector DB / })).toBeVisible();

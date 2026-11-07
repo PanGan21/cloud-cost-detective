@@ -311,10 +311,6 @@ func checkRules(t *testing.T, s *server, open obj) {
 			if !slices.Contains(needs, any("hourly_cost")) || !slices.Contains(needs, any("schedule")) {
 				t.Errorf("off_schedule needs %v, want hourly_cost and schedule", needs)
 			}
-		case "optimize.k8s_requests":
-			if last.str("status") != "missing_data" || !slices.Contains(needs, any("kubernetes")) {
-				t.Errorf("k8s_requests: last run %s, want missing_data with the need kubernetes", mustJSON(last))
-			}
 		default:
 			if last.str("status") != "evaluated" || len(needs) != 0 || last.has("reason") {
 				t.Errorf("rule %s: last run %s, want evaluated with no reason and no needs", id, mustJSON(last))
@@ -514,8 +510,8 @@ func checkSuppressedFinding(t *testing.T, s *server) {
 			}
 		}
 	}
-	if n := s.findings("open").obj("counts").int("open"); n != 10 {
-		t.Errorf("after the reset of the spike limits, %d open findings, want 10 (the spike stays dismissed)", n)
+	if n := s.findings("open").obj("counts").int("open"); n != 11 {
+		t.Errorf("after the reset of the spike limits, %d open findings, want 11 (the spike stays dismissed)", n)
 	}
 }
 
