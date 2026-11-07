@@ -1,0 +1,23 @@
+package httpclient
+
+import (
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+)
+
+// SecretLine is the failed test line of a connection that needs a secret and has none (section 5.9.2).
+// ok is true when the connection needs no secret or has one.
+func SecretLine(auth, secret string) (line connectors.TestLine, ok bool) {
+	if auth == AuthNone || secret != "" {
+		return connectors.TestLine{}, true
+	}
+	return connectors.TestLine{State: connectors.TestFailed, Text: "Add the password for this address.", Fix: "Add the password or the token."}, false
+}
+
+// ErrorLine is the failed test line of an error.
+func ErrorLine(err error) connectors.TestLine {
+	if e, ok := domain.AsError(err); ok {
+		return connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix}
+	}
+	return connectors.TestLine{State: connectors.TestFailed, Text: "The test had an error.", Fix: "Report this problem."}
+}
