@@ -1,0 +1,48 @@
+{
+  "kind": "PersistentVolumeList",
+  "apiVersion": "v1",
+  "metadata": {"resourceVersion": "1000"},
+  "items": [
+    {
+      "metadata": {"name": "pvc-1a2b"},
+      "spec": {
+        "capacity": {"storage": "10Gi"},
+        "csi": {"driver": "ebs.csi.aws.com", "volumeHandle": "vol-0aaa11"},
+        "accessModes": ["ReadWriteOnce"]
+      },
+      "status": {"phase": "Bound"}
+    },
+    {
+      "metadata": {"name": "pvc-3c4d"},
+      "spec": {
+        "capacity": {"storage": "20Gi"},
+        "awsElasticBlockStore": {"volumeID": "aws://us-east-1b/vol-0old56", "fsType": "ext4"}
+      },
+      "status": {"phase": "Bound"}
+    },
+    {
+      "metadata": {"name": "pvc-7a8b"},
+      "spec": {
+        "capacity": {"storage": "30Gi"},
+        "awsElasticBlockStore": {"volumeID": "vol-0mig90", "fsType": "ext4"}
+      },
+      "status": {"phase": "Bound"}
+    },
+    {
+      "metadata": {"name": "pvc-5e6f"},
+      "spec": {
+        "capacity": {"storage": "5G"},
+        "csi": {"driver": "ebs.csi.aws.com", "volumeHandle": "vol-0free78"}
+      },
+      "status": {"phase": "Released"}
+    },
+    {
+      "metadata": {"name": "local-pv-1"},
+      "spec": {
+        "capacity": {"storage": "1500Mi"},
+        "hostPath": {"path": "/mnt/data"}
+      },
+      "status": {"phase": "Available"}
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+# The minimum read-only access of the Kubernetes connector of Cloud Cost Detective.
+# Apply it with: kubectl apply -f kubernetes.yaml
+# Then add the user of the tool to the group ccd-readers (see kubernetes.md).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ccd-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ccd-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ccd-reader
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: ccd-readers

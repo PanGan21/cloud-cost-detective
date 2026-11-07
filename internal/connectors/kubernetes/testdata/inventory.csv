@@ -1,0 +1,10 @@
+ResourceId,ResourceType,ObservedAt,State,AttachedTo,Size,SizeUnit,InstanceType,Labels
+i-0abc12,instance,2026-11-07T10:00:00Z,ready,,,,m5.large,
+i-0gpu34,gpu_node,2026-11-07T10:00:00Z,ready,,,,g5.xlarge,
+kind-worker,instance,2026-11-07T10:00:00Z,not_ready,,,,,
+/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm-1,instance,2026-11-07T10:00:00Z,not_ready,,,,Standard_D4s_v5,
+vol-0aaa11,volume,2026-11-07T10:00:00Z,bound,i-0abc12,10737418240,B,,
+vol-0old56,volume,2026-11-07T10:00:00Z,bound,i-0gpu34,21474836480,B,,
+vol-0mig90,volume,2026-11-07T10:00:00Z,bound,i-0abc12,32212254720,B,,
+vol-0free78,volume,2026-11-07T10:00:00Z,released,,5000000000,B,,
+local-pv-1,volume,2026-11-07T10:00:00Z,available,,1572864000,B,,

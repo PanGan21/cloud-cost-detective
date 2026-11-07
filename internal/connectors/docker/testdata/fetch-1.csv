@@ -1,0 +1,2 @@
+ResourceId,Timestamp,MetricName,Value,Unit,Labels
+host-1,2026-11-07T10:00:00Z,memory_utilization_pct,14.063,percent,

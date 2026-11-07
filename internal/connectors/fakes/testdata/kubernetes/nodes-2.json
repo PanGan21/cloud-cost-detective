@@ -1,0 +1,23 @@
+{
+  "kind": "NodeList",
+  "apiVersion": "v1",
+  "metadata": {"resourceVersion": "1000"},
+  "items": [
+    {
+      "metadata": {"name": "kind-worker", "labels": {"kubernetes.io/hostname": "kind-worker"}},
+      "spec": {},
+      "status": {
+        "allocatable": {"cpu": "4", "nvidia.com/gpu": "0"},
+        "conditions": [{"type": "Ready", "status": "False"}]
+      }
+    },
+    {
+      "metadata": {
+        "name": "aks-pool-1",
+        "labels": {"node.kubernetes.io/instance-type": "Standard_D4s_v5"}
+      },
+      "spec": {"providerID": "azure:///subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm-1"},
+      "status": {"conditions": [{"type": "Ready", "status": "Unknown"}]}
+    }
+  ]
+}
