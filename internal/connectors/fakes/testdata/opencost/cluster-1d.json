@@ -1,0 +1,73 @@
+{
+  "code": 200,
+  "data": [
+    {
+      "prod-eks": {
+        "name": "prod-eks",
+        "properties": {
+          "cluster": "prod-eks"
+        },
+        "window": {
+          "start": "2026-11-06T00:00:00Z",
+          "end": "2026-11-07T00:00:00Z"
+        },
+        "start": "2026-11-06T00:00:00Z",
+        "end": "2026-11-07T00:00:00Z",
+        "minutes": 1440,
+        "cpuCores": 5.6,
+        "cpuCoreRequestAverage": 5.6,
+        "cpuCoreUsageAverage": 3.8,
+        "cpuCoreHours": 5.6,
+        "cpuCost": 0.551,
+        "cpuCostAdjustment": 0,
+        "cpuEfficiency": 0.678571,
+        "gpuCount": 2,
+        "gpuHours": 2,
+        "gpuCost": 4.96,
+        "gpuCostAdjustment": 0,
+        "networkTransferBytes": 1048576,
+        "networkReceiveBytes": 524288,
+        "networkCost": 0.004,
+        "networkCrossZoneCost": 0.004,
+        "networkCrossRegionCost": 0,
+        "networkInternetCost": 0,
+        "networkCostAdjustment": 0,
+        "loadBalancerCost": 0.125,
+        "loadBalancerCostAdjustment": 0,
+        "pvBytes": 214748364800,
+        "pvByteHours": 214748364800,
+        "pvCost": 0.027398,
+        "pvs": {
+          "cluster=prod-eks:name=pvc-7f3a": {
+            "byteHours": 214748364800,
+            "cost": 0.027398,
+            "providerID": "vol-0a1b2c3d",
+            "adjustment": 0
+          }
+        },
+        "pvCostAdjustment": 0,
+        "ramBytes": 20535312384,
+        "ramByteRequestAverage": 20535312384,
+        "ramByteUsageAverage": 15837691904,
+        "ramByteHours": 20535312384,
+        "ramCost": 0.2369,
+        "ramCostAdjustment": 0,
+        "ramEfficiency": 0.771242,
+        "externalCost": 0,
+        "sharedCost": 0,
+        "totalCost": 5.904298,
+        "totalEfficiency": 0,
+        "proportionalAssetResourceCosts": {},
+        "lbAllocations": {
+          "prod-eks/a1b2c3": {
+            "service": "shop/checkout-lb",
+            "cost": 0.125,
+            "private": false,
+            "ip": ""
+          }
+        },
+        "sharedCostBreakdown": {}
+      }
+    }
+  ]
+}

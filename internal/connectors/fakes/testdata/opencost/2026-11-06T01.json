@@ -1,0 +1,195 @@
+{
+  "code": 200,
+  "data": [
+    {
+      "prod-eks/__unmounted__/__unmounted__/__unmounted__": {
+        "name": "prod-eks/__unmounted__/__unmounted__/__unmounted__",
+        "properties": {
+          "cluster": "prod-eks"
+        },
+        "window": {
+          "start": "2026-11-06T01:00:00Z",
+          "end": "2026-11-06T02:00:00Z"
+        },
+        "start": "2026-11-06T01:00:00Z",
+        "end": "2026-11-06T02:00:00Z",
+        "minutes": 60,
+        "cpuCores": 0,
+        "cpuCoreRequestAverage": 0,
+        "cpuCoreUsageAverage": 0,
+        "cpuCoreHours": 0,
+        "cpuCost": 0,
+        "cpuCostAdjustment": 0,
+        "cpuEfficiency": 0,
+        "gpuCount": 0,
+        "gpuHours": 0,
+        "gpuCost": 0,
+        "gpuCostAdjustment": 0,
+        "networkTransferBytes": 0,
+        "networkReceiveBytes": 0,
+        "networkCost": 0,
+        "networkCrossZoneCost": 0,
+        "networkCrossRegionCost": 0,
+        "networkInternetCost": 0,
+        "networkCostAdjustment": 0,
+        "loadBalancerCost": 0,
+        "loadBalancerCostAdjustment": 0,
+        "pvBytes": 53687091200,
+        "pvByteHours": 53687091200,
+        "pvCost": 0.006849,
+        "pvs": {
+          "cluster=prod-eks:name=pvc-9d8e": {
+            "byteHours": 53687091200,
+            "cost": 0.006849,
+            "providerID": "vol-0e9f8a7b",
+            "adjustment": 0
+          }
+        },
+        "pvCostAdjustment": 0,
+        "ramBytes": 0,
+        "ramByteRequestAverage": 0,
+        "ramByteUsageAverage": 0,
+        "ramByteHours": 0,
+        "ramCost": 0,
+        "ramCostAdjustment": 0,
+        "ramEfficiency": 0,
+        "externalCost": 0,
+        "sharedCost": 0,
+        "totalCost": 0.006849,
+        "totalEfficiency": 0,
+        "proportionalAssetResourceCosts": {},
+        "lbAllocations": null,
+        "sharedCostBreakdown": {}
+      },
+      "prod-eks/shop/__unallocated__/__unallocated__": {
+        "name": "prod-eks/shop/__unallocated__/__unallocated__",
+        "properties": {
+          "cluster": "prod-eks",
+          "namespace": "shop",
+          "labels": {
+            "run": "debug"
+          },
+          "namespaceLabels": {
+            "kubernetes_io_metadata_name": "shop"
+          }
+        },
+        "window": {
+          "start": "2026-11-06T01:00:00Z",
+          "end": "2026-11-06T02:00:00Z"
+        },
+        "start": "2026-11-06T01:00:00Z",
+        "end": "2026-11-06T02:00:00Z",
+        "minutes": 60,
+        "cpuCores": 0.1,
+        "cpuCoreRequestAverage": 0.1,
+        "cpuCoreUsageAverage": 0.02,
+        "cpuCoreHours": 0.1,
+        "cpuCost": 0.003167,
+        "cpuCostAdjustment": 0,
+        "cpuEfficiency": 0.2,
+        "gpuCount": 0,
+        "gpuHours": 0,
+        "gpuCost": 0,
+        "gpuCostAdjustment": 0,
+        "networkTransferBytes": 0,
+        "networkReceiveBytes": 0,
+        "networkCost": 0,
+        "networkCrossZoneCost": 0,
+        "networkCrossRegionCost": 0,
+        "networkInternetCost": 0,
+        "networkCostAdjustment": 0,
+        "loadBalancerCost": 0,
+        "loadBalancerCostAdjustment": 0,
+        "pvBytes": 0,
+        "pvByteHours": 0,
+        "pvCost": 0,
+        "pvs": null,
+        "pvCostAdjustment": 0,
+        "ramBytes": 134217728,
+        "ramByteRequestAverage": 134217728,
+        "ramByteUsageAverage": 67108864,
+        "ramByteHours": 134217728,
+        "ramCost": 0.000448,
+        "ramCostAdjustment": 0,
+        "ramEfficiency": 0.5,
+        "externalCost": 0,
+        "sharedCost": 0,
+        "totalCost": 0.003615,
+        "totalEfficiency": 0,
+        "proportionalAssetResourceCosts": {},
+        "lbAllocations": null,
+        "sharedCostBreakdown": {}
+      },
+      "prod-eks/shop/deployment/checkout": {
+        "name": "prod-eks/shop/deployment/checkout",
+        "properties": {
+          "cluster": "prod-eks",
+          "namespace": "shop",
+          "controllerKind": "deployment",
+          "controller": "checkout",
+          "labels": {
+            "app": "checkout",
+            "team": "payments",
+            "pod_template_hash": "7d9f8c6b5"
+          },
+          "namespaceLabels": {
+            "kubernetes_io_metadata_name": "shop"
+          }
+        },
+        "window": {
+          "start": "2026-11-06T01:00:00Z",
+          "end": "2026-11-06T02:00:00Z"
+        },
+        "start": "2026-11-06T01:00:00Z",
+        "end": "2026-11-06T02:00:00Z",
+        "minutes": 60,
+        "cpuCores": 1.5,
+        "cpuCoreRequestAverage": 1.5,
+        "cpuCoreUsageAverage": 0.45,
+        "cpuCoreHours": 1.5,
+        "cpuCost": 0.0475,
+        "cpuCostAdjustment": 0,
+        "cpuEfficiency": 0.3,
+        "gpuCount": 0,
+        "gpuHours": 0,
+        "gpuCost": 0,
+        "gpuCostAdjustment": 0,
+        "networkTransferBytes": 0,
+        "networkReceiveBytes": 0,
+        "networkCost": 0,
+        "networkCrossZoneCost": 0,
+        "networkCrossRegionCost": 0,
+        "networkInternetCost": 0,
+        "networkCostAdjustment": 0,
+        "loadBalancerCost": 0.025,
+        "loadBalancerCostAdjustment": 0,
+        "pvBytes": 0,
+        "pvByteHours": 0,
+        "pvCost": 0,
+        "pvs": null,
+        "pvCostAdjustment": 0,
+        "ramBytes": 3221225472,
+        "ramByteRequestAverage": 3221225472,
+        "ramByteUsageAverage": 1879048192,
+        "ramByteHours": 3221225472,
+        "ramCost": 0.010744,
+        "ramCostAdjustment": 0,
+        "ramEfficiency": 0.583333,
+        "externalCost": 0,
+        "sharedCost": 0,
+        "totalCost": 0.083244,
+        "totalEfficiency": 0,
+        "proportionalAssetResourceCosts": {},
+        "lbAllocations": {
+          "prod-eks/a1b2c3": {
+            "service": "shop/checkout-lb",
+            "cost": 0.025,
+            "private": false,
+            "ip": ""
+          }
+        },
+        "sharedCostBreakdown": {}
+      }
+    }
+  ]
+}
