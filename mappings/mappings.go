@@ -109,6 +109,7 @@ type BuiltIn struct {
 const (
 	// IDSample is the ID of the profile of the sample data set.
 	IDSample           = "sample"
+	IDGeneric          = "generic"
 	IDGenericMetrics   = "generic-metrics"
 	IDGenericInventory = "generic-inventory"
 )

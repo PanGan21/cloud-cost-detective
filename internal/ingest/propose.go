@@ -143,10 +143,10 @@ func proposeFromHeader(columns []string, kind domain.ImportKind) domain.Mapping 
 	return m
 }
 
-// fitProfile returns the mapping of a profile without the fields whose
+// FitProfile returns the mapping of a profile without the fields whose
 // columns the file does not have. It fails if a required field then has no
 // mapping.
-func fitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
+func FitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 	have := map[string]bool{}
 	for _, c := range columns {
 		have[c] = true
@@ -175,7 +175,7 @@ func propose(profiles []storage.MappingProfile, columns []string, kind domain.Im
 		if p.Mapping.ImportKind() != kind {
 			continue
 		}
-		m, ok := fitProfile(p.Mapping, columns)
+		m, ok := FitProfile(p.Mapping, columns)
 		if !ok {
 			continue
 		}

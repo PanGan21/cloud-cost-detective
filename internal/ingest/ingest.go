@@ -53,7 +53,7 @@ func (in *Ingester) ReceiveUpload(ctx context.Context, name string, body io.Read
 		return Received{}, errUnsupported(name)
 	}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(body), nil }
-	return in.receive(ctx, domain.InputUpload, name, []input{{name, open}}, false, limit)
+	return in.receive(ctx, domain.InputUpload, name, []input{{name, open}}, false, limit, nil)
 }
 
 // ReceivePath receives a local file, or all supported files of a local
@@ -78,13 +78,13 @@ func (in *Ingester) ReceivePath(ctx context.Context, p string) (Received, error)
 		if _, ok := formatOf(name); !ok {
 			return Received{}, errUnsupported(name)
 		}
-		return in.receive(ctx, domain.InputPath, name, []input{fileInput(name, p)}, false, 0)
+		return in.receive(ctx, domain.InputPath, name, []input{fileInput(name, p)}, false, 0, nil)
 	}
 	inputs, err := folderInputs(p)
 	if err != nil {
 		return Received{}, err
 	}
-	return in.receive(ctx, domain.InputPath, name, inputs, true, 0)
+	return in.receive(ctx, domain.InputPath, name, inputs, true, 0, nil)
 }
 
 // ReceiveFiles receives files that the tool makes itself, for example the sample data set.
@@ -99,7 +99,13 @@ func (in *Ingester) ReceiveFiles(ctx context.Context, method domain.InputMethod,
 		data := files[n]
 		inputs[i] = input{n, func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }}
 	}
-	return in.receive(ctx, method, name, inputs, len(inputs) > 1, 0)
+	return in.receive(ctx, method, name, inputs, len(inputs) > 1, 0, nil)
+}
+
+// ReceiveFetched receives one file that a fetch of a connection wrote, with the input method connector (section 5.9.3).
+func (in *Ingester) ReceiveFetched(ctx context.Context, origin storage.ImportOrigin, p string) (Received, error) {
+	name := filepath.Base(p)
+	return in.receive(ctx, domain.InputConnector, name, []input{fileInput(name, p)}, false, 0, &origin)
 }
 
 // expandHome changes a leading "~" into the home folder, like a shell does.
@@ -155,7 +161,7 @@ func folderInputs(root string) ([]input, error) {
 
 // receive copies the files into the archive, calculates the fingerprint,
 // and makes a new import with a proposed mapping (section 5.1, steps 1 to 4).
-func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name string, inputs []input, folder bool, limit int64) (Received, error) {
+func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name string, inputs []input, folder bool, limit int64, origin *storage.ImportOrigin) (Received, error) {
 	if err := os.MkdirAll(in.store.ArchiveDir(), 0o700); err != nil {
 		return Received{}, fmt.Errorf("make the import archive: %w", err)
 	}
@@ -185,14 +191,14 @@ func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name
 	if err := os.Rename(tmp, dir); err != nil {
 		return Received{}, fmt.Errorf("move the files into the import archive: %w", err)
 	}
-	imp, err := in.newImport(ctx, id, method, name, fingerprint, files)
+	imp, err := in.newImport(ctx, id, method, name, fingerprint, files, origin)
 	if err != nil {
 		return Received{}, errors.Join(err, os.RemoveAll(dir))
 	}
 	return Received{Import: imp}, nil
 }
 
-func (in *Ingester) newImport(ctx context.Context, id string, method domain.InputMethod, name, fingerprint string, files []storage.SourceFile) (storage.Import, error) {
+func (in *Ingester) newImport(ctx context.Context, id string, method domain.InputMethod, name, fingerprint string, files []storage.SourceFile, origin *storage.ImportOrigin) (storage.Import, error) {
 	t, err := openTable(ctx, in.store.DB(), in.store.ImportArchiveDir(id), files)
 	if err != nil {
 		return storage.Import{}, err
@@ -215,7 +221,7 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 	}
 	imp := storage.Import{
 		ID: id, Kind: kind, SourceName: name, Fingerprint: fingerprint, InputMethod: method, MappingProfileID: profileID,
-		Mapping: &mapping, CreatedAt: in.now(), Files: files, Columns: columns, PreviewRows: preview,
+		Mapping: &mapping, CreatedAt: in.now(), Files: files, Columns: columns, PreviewRows: preview, Origin: origin,
 	}
 	if err := in.store.CreateImport(ctx, imp); err != nil {
 		return storage.Import{}, err
@@ -238,7 +244,7 @@ func kindOf(profiles []storage.MappingProfile, columns []string) domain.ImportKi
 		if p.BuiltIn || len(p.Mapping.Fields) <= fields || !slices.ContainsFunc(p.Mapping.Fields, func(f domain.FieldMapping) bool { return len(f.Columns) > 0 }) {
 			continue
 		}
-		if fitted, ok := fitProfile(p.Mapping, columns); ok && len(fitted.Fields) == len(p.Mapping.Fields) {
+		if fitted, ok := FitProfile(p.Mapping, columns); ok && len(fitted.Fields) == len(p.Mapping.Fields) {
 			kind, fields = p.Mapping.ImportKind(), len(p.Mapping.Fields)
 		}
 	}

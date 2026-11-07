@@ -1,0 +1,778 @@
+package connectors
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
+	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// Problem types of the connection endpoints (section 8.2).
+const (
+	ProblemInvalid       = "connection-invalid"
+	ProblemNameTaken     = "connection-name-taken"
+	ProblemLocalFilesOff = "local-files-off"
+)
+
+// NeedsLocalServer is the reason of a connection that reads local files on a server that does not bind to 127.0.0.1.
+const NeedsLocalServer = "Needs a server on 127.0.0.1."
+
+const (
+	testLimit = 60 * time.Second
+	maxName   = 64
+	// maxInterval is the largest interval_hours of a connector with no own limit (section 5.9.2).
+	maxInterval = 168
+)
+
+// Options are the parts of the workspace that the connections use.
+type Options struct {
+	Store   *storage.Store
+	Ingest  *ingest.Ingester
+	Jobs    *jobs.Queue
+	Secrets *secrets.Store
+	// Connectors are the built-in connectors. Each one must also implement Configurable.
+	Connectors []Connector
+	// Analyze is the work of an analysis run. A fetch that commits data starts one or joins the run that waits.
+	// A fetch of ccd fetch starts none, because the command starts one run after its last fetch.
+	Analyze jobs.Func
+	// Policies holds the files of docs/permissions.
+	Policies fs.FS
+	// Local is false when the server binds to an address other than 127.0.0.1.
+	Local bool
+	Log   *slog.Logger
+	// Now is the clock of the fetches and the schedule. Nil gives the time of the computer. Tests set it.
+	Now func() time.Time
+}
+
+// registered is one built-in connector with its description.
+type registered struct {
+	conn Connector
+	cfg  Configurable
+	desc Description
+}
+
+// Service keeps the connections of one workspace: their configuration, tests, fetches, and schedule (section 5.9).
+type Service struct {
+	opts Options
+	list []registered
+	byID map[string]registered
+	now  func() time.Time
+	// mu makes the changes of connections take turns, so that two changes never give one name to two connections.
+	mu sync.Mutex
+	// wake starts an examination of the scheduler, for example after the first passed test of a connection.
+	wake chan struct{}
+}
+
+// New returns the service. It fails when a connector does not implement Configurable or two connectors have one ID.
+func New(opts Options) (*Service, error) {
+	s := &Service{opts: opts, byID: map[string]registered{}, now: func() time.Time { return time.Now().UTC() }, wake: make(chan struct{}, 1)}
+	if opts.Now != nil {
+		s.now = func() time.Time { return opts.Now().UTC() }
+	}
+	for _, c := range opts.Connectors {
+		cfg, ok := c.(Configurable)
+		if !ok {
+			return nil, fmt.Errorf("the connector %s does not describe its fields", c.ID())
+		}
+		if _, dup := s.byID[c.ID()]; dup {
+			return nil, fmt.Errorf("two connectors have the ID %s", c.ID())
+		}
+		r := registered{conn: c, cfg: cfg, desc: cfg.Describe()}
+		s.list = append(s.list, r)
+		s.byID[c.ID()] = r
+	}
+	return s, nil
+}
+
+// ConfigError is a config with fields that are not valid. The API gives 422 with the type connection-invalid.
+type ConfigError struct {
+	Errors []FieldError
+}
+
+func (e *ConfigError) Error() string {
+	texts := make([]string, len(e.Errors))
+	for i, f := range e.Errors {
+		texts[i] = f.Text
+	}
+	return strings.Join(texts, " ")
+}
+
+// Fix is the fix of the first problem that has one.
+func (e *ConfigError) Fix() string {
+	for _, f := range e.Errors {
+		if f.Fix != "" {
+			return f.Fix
+		}
+	}
+	return "Correct the value, then try again."
+}
+
+func invalid(field, text string) error {
+	return &ConfigError{Errors: []FieldError{{Field: field, Text: text}}}
+}
+
+// errConnectionNotFound is the error of a connection that does not exist or is deleted. It does not repeat the ID of the request.
+func errConnectionNotFound() error {
+	return domain.Errorf(domain.KindNotFound, "Open the list of connections to see the ones that exist.", "This connection does not exist. Maybe someone deleted it.")
+}
+
+func errConnectorNotFound() error {
+	return domain.Errorf(domain.KindNotFound, "Open the list of connections to see the types that exist.", "This connection type does not exist.")
+}
+
+func errNameTaken() error {
+	return &domain.Error{Kind: domain.KindConflict, Type: ProblemNameTaken, Detail: "A connection with this name exists.", Fix: "Use another name."}
+}
+
+// Info is one connector for GET /connectors.
+type Info struct {
+	ID                string
+	Description       Description
+	Permissions       []string
+	AllowedOperations []Operation
+	Produces          []domain.ImportKind
+	Available         bool
+	Reason            string
+}
+
+// Connectors returns the built-in connectors.
+func (s *Service) Connectors() []Info {
+	out := make([]Info, len(s.list))
+	for i, r := range s.list {
+		reason := r.desc.Unavailable
+		if reason == "" && r.desc.LocalOnly && !s.opts.Local {
+			reason = NeedsLocalServer
+		}
+		out[i] = Info{
+			ID: r.conn.ID(), Description: r.desc, Permissions: r.conn.Permissions(), AllowedOperations: r.conn.AllowedOperations(),
+			Produces: r.conn.Produces(), Available: reason == "", Reason: reason,
+		}
+	}
+	return out
+}
+
+// PolicyFile is the name of the permission policy of a connector in docs/permissions (section 5.9.11).
+func PolicyFile(id string) string { return id + ".md" }
+
+// Policy returns the permission policy of a connector as text.
+func (s *Service) Policy(id string) (string, error) {
+	if _, ok := s.byID[id]; !ok || s.opts.Policies == nil {
+		return "", errConnectorNotFound()
+	}
+	b, err := fs.ReadFile(s.opts.Policies, PolicyFile(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", errConnectorNotFound()
+	}
+	if err != nil {
+		return "", fmt.Errorf("read the permission policy of %s: %w", id, err)
+	}
+	return string(b), nil
+}
+
+// View is one connection with the values that the API and the CLI show.
+type View struct {
+	ID            string
+	Connector     string
+	Name          string
+	Config        json.RawMessage
+	IntervalHours int
+	Ready         bool
+	TestedAt      *time.Time
+	Test          *TestResult
+	// HasSecret is true for a connector with a secret field.
+	HasSecret   bool
+	SecretSet   bool
+	SecretStore secrets.KeyStore
+	// SecretEnv is the environment variable of the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET.
+	SecretEnv   string
+	Target      string
+	FetchedTo   *time.Time
+	NextFetchAt *time.Time
+	LastFetch   *storage.FetchRun
+	Available   bool
+	Reason      string
+	CreatedAt   time.Time
+}
+
+// Input is the body of a create or a change. A nil field keeps its value, or gets its default for a new connection.
+type Input struct {
+	Connector     string
+	Name          *string
+	IntervalHours *int
+	Config        map[string]any
+}
+
+// List returns the connections that are not deleted, the oldest first.
+func (s *Service) List(ctx context.Context) ([]View, error) {
+	list, err := s.opts.Store.ListConnections(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	last, err := s.opts.Store.LastFetchRuns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]View, 0, len(list))
+	for _, c := range list {
+		v, err := s.view(c, last)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Get returns a connection that is not deleted.
+func (s *Service) Get(ctx context.Context, id string) (View, error) {
+	c, _, err := s.active(ctx, id)
+	if err != nil {
+		return View{}, err
+	}
+	last, err := s.opts.Store.LastFetchRuns(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	return s.view(c, last)
+}
+
+// active returns a connection that is not deleted, with its connector.
+func (s *Service) active(ctx context.Context, id string) (storage.Connection, registered, error) {
+	c, err := s.opts.Store.GetConnection(ctx, id)
+	if errors.Is(err, storage.ErrNotFound) || err == nil && c.DeletedAt != nil {
+		return storage.Connection{}, registered{}, errConnectionNotFound()
+	}
+	if err != nil {
+		return storage.Connection{}, registered{}, err
+	}
+	r, ok := s.byID[c.Connector]
+	if !ok {
+		return storage.Connection{}, registered{}, domain.Errorf(domain.KindUnsupported, "Use a version of ccd that can read this connection.",
+			"%s", unknownConnector(c.Connector))
+	}
+	return c, r, nil
+}
+
+func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (View, error) {
+	v := View{
+		ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, IntervalHours: c.IntervalHours,
+		TestedAt: c.TestedAt, FetchedTo: c.FetchedTo, CreatedAt: c.CreatedAt, SecretStore: secrets.StoreNone,
+	}
+	if c.TestResult != nil {
+		t, err := decodeTest(c.TestResult)
+		if err != nil {
+			return View{}, fmt.Errorf("read the test of connection %s: %w", c.ID, err)
+		}
+		v.Test, v.Ready = &t, t.Ready()
+	}
+	if f, ok := last[c.ID]; ok {
+		v.LastFetch = &f
+	}
+	r, ok := s.byID[c.Connector]
+	if !ok {
+		v.Reason = unknownConnector(c.Connector)
+		return v, nil
+	}
+	v.Reason = s.unavailable(r, c.Config)
+	v.Available = v.Reason == ""
+	v.Target = r.cfg.Target(c.Config)
+	if v.HasSecret = hasSecret(r.desc); v.HasSecret {
+		name := secrets.ConnectionSecret(c.ID)
+		value, store, err := s.opts.Secrets.Get(name)
+		if err != nil {
+			return View{}, err
+		}
+		v.SecretSet, v.SecretStore, v.SecretEnv = value != "", store, secrets.EnvName(name)
+	}
+	if v.Ready && v.Available && c.IntervalHours > 0 {
+		next := c.CreatedAt
+		if v.TestedAt != nil {
+			next = *v.TestedAt
+		}
+		if v.LastFetch != nil {
+			next = v.LastFetch.StartedAt.Add(time.Duration(c.IntervalHours) * time.Hour)
+		}
+		v.NextFetchAt = &next
+	}
+	return v, nil
+}
+
+// unknownConnector is the reason of a connection that this version of ccd cannot read, for example from a newer version.
+func unknownConnector(id string) string {
+	return "This version of ccd cannot read " + id + " connections."
+}
+
+// unavailable says why this server cannot use the connection, or is empty (section 5.9.2, "Local server only").
+func (s *Service) unavailable(r registered, config json.RawMessage) string {
+	if r.desc.Unavailable != "" {
+		return r.desc.Unavailable
+	}
+	if !s.opts.Local && usesLocalFiles(r.desc, config) {
+		return NeedsLocalServer
+	}
+	return ""
+}
+
+// requireAvailable fails with 403 local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.
+func (s *Service) requireAvailable(r registered, config json.RawMessage) error {
+	reason := s.unavailable(r, config)
+	switch {
+	case reason == "":
+		return nil
+	case reason != NeedsLocalServer:
+		return domain.Errorf(domain.KindUnsupported, "Use a connection type that this computer supports.", "%s", reason)
+	}
+	fix := "Start the server on 127.0.0.1."
+	if !r.desc.LocalOnly {
+		fix = "Start the server on 127.0.0.1, or remove the CA file."
+	}
+	return &domain.Error{
+		Kind: domain.KindForbidden, Type: ProblemLocalFilesOff, Fix: fix,
+		Detail: "The " + r.desc.Name + " connection reads local files. The server binds to an address other than 127.0.0.1, so it cannot read them.",
+	}
+}
+
+// Create saves a new connection with the defaults for the missing fields. It does not run a test.
+func (s *Service) Create(ctx context.Context, in Input) (View, error) {
+	r, ok := s.byID[in.Connector]
+	if !ok {
+		return View{}, invalid("connector", "connector must be one of: "+strings.Join(s.ids(), ", ")+".")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	config, err := s.config(r, in.Config)
+	if err != nil {
+		return View{}, err
+	}
+	if err := s.requireAvailable(r, config); err != nil {
+		return View{}, err
+	}
+	interval := r.desc.DefaultIntervalHours
+	if in.IntervalHours != nil {
+		interval = *in.IntervalHours
+	}
+	if err := checkInterval(r.desc, interval); err != nil {
+		return View{}, err
+	}
+	var name string
+	if in.Name != nil {
+		if name, err = checkName(*in.Name); err != nil {
+			return View{}, err
+		}
+	} else if name, err = s.defaultName(ctx, r.desc.Name); err != nil {
+		return View{}, err
+	}
+	now := s.now()
+	c := storage.Connection{ID: storage.NewID(), Connector: in.Connector, Name: name, Config: config, IntervalHours: interval, CreatedAt: now, UpdatedAt: now}
+	if err := s.opts.Store.CreateConnection(ctx, c); err != nil {
+		return View{}, nameErr(err)
+	}
+	return s.Get(ctx, c.ID)
+}
+
+// Change replaces the name, the interval, and the config of a connection. A change of the config clears the
+// stored test. A change of the address or of the sign-in type deletes the stored secret: secretRemoved is then true.
+func (s *Service) Change(ctx context.Context, id string, in Input) (v View, secretRemoved bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, r, err := s.active(ctx, id)
+	if err != nil {
+		return View{}, false, err
+	}
+	config, err := s.config(r, in.Config)
+	if err != nil {
+		return View{}, false, err
+	}
+	if err := s.requireAvailable(r, config); err != nil {
+		return View{}, false, err
+	}
+	changed := c
+	if in.Name != nil {
+		if changed.Name, err = checkName(*in.Name); err != nil {
+			return View{}, false, err
+		}
+	}
+	if in.IntervalHours != nil {
+		changed.IntervalHours = *in.IntervalHours
+	}
+	if err := checkInterval(r.desc, changed.IntervalHours); err != nil {
+		return View{}, false, err
+	}
+	changed.Config, changed.UpdatedAt = config, s.now()
+	configChanged := !sameJSON(c.Config, config)
+	if configChanged && hasSecret(r.desc) && secretReset(r.desc, c.Config, config) {
+		removed, err := s.eraseSecret(id)
+		if err != nil {
+			return View{}, false, err
+		}
+		secretRemoved = removed
+	}
+	if err := s.opts.Store.UpdateConnection(ctx, changed, configChanged); err != nil {
+		return View{}, false, nameErr(err)
+	}
+	v, err = s.Get(ctx, id)
+	return v, secretRemoved, err
+}
+
+// eraseSecret deletes the stored secret. It reports whether a stored secret existed. A secret from the
+// environment stays, because the user sets it for the process (section 5.9.2).
+func (s *Service) eraseSecret(id string) (bool, error) {
+	name := secrets.ConnectionSecret(id)
+	_, store, err := s.opts.Secrets.Get(name)
+	if err != nil {
+		return false, err
+	}
+	if store != secrets.StoreKeychain && store != secrets.StoreFile {
+		return false, nil
+	}
+	return true, s.opts.Secrets.Erase(name)
+}
+
+func (s *Service) config(r registered, values map[string]any) (json.RawMessage, error) {
+	if values == nil {
+		values = map[string]any{}
+	}
+	config, errs := normalize(r.cfg, r.desc, values)
+	if len(errs) > 0 {
+		return nil, &ConfigError{Errors: errs}
+	}
+	return config, nil
+}
+
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	ja, _ := json.Marshal(x)
+	jb, _ := json.Marshal(y)
+	return string(ja) == string(jb)
+}
+
+func nameErr(err error) error {
+	if errors.Is(err, storage.ErrNameTaken) {
+		return errNameTaken()
+	}
+	return err
+}
+
+func (s *Service) ids() []string {
+	out := make([]string, len(s.list))
+	for i, r := range s.list {
+		out[i] = r.conn.ID()
+	}
+	return out
+}
+
+func checkName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
+		return "", invalid("name", "name must have 1 to 64 characters.")
+	}
+	return name, nil
+}
+
+func checkInterval(d Description, hours int) error {
+	limit := d.MaxIntervalHours
+	if limit <= 0 {
+		limit = maxInterval
+	}
+	if hours >= 0 && hours <= limit {
+		return nil
+	}
+	if limit >= maxInterval {
+		return invalid("interval_hours", fmt.Sprintf("interval_hours must be a whole number from 0 to %d.", limit))
+	}
+	values := make([]string, limit+1)
+	for i := range values {
+		values[i] = strconv.Itoa(i)
+	}
+	list := strings.Join(values, ", ")
+	if len(values) > 1 {
+		list = strings.Join(values[:len(values)-1], ", ") + ", or " + values[len(values)-1]
+	}
+	return invalid("interval_hours", "interval_hours must be "+list+" for "+d.Name+".")
+}
+
+// defaultName is the name of the connector, with a number for a second connection, for example "Prometheus 2".
+func (s *Service) defaultName(ctx context.Context, base string) (string, error) {
+	list, err := s.opts.Store.ListConnections(ctx, false)
+	if err != nil {
+		return "", err
+	}
+	taken := map[string]bool{}
+	for _, c := range list {
+		taken[strings.ToLower(c.Name)] = true
+	}
+	name := base
+	for n := 2; taken[strings.ToLower(name)]; n++ {
+		name = fmt.Sprintf("%s %d", base, n)
+	}
+	return name, nil
+}
+
+// SetSecret stores the secret of a connection and clears its stored test.
+func (s *Service) SetSecret(ctx context.Context, id, value string) (View, error) {
+	return s.changeSecret(ctx, id, func(name string) error {
+		if value == "" {
+			return invalid("secret", "secret must not be empty.")
+		}
+		_, err := s.opts.Secrets.Set(name, value)
+		return err
+	})
+}
+
+// RemoveSecret deletes the secret of a connection and clears its stored test.
+func (s *Service) RemoveSecret(ctx context.Context, id string) (View, error) {
+	return s.changeSecret(ctx, id, func(name string) error {
+		_, store, err := s.opts.Secrets.Get(name)
+		if err != nil {
+			return err
+		}
+		if store == secrets.StoreEnv {
+			return secrets.EnvError(name)
+		}
+		return s.opts.Secrets.Erase(name)
+	})
+}
+
+func (s *Service) changeSecret(ctx context.Context, id string, change func(name string) error) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, r, err := s.active(ctx, id)
+	if err != nil {
+		return View{}, err
+	}
+	if !hasSecret(r.desc) {
+		return View{}, invalid("secret", "A "+r.desc.Name+" connection has no secret.")
+	}
+	if err := change(secrets.ConnectionSecret(id)); err != nil {
+		return View{}, err
+	}
+	if err := s.opts.Store.ClearConnectionTest(ctx, id, s.now()); err != nil {
+		return View{}, err
+	}
+	return s.Get(ctx, id)
+}
+
+// Test runs the test of a connection with a time limit of 60 seconds and stores its result (section 5.9.2).
+func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
+	c, r, err := s.active(ctx, id)
+	if err != nil {
+		return TestResult{}, err
+	}
+	if err := s.requireAvailable(r, c.Config); err != nil {
+		return TestResult{}, err
+	}
+	conn, err := s.connection(c)
+	if err != nil {
+		return TestResult{}, err
+	}
+	tctx, cancel := context.WithTimeout(ctx, testLimit)
+	result, err := r.conn.Test(tctx, conn)
+	cancel()
+	if err != nil {
+		if ctx.Err() != nil {
+			return TestResult{}, ctx.Err()
+		}
+		line := TestLine{State: TestFailed, Text: "The test took more than 60 seconds.", Fix: "Try again later."}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			e := failure(err, r.desc)
+			line = TestLine{State: TestFailed, Text: e.Detail, Fix: e.Fix}
+		}
+		result = TestResult{Lines: []TestLine{line}}
+	}
+	stored, err := encodeTest(result)
+	if err != nil {
+		return TestResult{}, err
+	}
+	// A change during the test makes its result old, so the connection does not store it.
+	saved, err := s.opts.Store.SetConnectionTest(ctx, id, stored, s.now(), c.UpdatedAt)
+	if err != nil {
+		return TestResult{}, err
+	}
+	if saved && result.Ready() {
+		// A new connection fetches at once after its first passed test (section 5.9.4).
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+	return result, nil
+}
+
+// connection returns the connection for a connector, with its secret.
+func (s *Service) connection(c storage.Connection) (Connection, error) {
+	secret, _, err := s.opts.Secrets.Get(secrets.ConnectionSecret(c.ID))
+	if err != nil {
+		return Connection{}, err
+	}
+	return Connection{ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, Secret: secret}, nil
+}
+
+// failure gives an error of a test or a fetch the text of the user. A request that the guard blocked names the connector (section 5.9.5, rule 6).
+func failure(err error, d Description) *domain.Error {
+	if errors.Is(err, ErrBlocked) {
+		return BlockedError(d.Name)
+	}
+	if e, ok := domain.AsError(err); ok {
+		return e
+	}
+	return domain.Errorf(domain.KindUpstream, "Try again. If the problem stays, report it with this message.", "%s", sentence(err.Error()))
+}
+
+// sentence makes an error text a sentence with a capital letter and a full stop.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "The connection failed."
+	}
+	text = strings.ToUpper(text[:1]) + text[1:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
+}
+
+// storedLine is one line of a stored test result.
+type storedLine struct {
+	State TestState `json:"state"`
+	Text  string    `json:"text"`
+	Fix   string    `json:"fix,omitempty"`
+}
+
+func encodeTest(t TestResult) (json.RawMessage, error) {
+	lines := make([]storedLine, len(t.Lines))
+	for i, l := range t.Lines {
+		lines[i] = storedLine(l)
+	}
+	return json.Marshal(lines)
+}
+
+func decodeTest(b json.RawMessage) (TestResult, error) {
+	var lines []storedLine
+	if err := json.Unmarshal(b, &lines); err != nil {
+		return TestResult{}, err
+	}
+	t := TestResult{Lines: make([]TestLine, len(lines))}
+	for i, l := range lines {
+		t.Lines[i] = TestLine(l)
+	}
+	return t, nil
+}
+
+// Remove marks a connection as deleted and cancels its fetch that waits or runs. The user can restore it until
+// the next delete of a connection or the next server start. Thus it first removes the earlier deleted connections.
+func (s *Service) Remove(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, _, err := s.active(ctx, id); err != nil {
+		return err
+	}
+	if err := s.purgeDeleted(ctx); err != nil {
+		return err
+	}
+	if err := s.opts.Store.DeleteConnection(ctx, id, s.now()); err != nil {
+		return err
+	}
+	return s.cancelFetch(ctx, id)
+}
+
+// Purge deletes a connection permanently at once, with its secret and its fetch rows. Its imports stay.
+func (s *Service) Purge(ctx context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, _, err := s.active(ctx, id); err != nil {
+		return err
+	}
+	return s.purge(ctx, []string{id})
+}
+
+// Restore undoes the latest delete of a connection.
+func (s *Service) Restore(ctx context.Context, id string) (View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.cancelFetch(ctx, id); err != nil {
+		return View{}, err
+	}
+	if err := s.opts.Store.RestoreConnection(ctx, id); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return View{}, errConnectionNotFound()
+		}
+		return View{}, nameErr(err)
+	}
+	return s.Get(ctx, id)
+}
+
+// PurgeDeleted deletes the deleted connections permanently, for example at the server start.
+func (s *Service) PurgeDeleted(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.purgeDeleted(ctx)
+}
+
+func (s *Service) purgeDeleted(ctx context.Context) error {
+	ids, err := s.opts.Store.DeletedConnectionIDs(ctx)
+	if err != nil {
+		return err
+	}
+	return s.purge(ctx, ids)
+}
+
+// purge removes the secrets first, so that no secret stays when its connection is gone. Only a connection type
+// with a secret field calls the secret store, so a computer with no working keychain can still purge the others.
+func (s *Service) purge(ctx context.Context, ids []string) error {
+	for _, id := range ids {
+		if err := s.cancelFetch(ctx, id); err != nil {
+			return err
+		}
+		c, err := s.opts.Store.GetConnection(ctx, id)
+		if err != nil {
+			return err
+		}
+		// A connection type of another version of ccd can have a secret.
+		if r, known := s.byID[c.Connector]; known && !hasSecret(r.desc) {
+			continue
+		}
+		if err := s.opts.Secrets.Erase(secrets.ConnectionSecret(id)); err != nil {
+			return err
+		}
+	}
+	return s.opts.Store.PurgeConnections(ctx, ids)
+}
+
+// cancelFetch cancels the fetches of the connection that wait or run, and waits until they stop. It also waits for
+// a fetch that an earlier cancel stopped, so that its last fetch_run row is saved before a purge or a new fetch.
+func (s *Service) cancelFetch(ctx context.Context, id string) error {
+	for {
+		j, ok := s.opts.Jobs.LiveForKey(domain.JobConnectorFetch, id)
+		if !ok {
+			return nil
+		}
+		// A conflict means that the job stopped after LiveForKey.
+		if _, err := s.opts.Jobs.Cancel(ctx, j.ID); err != nil && !isConflict(err) {
+			return err
+		}
+		if _, err := s.opts.Jobs.Wait(ctx, j.ID); err != nil {
+			return err
+		}
+	}
+}
+
+func isConflict(err error) bool {
+	e, ok := domain.AsError(err)
+	return ok && e.Kind == domain.KindConflict
+}
