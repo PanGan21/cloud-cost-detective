@@ -260,3 +260,34 @@ func TestSubmitOrJoinReusesTheWaitingJob(t *testing.T) {
 		t.Fatalf("got %d analysis runs, want 2", n)
 	}
 }
+
+func TestLiveForKeyShowsACancelledJobThatStillRuns(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := context.Background()
+	started, release := make(chan struct{}), make(chan struct{})
+	j, err := q.SubmitOrJoinKey(ctx, domain.JobConnectorFetch, "c1", func(context.Context, *Run) error {
+		close(started)
+		<-release
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-started
+	if _, err := q.Cancel(ctx, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := q.ActiveForKey(domain.JobConnectorFetch, "c1"); ok {
+		t.Fatal("ActiveForKey shows a cancelled job")
+	}
+	if live, ok := q.LiveForKey(domain.JobConnectorFetch, "c1"); !ok || live.ID != j.ID {
+		t.Fatalf("got %+v, %v", live, ok)
+	}
+	close(release)
+	if got := wait(t, q, j.ID); got.Status != domain.JobCancelled {
+		t.Fatalf("got %+v", got)
+	}
+	if _, ok := q.LiveForKey(domain.JobConnectorFetch, "c1"); ok {
+		t.Fatal("LiveForKey shows a job that stopped")
+	}
+}

@@ -66,11 +66,21 @@ func newWorkspaceCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := storage.DeleteWorkspace(root, args[0]); err != nil {
-				return lockError(err)
+			dir := filepath.Join(root, args[0])
+			// The connection IDs are in the database, so their keychain items go before the folder (section 5.9.2).
+			// A computer with no keychain fails each keychain call, so a failure is only a warning.
+			forget := func(connectionIDs []string, readErr error) error {
+				const fix = "Delete the items of the service \"cloud-cost-detective\" in the keychain, if they exist."
+				if readErr != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Warning: the tool cannot read the connections of the workspace, so their secrets can stay in the keychain.", fix)
+				}
+				if err := secrets.New(dir).Forget(connectionIDs); err != nil {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Warning: the tool deletes the workspace, but its secrets can stay in the keychain.", fix, err)
+				}
+				return nil
 			}
-			if err := secrets.Forget(filepath.Join(root, args[0])); err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "Warning: the workspace is deleted, but its API key can stay in the keychain.", err)
+			if err := storage.DeleteWorkspace(root, args[0], forget); err != nil {
+				return lockError(err)
 			}
 			return report(cmd, workspaceEntry{Name: args[0], Path: filepath.Join(root, args[0])}, "Deleted workspace %s.\n", args[0])
 		},

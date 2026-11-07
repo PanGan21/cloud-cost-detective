@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,8 +50,8 @@ const (
 // names lists all secrets, so that the deletion of a workspace removes each keychain item.
 var names = []string{AIKey}
 
-// keychain is the OS keychain. Each call can fail when the computer has no keychain.
-type keychain interface {
+// Keychain is the OS keychain. Each call can fail when the computer has no keychain.
+type Keychain interface {
 	Get(service, user string) (string, error)
 	Set(service, user, password string) error
 	Delete(service, user string) error
@@ -97,7 +98,7 @@ func (osKeychain) Delete(service, user string) error {
 // Store reads and writes the secrets of one workspace.
 type Store struct {
 	dir      string
-	keychain keychain
+	keychain Keychain
 	getenv   func(string) string
 	// err is a configuration error that each call returns, for example a CCD_SECRET_STORE value that is not known.
 	err error
@@ -116,6 +117,19 @@ func New(dir string) *Store {
 	}
 	return s
 }
+
+// NewWithKeychain returns the secret store of the workspace in dir with another keychain, for example a fake in a test.
+func NewWithKeychain(dir string, k Keychain) *Store {
+	s := New(dir)
+	s.keychain = k
+	return s
+}
+
+// ConnectionSecret is the name of the secret of a connection (section 5.9.2).
+func ConnectionSecret(id string) string { return "connection_" + id + "_secret" }
+
+// EnvName is the environment variable of a secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET.
+func EnvName(name string) string { return envName(name) }
 
 func envName(name string) string { return envPrefix + strings.ToUpper(name) }
 
@@ -169,6 +183,9 @@ func (s *Store) Note(name string) (string, error) {
 	}
 	return values[noteName(name)], nil
 }
+
+// EnvError is the error of a change to a secret that the environment sets.
+func EnvError(name string) error { return errFromEnv(name) }
 
 // errFromEnv is the error of a change to a secret that the environment sets.
 func errFromEnv(name string) error {
@@ -225,6 +242,32 @@ func (s *Store) Delete(name string) error {
 	return s.deleteKeychainItem(name)
 }
 
+// Erase removes a stored secret from secrets.yaml and from the keychain, for
+// example at the permanent delete of a connection. It ignores the environment,
+// because the tool cannot change it. It calls the keychain delete only for an
+// item that the keychain holds, so a computer with no working keychain can erase.
+func (s *Store) Erase(name string) error {
+	if s.err != nil {
+		return s.err
+	}
+	if err := s.changeFile(func(values map[string]string) { delete(values, name); delete(values, noteName(name)) }); err != nil {
+		return err
+	}
+	if !s.inKeychain(name) {
+		return nil
+	}
+	return s.deleteKeychainItem(name)
+}
+
+// inKeychain reports whether the keychain holds the secret. A keychain error counts as no item, as in Get.
+func (s *Store) inKeychain(name string) bool {
+	if s.keychain == nil {
+		return false
+	}
+	v, err := s.keychain.Get(service, s.account(name))
+	return err == nil && v != ""
+}
+
 func (s *Store) deleteKeychainItem(name string) error {
 	if s.keychain == nil {
 		return nil
@@ -236,15 +279,19 @@ func (s *Store) deleteKeychainItem(name string) error {
 	return nil
 }
 
-// Forget removes the keychain items of the workspace in dir. The deletion of
-// the workspace folder removes secrets.yaml.
-func Forget(dir string) error {
-	s := New(dir)
+// Forget removes the keychain items of the workspace: the fixed secrets and
+// the secret of each connection ID. The deletion of the workspace folder
+// removes secrets.yaml.
+func (s *Store) Forget(connectionIDs []string) error {
 	if s.err != nil {
 		return s.err
 	}
 	var errs []error
-	for _, name := range names {
+	all := slices.Clone(names)
+	for _, id := range connectionIDs {
+		all = append(all, ConnectionSecret(id))
+	}
+	for _, name := range all {
 		errs = append(errs, s.deleteKeychainItem(name))
 	}
 	return errors.Join(errs...)

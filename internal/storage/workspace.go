@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,8 +205,12 @@ func CreateWorkspace(root, name string) (string, error) {
 }
 
 // DeleteWorkspace deletes a workspace folder with its database and archive.
-// It returns ErrLocked if a process uses the workspace.
-func DeleteWorkspace(root, name string) error {
+// It returns ErrLocked if a process uses the workspace. Before it removes the
+// folder, it gives forget the IDs of all connections, also of the deleted ones,
+// so that the caller can delete their secrets (section 5.9.2). A database that
+// it cannot read gives forget no IDs and the read error, and the deletion
+// continues. An error of forget stops the deletion.
+func DeleteWorkspace(root, name string, forget func(connectionIDs []string, readErr error) error) error {
 	if err := ValidateWorkspaceName(name); err != nil {
 		return err
 	}
@@ -213,7 +218,7 @@ func DeleteWorkspace(root, name string) error {
 	if _, err := os.Stat(dir); err != nil {
 		return fmt.Errorf("workspace %s does not exist", name)
 	}
-	if err := removeLocked(dir); err != nil {
+	if err := removeLocked(dir, forget); err != nil {
 		return fmt.Errorf("delete workspace %s: %w", name, err)
 	}
 	current, err := CurrentWorkspace(root)
@@ -225,12 +230,42 @@ func DeleteWorkspace(root, name string) error {
 	return nil
 }
 
+// connectionIDs reads the IDs of all connections of the database in dir. A
+// workspace with no database or with an older schema has none.
+func connectionIDs(dir string) ([]string, error) {
+	path := filepath.Join(dir, DatabaseFile)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	ctx := context.Background()
+	db, err := Open(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = db.Close() }()
+	var tables int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'connection'").Scan(&tables); err != nil {
+		return nil, fmt.Errorf("read the connections: %w", err)
+	}
+	if tables == 0 {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id FROM connection ORDER BY id")
+	if err != nil {
+		return nil, fmt.Errorf("read the connections: %w", err)
+	}
+	return scanStrings(rows)
+}
+
 // removeLocked deletes the content of dir while it holds the lock, so that no
 // process opens the workspace during the deletion. Then it deletes dir.
-func removeLocked(dir string) error {
+func removeLocked(dir string, forget func(connectionIDs []string, readErr error) error) error {
 	lock, err := AcquireLock(dir)
 	if err != nil {
 		return err
+	}
+	if err := forget(connectionIDs(dir)); err != nil {
+		return errors.Join(err, lock.Release())
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {

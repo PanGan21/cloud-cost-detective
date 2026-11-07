@@ -204,3 +204,54 @@ func TestSecretsFileErrorDoesNotQuoteTheFile(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestEraseWithNoWorkingKeychain(t *testing.T) {
+	k := &fakeKeychain{items: map[string]string{}, broken: true}
+	s := newStore(t, k, nil)
+	name := ConnectionSecret("c1")
+	if _, err := s.Set(name, "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Erase(name); err != nil {
+		t.Fatal(err)
+	}
+	if v, _, err := s.Get(name); err != nil || v != "" {
+		t.Fatalf("got %q, %v", v, err)
+	}
+	if err := s.Erase(ConnectionSecret("c2")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEraseDeletesTheKeychainItem(t *testing.T) {
+	k := &fakeKeychain{items: map[string]string{}}
+	s := newStore(t, k, nil)
+	name := ConnectionSecret("c1")
+	if _, err := s.Set(name, "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Erase(name); err != nil || len(k.items) != 0 {
+		t.Fatalf("got %v, %v", k.items, err)
+	}
+}
+
+func TestForgetDeletesEachConnectionSecret(t *testing.T) {
+	k := &fakeKeychain{items: map[string]string{}}
+	s := newStore(t, k, nil)
+	for _, name := range []string{AIKey, ConnectionSecret("c1"), ConnectionSecret("c2")} {
+		if _, err := s.Set(name, "v"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := newStore(t, k, nil)
+	if _, err := other.Set(ConnectionSecret("c1"), "v"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Forget([]string{"c1", "c2", "c3"}); err != nil {
+		t.Fatal(err)
+	}
+	// Only the item of the other workspace stays.
+	if _, ok := k.items[service+"|"+other.account(ConnectionSecret("c1"))]; len(k.items) != 1 || !ok {
+		t.Fatalf("got %v", k.items)
+	}
+}

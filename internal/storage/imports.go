@@ -39,6 +39,17 @@ type Import struct {
 	PreviewRows    [][]string
 	Validation     *Validation
 	ChargePeriod   *domain.Period
+	// Origin is the connection of a fetch, or nil for a file of the user.
+	Origin *ImportOrigin
+}
+
+// ImportOrigin is the connection whose fetch made an import (section 6). It stays after the permanent delete of
+// the connection, so that the tie order of the origin rule does not change (section 5.1.8).
+type ImportOrigin struct {
+	ConnectionID string
+	Connector    string
+	// ConnectionAddedAt is the time when the user added the connection.
+	ConnectionAddedAt time.Time
 }
 
 // SourceFile is one file of an import. Stored is the file name in the archive folder of the import.
@@ -133,7 +144,7 @@ const importColumns = `id, kind, source_name, fingerprint, input_method, COALESC
 	rows_new, rows_duplicate, rows_conflict, rows_rejected, COALESCE(conflict_choice, ''),
 	CAST(partitions AS VARCHAR), CAST(to_json(currency_set) AS VARCHAR), CAST(files AS VARCHAR),
 	CAST(columns AS VARCHAR), CAST(preview_rows AS VARCHAR), CAST(validation AS VARCHAR),
-	charge_period_from, charge_period_to`
+	charge_period_from, charge_period_to, COALESCE(connection_id, ''), COALESCE(connector, ''), connection_added_at`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -147,11 +158,14 @@ func scanImport(r rowScanner) (Import, error) {
 		from, to                            sql.NullTime
 		inputMethod, state, conflictChoice  string
 		kind                                string
+		connectionID, connector             string
+		connectionAddedAt                   sql.NullTime
 	)
 	err := r.Scan(&imp.ID, &kind, &imp.SourceName, &imp.Fingerprint, &inputMethod, &imp.MappingProfileID,
 		&mapping, &imp.SourceTimeZone, &state, &imp.CreatedAt,
 		&imp.RowsNew, &imp.RowsDuplicate, &imp.RowsConflict, &imp.RowsRejected, &conflictChoice,
-		&partitions, &currencies, &files, &columns, &preview, &validation, &from, &to)
+		&partitions, &currencies, &files, &columns, &preview, &validation, &from, &to,
+		&connectionID, &connector, &connectionAddedAt)
 	if err != nil {
 		return Import{}, err
 	}
@@ -178,6 +192,9 @@ func scanImport(r rowScanner) (Import, error) {
 	if from.Valid && to.Valid {
 		p := domain.Period{From: domain.DateOf(from.Time), To: domain.DateOf(to.Time)}
 		imp.ChargePeriod = &p
+	}
+	if connectionID != "" {
+		imp.Origin = &ImportOrigin{ConnectionID: connectionID, Connector: connector, ConnectionAddedAt: connectionAddedAt.Time}
 	}
 	return imp, nil
 }
@@ -211,12 +228,18 @@ func (s *Store) CreateImport(ctx context.Context, imp Import) error {
 	if err != nil {
 		return fmt.Errorf("save import: %w", err)
 	}
+	var connectionID, connector, addedAt any
+	if o := imp.Origin; o != nil {
+		connectionID, connector, addedAt = o.ConnectionID, o.Connector, o.ConnectionAddedAt.UTC()
+	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO import (id, source_name, fingerprint, kind, input_method,
-			mapping_profile_id, mapping, source_time_zone, state, created_at, files, columns, preview_rows)
-			VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))`,
+			mapping_profile_id, mapping, source_time_zone, state, created_at, files, columns, preview_rows,
+			connection_id, connector, connection_added_at)
+			VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, ?, ?)`,
 			imp.ID, imp.SourceName, imp.Fingerprint, string(kindOrBilling(imp.Kind)), string(imp.InputMethod), nullString(imp.MappingProfileID),
-			mapping, nullString(imp.SourceTimeZone), string(domain.ImportReceived), imp.CreatedAt, files, columns, preview)
+			mapping, nullString(imp.SourceTimeZone), string(domain.ImportReceived), imp.CreatedAt, files, columns, preview,
+			connectionID, connector, addedAt)
 		if err != nil {
 			return fmt.Errorf("save import: %w", err)
 		}

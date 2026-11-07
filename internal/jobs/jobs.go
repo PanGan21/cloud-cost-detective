@@ -48,6 +48,22 @@ func (r *Run) SetResult(v any) error {
 	return nil
 }
 
+// WriteSlot waits for the write slot of the queue, for a job of SubmitOrJoinKey
+// that writes data after its read phase (section 5.10, item 9). The job stays
+// running, with the message "Waiting to import". Call release when the writes end.
+func (r *Run) WriteSlot(ctx context.Context) (release func(), err error) {
+	r.update(func(j *storage.Job) { j.Message = "Waiting to import" })
+	select {
+	case r.q.slot <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-r.q.slot }) }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (r *Run) update(change func(*storage.Job)) { r.q.update(r.id, change) }
+
 // SetImport records the import that the job works on.
 func (r *Run) SetImport(importID string) {
 	r.q.update(r.id, func(j *storage.Job) { j.ImportID = importID })
@@ -57,7 +73,9 @@ func (r *Run) SetImport(importID string) {
 const persistInterval = 500 * time.Millisecond
 
 type entry struct {
-	job       storage.Job
+	job storage.Job
+	// key is the key of a job of SubmitOrJoinKey, for example a connection ID.
+	key       string
 	fn        Func
 	cancel    context.CancelFunc
 	cancelled bool
@@ -74,6 +92,10 @@ type Queue struct {
 	live    map[string]*entry
 	pending []*entry
 	wake    chan struct{}
+	// slot holds one token while a job writes data. The worker takes it for each job of the queue.
+	slot chan struct{}
+	// detached counts the running jobs of SubmitOrJoinKey, so that Close waits for them.
+	detached sync.WaitGroup
 
 	saveMu sync.Mutex
 	// joinMu makes the calls of SubmitOrJoin take turns, so that two calls never add two waiting jobs.
@@ -87,31 +109,28 @@ type Queue struct {
 func New(store *storage.Store, log *slog.Logger) *Queue {
 	ctx, stop := context.WithCancel(context.Background())
 	q := &Queue{
-		store: store, log: log, live: map[string]*entry{}, wake: make(chan struct{}, 1),
+		store: store, log: log, live: map[string]*entry{}, wake: make(chan struct{}, 1), slot: make(chan struct{}, 1),
 		ctx: ctx, stop: stop, done: make(chan struct{}),
 	}
 	go q.work()
 	return q
 }
 
-// Close cancels the queued and running jobs and waits until the worker stops.
+// Close cancels the queued and running jobs and waits until they stop.
 func (q *Queue) Close() {
 	q.stop()
 	<-q.done
+	q.detached.Wait()
 }
 
 // Submit adds a job to the queue.
 func (q *Queue) Submit(ctx context.Context, kind domain.JobKind, importID string, fn Func) (storage.Job, error) {
-	j := storage.Job{
-		ID: storage.NewID(), Kind: kind, Status: domain.JobQueued, Message: "Waiting to start",
-		ImportID: importID, CreatedAt: time.Now().UTC(),
-	}
-	if err := q.save(ctx, j); err != nil {
+	e, err := q.newEntry(ctx, kind, importID, "", fn)
+	if err != nil {
 		return storage.Job{}, err
 	}
+	j := e.job
 	q.mu.Lock()
-	e := &entry{job: j, fn: fn, persisted: time.Now()}
-	q.live[j.ID] = e
 	q.pending = append(q.pending, e)
 	q.mu.Unlock()
 	select {
@@ -119,6 +138,71 @@ func (q *Queue) Submit(ctx context.Context, kind domain.JobKind, importID string
 	default:
 	}
 	return j, nil
+}
+
+func (q *Queue) newEntry(ctx context.Context, kind domain.JobKind, importID, key string, fn Func) (*entry, error) {
+	j := storage.Job{
+		ID: storage.NewID(), Kind: kind, Status: domain.JobQueued, Message: "Waiting to start",
+		ImportID: importID, CreatedAt: time.Now().UTC(),
+	}
+	if err := q.save(ctx, j); err != nil {
+		return nil, err
+	}
+	e := &entry{job: j, key: key, fn: fn, persisted: time.Now()}
+	q.mu.Lock()
+	q.live[j.ID] = e
+	q.mu.Unlock()
+	return e, nil
+}
+
+// SubmitOrJoinKey starts a job of the kind for the key, or returns the job of
+// the same kind and key that waits or runs (section 5.10, item 10). The job does
+// not wait in the queue: it starts at once, and takes the write slot with
+// Run.WriteSlot only for its writes. A fetch uses the connection ID as the key.
+func (q *Queue) SubmitOrJoinKey(ctx context.Context, kind domain.JobKind, key string, fn Func) (storage.Job, error) {
+	q.joinMu.Lock()
+	defer q.joinMu.Unlock()
+	if j, ok := q.ActiveForKey(kind, key); ok {
+		return j, nil
+	}
+	if q.ctx.Err() != nil {
+		return storage.Job{}, errors.New("the job queue is closed")
+	}
+	e, err := q.newEntry(ctx, kind, "", key, fn)
+	if err != nil {
+		return storage.Job{}, err
+	}
+	j := e.job
+	q.detached.Add(1)
+	go func() {
+		defer q.detached.Done()
+		q.run(e)
+	}()
+	return j, nil
+}
+
+// ActiveForKey returns the job of the kind and key that waits or runs, if there is one.
+func (q *Queue) ActiveForKey(kind domain.JobKind, key string) (storage.Job, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, e := range q.live {
+		if e.job.Kind == kind && e.key == key && !e.cancelled && !e.job.Status.Done() {
+			return e.job, true
+		}
+	}
+	return storage.Job{}, false
+}
+
+// LiveForKey returns a job of the kind and key that has not stopped, also a cancelled job that still runs.
+func (q *Queue) LiveForKey(kind domain.JobKind, key string) (storage.Job, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, e := range q.live {
+		if e.job.Kind == kind && e.key == key && !e.job.Status.Done() {
+			return e.job, true
+		}
+	}
+	return storage.Job{}, false
 }
 
 // SubmitOrJoin adds a job of the kind, unless a job of the kind waits in the
@@ -272,6 +356,25 @@ func (q *Queue) work() {
 	defer close(q.done)
 	for {
 		q.mu.Lock()
+		waiting := len(q.pending) > 0
+		q.mu.Unlock()
+		if !waiting {
+			select {
+			case <-q.wake:
+				continue
+			case <-q.ctx.Done():
+				q.cancelPending()
+				return
+			}
+		}
+		select {
+		case q.slot <- struct{}{}:
+		case <-q.ctx.Done():
+			q.cancelPending()
+			return
+		}
+		// A cancel can take the job out of the queue while the worker waits for the slot.
+		q.mu.Lock()
 		var next *entry
 		if len(q.pending) > 0 {
 			next = q.pending[0]
@@ -280,14 +383,8 @@ func (q *Queue) work() {
 		q.mu.Unlock()
 		if next != nil {
 			q.run(next)
-			continue
 		}
-		select {
-		case <-q.wake:
-		case <-q.ctx.Done():
-			q.cancelPending()
-			return
-		}
+		<-q.slot
 	}
 }
 
@@ -356,6 +453,10 @@ func (q *Queue) finish(e *entry, err error) {
 	default:
 		e.job.Status, e.job.Message = domain.JobFailed, "Failed"
 		e.job.Error = jobError(err)
+		if e.job.Kind == domain.JobConnectorFetch {
+			// The titles of the error kinds name the AI provider for an upstream failure, but a fetch reads a connection.
+			e.job.Error.Title = FetchFailed
+		}
 	}
 	j := e.job
 	q.mu.Unlock()
@@ -376,6 +477,9 @@ func jobError(err error) *storage.JobError {
 	}
 	return &storage.JobError{Title: "Job failed", Detail: err.Error(), Fix: "Try again. If the problem stays, report it with this message."}
 }
+
+// FetchFailed is the title of the error of a failed fetch.
+const FetchFailed = "Fetch failed"
 
 var titles = map[domain.ErrorKind]string{
 	domain.KindInvalid:     "Not valid",

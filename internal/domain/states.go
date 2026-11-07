@@ -35,10 +35,12 @@ const (
 	// JobAIAnswer is one question to the AI assistant. It writes no data. But it waits in the
 	// same queue as the write jobs, so that all evidence of the question is from one data state.
 	JobAIAnswer JobKind = "ai_answer"
+	// JobConnectorFetch is one fetch of a connection (section 5.9.3). Only its import phase waits for the write slot.
+	JobConnectorFetch JobKind = "connector_fetch"
 )
 
 func (JobKind) Values() []JobKind {
-	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport, JobAnalysisRun, JobAIAnswer}
+	return []JobKind{JobImportValidate, JobImportCommit, JobImportDelete, JobSampleImport, JobAnalysisRun, JobAIAnswer, JobConnectorFetch}
 }
 func (k JobKind) Valid() bool { return slices.Contains(k.Values(), k) }
 
@@ -103,7 +105,11 @@ const (
 	InputUpload InputMethod = "upload"
 	InputPath   InputMethod = "path"
 	InputSample InputMethod = "sample"
+	// InputConnector is a file that a fetch of a connection wrote (section 5.9.3).
+	InputConnector InputMethod = "connector"
 )
 
-func (InputMethod) Values() []InputMethod { return []InputMethod{InputUpload, InputPath, InputSample} }
-func (m InputMethod) Valid() bool         { return slices.Contains(m.Values(), m) }
+func (InputMethod) Values() []InputMethod {
+	return []InputMethod{InputUpload, InputPath, InputSample, InputConnector}
+}
+func (m InputMethod) Valid() bool { return slices.Contains(m.Values(), m) }

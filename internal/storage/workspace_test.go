@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,11 +137,11 @@ func TestWorkspaceFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := DeleteWorkspace(root, "team"); !errors.Is(err, ErrLocked) {
+	if err := DeleteWorkspace(root, "team", func([]string, error) error { return nil }); !errors.Is(err, ErrLocked) {
 		t.Fatalf("delete of an open workspace: got %v", err)
 	}
 	_ = s.Close()
-	if err := DeleteWorkspace(root, "team"); err != nil {
+	if err := DeleteWorkspace(root, "team", func([]string, error) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
 	names, err := ListWorkspaces(root)
@@ -302,5 +303,58 @@ func TestReviewMigrationKeepsTheRowsOfSchema2(t *testing.T) {
 	}
 	if indexes != 1 {
 		t.Errorf("got %d evidence indexes, want 1", indexes)
+	}
+}
+
+func TestDeleteWorkspaceGivesAllConnectionIDs(t *testing.T) {
+	root := t.TempDir()
+	dir, err := CreateWorkspace(root, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s, err := OpenWorkspace(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for _, id := range []string{"aaaa", "bbbb"} {
+		if err := s.CreateConnection(ctx, Connection{ID: id, Connector: "prometheus", Name: id, Config: []byte(`{}`), CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteConnection(ctx, "bbbb", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := DeleteWorkspace(root, "team", func(ids []string, err error) error { got = ids; return err }); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "aaaa,bbbb" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestDeleteWorkspaceWithADatabaseThatCannotBeRead(t *testing.T) {
+	root := t.TempDir()
+	dir, err := CreateWorkspace(root, "team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, DatabaseFile), []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var readErr error
+	if err := DeleteWorkspace(root, "team", func(ids []string, err error) error { readErr = err; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if readErr == nil {
+		t.Fatal("forget got no read error")
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder stayed: %v", err)
 	}
 }
