@@ -12,6 +12,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
@@ -43,6 +44,8 @@ type Deps struct {
 	Reports   *reports.Service
 	AI        *ai.Service
 	Jobs      *jobs.Queue
+	// Connections keeps the connections and their fetches (section 5.9).
+	Connections *connectors.Service
 	// Workspace is the name of the open workspace.
 	Workspace string
 	Version   string
@@ -89,6 +92,7 @@ func newAPI(mux *http.ServeMux, s *server) huma.API {
 	registerSavings(api, s)
 	registerReports(api, s)
 	registerAI(api, s)
+	registerConnections(api, s)
 	addDefaultProblem(api)
 	return api
 }

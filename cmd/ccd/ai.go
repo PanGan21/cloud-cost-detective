@@ -531,19 +531,25 @@ func settingExample(key string) string {
 
 // readKey reads the API key from standard input. In a terminal, the key does not show as the user types it.
 func readKey(cmd *cobra.Command) (string, error) {
+	return readSecret(cmd, "Paste the API key and press Enter: ", "the API key")
+}
+
+// readSecret reads a secret from standard input. In a terminal, it shows the prompt, and the secret does not show
+// as the user types it. what names the secret in an error, for example "the API key".
+func readSecret(cmd *cobra.Command, prompt, what string) (string, error) {
 	in := cmd.InOrStdin()
 	if f, ok := in.(*os.File); ok && isTerminal(f) {
-		fmt.Fprint(cmd.ErrOrStderr(), "Paste the API key and press Enter: ")
+		fmt.Fprint(cmd.ErrOrStderr(), prompt)
 		b, err := term.ReadPassword(int(f.Fd()))
 		fmt.Fprintln(cmd.ErrOrStderr())
 		if err != nil {
-			return "", fmt.Errorf("read the API key from the terminal: %w", err)
+			return "", fmt.Errorf("read %s from the terminal: %w", what, err)
 		}
 		return strings.TrimSpace(string(b)), nil
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("read the API key from standard input: %w", err)
+		return "", fmt.Errorf("read %s from standard input: %w", what, err)
 	}
 	return strings.TrimSpace(line), nil
 }

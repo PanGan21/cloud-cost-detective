@@ -76,9 +76,24 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	if err := core.store.PurgeAILog(ctx); err != nil {
 		return err
 	}
+	// The undo of a connection delete also lasts until the next start of the server (section 5.9.2).
+	if err := core.deps.Connections.PurgeDeleted(ctx); err != nil {
+		return err
+	}
 	if err := analyzeNewRules(ctx, core); err != nil {
 		return err
 	}
+	// The schedule runs while the server runs and stops before the job queue closes.
+	scheduleCtx, stopSchedule := context.WithCancel(ctx)
+	scheduled := make(chan struct{})
+	go func() {
+		defer close(scheduled)
+		core.deps.Connections.Schedule(scheduleCtx)
+	}()
+	defer func() {
+		stopSchedule()
+		<-scheduled
+	}()
 	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return fmt.Errorf("listen on %s port %d: %w. Use --port to choose another port", host, port, err)

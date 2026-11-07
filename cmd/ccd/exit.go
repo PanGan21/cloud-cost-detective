@@ -15,6 +15,8 @@ const (
 	exitLocked = 3
 	// exitAI: the AI assistant gave no answer.
 	exitAI = 4
+	// exitConnection: a connection test has a failed check, or a fetch failed.
+	exitConnection = 5
 )
 
 // exitError is an error with the exit code of the command.

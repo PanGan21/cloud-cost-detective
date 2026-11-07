@@ -6,6 +6,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
@@ -143,6 +144,10 @@ func registerSchemas(r huma.Registry) {
 		reflect.TypeFor[savings.Status]():             reflect.TypeFor[enum[savings.Status]](),
 		reflect.TypeFor[savings.MeasuredStatus]():     reflect.TypeFor[enum[savings.MeasuredStatus]](),
 		reflect.TypeFor[analytics.MetricDailyKind]():  reflect.TypeFor[enum[analytics.MetricDailyKind]](),
+		reflect.TypeFor[connectors.FieldType]():       reflect.TypeFor[enum[connectors.FieldType]](),
+		reflect.TypeFor[connectors.TestState]():       reflect.TypeFor[enum[connectors.TestState]](),
+		reflect.TypeFor[connectors.Trigger]():         reflect.TypeFor[enum[connectors.Trigger]](),
+		reflect.TypeFor[FetchTrigger]():               reflect.TypeFor[enum[FetchTrigger]](),
 	}
 	for t, alias := range aliases {
 		r.RegisterTypeAlias(t, alias)

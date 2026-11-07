@@ -20,12 +20,14 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
+	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -54,8 +56,17 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), "test")
 	assistant := ai.New(store, engine, f, queue)
+	in := ingest.New(store)
+	conns, err := connectors.New(connectors.Options{
+		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: []connectors.Connector{testConnector{}},
+		Analyze: func(context.Context, *jobs.Run) error { return nil }, Policies: fstest.MapFS{"test.md": {Data: []byte("# Test policy")}},
+		Local: localPaths, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	deps := Deps{
-		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
+		Store: store, Ingest: in, Analytics: engine, Jobs: queue, Findings: f, Connections: conns,
 		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: "test", Version: "test", LocalPathImports: localPaths,
 	}
 	return testServer{h: NewHandler(ui, deps, Access{Token: testToken, Hosts: LocalHosts("8740", nil)}), store: store, jobs: queue}
@@ -290,6 +301,9 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-identity-patterns", "replace-identity-patterns", "preview-identity-pattern",
 		"query-metric-summary", "query-metric-samples", "export-metric-samples-csv", "query-inventory-records",
 		"change-assumption", "reset-assumption", "list-prices", "create-price", "update-price", "delete-price", "query-unit-cost", "query-metric-daily",
+		"list-connectors", "get-connector-policy", "list-connections", "create-connection", "get-connection", "change-connection",
+		"delete-connection", "restore-connection", "set-connection-secret", "delete-connection-secret", "test-connection",
+		"fetch-connection", "list-connection-fetches",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
@@ -30,6 +31,7 @@ type Job struct {
 	NextJobID  string           `json:"next_job_id,omitempty" doc:"The job that this job started when it ended, for example the analysis run after an import commit."`
 	AIAnswer   *AnswerResult    `json:"ai_answer,omitempty" doc:"The answer of an ai_answer job. Only when the status is succeeded or failed and the question reached the AI provider."`
 	Summary    string           `json:"summary,omitempty" doc:"What a sample_import job added, in plain words, for example \"Added the sample metrics and inventory. The billing sample is already in the workspace.\" Only when the status is succeeded."`
+	FetchRunID string           `json:"fetch_run_id,omitempty" doc:"The fetch of a connector_fetch job. GET /connections/{id}/fetches lists it."`
 }
 
 // JobError tells the user why a job failed and how to fix it.
@@ -122,6 +124,13 @@ func jobOf(j storage.Job) Job {
 		if err := json.Unmarshal(j.Result, &out.Summary); err != nil {
 			slog.Warn("read the summary of a sample import job", "job", j.ID, "error", err)
 		}
+	}
+	if j.Kind == domain.JobConnectorFetch && len(j.Result) > 0 {
+		var result connectors.FetchJobResult
+		if err := json.Unmarshal(j.Result, &result); err != nil {
+			slog.Warn("read the result of a fetch job", "job", j.ID, "error", err)
+		}
+		out.FetchRunID = result.FetchRunID
 	}
 	return out
 }

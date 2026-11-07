@@ -188,7 +188,8 @@ func problemOf(err error) error {
 		return p
 	}
 	if errors.Is(err, storage.ErrNotFound) {
-		return NewProblem(http.StatusNotFound, capitalize(err.Error())+".", fixFor(http.StatusNotFound))
+		// The text of the error holds the ID from the path, and an error never repeats a value of the request.
+		return NewProblem(http.StatusNotFound, "This item does not exist.", fixFor(http.StatusNotFound))
 	}
 	return NewProblem(http.StatusInternalServerError, "Internal error: "+err.Error(),
 		"Try again. If the problem stays, report it with this message.")

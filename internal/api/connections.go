@@ -1,0 +1,515 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
+)
+
+// ConnectorField is one field of the config of a connector (section 8.2).
+type ConnectorField struct {
+	Name      string               `json:"name" doc:"The JSON name of the field in config, for example \"url\". A secret field is not part of config: PUT /connections/{id}/secret stores it."`
+	Label     string               `json:"label"`
+	Type      connectors.FieldType `json:"type"`
+	Default   any                  `json:"default,omitempty" doc:"The value of a missing key: a text, a list of texts, or for queries the list of the connector."`
+	Help      string               `json:"help"`
+	Required  bool                 `json:"required"`
+	LocalPath bool                 `json:"local_path" doc:"A path on the computer of the server. A value needs a server on 127.0.0.1."`
+	Options   []string             `json:"options,omitempty" doc:"The values of a select field."`
+}
+
+// ConnectorOperation is one request that the guard of a connector permits (section 5.9.5).
+type ConnectorOperation struct {
+	Method string `json:"method"`
+	Path   string `json:"path" doc:"The path with the placeholders <base>, <version>, and <id>."`
+}
+
+// Connector is one built-in connector.
+type Connector struct {
+	ID                   string               `json:"id"`
+	Name                 string               `json:"name"`
+	Description          string               `json:"description"`
+	Permissions          []string             `json:"permissions" doc:"The read permissions in plain words."`
+	AllowedOperations    []ConnectorOperation `json:"allowed_operations"`
+	Produces             []domain.ImportKind  `json:"produces" doc:"The kinds of the files that a fetch writes."`
+	PolicyFile           string               `json:"policy_file" doc:"The file in docs/permissions. GET /connectors/{id}/policy returns it."`
+	Fields               []ConnectorField     `json:"fields"`
+	DefaultIntervalHours int                  `json:"default_interval_hours"`
+	MaxIntervalHours     int                  `json:"max_interval_hours"`
+	Available            bool                 `json:"available"`
+	Reason               string               `json:"reason,omitempty" doc:"Why this server cannot use the connector, for example \"Needs a server on 127.0.0.1.\""`
+}
+
+// ConnectorList is the list of the built-in connectors.
+type ConnectorList struct {
+	Connectors []Connector `json:"connectors"`
+}
+
+// ConnectorPolicy is the permission policy of a connector (section 5.9.11).
+type ConnectorPolicy struct {
+	File string `json:"file"`
+	Text string `json:"text" doc:"The Markdown text of the file."`
+}
+
+// TestCheck is one line of a test result.
+type TestCheck struct {
+	State connectors.TestState `json:"state"`
+	Text  string               `json:"text"`
+	Fix   string               `json:"fix,omitempty" doc:"How to fix a failure or a warning."`
+}
+
+// ConnectionTest is the result of a test.
+type ConnectionTest struct {
+	Ready  bool        `json:"ready" doc:"True when no check failed. The schedule fetches only ready connections."`
+	Checks []TestCheck `json:"checks"`
+}
+
+// FetchImport is one import of a fetch.
+type FetchImport struct {
+	ID            string             `json:"id"`
+	Kind          domain.ImportKind  `json:"kind"`
+	SourceName    string             `json:"source_name"`
+	State         domain.ImportState `json:"state"`
+	RowsNew       int64              `json:"rows_new"`
+	RowsDuplicate int64              `json:"rows_duplicate"`
+	RowsConflict  int64              `json:"rows_conflict"`
+	RowsRejected  int64              `json:"rows_rejected"`
+	Problems      []string           `json:"problems" doc:"The problem lines of the import, for example rejected rows."`
+}
+
+// FetchRun is one fetch of a connection.
+type FetchRun struct {
+	ID         string             `json:"id"`
+	JobID      string             `json:"job_id"`
+	Trigger    connectors.Trigger `json:"trigger"`
+	Status     domain.JobStatus   `json:"status"`
+	StartedAt  time.Time          `json:"started_at"`
+	FinishedAt *time.Time         `json:"finished_at,omitempty"`
+	PeriodFrom *time.Time         `json:"period_from,omitempty" doc:"The start of the period that the fetch read. Not set for a connector that reads only the current state."`
+	PeriodTo   *time.Time         `json:"period_to,omitempty" doc:"The end of the period that the fetch read."`
+	Imports    []FetchImport      `json:"imports"`
+	Rows       map[string]int64   `json:"rows" doc:"The new rows of each kind."`
+	Notes      []string           `json:"notes"`
+	Error      *JobError          `json:"error,omitempty"`
+}
+
+// FetchList is the fetches of a connection, newest first.
+type FetchList struct {
+	Fetches []FetchRun `json:"fetches"`
+}
+
+// Connection is one saved connection (section 5.9.2).
+type Connection struct {
+	ID            string         `json:"id"`
+	Connector     string         `json:"connector"`
+	Name          string         `json:"name"`
+	Config        map[string]any `json:"config" doc:"The fields of the connector. Never a secret."`
+	IntervalHours int            `json:"interval_hours" doc:"The hours between two scheduled fetches. 0 means only when you run it."`
+	Ready         bool           `json:"ready" doc:"True when the stored test has no failed check."`
+	TestedAt      *time.Time     `json:"tested_at,omitempty"`
+	TestResult    []TestCheck    `json:"test_result,omitempty" doc:"The checks of the stored test. Not set before a test and after a change."`
+	HasSecret     bool           `json:"has_secret" doc:"True for a connector with a secret: a password or a token."`
+	SecretSet     bool           `json:"secret_set"`
+	SecretStore   KeyStore       `json:"secret_store"`
+	SecretEnv     string         `json:"secret_env,omitempty" doc:"The environment variable that can hold the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET."`
+	Target        string         `json:"target" doc:"The place in plain words, for example \"127.0.0.1:9090\"."`
+	FetchedTo     *time.Time     `json:"fetched_to,omitempty" doc:"The end of the newest committed period."`
+	NextFetchAt   *time.Time     `json:"next_fetch_at,omitempty" doc:"When the schedule fetches next. Not set for a connection that is not ready, not available, or has the interval 0."`
+	LastFetch     *FetchRun      `json:"last_fetch,omitempty"`
+	Available     bool           `json:"available"`
+	Reason        string         `json:"reason,omitempty" doc:"Why this server cannot use the connection, for example \"Needs a server on 127.0.0.1.\""`
+	CreatedAt     time.Time      `json:"created_at"`
+	SecretRemoved bool           `json:"secret_removed,omitempty" doc:"True in the answer of a change that deleted the stored secret, because the address or the sign-in type changed."`
+}
+
+// ConnectionList is the connections that are not deleted, the oldest first.
+type ConnectionList struct {
+	Connections []Connection `json:"connections"`
+}
+
+// ConnectionCreate is the body of POST /connections.
+type ConnectionCreate struct {
+	Connector     string         `json:"connector" doc:"The ID of the connector, for example \"prometheus\"."`
+	Name          *string        `json:"name,omitempty" doc:"1 to 64 characters. The default is the connector name, with a number for a second connection."`
+	IntervalHours *int           `json:"interval_hours,omitempty" doc:"0 to 168, for Docker 0 to 2. The default is 24, for Docker 1."`
+	Config        map[string]any `json:"config,omitempty" doc:"The fields of the connector. A missing key gets its default. An unknown key gives 422."`
+}
+
+// ConnectionChange is the body of PUT /connections/{id}.
+type ConnectionChange struct {
+	Name          *string        `json:"name,omitempty" doc:"A missing name keeps the name."`
+	IntervalHours *int           `json:"interval_hours,omitempty" doc:"A missing interval keeps the interval."`
+	Config        map[string]any `json:"config,omitempty" doc:"Replaces the config. A missing key gets its default. An unknown key gives 422."`
+}
+
+// ConnectionSecret is the body of PUT /connections/{id}/secret.
+type ConnectionSecret struct {
+	Secret string `json:"secret" minLength:"1" doc:"The password or the token. The API never returns it."`
+}
+
+type connectorPath struct {
+	ID string `path:"id" doc:"The connector ID, for example \"prometheus\"."`
+}
+
+type connectionPath struct {
+	ID string `path:"id" doc:"The connection ID."`
+}
+
+type connectionCreateInput struct{ Body ConnectionCreate }
+
+type connectionChangeInput struct {
+	ID   string `path:"id" doc:"The connection ID."`
+	Body ConnectionChange
+}
+
+type connectionSecretInput struct {
+	ID   string `path:"id" doc:"The connection ID."`
+	Body ConnectionSecret
+}
+
+type connectionDeleteInput struct {
+	ID        string `path:"id" doc:"The connection ID."`
+	Permanent bool   `query:"permanent" doc:"Delete the connection and its secret permanently at once, with no undo. ccd connections delete uses it."`
+}
+
+// FetchTrigger is the cause of a fetch that a client starts. Only the scheduler starts a fetch with the trigger schedule.
+type FetchTrigger string
+
+func (FetchTrigger) Values() []FetchTrigger {
+	return []FetchTrigger{FetchTrigger(connectors.TriggerManual), FetchTrigger(connectors.TriggerCLI)}
+}
+
+type connectionFetchInput struct {
+	ID      string       `path:"id" doc:"The connection ID."`
+	Trigger FetchTrigger `query:"trigger" default:"manual" doc:"The cause of the fetch: manual from the UI, or cli from ccd fetch."`
+}
+
+type fetchListInput struct {
+	ID    string `path:"id" doc:"The connection ID."`
+	Limit int    `query:"limit" default:"20" minimum:"1" maximum:"500"`
+}
+
+type connectorListOutput struct{ Body ConnectorList }
+type connectorPolicyOutput struct{ Body ConnectorPolicy }
+type connectionListOutput struct{ Body ConnectionList }
+type connectionOutput struct{ Body Connection }
+type connectionTestOutput struct{ Body ConnectionTest }
+type fetchListOutput struct{ Body FetchList }
+
+func registerConnections(api huma.API, s *server) {
+	huma.Register(api, operation(http.MethodGet, "/connectors", "list-connectors", "Connections",
+		"List connectors",
+		"The built-in connectors with their fields, permissions, and allowed operations. available is false with a reason for a connector that this server cannot use.", nil),
+		s.listConnectors)
+	huma.Register(api, operation(http.MethodGet, "/connectors/{id}/policy", "get-connector-policy", "Connections",
+		"Get the permission policy of a connector",
+		"The file of docs/permissions with the minimum read-only access for the connector (section 5.9.11).", []int{http.StatusNotFound}),
+		s.getConnectorPolicy)
+	huma.Register(api, operation(http.MethodGet, "/connections", "list-connections", "Connections",
+		"List connections",
+		"The connections that are not deleted, the oldest first. The answer never contains a secret.", nil),
+		s.listConnections)
+	huma.Register(api, created(operation(http.MethodPost, "/connections", "create-connection", "Connections",
+		"Add a connection",
+		"Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.",
+		[]int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity})),
+		s.createConnection)
+	huma.Register(api, operation(http.MethodGet, "/connections/{id}", "get-connection", "Connections",
+		"Get a connection",
+		"One connection that is not deleted.", []int{http.StatusNotFound}),
+		s.getConnection)
+	huma.Register(api, operation(http.MethodPut, "/connections/{id}", "change-connection", "Connections",
+		"Change a connection",
+		"Replaces the name, the interval, and the config. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.",
+		[]int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
+		s.changeConnection)
+	huma.Register(api, operation(http.MethodDelete, "/connections/{id}", "delete-connection", "Connections",
+		"Delete a connection",
+		"Marks the connection as deleted and cancels its fetch that waits or runs. Its imports stay. POST /connections/{id}/restore undoes the delete until the next delete of a connection or the next server start. With permanent true, the connection and its secret go permanently at once.",
+		[]int{http.StatusNotFound}),
+		s.deleteConnection)
+	huma.Register(api, operation(http.MethodPost, "/connections/{id}/restore", "restore-connection", "Connections",
+		"Restore a deleted connection",
+		"Undoes the latest delete of a connection. 409 with the type connection-name-taken when a connection that is not deleted has the same name.",
+		[]int{http.StatusNotFound, http.StatusConflict}),
+		s.restoreConnection)
+	huma.Register(api, operation(http.MethodPut, "/connections/{id}/secret", "set-connection-secret", "Connections",
+		"Store the secret of a connection",
+		"Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.",
+		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
+		s.setConnectionSecret)
+	huma.Register(api, operation(http.MethodDelete, "/connections/{id}/secret", "delete-connection-secret", "Connections",
+		"Remove the secret of a connection",
+		"Removes the stored secret and clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.",
+		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
+		s.deleteConnectionSecret)
+	huma.Register(api, operation(http.MethodPost, "/connections/{id}/test", "test-connection", "Connections",
+		"Test a connection",
+		"Reads the external system and writes no data. The time limit is 60 seconds. The connection stores the result and the time. The status is 200 also when a check fails.",
+		[]int{http.StatusForbidden, http.StatusNotFound}),
+		s.testConnection)
+	huma.Register(api, accepted(operation(http.MethodPost, "/connections/{id}/fetch", "fetch-connection", "Connections",
+		"Fetch from a connection",
+		"Starts a job of kind connector_fetch. With a fetch of the connection in the queue or running, the answer is that job. The result of the job has fetch_run_id.",
+		[]int{http.StatusForbidden, http.StatusNotFound})),
+		s.fetchConnection)
+	huma.Register(api, operation(http.MethodGet, "/connections/{id}/fetches", "list-connection-fetches", "Connections",
+		"List the fetches of a connection",
+		"The fetches of the connection, newest first. Each fetch has its imports with their kind.", []int{http.StatusNotFound}),
+		s.listConnectionFetches)
+}
+
+// connectionProblem changes an error of the connections into a Problem.
+func connectionProblem(err error) error {
+	var invalid *connectors.ConfigError
+	if !errors.As(err, &invalid) {
+		return problemOf(err)
+	}
+	p := NewProblem(http.StatusUnprocessableEntity, invalid.Error(), invalid.Fix())
+	p.Type = connectors.ProblemInvalid
+	for _, f := range invalid.Errors {
+		location := "body"
+		switch {
+		case f.Field == "connector" || f.Field == "name" || f.Field == "interval_hours" || f.Field == "secret":
+			location += "." + f.Field
+		case f.Field != "":
+			location += ".config." + f.Field
+		default:
+			location += ".config"
+		}
+		p.Errors = append(p.Errors, &huma.ErrorDetail{Location: location, Message: f.Text})
+	}
+	return p
+}
+
+func (s *server) listConnectors(_ context.Context, _ *struct{}) (*connectorListOutput, error) {
+	infos := s.Connections.Connectors()
+	out := &connectorListOutput{Body: ConnectorList{Connectors: make([]Connector, len(infos))}}
+	for i, c := range infos {
+		d := c.Description
+		ops := make([]ConnectorOperation, len(c.AllowedOperations))
+		for j, op := range c.AllowedOperations {
+			ops[j] = ConnectorOperation{Method: op.Method, Path: op.Path}
+		}
+		fields := make([]ConnectorField, len(d.Fields))
+		for j, f := range d.Fields {
+			fields[j] = ConnectorField{Name: f.Name, Label: f.Label, Type: f.Type, Default: f.Default, Help: f.Help, Required: f.Required, LocalPath: f.LocalPath, Options: f.Options}
+		}
+		out.Body.Connectors[i] = Connector{
+			ID: c.ID, Name: d.Name, Description: d.Description, Permissions: nonNil(c.Permissions), AllowedOperations: ops,
+			Produces: nonNil(c.Produces), PolicyFile: connectors.PolicyFile(c.ID), Fields: fields,
+			DefaultIntervalHours: d.DefaultIntervalHours, MaxIntervalHours: d.MaxIntervalHours, Available: c.Available, Reason: c.Reason,
+		}
+	}
+	return out, nil
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+func (s *server) getConnectorPolicy(_ context.Context, in *connectorPath) (*connectorPolicyOutput, error) {
+	text, err := s.Connections.Policy(in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return &connectorPolicyOutput{Body: ConnectorPolicy{File: connectors.PolicyFile(in.ID), Text: text}}, nil
+}
+
+func (s *server) listConnections(ctx context.Context, _ *struct{}) (*connectionListOutput, error) {
+	list, err := s.Connections.List(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	out := &connectionListOutput{Body: ConnectionList{Connections: make([]Connection, len(list))}}
+	for i, v := range list {
+		if out.Body.Connections[i], err = s.connectionOf(ctx, v); err != nil {
+			return nil, problemOf(err)
+		}
+	}
+	return out, nil
+}
+
+func (s *server) connectionOutput(ctx context.Context, v connectors.View) (*connectionOutput, error) {
+	c, err := s.connectionOf(ctx, v)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return &connectionOutput{Body: c}, nil
+}
+
+func (s *server) connectionOf(ctx context.Context, v connectors.View) (Connection, error) {
+	out := Connection{
+		ID: v.ID, Connector: v.Connector, Name: v.Name, Config: map[string]any{}, IntervalHours: v.IntervalHours, Ready: v.Ready,
+		TestedAt: v.TestedAt, HasSecret: v.HasSecret, SecretSet: v.SecretSet, SecretStore: v.SecretStore, SecretEnv: v.SecretEnv,
+		Target: v.Target, FetchedTo: v.FetchedTo, NextFetchAt: v.NextFetchAt, Available: v.Available, Reason: v.Reason, CreatedAt: v.CreatedAt,
+	}
+	if err := json.Unmarshal(v.Config, &out.Config); err != nil {
+		return Connection{}, err
+	}
+	if v.Test != nil {
+		out.TestResult = checksOf(*v.Test)
+	}
+	if v.LastFetch != nil {
+		f, err := s.fetchRunOf(ctx, *v.LastFetch)
+		if err != nil {
+			return Connection{}, err
+		}
+		out.LastFetch = &f
+	}
+	return out, nil
+}
+
+func checksOf(t connectors.TestResult) []TestCheck {
+	out := make([]TestCheck, len(t.Lines))
+	for i, l := range t.Lines {
+		out[i] = TestCheck{State: l.State, Text: l.Text, Fix: l.Fix}
+	}
+	return out
+}
+
+func (s *server) fetchRunOf(ctx context.Context, f storage.FetchRun) (FetchRun, error) {
+	out := FetchRun{
+		ID: f.ID, JobID: f.JobID, Trigger: connectors.Trigger(f.Trigger), Status: f.Status, StartedAt: f.StartedAt, FinishedAt: f.FinishedAt,
+		PeriodFrom: f.PeriodFrom, PeriodTo: f.PeriodTo, Imports: []FetchImport{}, Rows: map[string]int64{}, Notes: nonNil(f.Notes),
+	}
+	for kind, n := range f.Rows {
+		out.Rows[string(kind)] = n
+	}
+	if f.Error != nil {
+		out.Error = &JobError{Title: f.Error.Title, Detail: f.Error.Detail, Fix: f.Error.Fix}
+	}
+	for _, id := range f.ImportIDs {
+		imp, err := s.Store.GetImport(ctx, id)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return FetchRun{}, err
+		}
+		fi := FetchImport{
+			ID: imp.ID, Kind: imp.Kind, SourceName: imp.SourceName, State: imp.State, RowsNew: imp.RowsNew,
+			RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict, RowsRejected: imp.RowsRejected, Problems: []string{},
+		}
+		if imp.Validation != nil {
+			for _, p := range imp.Validation.Problems {
+				fi.Problems = append(fi.Problems, p.Message)
+			}
+		}
+		out.Imports = append(out.Imports, fi)
+	}
+	return out, nil
+}
+
+func (s *server) createConnection(ctx context.Context, in *connectionCreateInput) (*connectionOutput, error) {
+	b := in.Body
+	v, err := s.Connections.Create(ctx, connectors.Input{Connector: b.Connector, Name: b.Name, IntervalHours: b.IntervalHours, Config: b.Config})
+	if err != nil {
+		return nil, connectionProblem(err)
+	}
+	return s.connectionOutput(ctx, v)
+}
+
+func (s *server) getConnection(ctx context.Context, in *connectionPath) (*connectionOutput, error) {
+	v, err := s.Connections.Get(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return s.connectionOutput(ctx, v)
+}
+
+func (s *server) changeConnection(ctx context.Context, in *connectionChangeInput) (*connectionOutput, error) {
+	b := in.Body
+	v, removed, err := s.Connections.Change(ctx, in.ID, connectors.Input{Name: b.Name, IntervalHours: b.IntervalHours, Config: b.Config})
+	if err != nil {
+		return nil, connectionProblem(err)
+	}
+	out, err := s.connectionOutput(ctx, v)
+	if err != nil {
+		return nil, err
+	}
+	out.Body.SecretRemoved = removed
+	return out, nil
+}
+
+func (s *server) deleteConnection(ctx context.Context, in *connectionDeleteInput) (*struct{}, error) {
+	var err error
+	if in.Permanent {
+		err = s.Connections.Purge(ctx, in.ID)
+	} else {
+		err = s.Connections.Remove(ctx, in.ID)
+	}
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return nil, nil
+}
+
+func (s *server) restoreConnection(ctx context.Context, in *connectionPath) (*connectionOutput, error) {
+	v, err := s.Connections.Restore(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return s.connectionOutput(ctx, v)
+}
+
+func (s *server) setConnectionSecret(ctx context.Context, in *connectionSecretInput) (*connectionOutput, error) {
+	v, err := s.Connections.SetSecret(ctx, in.ID, strings.TrimSpace(in.Body.Secret))
+	if err != nil {
+		return nil, connectionProblem(err)
+	}
+	return s.connectionOutput(ctx, v)
+}
+
+func (s *server) deleteConnectionSecret(ctx context.Context, in *connectionPath) (*connectionOutput, error) {
+	v, err := s.Connections.RemoveSecret(ctx, in.ID)
+	if err != nil {
+		return nil, connectionProblem(err)
+	}
+	return s.connectionOutput(ctx, v)
+}
+
+func (s *server) testConnection(ctx context.Context, in *connectionPath) (*connectionTestOutput, error) {
+	result, err := s.Connections.Test(ctx, in.ID)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return &connectionTestOutput{Body: ConnectionTest{Ready: result.Ready(), Checks: checksOf(result)}}, nil
+}
+
+func (s *server) fetchConnection(ctx context.Context, in *connectionFetchInput) (*jobAcceptedOutput, error) {
+	j, err := s.Connections.Fetch(ctx, in.ID, connectors.Trigger(in.Trigger))
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	return accepted202(j), nil
+}
+
+func (s *server) listConnectionFetches(ctx context.Context, in *fetchListInput) (*fetchListOutput, error) {
+	if _, err := s.Connections.Get(ctx, in.ID); err != nil {
+		return nil, problemOf(err)
+	}
+	list, err := s.Store.ListFetchRuns(ctx, in.ID, in.Limit)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	out := &fetchListOutput{Body: FetchList{Fetches: make([]FetchRun, len(list))}}
+	for i, f := range list {
+		if out.Body.Fetches[i], err = s.fetchRunOf(ctx, f); err != nil {
+			return nil, problemOf(err)
+		}
+	}
+	return out, nil
+}

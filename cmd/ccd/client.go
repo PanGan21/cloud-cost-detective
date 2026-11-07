@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 	"github.com/PanGan21/cloud-cost-detective/web"
@@ -93,7 +94,8 @@ type apiError struct {
 // Error says what went wrong and how to fix it. A request that is not valid names each field and its problem.
 func (e *apiError) Error() string {
 	text := e.problem.Detail
-	if len(e.problem.Errors) > 0 {
+	// The fields of a connection have their own sentences, which the detail already has (section 8.2).
+	if len(e.problem.Errors) > 0 && e.problem.Type != connectors.ProblemInvalid {
 		text = api.PlainErrors(e.problem.Errors)
 	}
 	if e.problem.Fix == "" {

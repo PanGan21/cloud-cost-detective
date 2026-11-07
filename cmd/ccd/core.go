@@ -10,14 +10,17 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/PanGan21/cloud-cost-detective/docs/permissions"
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/detection/rules"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
+	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -66,10 +69,27 @@ func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), version)
 	assistant := ai.New(store, engine, f, queue)
+	in := ingest.New(store)
+	conns, err := connectors.New(connectors.Options{
+		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: builtInConnectors(log),
+		Analyze: analyzeJob(f), Policies: permissions.Files(), Local: localPaths, Log: log,
+	})
+	if err != nil {
+		queue.Close()
+		return nil, errors.Join(err, store.Close())
+	}
 	return &core{store: store, queue: queue, deps: api.Deps{
-		Store: store, Ingest: ingest.New(store), Analytics: engine, Jobs: queue, Findings: f,
+		Store: store, Ingest: in, Analytics: engine, Jobs: queue, Findings: f, Connections: conns,
 		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: name, Version: version, LocalPathImports: localPaths,
 	}}, nil
+}
+
+// analyzeJob is the work of an analysis run.
+func analyzeJob(f *findings.Service) jobs.Func {
+	return func(ctx context.Context, r *jobs.Run) error {
+		_, err := f.Analyze(ctx, r.ID(), r.Progress)
+		return err
+	}
 }
 
 func prepare(ctx context.Context, store *storage.Store) error {
@@ -77,6 +97,9 @@ func prepare(ctx context.Context, store *storage.Store) error {
 		return err
 	}
 	if err := store.FailInterruptedImports(ctx); err != nil {
+		return err
+	}
+	if err := store.FailInterruptedFetches(ctx); err != nil {
 		return err
 	}
 	_, err := store.CleanupStaleImports(ctx, time.Now().Add(-staleImportAge))

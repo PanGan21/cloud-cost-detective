@@ -47,6 +47,10 @@ type ImportSummary struct {
 	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
 	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
 	ReplacedBy        []ImportReplacement   `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
+	ConnectionID      string                `json:"connection_id,omitempty" doc:"The connection whose fetch made the import. Not set for a file of the user."`
+	ConnectionName    string                `json:"connection_name,omitempty" doc:"The name of the connection. Not set after the permanent delete of the connection."`
+	FetchID           string                `json:"fetch_id,omitempty" doc:"The fetch of the connection that made the import. Not set after the permanent delete of the connection."`
+	FetchStartedAt    *time.Time            `json:"fetch_started_at,omitempty" doc:"The start time of the fetch that made the import."`
 }
 
 // ImportReplacement is a later import that replaced records of an import.
@@ -322,6 +326,21 @@ func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSumma
 	if imp.State != domain.ImportReceived {
 		out.SourceTimeZone = imp.SourceTimeZone
 	}
+	if imp.Origin != nil {
+		out.ConnectionID = imp.Origin.ConnectionID
+		c, err := s.Store.GetConnection(ctx, imp.Origin.ConnectionID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			return ImportSummary{}, err
+		}
+		out.ConnectionName = c.Name
+		id, started, ok, err := s.Store.FetchRunOfImport(ctx, imp.Origin.ConnectionID, imp.ID)
+		if err != nil {
+			return ImportSummary{}, err
+		}
+		if ok {
+			out.FetchID, out.FetchStartedAt = id, &started
+		}
+	}
 	// Only a committed import has records. The commit and the deletion run in
 	// one transaction, so no other state can have them.
 	if imp.State != domain.ImportCommitted {
@@ -574,18 +593,38 @@ func (s *server) importSample(ctx context.Context, _ *struct{}) (*jobAcceptedOut
 	return accepted202(j), nil
 }
 
-func (s *server) listImports(ctx context.Context, _ *struct{}) (*importListOutput, error) {
+type listImportsInput struct {
+	Connection string `query:"connection" doc:"Only the imports of this connection ID, or none for the files of the user."`
+}
+
+func (s *server) listImports(ctx context.Context, in *listImportsInput) (*importListOutput, error) {
 	imports, err := s.Store.ListImports(ctx)
 	if err != nil {
 		return nil, problemOf(err)
 	}
-	out := &importListOutput{Body: ImportList{Imports: make([]ImportSummary, len(imports))}}
-	for i, imp := range imports {
-		if out.Body.Imports[i], err = s.summaryOf(ctx, imp); err != nil {
+	out := &importListOutput{Body: ImportList{Imports: []ImportSummary{}}}
+	for _, imp := range imports {
+		if !connectionMatch(imp, in.Connection) {
+			continue
+		}
+		summary, err := s.summaryOf(ctx, imp)
+		if err != nil {
 			return nil, problemOf(err)
 		}
+		out.Body.Imports = append(out.Body.Imports, summary)
 	}
 	return out, nil
+}
+
+// connectionMatch applies the filter connection of GET /imports: empty for all imports, none for the files of the user.
+func connectionMatch(imp storage.Import, filter string) bool {
+	switch filter {
+	case "":
+		return true
+	case "none":
+		return imp.Origin == nil
+	}
+	return imp.Origin != nil && imp.Origin.ConnectionID == filter
 }
 
 func (s *server) getImport(ctx context.Context, in *importPath) (*importOutput, error) {

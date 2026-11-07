@@ -264,6 +264,202 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connections
+         * @description The connections that are not deleted, the oldest first. The answer never contains a secret.
+         */
+        get: operations["list-connections"];
+        put?: never;
+        /**
+         * Add a connection
+         * @description Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.
+         */
+        post: operations["create-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a connection
+         * @description One connection that is not deleted.
+         */
+        get: operations["get-connection"];
+        /**
+         * Change a connection
+         * @description Replaces the name, the interval, and the config. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.
+         */
+        put: operations["change-connection"];
+        post?: never;
+        /**
+         * Delete a connection
+         * @description Marks the connection as deleted and cancels its fetch that waits or runs. Its imports stay. POST /connections/{id}/restore undoes the delete until the next delete of a connection or the next server start. With permanent true, the connection and its secret go permanently at once.
+         */
+        delete: operations["delete-connection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fetch from a connection
+         * @description Starts a job of kind connector_fetch. With a fetch of the connection in the queue or running, the answer is that job. The result of the job has fetch_run_id.
+         */
+        post: operations["fetch-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/fetches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the fetches of a connection
+         * @description The fetches of the connection, newest first. Each fetch has its imports with their kind.
+         */
+        get: operations["list-connection-fetches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore a deleted connection
+         * @description Undoes the latest delete of a connection. 409 with the type connection-name-taken when a connection that is not deleted has the same name.
+         */
+        post: operations["restore-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store the secret of a connection
+         * @description Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.
+         */
+        put: operations["set-connection-secret"];
+        post?: never;
+        /**
+         * Remove the secret of a connection
+         * @description Removes the stored secret and clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.
+         */
+        delete: operations["delete-connection-secret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a connection
+         * @description Reads the external system and writes no data. The time limit is 60 seconds. The connection stores the result and the time. The status is 200 also when a check fails.
+         */
+        post: operations["test-connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connectors
+         * @description The built-in connectors with their fields, permissions, and allowed operations. available is false with a reason for a connector that this server cannot use.
+         */
+        get: operations["list-connectors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/{id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the permission policy of a connector
+         * @description The file of docs/permissions with the minimum read-only access for the connector (section 5.9.11).
+         */
+        get: operations["get-connector-policy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/coverage": {
         parameters: {
             query?: never;
@@ -1719,7 +1915,7 @@ export interface components {
             tested_at?: string;
         };
         Assumption: {
-            /** @description The currency of a value with the unit money, for example a price for each unit. */
+            /** @description The currency of a value with the unit money or amount, for example a price for each unit. */
             currency?: components["schemas"]["Currency"];
             /** @description The default value. Empty for an observed value. */
             default: string;
@@ -1901,6 +2097,139 @@ export interface components {
         Confidence: "high" | "medium" | "low";
         /** @enum {string} */
         ConflictChoice: "replace" | "skip" | "cancel";
+        Connection: {
+            available: boolean;
+            /** @description The fields of the connector. Never a secret. */
+            config: {
+                [key: string]: unknown;
+            };
+            connector: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description The end of the newest committed period.
+             */
+            fetched_to?: string;
+            /** @description True for a connector with a secret: a password or a token. */
+            has_secret: boolean;
+            id: string;
+            /**
+             * Format: int64
+             * @description The hours between two scheduled fetches. 0 means only when you run it.
+             */
+            interval_hours: number;
+            last_fetch?: components["schemas"]["FetchRun"];
+            name: string;
+            /**
+             * Format: date-time
+             * @description When the schedule fetches next. Not set for a connection that is not ready, not available, or has the interval 0.
+             */
+            next_fetch_at?: string;
+            /** @description True when the stored test has no failed check. */
+            ready: boolean;
+            /** @description Why this server cannot use the connection, for example "Needs a server on 127.0.0.1." */
+            reason?: string;
+            /** @description The environment variable that can hold the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET. */
+            secret_env?: string;
+            /** @description True in the answer of a change that deleted the stored secret, because the address or the sign-in type changed. */
+            secret_removed?: boolean;
+            secret_set: boolean;
+            secret_store: components["schemas"]["KeyStore"];
+            /** @description The place in plain words, for example "127.0.0.1:9090". */
+            target: string;
+            /** @description The checks of the stored test. Not set before a test and after a change. */
+            test_result?: components["schemas"]["TestCheck"][];
+            /** Format: date-time */
+            tested_at?: string;
+        };
+        ConnectionChange: {
+            /** @description Replaces the config. A missing key gets its default. An unknown key gives 422. */
+            config?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int64
+             * @description A missing interval keeps the interval.
+             */
+            interval_hours?: number;
+            /** @description A missing name keeps the name. */
+            name?: string;
+        };
+        ConnectionCreate: {
+            /** @description The fields of the connector. A missing key gets its default. An unknown key gives 422. */
+            config?: {
+                [key: string]: unknown;
+            };
+            /** @description The ID of the connector, for example "prometheus". */
+            connector: string;
+            /**
+             * Format: int64
+             * @description 0 to 168, for Docker 0 to 2. The default is 24, for Docker 1.
+             */
+            interval_hours?: number;
+            /** @description 1 to 64 characters. The default is the connector name, with a number for a second connection. */
+            name?: string;
+        };
+        ConnectionList: {
+            connections: components["schemas"]["Connection"][];
+        };
+        ConnectionSecret: {
+            /** @description The password or the token. The API never returns it. */
+            secret: string;
+        };
+        ConnectionTest: {
+            checks: components["schemas"]["TestCheck"][];
+            /** @description True when no check failed. The schedule fetches only ready connections. */
+            ready: boolean;
+        };
+        Connector: {
+            allowed_operations: components["schemas"]["ConnectorOperation"][];
+            available: boolean;
+            /** Format: int64 */
+            default_interval_hours: number;
+            description: string;
+            fields: components["schemas"]["ConnectorField"][];
+            id: string;
+            /** Format: int64 */
+            max_interval_hours: number;
+            name: string;
+            /** @description The read permissions in plain words. */
+            permissions: string[];
+            /** @description The file in docs/permissions. GET /connectors/{id}/policy returns it. */
+            policy_file: string;
+            /** @description The kinds of the files that a fetch writes. */
+            produces: components["schemas"]["ImportKind"][];
+            /** @description Why this server cannot use the connector, for example "Needs a server on 127.0.0.1." */
+            reason?: string;
+        };
+        ConnectorField: {
+            /** @description The value of a missing key: a text, a list of texts, or for queries the list of the connector. */
+            default?: unknown;
+            help: string;
+            label: string;
+            /** @description A path on the computer of the server. A value needs a server on 127.0.0.1. */
+            local_path: boolean;
+            /** @description The JSON name of the field in config, for example "url". A secret field is not part of config: PUT /connections/{id}/secret stores it. */
+            name: string;
+            /** @description The values of a select field. */
+            options?: string[];
+            required: boolean;
+            type: components["schemas"]["FieldType"];
+        };
+        ConnectorList: {
+            connectors: components["schemas"]["Connector"][];
+        };
+        ConnectorOperation: {
+            method: string;
+            /** @description The path with the placeholders <base>, <version>, and <id>. */
+            path: string;
+        };
+        ConnectorPolicy: {
+            file: string;
+            /** @description The Markdown text of the file. */
+            text: string;
+        };
         Contributor: {
             a: components["schemas"]["Money"];
             b: components["schemas"]["Money"];
@@ -2219,6 +2548,54 @@ export interface components {
             /** @description True when the sum of the records of query_ref is equal to the value. With two periods, the sum of the records of the later period is the value, and the sum of the records of the earlier period is previous. False or absent for a value that the rule calculated from the records, for example an average, a count, or a score. */
             value_is_total?: boolean;
         };
+        FetchImport: {
+            id: string;
+            kind: components["schemas"]["ImportKind"];
+            /** @description The problem lines of the import, for example rejected rows. */
+            problems: string[];
+            /** Format: int64 */
+            rows_conflict: number;
+            /** Format: int64 */
+            rows_duplicate: number;
+            /** Format: int64 */
+            rows_new: number;
+            /** Format: int64 */
+            rows_rejected: number;
+            source_name: string;
+            state: components["schemas"]["ImportState"];
+        };
+        FetchList: {
+            fetches: components["schemas"]["FetchRun"][];
+        };
+        FetchRun: {
+            error?: components["schemas"]["JobError"];
+            /** Format: date-time */
+            finished_at?: string;
+            id: string;
+            imports: components["schemas"]["FetchImport"][];
+            job_id: string;
+            notes: string[];
+            /**
+             * Format: date-time
+             * @description The start of the period that the fetch read. Not set for a connector that reads only the current state.
+             */
+            period_from?: string;
+            /**
+             * Format: date-time
+             * @description The end of the period that the fetch read.
+             */
+            period_to?: string;
+            /** @description The new rows of each kind. */
+            rows: {
+                [key: string]: number;
+            };
+            /** Format: date-time */
+            started_at: string;
+            status: components["schemas"]["JobStatus"];
+            trigger: components["schemas"]["Trigger"];
+        };
+        /** @enum {string} */
+        FetchTrigger: "manual" | "cli";
         FieldMapping: {
             /** @description Only for Tags: each column whose name starts with this prefix holds one tag, for example "label_team" with the prefix "label_". Without it, columns with the prefix "tag:" are tags. */
             column_prefix?: string;
@@ -2232,6 +2609,8 @@ export interface components {
             /** @description The text between joined columns. */
             separator?: string;
         };
+        /** @enum {string} */
+        FieldType: "text" | "url" | "path" | "select" | "list" | "queries" | "secret";
         Filter: {
             /** @description The dimension to filter on. */
             dimension: components["schemas"]["Dimension"];
@@ -2451,6 +2830,10 @@ export interface components {
             conflict_choice?: components["schemas"]["ConflictChoice"];
             /** @description Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state. */
             conflict_examples?: components["schemas"]["ProblemExample"][];
+            /** @description The connection whose fetch made the import. Not set for a file of the user. */
+            connection_id?: string;
+            /** @description The name of the connection. Not set after the permanent delete of the connection. */
+            connection_name?: string;
             /** Format: date-time */
             created_at: string;
             /** @description The currencies of the rows. Empty before validation. */
@@ -2459,6 +2842,13 @@ export interface components {
             delete_change?: components["schemas"]["CostTotal"][];
             /** @description The state changes, oldest first. */
             events: components["schemas"]["ImportEvent"][];
+            /** @description The fetch of the connection that made the import. Not set after the permanent delete of the connection. */
+            fetch_id?: string;
+            /**
+             * Format: date-time
+             * @description The start time of the fetch that made the import.
+             */
+            fetch_started_at?: string;
             /** @description The source files. A folder import has more than one. */
             files: components["schemas"]["SourceFile"][];
             /** @description The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal. */
@@ -2552,10 +2942,21 @@ export interface components {
             charge_period?: components["schemas"]["Period"];
             /** @description The choice at commit. Set when the import had conflicts. */
             conflict_choice?: components["schemas"]["ConflictChoice"];
+            /** @description The connection whose fetch made the import. Not set for a file of the user. */
+            connection_id?: string;
+            /** @description The name of the connection. Not set after the permanent delete of the connection. */
+            connection_name?: string;
             /** Format: date-time */
             created_at: string;
             /** @description The currencies of the rows. Empty before validation. */
             currencies: components["schemas"]["Currency"][];
+            /** @description The fetch of the connection that made the import. Not set after the permanent delete of the connection. */
+            fetch_id?: string;
+            /**
+             * Format: date-time
+             * @description The start time of the fetch that made the import.
+             */
+            fetch_started_at?: string;
             /** @description The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal. */
             fingerprint: string;
             id: string;
@@ -2596,7 +2997,7 @@ export interface components {
             superseded_records: number;
         };
         /** @enum {string} */
-        InputMethod: "upload" | "path" | "sample";
+        InputMethod: "upload" | "path" | "sample" | "connector";
         InventoryRecord: {
             /** @description The name of the resource in the inventory file. */
             alias: string;
@@ -2640,6 +3041,8 @@ export interface components {
             created_at: string;
             /** @description Why the job failed. Only when the status is failed. */
             error?: components["schemas"]["JobError"];
+            /** @description The fetch of a connector_fetch job. GET /connections/{id}/fetches lists it. */
+            fetch_run_id?: string;
             /** Format: date-time */
             finished_at?: string;
             id: string;
@@ -2670,7 +3073,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import" | "analysis_run" | "ai_answer";
+        JobKind: "import_validate" | "import_commit" | "import_delete" | "sample_import" | "analysis_run" | "ai_answer" | "connector_fetch";
         JobList: {
             jobs: components["schemas"]["Job"][];
         };
@@ -3060,6 +3463,8 @@ export interface components {
             chart_limit?: components["schemas"]["ObservedValue"];
             /** @description Observed minus baseline. Absent when baseline is absent. */
             difference?: components["schemas"]["ObservedValue"];
+            /** @description The limit of the rule in the unit of observed, when chart_limit has a different unit. For example 50 % of the request, while the dashed line is at 2 cores. Absent when chart_limit is also the limit of the rule. */
+            limit?: components["schemas"]["ObservedValue"];
             /** @description The detection method in plain words, for example "Daily cost compared with the 28 days before". */
             method: string;
             /** @description The value in the period of the finding. */
@@ -3150,7 +3555,7 @@ export interface components {
             unit: string;
         };
         /** @enum {string} */
-        PriceSource: "observed_unit_rate" | "user_price" | "list_cost" | "none";
+        PriceSource: "observed_unit_rate" | "user_price" | "list_cost" | "allocated_cost" | "none";
         PriceVolumeSplit: {
             available: boolean;
             /** @description The change from SKUs that exist in only one period. Only when available is true. */
@@ -3599,6 +4004,8 @@ export interface components {
              * @description The open, active optimization findings with no estimate.
              */
             not_estimated: number;
+            /** @description True when the counted findings include node findings and Kubernetes workload findings. The line then adds "Node and workload savings can overlap." */
+            overlap: boolean;
         };
         Scope: {
             /** @description The cost kinds to keep. Empty keeps all cost kinds. */
@@ -3788,6 +4195,14 @@ export interface components {
         };
         /** @enum {string} */
         TagValues: "as_charged" | "latest";
+        TestCheck: {
+            /** @description How to fix a failure or a warning. */
+            fix?: string;
+            state: components["schemas"]["TestState"];
+            text: string;
+        };
+        /** @enum {string} */
+        TestState: "passed" | "warning" | "failed";
         TextPart: {
             /** @description True for a number that answer validation cannot match to the evidence, or for an unknown stand-in name. Show it with a dotted underline and the note "Not in evidence". */
             not_in_evidence?: boolean;
@@ -3867,7 +4282,9 @@ export interface components {
             points: components["schemas"]["TrendPoint"][];
         };
         /** @enum {string} */
-        Unit: "percent" | "days" | "text" | "bytes" | "number" | "money";
+        Trigger: "manual" | "schedule" | "cli";
+        /** @enum {string} */
+        Unit: "percent" | "days" | "text" | "bytes" | "number" | "money" | "amount";
         UnitCostGroup: {
             /** @description The usage cost of the days used. */
             cost: components["schemas"]["Money"];
@@ -4865,6 +5282,801 @@ export interface operations {
             };
         };
     };
+    "list-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "create-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "change-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-connection": {
+        parameters: {
+            query?: {
+                /** @description Delete the connection and its secret permanently at once, with no undo. ccd connections delete uses it. */
+                permanent?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "fetch-connection": {
+        parameters: {
+            query?: {
+                /** @description The cause of the fetch: manual from the UI, or cli from ccd fetch. */
+                trigger?: components["schemas"]["FetchTrigger"];
+            };
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-connection-fetches": {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FetchList"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "restore-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "set-connection-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionSecret"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "delete-connection-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connection ID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionTest"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-connector-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connector ID, for example "prometheus". */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPolicy"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "get-coverage": {
         parameters: {
             query?: never;
@@ -5281,7 +6493,10 @@ export interface operations {
     };
     "list-imports": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the imports of this connection ID, or none for the files of the user. */
+                connection?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
