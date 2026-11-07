@@ -92,6 +92,8 @@ type MetricNeeds struct {
 	LinkedInventory bool
 	// ResourceIDs is true when some usage cost has a resource ID.
 	ResourceIDs bool
+	// Allocated is true when some cost records have the cost kind allocated.
+	Allocated bool
 }
 
 // Needs returns the metric and inventory data of the workspace.
@@ -107,8 +109,9 @@ func (e *Engine) Needs(ctx context.Context) (MetricNeeds, error) {
 	}
 	err = e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM inventory_record),
 		EXISTS (SELECT 1 FROM inventory_record WHERE alias IN (SELECT alias FROM (`+linkedAliases+`))),
-		EXISTS (SELECT 1 FROM daily_cost WHERE resource_id IS NOT NULL AND charge_category = 'usage')`, "inventory").
-		Scan(&n.Inventory, &n.LinkedInventory, &n.ResourceIDs)
+		EXISTS (SELECT 1 FROM daily_cost WHERE resource_id IS NOT NULL AND charge_category = 'usage'),
+		EXISTS (SELECT 1 FROM daily_cost WHERE cost_kind = 'allocated')`, "inventory").
+		Scan(&n.Inventory, &n.LinkedInventory, &n.ResourceIDs, &n.Allocated)
 	if err != nil {
 		return n, fmt.Errorf("read the metrics and inventory data: %w", err)
 	}
@@ -147,8 +150,11 @@ func instants(p domain.Period, loc *time.Location) (time.Time, time.Time) {
 	return p.From.Midnight(loc).UTC(), p.To.AddDays(1).Midnight(loc).UTC()
 }
 
-// resourceSamples selects the samples of one metric of the linked aliases of a resource in a time range.
-const resourceSamples = `SELECT ts, "value" ` + metricSamplesSQL
+// resourceSamples selects the time and the value of the used samples of one metric of a resource in [from, to).
+func resourceSamples(resource, metric string, from, to time.Time) (string, []any) {
+	src, args := usedSamples(resource, metric, from, to)
+	return `SELECT ts, "value" ` + src, args
+}
 
 // MetricHour is the samples of one metric of one resource in one whole UTC hour.
 type MetricHour struct {
@@ -182,8 +188,9 @@ func (e *Engine) MetricHours(ctx context.Context, resourceID, metric string, p d
 		return nil, err
 	}
 	from, to := instants(p, loc)
-	rows, err := e.db.QueryContext(ctx, `SELECT date_trunc('hour', ts) AS h, sum("value"), count(*) FROM (`+resourceSamples+`)
-		GROUP BY h ORDER BY h`, metric, from, to, "metrics", resourceID)
+	samples, args := resourceSamples(resourceID, metric, from, to)
+	rows, err := e.db.QueryContext(ctx, `SELECT date_trunc('hour', ts) AS h, sum("value"), count(*) FROM (`+samples+`)
+		GROUP BY h ORDER BY h`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the hours of %s of %s: %w", metric, resourceID, err)
 	}
@@ -235,9 +242,8 @@ func (e *Engine) LatestSample(ctx context.Context, resourceID, metric string, da
 	}
 	_, to := instants(domain.Period{From: day, To: day}, loc)
 	var v sql.NullFloat64
-	err = e.db.QueryRowContext(ctx, `SELECT arg_max("value", ts) FROM metric_sample WHERE metric_name = ? AND ts < ?
-		AND alias IN (SELECT alias FROM (`+linkedAliases+`) WHERE billing_resource_id = ?)`,
-		metric, to, "metrics", resourceID).Scan(&v)
+	src, args := usedSamples(resourceID, metric, time.Time{}, to)
+	err = e.db.QueryRowContext(ctx, `SELECT arg_max("value", ts) `+src, args...).Scan(&v)
 	if err != nil || !v.Valid {
 		return domain.Decimal{}, false, err
 	}
@@ -246,6 +252,18 @@ func (e *Engine) LatestSample(ctx context.Context, resourceID, metric string, da
 		return domain.Decimal{}, false, fmt.Errorf("read the newest %s of %s: %w", metric, resourceID, err)
 	}
 	return d, true, nil
+}
+
+// SampleConnectors returns the connectors of the imports of the used samples of one metric of a resource in the days
+// of the period, sorted. A file of the user has no connector. Confidence point 5 of section 5.4.3 reads it.
+func (e *Engine) SampleConnectors(ctx context.Context, resourceID, metric string, p domain.Period) ([]string, error) {
+	_, from, to, err := e.resourceRange(ctx, resourceID, p)
+	if err != nil {
+		return nil, err
+	}
+	src, args := usedSamples(resourceID, metric, from, to)
+	return e.strings(ctx, `SELECT DISTINCT i.connector FROM (SELECT import_id `+src+`) x JOIN import i ON i.id = x.import_id
+		WHERE i.connector IS NOT NULL ORDER BY 1`, args...)
 }
 
 // InventoryResources returns the billing resources with links to aliases that have inventory records, sorted.
@@ -300,13 +318,13 @@ type RateQuery struct {
 }
 
 // SKURate returns the effective cost ÷ the consumed quantity of the usage rows
-// of a SKU with the account, region, currency, and consumed unit. It reports
+// of a SKU with the account, region, currency, and consumed unit, with the actual and the estimated cost. It reports
 // false when the rows have no quantity.
 func (e *Engine) SKURate(ctx context.Context, q RateQuery) (domain.Decimal, bool, error) {
 	var cost, quantity sql.NullString
 	err := e.db.QueryRowContext(ctx, `SELECT CAST(sum(effective_cost) AS VARCHAR), CAST(sum(consumed_quantity) AS VARCHAR)
 		FROM daily_cost WHERE provider = ? AND billing_account_id = ? AND COALESCE(region_id, '') = ? AND currency = ? AND sku_id = ?
-		AND consumed_unit = ? AND charge_category = 'usage' AND charge_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)`,
+		AND consumed_unit = ? AND charge_category = 'usage' AND cost_kind IN ('actual', 'estimated') AND charge_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)`,
 		q.Provider, q.Account, q.Region, string(q.Currency), q.SKU, q.Unit, q.Period.From.String(), q.Period.To.String()).Scan(&cost, &quantity)
 	if err != nil {
 		return domain.Decimal{}, false, fmt.Errorf("read the price of %s: %w", q.SKU, err)
@@ -334,13 +352,22 @@ type ResourceUsage struct {
 	SKUs     []string
 }
 
-// UsageOf returns the usage cost, the consumed quantity, and the SKUs of a resource in a period.
-func (e *Engine) UsageOf(ctx context.Context, provider, account, resourceID string, currency domain.Currency, p domain.Period) (ResourceUsage, error) {
+// AllocatedSKUs are the SKUs of the allocated cost that optimize.k8s_requests uses (section 5.4.3, rule 2).
+var AllocatedSKUs = []string{"cpu", "memory"}
+
+// UsageOf returns the usage cost, the consumed quantity, and the SKUs of a resource in a period, with the cost of
+// section 5.4.3, rule 2: the actual and the estimated cost, or with allocated only the allocated cost of AllocatedSKUs.
+func (e *Engine) UsageOf(ctx context.Context, provider, account, resourceID string, currency domain.Currency, p domain.Period,
+	allocated bool) (ResourceUsage, error) {
 	u := ResourceUsage{Cost: domain.DecimalOf(0)}
+	kinds := `cost_kind IN ('actual', 'estimated')`
+	if allocated {
+		kinds = `cost_kind = 'allocated' AND list_contains(` + anyList(AllocatedSKUs) + `, sku_id)`
+	}
 	rows, err := e.db.QueryContext(ctx, `SELECT COALESCE(consumed_unit, ''), CAST(sum(effective_cost) AS VARCHAR),
 		CAST(sum(consumed_quantity) AS VARCHAR), list(DISTINCT sku_id ORDER BY sku_id) FILTER (WHERE sku_id IS NOT NULL)
 		FROM daily_cost WHERE provider = ? AND billing_account_id = ? AND resource_id = ? AND currency = ?
-		AND charge_category = 'usage' AND charge_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY 1 ORDER BY 1`,
+		AND charge_category = 'usage' AND `+kinds+` AND charge_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY 1 ORDER BY 1`,
 		provider, account, resourceID, string(currency), p.From.String(), p.To.String())
 	if err != nil {
 		return u, fmt.Errorf("read the usage of %s: %w", resourceID, err)
@@ -439,10 +466,10 @@ func (e *Engine) SharedNames(ctx context.Context) (map[string]bool, error) {
 
 // SKUsLike returns the SKUs of the usage rows of a provider with the consumed unit, in the services of a
 // resource, sorted. It omits the SKUs of the resource itself, because they are its current type.
-// The assumption "Smaller type" of optimize.oversized suggests them.
+// The assumption "Smaller type" of optimize.oversized suggests them. The SKUs of allocated cost are no types of the bill.
 func (e *Engine) SKUsLike(ctx context.Context, provider, resourceID, unit string) ([]string, error) {
 	return e.strings(ctx, `SELECT DISTINCT sku_id FROM daily_cost WHERE provider = ? AND consumed_unit = ? AND sku_id IS NOT NULL
-		AND charge_category = 'usage' AND service_name IN (SELECT service_name FROM daily_cost WHERE resource_id = ?)
+		AND charge_category = 'usage' AND cost_kind IN ('actual', 'estimated') AND service_name IN (SELECT service_name FROM daily_cost WHERE resource_id = ?)
 		AND sku_id NOT IN (SELECT sku_id FROM daily_cost WHERE resource_id = ? AND sku_id IS NOT NULL) ORDER BY 1`,
 		provider, unit, resourceID, resourceID)
 }

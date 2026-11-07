@@ -117,6 +117,26 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 	}, outcomes)
 }
 
+// resourceNames returns the short names of the resources of the optimization findings, so that the rule notes about
+// them use the same names as the other notes (section 5.4.3, rule 6).
+func (s *Service) resourceNames(ctx context.Context, current []storage.Finding) (map[string]string, error) {
+	var ids []string
+	for _, f := range current {
+		t, _ := domain.FindingTypeOf(f.RuleID)
+		if id := scopeValue(f.Scope, domain.DimensionResource); t == domain.FindingOptimize && id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	shared, err := s.engine.SharedNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.engine.DisplayNames(ctx, ids, shared)
+}
+
 // accounts returns the coverage of each account and currency that the rules read.
 func (s *Service) accounts(ctx context.Context) ([]detection.AccountCoverage, error) {
 	dates, err := s.engine.AccountDates(ctx)
@@ -158,7 +178,11 @@ func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []
 		return storage.AnalysisRun{}, err
 	}
 	run.FinishedAt = s.now()
-	changes, err := reconcile(run, outcomes, current, sups, reviewed)
+	names, err := s.resourceNames(ctx, current)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	changes, err := reconcile(run, outcomes, current, sups, reviewed, names)
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
@@ -171,8 +195,7 @@ func (s *Service) save(ctx context.Context, run storage.AnalysisRun, outcomes []
 	return changes.Run, nil
 }
 
-// available returns the data needs that the workspace has. Hourly costs,
-// schedules, and Kubernetes data do not exist yet.
+// available returns the data needs that the workspace has. Hourly costs and schedules do not exist yet.
 func (s *Service) available(ctx context.Context) ([]domain.DataNeed, error) {
 	out := []domain.DataNeed{domain.NeedCostDaily}
 	quantity, err := s.engine.HasQuantity(ctx)
@@ -194,6 +217,7 @@ func (s *Service) available(ctx context.Context) ([]domain.DataNeed, error) {
 		domain.NeedMetricStorage: has(domain.MetricStorageUsed), domain.NeedMetricGPU: has(domain.MetricGPU),
 		domain.NeedMetricInference: has(domain.MetricInferenceReqs, domain.MetricInferenceToks),
 		domain.NeedIdentityLinks:   len(n.LinkedMetrics) > 0 || n.LinkedInventory,
+		domain.NeedKubernetes:      has(domain.MetricK8sCPURequest) && has(domain.MetricK8sCPUUsage) && n.Allocated,
 	} {
 		if ok {
 			out = append(out, need)

@@ -44,7 +44,7 @@ func TestSampleThenSummaryInDirectMode(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatal(err)
 	}
-	if res.Period.Period.To.String() != "2026-10-08" || res.Period.DayCount != 30 || res.MainCurrency != "USD" || len(res.Groups) != 2 {
+	if res.Period.Period.To.String() != "2026-10-08" || res.Period.DayCount != 30 || res.MainCurrency != "USD" || len(res.Groups) != 3 {
 		t.Fatalf("got %+v", res)
 	}
 	out, err = run(t, ctx, "summary", "--workspace", ws, "--by", "service", "--period", "2026-09")

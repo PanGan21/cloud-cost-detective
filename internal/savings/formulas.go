@@ -14,6 +14,7 @@ const (
 	RuleLogRetention      = "optimize.log_retention"
 	RuleGPUUtilization    = "optimize.gpu_utilization"
 	RuleInferenceUnitCost = "optimize.inference_unit_cost"
+	RuleK8sRequests       = "optimize.k8s_requests"
 )
 
 // IDs of the assumptions that the user can change.
@@ -24,6 +25,7 @@ const (
 	SnapshotCost    = "snapshot_cost"
 	KeepLogsDays    = "keep_logs_days"
 	IdleHoursToStop = "idle_hours_that_stop"
+	Headroom        = "headroom"
 )
 
 // IDs of the observed inputs that the formulas read.
@@ -37,6 +39,12 @@ const (
 	ObservedUnitCostThen = "unit_cost_before"
 	ObservedVolume       = "monthly_volume"
 	ObservedInstanceType = "instance_type"
+	// The monthly allocated cost of the SKUs cpu and memory, and the observed shares of the requests. A share is
+	// absent when its condition does not pass, so its part of the savings is 0.
+	ObservedCPUCost     = "cpu_cost"
+	ObservedMemoryCost  = "memory_cost"
+	ObservedCPUShare    = "cpu_p95_share"
+	ObservedMemoryShare = "memory_max_share"
 )
 
 // formula is the savings formula of one rule.
@@ -78,6 +86,10 @@ var formulas = map[string]formula{
 		calc:        gpuUtilization,
 	},
 	RuleInferenceUnitCost: {calc: inferenceUnitCost},
+	RuleK8sRequests: {
+		assumptions: []Assumption{rangeAssumption(Headroom, "Headroom above peak use", UnitPercent, "30", "0", "100")},
+		calc:        k8sRequests,
+	},
 }
 
 func (c *calc) need(id string) (domain.Decimal, error) {
@@ -237,6 +249,48 @@ func inferenceUnitCost(c *calc, _ PriceFinder) (domain.Decimal, domain.Decimal, 
 	c.line("avoidable_low = %s × 0.5 = %s   (Part of the rise may be needed)", c.amount(expected), c.money(low))
 	c.line("avoidable_high = %s", c.money(expected))
 	return low, expected, expected, nil
+}
+
+// k8sRequests: expected Bc × (1 − rc) + Bm × (1 − rm), low expected × 0.5, high Bc × (1 − Pc) + Bm × (1 − Mm).
+// rc = min(1, Pc × (1 + m)) and rm = min(1, Mm × (1 + m)). A part whose condition does not pass has the shares 1, so it is 0.
+func k8sRequests(c *calc, _ PriceFinder) (domain.Decimal, domain.Decimal, domain.Decimal, error) {
+	bc, err := c.need(ObservedCPUCost)
+	if err != nil {
+		return zero, zero, zero, err
+	}
+	bm, err := c.need(ObservedMemoryCost)
+	if err != nil {
+		return zero, zero, zero, err
+	}
+	m := fraction(c.values[Headroom])
+	share := func(id, name, symbol string) (observed, target domain.Decimal) {
+		v, ok := c.value(id)
+		if !ok {
+			c.line("%s = 1   (The %s condition does not pass, so the %s request stays)", symbol, name, name)
+			return one, one
+		}
+		observed = fraction(v)
+		target = minDecimal(one, observed.Mul(one.Add(m)))
+		c.line("%s = min(1, %s × (1 + %s)) = %s", symbol, ratioText(observed), ratioText(m), ratioText(target))
+		return observed, target
+	}
+	pc, rc := share(ObservedCPUShare, "CPU", "rc")
+	mm, rm := share(ObservedMemoryShare, "memory", "rm")
+	expected := bc.Mul(one.Sub(rc)).Add(bm.Mul(one.Sub(rm)))
+	low := expected.Mul(domain.MustDecimal("0.5"))
+	high := bc.Mul(one.Sub(pc)).Add(bm.Mul(one.Sub(mm)))
+	c.line("avoidable_expected = %s × (1 − %s) + %s × (1 − %s) = %s", c.amount(bc), ratioText(rc), c.amount(bm), ratioText(rm), c.money(expected))
+	c.line("avoidable_low = %s × 0.5 = %s   (The cluster saves money only when it runs fewer nodes)", c.amount(expected), c.money(low))
+	c.line("avoidable_high = %s × (1 − %s) + %s × (1 − %s) = %s   (The requests equal the peak use)",
+		c.amount(bc), ratioText(pc), c.amount(bm), ratioText(mm), c.money(high))
+	return low, expected, high, nil
+}
+
+func minDecimal(a, b domain.Decimal) domain.Decimal {
+	if a.CmpTo(b) <= 0 {
+		return a
+	}
+	return b
 }
 
 // BytesText shows a size in GB or TB with 1 decimal place, for example "5.2 TB" (section 10.3). A TB is 1,000 GB.

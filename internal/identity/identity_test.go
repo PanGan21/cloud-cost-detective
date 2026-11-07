@@ -63,6 +63,25 @@ func TestAmbiguousMatchListsCandidatesAndNextMethodRuns(t *testing.T) {
 	}
 }
 
+func TestAllocatedResourcesMatchByTheExactMethodOnly(t *testing.T) {
+	const workload = "prod-eks/shop/deployment/checkout"
+	x := NewIndex(append(slices.Clone(billing), Resource{ID: workload, Name: "checkout", Allocated: true}))
+	if got := x.Match(Alias{domain.SourceMetrics, workload}, nil); got.Method != domain.MatchExact || got.BillingResourceID != workload {
+		t.Fatalf("the workload ID must link by the exact method: %+v", got)
+	}
+	// Neither the suffix nor the name gives a link, also not after a pattern.
+	k8s := domain.IdentityPattern{Source: domain.SourceMetrics, From: "k8s-*", To: "*"}
+	for _, alias := range []string{"checkout", "k8s-checkout"} {
+		if got := x.Match(Alias{domain.SourceMetrics, alias}, []domain.IdentityPattern{k8s}); got.Method != domain.MatchNone {
+			t.Errorf("%s: an allocated resource must not match by suffix or name: %+v", alias, got)
+		}
+	}
+	full := domain.IdentityPattern{Source: domain.SourceMetrics, From: "k8s-*", To: "prod-eks/shop/deployment/*"}
+	if got := x.Match(Alias{domain.SourceMetrics, "k8s-checkout"}, []domain.IdentityPattern{full}); got.Method != domain.MatchPattern || got.BillingResourceID != workload {
+		t.Fatalf("a pattern whose result equals the workload ID must link: %+v", got)
+	}
+}
+
 func TestPatternsApplyOnlyToTheirSourceAndInOrder(t *testing.T) {
 	x := NewIndex(billing)
 	if got := x.Match(Alias{domain.SourceInventory, "i-web-2:9100"}, []domain.IdentityPattern{nodePattern}); got.Method != domain.MatchNone {

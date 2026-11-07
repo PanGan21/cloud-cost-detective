@@ -44,7 +44,7 @@ func TestResourceMatchingOverHTTP(t *testing.T) {
 	for _, l := range links.Body.Links {
 		methods[l.MatchMethod]++
 	}
-	if methods[domain.MatchPattern] != 3 || methods[domain.MatchSuffix] != 1 || methods[domain.MatchExact] != 3 || methods[domain.MatchManual] != 1 {
+	if methods[domain.MatchPattern] != 3 || methods[domain.MatchSuffix] != 1 || methods[domain.MatchExact] != 5 || methods[domain.MatchManual] != 1 {
 		t.Fatalf("got methods %v", methods)
 	}
 	// The undo sends the earlier state back.
@@ -118,7 +118,8 @@ func TestMetricQueriesOverHTTP(t *testing.T) {
 	}
 	var coverage Coverage
 	s.json(t, http.MethodGet, "/api/v1/coverage", nil, http.StatusOK, &coverage)
-	if coverage.Metrics.LinkedResources != 7 || coverage.Metrics.Metrics.Unlinked != 1 || coverage.Metrics.NewestObservation == nil {
+	// The 7 resources of sample-metrics.csv and the 2 workloads of the Kubernetes sample.
+	if coverage.Metrics.LinkedResources != 9 || coverage.Metrics.Metrics.Unlinked != 1 || coverage.Metrics.NewestObservation == nil {
 		t.Fatalf("got %+v", coverage.Metrics)
 	}
 }

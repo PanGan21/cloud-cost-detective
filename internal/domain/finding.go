@@ -319,6 +319,7 @@ type Observation struct {
 	Chart          *QueryRef      `json:"chart,omitempty" doc:"The trend query of the chart. The chart marks the period of the finding."`
 	ChartBaseline  *Money         `json:"chart_baseline,omitempty" doc:"The usual cost of one bucket of the chart, for a reference line. Absent when the chart has no usual level."`
 	ChartLimit     *ObservedValue `json:"chart_limit,omitempty" doc:"The limit of an optimization rule, for a dashed line on a metric chart, for example 5 %. Absent when the chart has no limit."`
+	Limit          *ObservedValue `json:"limit,omitempty" doc:"The limit of the rule in the unit of observed, when chart_limit has a different unit. For example 50 % of the request, while the dashed line is at 2 cores. Absent when chart_limit is also the limit of the rule."`
 }
 
 // EvidenceItem is one fact that supports a finding.

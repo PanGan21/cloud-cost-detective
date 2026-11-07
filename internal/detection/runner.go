@@ -192,7 +192,7 @@ var optimizeNeedTexts = map[domain.DataNeed]string{
 	domain.NeedMetricGPU:       "Needs GPU metrics.",
 	domain.NeedMetricInference: "Needs request or token metrics.",
 	domain.NeedIdentityLinks:   "Needs metrics or inventory with a link to the bill.",
-	domain.NeedKubernetes:      "Needs Kubernetes requests and allocated cost. These come with the Kubernetes and OpenCost connectors.",
+	domain.NeedKubernetes:      "Needs Kubernetes requests, usage, and allocated cost.",
 }
 
 // MissingData is the result of a rule whose data is not available. An

@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"context"
 	"database/sql"
 	"math"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
-	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
@@ -349,20 +347,6 @@ func TestInferenceUnitCostComparesWithItsOwnHistory(t *testing.T) {
 	short := evaluate(t, e, inferenceUnitCost{}, start.AddDays(36))
 	if short.Status != domain.RuleNotEnoughHistory {
 		t.Fatalf("an earlier window of 7 days: got %+v", short)
-	}
-}
-
-func TestKubernetesRequestsIsMissingDataInM5(t *testing.T) {
-	e := computeData("i-1", "").workspace(t)
-	rc := ruleContext(t, e, domain.Date{}, domain.DefaultLookbackDays)
-	outcomes, err := detection.Run(context.Background(), []detection.Rule{k8sRequests{}},
-		map[string]detection.Setting{"optimize.k8s_requests": {Enabled: true}}, rc, func(int, int, string) {})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := outcomes[0].Result
-	if r.Status != domain.RuleMissingData || !strings.Contains(r.Reason, "Kubernetes and OpenCost connectors") {
-		t.Fatalf("got %+v", r)
 	}
 }
 

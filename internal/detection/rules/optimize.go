@@ -43,20 +43,34 @@ func targets(ctx context.Context, rc detection.RuleContext) (map[string][]target
 	if err != nil {
 		return nil, err
 	}
+	return targetsOf(groups), nil
+}
+
+// targetsOf returns the cost of each group of optimizeDims in its window, by resource ID.
+func targetsOf(groups []group) map[string][]target {
 	out := map[string][]target{}
 	for _, g := range groups {
 		to := g.cov.ReferenceDate
-		from := to.AddDays(1 - windowDays)
-		start := from
-		if g.cov.FirstDate.Compare(start) > 0 {
-			start = g.cov.FirstDate
-		}
-		i, j := g.days.index(start), g.days.index(to)
-		t := target{group: g, window: domain.Period{From: from, To: to}, cost: sum(g.days.cost, i, j), costDays: j - i + 1}
-		t.baseline = t.cost.Mul(monthDays).Quo(domain.DecimalOf(int64(t.costDays)))
+		t := target{group: g, window: domain.Period{From: to.AddDays(1 - windowDays), To: to}}
+		i, j := g.days.index(t.costStart()), g.days.index(to)
+		t.cost, t.costDays = sum(g.days.cost, i, j), j-i+1
+		t.baseline = t.monthly(t.cost)
 		out[t.resource()] = append(out[t.resource()], t)
 	}
-	return out, nil
+	return out
+}
+
+// costStart is the first day of the window with data of the account.
+func (t target) costStart() domain.Date {
+	if t.cov.FirstDate.Compare(t.window.From) > 0 {
+		return t.cov.FirstDate
+	}
+	return t.window.From
+}
+
+// monthly scales a cost of the window to a month: the cost × 30.44 ÷ the days with data (section 5.4.3, rule 2).
+func (t target) monthly(cost domain.Decimal) domain.Decimal {
+	return cost.Mul(monthDays).Quo(domain.DecimalOf(int64(t.costDays)))
 }
 
 // named sets the short name of the resource of a target. The rules call it
@@ -163,6 +177,13 @@ func observedText(id, text, value string) savings.Assumption {
 // observedMoney is an observed amount of money of a savings formula, for example a price for each unit.
 func observedMoney(id, text string, v domain.Decimal, c domain.Currency) savings.Assumption {
 	a := observedValue(id, text, savings.UnitMoney, v)
+	a.Currency = c
+	return a
+}
+
+// observedAmount is a total such as a monthly cost. Its value keeps all decimals for the formula.
+func observedAmount(id, text string, v domain.Decimal, c domain.Currency) savings.Assumption {
+	a := observedValue(id, text, savings.UnitAmount, v)
 	a.Currency = c
 	return a
 }

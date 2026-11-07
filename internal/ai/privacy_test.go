@@ -137,6 +137,43 @@ func TestNoRealIDsWithSharingOff(t *testing.T) {
 	}
 }
 
+// Connector data goes only as analytics results with redaction: the cluster, the namespace, the workload ID, and
+// the controller name of the Kubernetes sample become pseudonyms (section 10.2, item 6).
+func TestKubernetesFindingHasNoRealIDsWithSharingOff(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	list, err := w.findings.List(ctx, findings.Filter{Tab: domain.TabOpen, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ""
+	for _, f := range list.Findings {
+		if f.RuleID == "optimize.k8s_requests" {
+			key = f.Key
+		}
+	}
+	if key == "" {
+		t.Fatal("the sample has no Kubernetes finding")
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.PassingTest(), nil)
+	fake.Push(aitest.Calls(aitest.ToolCall{Name: "get_finding", Arguments: `{"finding":"F1"}`}), aitest.Text(aitest.Answer("See F1.", "F1")))
+	w.ask(t, AskRequest{Question: "Why did this happen?", FindingKey: key})
+	sent := allRequests(fake)
+	if !strings.Contains(sent, "may request too much CPU and memory") || !strings.Contains(sent, "Allocated CPU cost") {
+		t.Fatal("the requests do not have the finding")
+	}
+	for _, real := range []string{"prod-eks", "checkout"} {
+		if strings.Contains(sent, real) {
+			t.Errorf("the requests contain %s", real)
+		}
+	}
+	// The namespace shop is a sub-account, so it is in the real IDs.
+	if found := realIDsIn(t, w, sent); len(found) > 0 {
+		t.Fatalf("the requests contain the real IDs %v", found)
+	}
+}
+
 // TestSharingOnSendsRealIDs checks the switches: with sharing on, the real IDs go as they are.
 func TestSharingOnSendsRealIDs(t *testing.T) {
 	w := sampleWorkspace(t)

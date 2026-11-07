@@ -92,9 +92,10 @@ func (e *Engine) MetricDaily(ctx context.Context, req MetricDailyRequest) (Metri
 		args = append(args, d.String(), from, to)
 	}
 	from, to := instants(req.Period, loc)
-	args = append(args, req.Metric, from, to, "metrics", req.Resource)
+	samples, sampleArgs := resourceSamples(req.Resource, req.Metric, from, to)
+	args = append(args, sampleArgs...)
 	rows, err := e.db.QueryContext(ctx, `SELECT d.day, quantile_disc(s."value", 0.95), max(s."value"), avg(s."value"), sum(s."value"), count(*)
-		FROM (VALUES `+strings.Join(days, ", ")+`) d(day, f, t) JOIN (`+resourceSamples+`) s ON s.ts >= d.f AND s.ts < d.t
+		FROM (VALUES `+strings.Join(days, ", ")+`) d(day, f, t) JOIN (`+samples+`) s ON s.ts >= d.f AND s.ts < d.t
 		GROUP BY d.day ORDER BY d.day`, args...)
 	if err != nil {
 		return out, fmt.Errorf("read the daily metric: %w", err)

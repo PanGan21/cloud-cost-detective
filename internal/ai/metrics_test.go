@@ -76,12 +76,17 @@ func TestGuidedSavingsQuestionHasTheRanges(t *testing.T) {
 	rules := map[string]bool{}
 	for _, f := range results[0]["result"].(map[string]any)["findings"].([]any) {
 		row := f.(map[string]any)
-		if !strings.Contains(row["savings"].(string), "a month, expected") || row["price_source"] != "observed_unit_rate" {
+		// The Kubernetes workload has the allocated cost as its baseline (section 5.5).
+		source := "observed_unit_rate"
+		if row["rule"] == "optimize.k8s_requests" {
+			source = "allocated_cost"
+		}
+		if !strings.Contains(row["savings"].(string), "a month, expected") || row["price_source"] != source {
 			t.Fatalf("got %v", row)
 		}
 		rules[row["rule"].(string)] = true
 	}
-	if !rules["optimize.idle_compute"] || !rules["optimize.inference_unit_cost"] {
+	if !rules["optimize.idle_compute"] || !rules["optimize.inference_unit_cost"] || !rules["optimize.k8s_requests"] {
 		t.Fatalf("got the rules %v", rules)
 	}
 	// Each finding shows its title as the Findings screen does, not with the resource IDs of the stand-in names.

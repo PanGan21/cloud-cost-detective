@@ -144,7 +144,7 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 	}
 	for _, rr := range r.Rules {
 		want := domain.RuleEvaluated
-		if rr.RuleID == "anomaly.off_schedule" || rr.RuleID == "optimize.k8s_requests" {
+		if rr.RuleID == "anomaly.off_schedule" {
 			want = domain.RuleMissingData
 		}
 		if rr.Status != want || rr.RunID != 1 {
@@ -154,7 +154,7 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 
 	var all FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings", nil, http.StatusOK, &all)
-	if all.Total != 11 || all.Counts.Open != 11 || !slices.Equal(all.Currencies, []domain.Currency{"USD", "EUR"}) {
+	if all.Total != 12 || all.Counts.Open != 12 || !slices.Equal(all.Currencies, []domain.Currency{"USD", "EUR"}) {
 		t.Fatalf("got %d findings, counts %+v, currencies %v", all.Total, all.Counts, all.Currencies)
 	}
 	var list FindingList
@@ -178,12 +178,12 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 	}
 	var top FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?status=open&currency=USD&limit=3", nil, http.StatusOK, &top)
-	if len(top.Findings) != 3 || top.Total != 10 || top.Findings[0].Key != all.Findings[0].Key {
+	if len(top.Findings) != 3 || top.Total != 11 || top.Findings[0].Key != all.Findings[0].Key {
 		t.Fatalf("top 3: got %d of %d", len(top.Findings), top.Total)
 	}
 	var saved FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?type=savings", nil, http.StatusOK, &saved)
-	if saved.Total != 7 {
+	if saved.Total != 8 {
 		t.Fatalf("got %d optimization findings", saved.Total)
 	}
 	for _, f := range saved.Findings {
@@ -192,10 +192,12 @@ func TestSampleImportStartsAnAnalysisRun(t *testing.T) {
 			t.Errorf("finding %s: got %+v", f.Title, f.SavingsRange)
 		}
 	}
-	// Each resource counts one time, and the currencies stay apart, the main currency first.
+	// Each resource counts one time, and the currencies stay apart, the main currency first. The USD total has the node
+	// finding of i-web-2 and the workload finding of checkout, so they can overlap.
 	totals := saved.SavingsTotals
-	if len(totals) != 2 || totals[0].Currency != "USD" || totals[0].Low.Rounded().String() != "458.30" ||
-		totals[0].High.Rounded().String() != "1148.60" || totals[0].FindingsCounted != 6 || totals[1].Currency != "EUR" ||
+	if len(totals) != 2 || totals[0].Currency != "USD" || totals[0].Low.Rounded().String() != "506.51" ||
+		totals[0].High.Rounded().String() != "1258.18" || totals[0].FindingsCounted != 7 || !totals[0].Overlap || totals[1].Overlap ||
+		totals[1].Currency != "EUR" ||
 		totals[1].Low.Rounded().String() != "76.71" || totals[1].High.Rounded().String() != "153.42" {
 		t.Errorf("got totals %+v", totals)
 	}
@@ -223,8 +225,8 @@ func TestDeletingAllDataEndsTheFindings(t *testing.T) {
 	var open, ended FindingList
 	s.json(t, http.MethodGet, "/api/v1/findings?status=open", nil, http.StatusOK, &open)
 	s.json(t, http.MethodGet, "/api/v1/findings?status=ended", nil, http.StatusOK, &ended)
-	if open.Total != 0 || ended.Total != 11 {
-		t.Fatalf("got %d open and %d ended findings, want 0 and 11", open.Total, ended.Total)
+	if open.Total != 0 || ended.Total != 12 {
+		t.Fatalf("got %d open and %d ended findings, want 0 and 12", open.Total, ended.Total)
 	}
 	for _, f := range ended.Findings {
 		if f.DetectionState != domain.DetectionNoLongerDetected {

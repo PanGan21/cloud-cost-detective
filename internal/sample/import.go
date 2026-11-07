@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -30,6 +31,7 @@ var parts = []part{
 	{"billing", []string{BillingFile, RestatedFile}},
 	{"metrics", []string{MetricsFile}},
 	{"inventory", []string{InventoryFile}},
+	{"Kubernetes data", []string{KubernetesCostFile, KubernetesMetricsFile}},
 }
 
 // Plan says which parts of the sample a workspace has.
@@ -49,7 +51,7 @@ func (p Plan) Complete() bool { return len(p.Missing) == 0 }
 // "Added the sample metrics and inventory. The billing sample is already in the workspace."
 func (p Plan) Summary() string {
 	if len(p.Present) == 0 {
-		return "Imported the sample data: 120 days of made-up costs, metrics, and inventory."
+		return "Imported the sample data: 120 days of made-up costs, metrics, inventory, and Kubernetes data."
 	}
 	text := "Added the sample " + joinWords(p.Missing) + "."
 	if len(p.Present) == 1 {
@@ -95,7 +97,7 @@ func PlanImport(ctx context.Context, store *storage.Store) (Plan, error) {
 
 // Import imports the parts of the sample data set that the workspace does not
 // have: the billing file and the restated September file with the choice
-// replace, the metrics, and the inventory. It first adds the identity pattern
+// replace, the metrics, the inventory, and the Kubernetes files. It first adds the identity pattern
 // of the sample. It keeps a part that the workspace has, also an older version,
 // so that it never changes data that the user reviewed.
 func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Reporter) error {
@@ -112,10 +114,12 @@ func Import(ctx context.Context, in *ingest.Ingester, store *storage.Store, r Re
 		choice        domain.ConflictChoice
 		from, to      int
 	}{
-		{BillingFile, mappings.IDSample, "", 0, 50},
-		{RestatedFile, mappings.IDSample, domain.ConflictReplace, 50, 75},
-		{MetricsFile, mappings.IDGenericMetrics, "", 75, 95},
-		{InventoryFile, mappings.IDGenericInventory, "", 95, 100},
+		{BillingFile, mappings.IDSample, "", 0, 40},
+		{RestatedFile, mappings.IDSample, domain.ConflictReplace, 40, 60},
+		{MetricsFile, mappings.IDGenericMetrics, "", 60, 80},
+		{InventoryFile, mappings.IDGenericInventory, "", 80, 85},
+		{KubernetesCostFile, mappings.IDGeneric, "", 85, 90},
+		{KubernetesMetricsFile, mappings.IDGenericMetrics, "", 90, 100},
 	}
 	first := true
 	for _, s := range steps {
@@ -185,7 +189,16 @@ func importFile(ctx context.Context, in *ingest.Ingester, profile storage.Mappin
 	fail := func(err error) (string, error) {
 		return "", errors.Join(err, in.Cancel(context.WithoutCancel(ctx), id, "the sample import failed"))
 	}
-	if _, err := in.SetMapping(ctx, id, profile.Mapping, profile.ID, ""); err != nil {
+	// A file of the sample need not have all columns of its profile, for example the Kubernetes cost has no ListCost.
+	columns := make([]string, len(got.Import.Columns))
+	for i, c := range got.Import.Columns {
+		columns[i] = c.Name
+	}
+	mapping, ok := ingest.FitProfile(profile.Mapping, columns)
+	if !ok {
+		return fail(fmt.Errorf("the profile %s does not fit the sample file %s", profile.ID, name))
+	}
+	if _, err := in.SetMapping(ctx, id, mapping, profile.ID, ""); err != nil {
 		return fail(err)
 	}
 	if err := in.Validate(ctx, id, progress); err != nil {

@@ -19,11 +19,13 @@ const (
 	PriceObserved PriceSource = "observed_unit_rate"
 	PriceUser     PriceSource = "user_price"
 	PriceList     PriceSource = "list_cost"
-	PriceNone     PriceSource = "none"
+	// PriceAllocated is the allocated cost of a Kubernetes workload, the baseline of optimize.k8s_requests.
+	PriceAllocated PriceSource = "allocated_cost"
+	PriceNone      PriceSource = "none"
 )
 
 func (PriceSource) Values() []PriceSource {
-	return []PriceSource{PriceObserved, PriceUser, PriceList, PriceNone}
+	return []PriceSource{PriceObserved, PriceUser, PriceList, PriceAllocated, PriceNone}
 }
 func (p PriceSource) Valid() bool { return slices.Contains(p.Values(), p) }
 
@@ -39,10 +41,12 @@ const (
 	UnitNumber  Unit = "number"
 	// UnitMoney is an amount in the currency of the assumption, for example a price for each unit.
 	UnitMoney Unit = "money"
+	// UnitAmount is a total in the currency of the assumption, for example a cost each month. It shows with the minor units of the currency.
+	UnitAmount Unit = "amount"
 )
 
 func (Unit) Values() []Unit {
-	return []Unit{UnitPercent, UnitDays, UnitText, UnitBytes, UnitNumber, UnitMoney}
+	return []Unit{UnitPercent, UnitDays, UnitText, UnitBytes, UnitNumber, UnitMoney, UnitAmount}
 }
 func (u Unit) Valid() bool { return slices.Contains(u.Values(), u) }
 
@@ -77,7 +81,7 @@ type Assumption struct {
 	Value string `json:"value" doc:"The value: a decimal for percent, days, bytes, number, and money, else free text."`
 	Unit  Unit   `json:"unit"`
 	// Currency is the currency of a value with the unit money.
-	Currency domain.Currency `json:"currency,omitempty" doc:"The currency of a value with the unit money, for example a price for each unit."`
+	Currency domain.Currency `json:"currency,omitempty" doc:"The currency of a value with the unit money or amount, for example a price for each unit."`
 	Min      *domain.Decimal `json:"min,omitempty" doc:"The lowest allowed value. Absent for observed values and text."`
 	Max      *domain.Decimal `json:"max,omitempty" doc:"The highest allowed value. Absent for observed values and text."`
 	Default  string          `json:"default" doc:"The default value. Empty for an observed value."`
@@ -120,6 +124,9 @@ type Input struct {
 // calculate it again without an analysis run.
 func InputOf(ruleID string, e Estimate) Input {
 	in := Input{RuleID: ruleID, Baseline: e.Baseline, PriceSource: PriceObserved, PriceDetail: e.PriceDetail}
+	if e.PriceSource == PriceAllocated {
+		in.PriceSource = PriceAllocated
+	}
 	for _, a := range e.Assumptions {
 		if a.Source == SourceObserved {
 			in.Observed = append(in.Observed, a)

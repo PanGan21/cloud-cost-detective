@@ -82,9 +82,9 @@ type row struct {
 	billingPeriod domain.Date
 }
 
-// Files returns the four files of the sample: all billing data, a second
+// Files returns the six files of the sample: all billing data, a second
 // September file of account prod-main in which 18 rows changed, the metrics,
-// and the inventory.
+// the inventory, and the allocated cost and the metrics of the Kubernetes cluster.
 func Files() map[string][]byte {
 	rows := generate()
 	var september []row
@@ -103,6 +103,7 @@ func Files() map[string][]byte {
 	}
 	return map[string][]byte{
 		BillingFile: write(rows), RestatedFile: write(september), MetricsFile: metrics(), InventoryFile: inventory(),
+		KubernetesCostFile: kubernetesCost(), KubernetesMetricsFile: kubernetesMetrics(),
 	}
 }
 

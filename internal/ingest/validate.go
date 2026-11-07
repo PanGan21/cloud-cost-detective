@@ -407,7 +407,7 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 	case domain.ProblemValueTooLarge:
 		return "The value is too large. Use values from -1,000,000,000,000,000 to 1,000,000,000,000,000."
 	case domain.ProblemCountNegative:
-		return "Value is below 0. A count metric gives the new events since the previous sample, so it cannot be below 0."
+		return "Value is below 0. Counts and Kubernetes requests and usage cannot be below 0."
 	case domain.ProblemUnitInvalid, domain.ProblemFileColumnsMissing, domain.ProblemFileNoRows:
 		return value
 	case domain.ProblemPercentOutOfRange:

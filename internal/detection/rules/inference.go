@@ -231,25 +231,6 @@ func rateValueText(v domain.Decimal, unit string, c domain.Currency) string {
 	return v.Round(c.MinorUnits()+2).String() + " " + unit
 }
 
-// k8sRequests finds Kubernetes requests much higher than usage. It starts in
-// milestone M6 with the Kubernetes and OpenCost connectors, so its data is
-// never available and the runner never calls Evaluate.
-type k8sRequests struct{}
-
-func (k8sRequests) ID() string            { return "optimize.k8s_requests" }
-func (k8sRequests) Version() string       { return "1.0" }
-func (k8sRequests) Kind() domain.RuleKind { return domain.RuleContinuous }
-func (k8sRequests) Name() string          { return "Kubernetes requests" }
-func (k8sRequests) Description() string {
-	return "Kubernetes requests much higher than usage. It comes with the Kubernetes connector."
-}
-func (k8sRequests) Requires() []domain.DataNeed      { return []domain.DataNeed{domain.NeedKubernetes} }
-func (k8sRequests) DefaultParams() []detection.Param { return nil }
-
-func (r k8sRequests) Evaluate(context.Context, detection.RuleContext) (detection.Result, error) {
-	return detection.MissingData(r, r.Requires()), nil
-}
-
 // daysText says on how many days each window has cost and samples.
 func daysText(before, now int) string {
 	if before == now {

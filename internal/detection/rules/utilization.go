@@ -174,6 +174,9 @@ func utilizationDraft(ctx context.Context, rc detection.RuleContext, t target, u
 	if err != nil {
 		return draft{}, nil, err
 	}
+	if err := containersPoint(ctx, rc, &dr, t); err != nil {
+		return draft{}, nil, err
+	}
 	dr.evidence = append(dr.evidence, t.costEvidence(rf, fmt.Sprintf("E%d", len(dr.evidence)+1)))
 	dr.evidence = append(dr.evidence, domain.EvidenceItem{ID: fmt.Sprintf("E%d", len(dr.evidence)+1), Label: "Tags", Value: tagsValue(tags), QueryRef: rf.records(t.query, t.window)})
 	return dr, rf, nil
@@ -354,4 +357,20 @@ func sameValues(a, b group) bool {
 		}
 	}
 	return true
+}
+
+// dockerConnector is the ID of the Docker connector in the imports of its fetches (section 6).
+const dockerConnector = "docker"
+
+// containersPoint lowers the confidence when CPU samples of the window come from the Docker connector. They do not
+// include the processes outside the containers (section 5.4.3, point 5).
+func containersPoint(ctx context.Context, rc detection.RuleContext, dr *draft, t target) error {
+	connectors, err := rc.Analytics.SampleConnectors(ctx, t.resource(), domain.MetricCPU, t.window)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(connectors, dockerConnector) {
+		dr.lower = append(dr.lower, fmt.Sprintf("The Docker connection counts only the containers on %s.", t.name))
+	}
+	return nil
 }

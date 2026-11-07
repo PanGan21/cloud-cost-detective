@@ -526,3 +526,27 @@ func TestOmissionIsForOneAccount(t *testing.T) {
 		t.Fatalf("got notes %v", notes)
 	}
 }
+
+// The note about a resource that the rule could not examine uses its short name, the same as the other notes.
+func TestKeptNoteUsesTheShortName(t *testing.T) {
+	ts := sampleService(t)
+	ctx := context.Background()
+	workload := "prod-eks/shop/deployment/checkout"
+	if f := ts.byRule(t, savings.RuleK8sRequests, workload); f.DetectionState != domain.DetectionActive {
+		t.Fatalf("got %+v", f)
+	}
+	if _, err := ts.store.DB().ExecContext(ctx, `UPDATE resource_identity SET billing_resource_id = NULL, match_method = 'none_manual'
+		WHERE billing_resource_id = ?`, workload); err != nil {
+		t.Fatal(err)
+	}
+	ts.analyze(t)
+	runs, err := ts.Runs(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range runs[0].Rules {
+		if r.RuleID == savings.RuleK8sRequests && !slices.Contains(r.Notes, "The rule could not examine checkout, so its finding keeps its state.") {
+			t.Fatalf("got notes %v", r.Notes)
+		}
+	}
+}

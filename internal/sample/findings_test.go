@@ -224,9 +224,33 @@ func TestSampleNegativeScenariosMakeNoFinding(t *testing.T) {
 					t.Errorf("%s: got finding %q", n.Scenario, f.Title)
 				}
 			}
+			if r, ok := n.Scope["resource"].(string); ok && scopeValue(f.Scope, domain.DimensionResource) == r {
+				t.Errorf("%s: got finding %q", n.Scenario, f.Title)
+			}
 			if _, ok := n.Scope["billing_period_start"]; ok && service == "Data Transfer" && !covers(f, SpikeDate) {
 				t.Errorf("%s: got finding %q", n.Scenario, f.Title)
 			}
+		}
+	}
+}
+
+// The USD total has the node finding of i-web-2 and the workload finding of checkout, so it says that they can overlap.
+func TestSampleSavingsTotalsSayThatNodeAndWorkloadSavingsOverlap(t *testing.T) {
+	w := importSample(t)
+	svc := findings.New(w.store, w.an, rules.All(), "test")
+	if _, err := svc.Analyze(context.Background(), "", func(int, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	l, err := svc.List(context.Background(), findings.Filter{Tab: domain.TabOpen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.SavingsTotals) != 2 {
+		t.Fatalf("got %+v", l.SavingsTotals)
+	}
+	for _, total := range l.SavingsTotals {
+		if total.Overlap != (total.Currency == "USD") {
+			t.Errorf("got %+v", total)
 		}
 	}
 }

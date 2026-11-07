@@ -35,12 +35,21 @@ func providerKey(provider string) string {
 // stepData are the values that a template can use.
 type stepData struct {
 	Name, Subject, Account string
+	stepValues
+}
+
+// stepValues are the values that only some rules give their template. A step that is empty after the fill does not show.
+type stepValues struct {
+	// Short is the short name of the resource (section 5.4.3, rule 6).
+	Short string
+	// CPUShare and MemoryShare are the new requests of optimize.k8s_requests, for example "33 %". Empty when the condition does not pass.
+	CPUShare, MemoryShare string
 }
 
 // nextSteps fills the template of the rule for the cloud provider of the group.
 // It parses the template before it adds the billing values, so that a value
 // with a line break cannot add a heading or a step.
-func nextSteps(ruleID string, g group) (domain.NextSteps, error) {
+func nextSteps(ruleID string, g group, values stepValues) (domain.NextSteps, error) {
 	text, generic, err := templateText(ruleID, providerKey(g.value(domain.DimensionProvider)))
 	if err != nil {
 		return domain.NextSteps{}, err
@@ -49,13 +58,19 @@ func nextSteps(ruleID string, g group) (domain.NextSteps, error) {
 	if err != nil {
 		return domain.NextSteps{}, fmt.Errorf("read the next steps of rule %s: %w", ruleID, err)
 	}
-	data := stepData{Name: g.name(), Subject: g.subject(), Account: g.account()}
-	for _, list := range [][]string{steps.Investigate, steps.Change} {
-		for i, step := range list {
-			if list[i], err = fillStep(ruleID, step, data); err != nil {
+	data := stepData{Name: g.name(), Subject: g.subject(), Account: g.account(), stepValues: values}
+	for _, list := range []*[]string{&steps.Investigate, &steps.Change} {
+		filled := []string{}
+		for _, step := range *list {
+			text, err := fillStep(ruleID, step, data)
+			if err != nil {
 				return domain.NextSteps{}, err
 			}
+			if text != "" {
+				filled = append(filled, text)
+			}
 		}
+		*list = filled
 	}
 	steps.Generic = generic
 	return steps, nil

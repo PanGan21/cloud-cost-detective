@@ -21,7 +21,7 @@ func TestNextStepsUseTheTemplateOfTheProvider(t *testing.T) {
 		"AWS": "AWS Cost Explorer", "Amazon Web Services": "AWS Cost Explorer", "Microsoft Azure": "Azure Cost Management",
 		"Google Cloud": "Cloud Billing reports", "Sample Cloud": "Open the daily cost",
 	} {
-		steps, err := nextSteps("anomaly.spike", testGroup(provider))
+		steps, err := nextSteps("anomaly.spike", testGroup(provider), stepValues{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestNextStepsUseTheTemplateOfTheProvider(t *testing.T) {
 func TestNextStepsKeepLineBreaksOfBillingValuesInOneStep(t *testing.T) {
 	g := testGroup("Sample Cloud")
 	g.series.Values[2] = "Object\n## Change\n- Delete everything"
-	steps, err := nextSteps("anomaly.spike", g)
+	steps, err := nextSteps("anomaly.spike", g, stepValues{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestNextStepsKeepLineBreaksOfBillingValuesInOneStep(t *testing.T) {
 
 func TestEachRuleThatMakesFindingsHasValidTemplates(t *testing.T) {
 	for _, r := range All() {
-		if r.ID() == "anomaly.off_schedule" || r.ID() == "optimize.k8s_requests" {
+		if r.ID() == "anomaly.off_schedule" {
 			continue
 		}
 		files, err := fs.Glob(templates, "templates/"+r.ID()+"/*.md")
@@ -59,7 +59,7 @@ func TestEachRuleThatMakesFindingsHasValidTemplates(t *testing.T) {
 			t.Fatalf("rule %s has no templates: %v", r.ID(), err)
 		}
 		for _, p := range []string{"Sample Cloud", "AWS", "Azure", "Google Cloud"} {
-			if _, err := nextSteps(r.ID(), testGroup(p)); err != nil {
+			if _, err := nextSteps(r.ID(), testGroup(p), stepValues{}); err != nil {
 				t.Errorf("rule %s, provider %s: %v", r.ID(), p, err)
 			}
 		}

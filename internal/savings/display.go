@@ -85,6 +85,8 @@ func ValueText(a Assumption) string {
 	case UnitMoney:
 		// A price for each unit is often below one cent, so it has 2 more decimal places than the currency.
 		return domain.Grouped(v.Round(a.Currency.MinorUnits()+2).String(), "-") + " " + string(a.Currency)
+	case UnitAmount:
+		return domain.Grouped(v.Round(a.Currency.MinorUnits()).String(), "-") + " " + string(a.Currency)
 	}
 	return domain.Grouped(v.Round(1).String(), "-")
 }

@@ -100,6 +100,28 @@ func TestSampleMetricsHaveThePlantedValues(t *testing.T) {
 	}
 }
 
+// The Kubernetes workloads have the planted shares of their requests (section 7.1).
+func TestSampleKubernetesSharesHaveThePlantedValues(t *testing.T) {
+	w := importSample(t)
+	window := period("2026-09-09", "2026-10-08")
+	for _, c := range []struct {
+		resource string
+		pc, mm   float64
+	}{{CheckoutWorkload, 0.25, 0.4}, {CartWorkload, 0.8, 0.75}} {
+		cpu, err := w.an.RequestShares(context.Background(), c.resource, domain.MetricK8sCPURequest, domain.MetricK8sCPUUsage, window)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem, err := w.an.RequestShares(context.Background(), c.resource, domain.MetricK8sMemRequest, domain.MetricK8sMemUsage, window)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cpu.Pairs != 720 || cpu.HoursWithPairs != 720 || cpu.DaysWithPairs != 30 || *cpu.P95 != c.pc || *mem.Max != c.mm || *cpu.UsageStep != 3600 {
+			t.Errorf("%s: got CPU %+v and memory %+v", c.resource, cpu, mem)
+		}
+	}
+}
+
 func TestSampleInventoryRecords(t *testing.T) {
 	w := importSample(t)
 	res, err := w.an.InventoryRecords(context.Background(), analytics.InventoryRecordsRequest{Resource: "vol-orphan-1"})
@@ -127,7 +149,8 @@ func TestSampleMetricsCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := c.Metrics
-	if m.LinkedResources != 7 || m.Metrics.Linked != 7 || m.Metrics.Unlinked != 1 || m.Inventory.Linked != 4 ||
+	// The 7 resources of sample-metrics.csv and the 2 workloads of sample-kubernetes-metrics.csv.
+	if m.LinkedResources != 9 || m.Metrics.Linked != 9 || m.Metrics.Unlinked != 1 || m.Inventory.Linked != 4 ||
 		m.FirstSample.Format("2006-01-02") != MetricsFirstDate.String() || m.NewestObservation.Format("2006-01-02") != "2026-10-03" {
 		t.Fatalf("got %+v", m)
 	}

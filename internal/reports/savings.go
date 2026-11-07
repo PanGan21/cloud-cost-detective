@@ -175,6 +175,9 @@ func totalText(s Snapshot, c domain.Currency) string {
 	default:
 		text += " " + plural(t.NotEstimated, "finding") + " are not estimated."
 	}
+	if t.Overlap {
+		text += " " + savings.OverlapText
+	}
 	return text
 }
 
@@ -185,7 +188,11 @@ func savingsRowOf(f Finding) savingsRow {
 	if sv.Low != nil && sv.High != nil {
 		r.RangeAmount, r.RangeWords = rangeOf(*sv.Low, *sv.High), "a month, potential"
 	}
-	if sv.PriceSourceDetail != "" {
+	switch {
+	// The detail of the allocated cost starts with "Allocated cost of", so it goes alone.
+	case sv.PriceSource == savings.PriceAllocated:
+		r.Price = sv.PriceSourceDetail
+	case sv.PriceSourceDetail != "":
 		r.Price += ": " + sv.PriceSourceDetail
 	}
 	for _, a := range sv.Assumptions {

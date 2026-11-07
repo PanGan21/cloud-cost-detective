@@ -107,11 +107,16 @@ const (
 	MetricLogIngested   = "log_ingested_bytes"
 	MetricInferenceReqs = "inference_requests"
 	MetricInferenceToks = "inference_tokens"
+	MetricK8sCPURequest = "k8s_cpu_request_cores"
+	MetricK8sCPUUsage   = "k8s_cpu_usage_cores"
+	MetricK8sMemRequest = "k8s_memory_request_bytes"
+	MetricK8sMemUsage   = "k8s_memory_usage_bytes"
 
 	UnitPercent  = "percent"
 	UnitBytes    = "bytes"
 	UnitRequests = "requests"
 	UnitTokens   = "tokens"
+	UnitCores    = "cores"
 )
 
 // KnownMetrics are the metric names of section 5.1.8.
@@ -123,6 +128,27 @@ var KnownMetrics = []Metric{
 	{MetricLogIngested, UnitBytes, MetricCount},
 	{MetricInferenceReqs, UnitRequests, MetricCount},
 	{MetricInferenceToks, UnitTokens, MetricCount},
+	{MetricK8sCPURequest, UnitCores, MetricGauge},
+	{MetricK8sCPUUsage, UnitCores, MetricGauge},
+	{MetricK8sMemRequest, UnitBytes, MetricGauge},
+	{MetricK8sMemUsage, UnitBytes, MetricGauge},
+}
+
+// IsKubernetesMetric reports whether a metric name is one of the 4 Kubernetes names of section 5.1.8.
+func IsKubernetesMetric(name string) bool {
+	return name == MetricK8sCPURequest || name == MetricK8sCPUUsage || name == MetricK8sMemRequest || name == MetricK8sMemUsage
+}
+
+// MetricGroup returns the metric names that the origin rule of section 5.1.8 counts as one name: the two
+// names of a Kubernetes pair, or else the name alone. Thus both samples of a pair come from one origin.
+func MetricGroup(name string) []string {
+	switch name {
+	case MetricK8sCPURequest, MetricK8sCPUUsage:
+		return []string{MetricK8sCPURequest, MetricK8sCPUUsage}
+	case MetricK8sMemRequest, MetricK8sMemUsage:
+		return []string{MetricK8sMemRequest, MetricK8sMemUsage}
+	}
+	return []string{name}
 }
 
 // MetricOf returns the known metric with the name.
@@ -137,6 +163,7 @@ func MetricOf(name string) (Metric, bool) {
 var unitAliases = map[string]string{
 	"%": UnitPercent, "pct": UnitPercent, "percent": UnitPercent,
 	"b": UnitBytes, "byte": UnitBytes, "bytes": UnitBytes,
+	"core": UnitCores, "cores": UnitCores,
 	"request": UnitRequests, "requests": UnitRequests,
 	"token": UnitTokens, "tokens": UnitTokens,
 }

@@ -44,6 +44,75 @@ func TestFilesHaveThePlannedShape(t *testing.T) {
 	}
 }
 
+// The Kubernetes files have one cost row for each workload, SKU, and day, and one sample for each workload, metric
+// name, and hour of the 70 days of the metrics.
+func TestKubernetesFilesHaveThePlannedShape(t *testing.T) {
+	for name, want := range map[string]int{KubernetesCostFile: 2 * 2 * 120, KubernetesMetricsFile: 2 * 4 * 24 * 70} {
+		rows, err := csv.NewReader(bytes.NewReader(Files()[name])).ReadAll()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows)-1 != want {
+			t.Errorf("%s: got %d rows, want %d", name, len(rows)-1, want)
+		}
+	}
+}
+
+// A workspace with the sample of milestone M5 gets only the Kubernetes part.
+func TestImportAddsTheKubernetesPartToAnM5Sample(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.OpenWorkspace(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	in := ingest.New(store)
+	files := Files()
+	for _, f := range []struct{ name, profile string }{
+		{BillingFile, mappings.IDSample}, {RestatedFile, mappings.IDSample}, {MetricsFile, mappings.IDGenericMetrics}, {InventoryFile, mappings.IDGenericInventory},
+	} {
+		profile, err := store.GetProfile(ctx, f.profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		choice := domain.ConflictChoice("")
+		if f.name == RestatedFile {
+			choice = domain.ConflictReplace
+		}
+		if _, err := importFile(ctx, in, profile, f.name, files[f.name], choice, func(int, string) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan, err := PlanImport(ctx, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Added the sample Kubernetes data. The billing, metrics, and inventory samples are already in the workspace."
+	if !slices.Equal(plan.Missing, []string{"Kubernetes data"}) || plan.OlderBilling || plan.Summary() != want {
+		t.Fatalf("got %+v, %q", plan, plan.Summary())
+	}
+	if err := Import(ctx, in, store, &reporter{}); err != nil {
+		t.Fatal(err)
+	}
+	imports, err := store.ListImports(ctx)
+	if err != nil || len(imports) != 6 {
+		t.Fatalf("got %d imports, %v", len(imports), err)
+	}
+}
+
+// The allocated cost of the cluster is 6.24 USD each day. Totals keep it apart from the actual cost (section 5.3.1).
+func TestAllocatedTotalOfTheSample(t *testing.T) {
+	w := importSample(t)
+	res, err := w.an.Summary(context.Background(), analytics.SummaryRequest{Period: period(FirstDate.String(), LastDate.String())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(res.Groups, func(g analytics.SummaryGroup) bool { return g.CostKind == domain.CostKindAllocated })
+	if i < 0 || res.Groups[i].Currency != "USD" || res.Groups[i].Net.Amount.Round(2).String() != "748.80" {
+		t.Fatalf("got %+v", res.Groups)
+	}
+}
+
 type workspace struct {
 	store *storage.Store
 	an    *analytics.Engine
@@ -78,8 +147,8 @@ func TestImportReplacesTheRestatedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(imports) != 4 {
-		t.Fatalf("got %d imports, want 4", len(imports))
+	if len(imports) != 6 {
+		t.Fatalf("got %d imports, want 6", len(imports))
 	}
 	i := slices.IndexFunc(imports, func(imp storage.Import) bool { return imp.SourceName == RestatedFile })
 	if i < 0 {
@@ -127,7 +196,7 @@ func TestImportAddsOnlyTheMissingParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Added the sample metrics and inventory. The billing sample is already in the workspace. " +
+	want := "Added the sample metrics, inventory, and Kubernetes data. The billing sample is already in the workspace. " +
 		"The billing sample in the workspace is from an older version. The tool keeps it."
 	if plan.Complete() || plan.Summary() != want {
 		t.Fatalf("got %+v, %q", plan, plan.Summary())
@@ -145,7 +214,7 @@ func TestImportAddsOnlyTheMissingParts(t *testing.T) {
 		names = append(names, imp.SourceName)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{RestatedFile, BillingFile, InventoryFile, MetricsFile}) {
+	if !slices.Equal(names, []string{RestatedFile, BillingFile, InventoryFile, KubernetesCostFile, KubernetesMetricsFile, MetricsFile}) {
 		t.Fatalf("got the imports %v", names)
 	}
 	if plan, err = PlanImport(ctx, store); err != nil || !plan.Complete() {
@@ -185,10 +254,10 @@ func TestImportAddsTheRestOfAPartThatStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(imports) != 4 || !slices.ContainsFunc(imports, func(imp storage.Import) bool {
+	if len(imports) != 6 || !slices.ContainsFunc(imports, func(imp storage.Import) bool {
 		return imp.SourceName == RestatedFile && imp.State == domain.ImportCommitted
 	}) {
-		t.Fatalf("got %d imports, want 4 with the restated file", len(imports))
+		t.Fatalf("got %d imports, want 6 with the restated file", len(imports))
 	}
 }
 
@@ -203,7 +272,7 @@ func TestCoverageOfTheSample(t *testing.T) {
 		t.Fatalf("got dates %s to %s, reference %s, %d provisional, %d missing",
 			c.FirstDate, c.DataEndDate, c.ReferenceDate, c.ProvisionalDays, len(c.MissingDays))
 	}
-	if len(c.Accounts) != 2 || len(c.Currencies) != 2 || c.Currencies[0].Currency != "USD" {
+	if len(c.Accounts) != 3 || len(c.Currencies) != 2 || c.Currencies[0].Currency != "USD" {
 		t.Fatalf("got accounts %+v and currencies %+v", c.Accounts, c.Currencies)
 	}
 	if !slices.Contains(c.TagKeys, "env") || slices.Contains(c.TagKeys, "environment") {

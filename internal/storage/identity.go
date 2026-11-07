@@ -65,7 +65,7 @@ func readAliases(ctx context.Context, q queryer, query string, args ...any) ([]i
 
 // matchInputs reads the candidates, the patterns, and the manual decisions.
 func matchInputs(ctx context.Context, q queryer) (*identity.Index, []domain.IdentityPattern, []identity.Decision, error) {
-	rows, err := q.QueryContext(ctx, `SELECT DISTINCT resource_id, COALESCE(resource_name, '') FROM cost_record
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT resource_id, COALESCE(resource_name, ''), cost_kind = 'allocated' FROM cost_record
 		WHERE superseded_by_import IS NULL AND resource_id IS NOT NULL`)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("read billing resources: %w", err)
@@ -73,7 +73,7 @@ func matchInputs(ctx context.Context, q queryer) (*identity.Index, []domain.Iden
 	var resources []identity.Resource
 	for rows.Next() {
 		var r identity.Resource
-		if err := rows.Scan(&r.ID, &r.Name); err != nil {
+		if err := rows.Scan(&r.ID, &r.Name, &r.Allocated); err != nil {
 			_ = rows.Close()
 			return nil, nil, nil, fmt.Errorf("read billing resources: %w", err)
 		}
@@ -431,6 +431,7 @@ type BillingResource struct {
 // BillingResources returns the billing resource IDs whose ID or name contains
 // the search text, ignoring case, and the number of all matches. The rows sort
 // by the cost of the 30 days that end at the data end date, the largest first.
+// Allocated cost is a share of actual cost, so the cost does not include it.
 func (s *Store) BillingResources(ctx context.Context, search string, limit int) ([]BillingResource, int, error) {
 	rows, err := s.db.QueryContext(ctx, `WITH r AS (
 			SELECT resource_id, max(resource_name) AS name, arg_max(service_name, charge_date) AS service,
@@ -438,7 +439,8 @@ func (s *Store) BillingResources(ctx context.Context, search string, limit int) 
 			FROM cost_record WHERE superseded_by_import IS NULL AND resource_id IS NOT NULL
 			GROUP BY resource_id),
 		c AS (SELECT resource_id, currency, SUM(effective_cost) AS cost FROM daily_cost
-			WHERE resource_id IS NOT NULL AND charge_date > (SELECT max(charge_date) - 30 FROM daily_cost)
+			WHERE resource_id IS NOT NULL AND cost_kind IN ('actual', 'estimated')
+				AND charge_date > (SELECT max(charge_date) - 30 FROM daily_cost)
 			GROUP BY resource_id, currency),
 		m AS (SELECT r.resource_id AS id, COALESCE(r.name, '') AS name, r.service, r.account,
 			CAST(to_json(list(struct_pack(currency := c.currency, amount := CAST(c.cost AS VARCHAR)) ORDER BY c.currency)

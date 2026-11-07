@@ -67,7 +67,7 @@ func (s *Service) priceFinder(ctx context.Context, scope domain.Scope, window do
 		provider, account := scopeValue(scope, domain.DimensionProvider), scopeValue(scope, domain.DimensionBillingAccount)
 		resource := scopeValue(scope, domain.DimensionResource)
 		currency := scope.Currencies[0]
-		usage, err := s.engine.UsageOf(ctx, provider, account, resource, currency, window)
+		usage, err := s.engine.UsageOf(ctx, provider, account, resource, currency, window, false)
 		if err != nil {
 			return savings.TypePrice{}, err
 		}
@@ -349,7 +349,7 @@ func (s *Service) measure(ctx context.Context, f storage.Finding, r domain.Date,
 		dst *savings.Window
 		p   domain.Period
 	}{{&in.Before, m.Before}, {&in.After, m.After}} {
-		u, err := s.engine.UsageOf(ctx, acc.Provider, acc.ID, resource, acc.Currency, w.p)
+		u, err := s.engine.UsageOf(ctx, acc.Provider, acc.ID, resource, acc.Currency, w.p, f.RuleID == savings.RuleK8sRequests)
 		if err != nil {
 			return m, err
 		}

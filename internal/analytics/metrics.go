@@ -69,10 +69,11 @@ func (e *Engine) MetricSummary(ctx context.Context, req MetricSummaryRequest) (M
 	var first, last sql.NullTime
 	var unit sql.NullString
 	var aliases []any
+	src, args := usedSamples(req.Resource, req.Metric, from, to)
 	err = e.db.QueryRowContext(ctx, `SELECT count(*), avg("value"), quantile_disc("value", 0.5), quantile_disc("value", 0.95),
 			max("value"), count(DISTINCT date_trunc('hour', ts)) FILTER (WHERE ts >= ? AND ts < ?), min(ts), max(ts), any_value(unit),
-			COALESCE(list(DISTINCT alias ORDER BY alias), []) `+metricSamplesSQL,
-		firstHour, endHour, req.Metric, from, to, "metrics", req.Resource).
+			COALESCE(list(DISTINCT alias ORDER BY alias), []) `+src,
+		append([]any{firstHour, endHour}, args...)...).
 		Scan(&out.Samples, &avg, &p50, &p95, &mx, &out.HoursWithSamples, &first, &last, &unit, &aliases)
 	if err != nil {
 		return MetricSummary{}, fmt.Errorf("summarize %s of %s: %w", req.Metric, req.Resource, err)
@@ -119,8 +120,9 @@ func wholeHours(from, to time.Time) (time.Time, time.Time) {
 // sampleDays counts the days with samples in the time zone of the resource.
 func (e *Engine) sampleDays(ctx context.Context, resource, metric string, from, to time.Time, loc *time.Location) (int64, error) {
 	var n int64
-	err := e.db.QueryRowContext(ctx, `SELECT count(DISTINCT CAST(timezone(?, timezone('UTC', ts)) AS DATE)) `+metricSamplesSQL,
-		loc.String(), metric, from, to, "metrics", resource).Scan(&n)
+	src, args := usedSamples(resource, metric, from, to)
+	err := e.db.QueryRowContext(ctx, `SELECT count(DISTINCT CAST(timezone(?, timezone('UTC', ts)) AS DATE)) `+src,
+		append([]any{loc.String()}, args...)...).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count the days with samples of %s of %s: %w", metric, resource, err)
 	}
@@ -155,8 +157,44 @@ type MetricSamplesResponse struct {
 	Samples    []MetricSample  `json:"samples" doc:"Sorted by time, newest first, then by alias. At most limit samples."`
 }
 
-const metricSamplesSQL = `FROM metric_sample WHERE metric_name = ? AND ts >= ? AND ts < ?
-	AND alias IN (SELECT alias FROM (` + linkedAliases + `) WHERE billing_resource_id = ?)`
+// usedSamplesSQL selects the samples that the tool uses of the linked aliases of one billing resource: the
+// samples of one origin for each metric name and UTC day (section 5.1.8, origins). The names of a Kubernetes pair
+// count as one name, so the query reads the names of one group (domain.MetricGroup). An origin is the file imports
+// (connection_id NULL) or one connection. The origin with the most samples on a day wins. A tie goes to the file
+// imports, then to the connection that the user added first. A sample whose import is not in the workspace counts
+// as a file of the user. The args are the start and the end of the UTC days, the alias source, and the resource.
+const usedSamplesSQL = `WITH s AS (
+		SELECT m.*, COALESCE(i.connection_id, '') AS origin, i.connection_id IS NOT NULL AS by_connection,
+			i.connection_added_at AS added_at, CAST(m.ts AS DATE) AS utc_day
+		FROM metric_sample m LEFT JOIN import i ON i.id = m.import_id
+		WHERE list_contains(%s, m.metric_name) AND m.ts >= ? AND m.ts < ?
+			AND m.alias IN (SELECT alias FROM (` + linkedAliases + `) WHERE billing_resource_id = ?)),
+	o AS (SELECT utc_day, origin, bool_or(by_connection) AS by_connection, min(added_at) AS added_at, count(*) AS n
+		FROM s GROUP BY utc_day, origin),
+	w AS (SELECT utc_day, origin FROM o
+		QUALIFY row_number() OVER (PARTITION BY utc_day ORDER BY n DESC, by_connection, added_at, origin) = 1)
+	SELECT s.* FROM s JOIN w ON w.utc_day = s.utc_day AND w.origin = s.origin`
+
+// usedSamples returns "FROM (<the used samples>) WHERE metric_name = ? AND ts >= ? AND ts < ?" for one metric of a
+// billing resource in [from, to), with its args. The origin rule counts the samples of whole UTC days, so the inner
+// query reads the UTC days that hold the range.
+func usedSamples(resource, metric string, from, to time.Time) (string, []any) {
+	return usedGroupSamples(domain.MetricGroup(metric)) + ` WHERE metric_name = ? AND ts >= ? AND ts < ?`,
+		[]any{utcDayStart(from), utcDayEnd(to), "metrics", resource, metric, from, to}
+}
+
+// usedGroupSamples returns "FROM (<the used samples>) u" of the names of one metric group. Its args are the
+// start and the end of the UTC days, "metrics", and the resource.
+func usedGroupSamples(group []string) string {
+	return `FROM (` + fmt.Sprintf(usedSamplesSQL, anyList(group)) + `) u`
+}
+
+func utcDayStart(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
+
+// utcDayEnd returns the end of the UTC day of the instant before t.
+func utcDayEnd(t time.Time) time.Time {
+	return t.UTC().Add(-time.Nanosecond).Truncate(24 * time.Hour).Add(24 * time.Hour)
+}
 
 // MetricSamples returns the samples of all aliases of a billing resource that make a metric number (section 5.3.2).
 func (e *Engine) MetricSamples(ctx context.Context, req MetricSamplesRequest) (MetricSamplesResponse, error) {
@@ -171,21 +209,21 @@ func (e *Engine) MetricSamples(ctx context.Context, req MetricSamplesRequest) (M
 	if out.QueryRef, err = domain.NewQueryRef(domain.QueryMetricSamples, req); err != nil {
 		return MetricSamplesResponse{}, err
 	}
-	args := []any{req.Metric, from, to, "metrics", req.Resource}
-	if err := e.db.QueryRowContext(ctx, "SELECT count(*) "+metricSamplesSQL, args...).Scan(&out.TotalCount); err != nil {
+	src, args := usedSamples(req.Resource, req.Metric, from, to)
+	if err := e.db.QueryRowContext(ctx, "SELECT count(*) "+src, args...).Scan(&out.TotalCount); err != nil {
 		return MetricSamplesResponse{}, fmt.Errorf("count the samples of %s: %w", req.Resource, err)
 	}
-	err = e.eachSample(ctx, " LIMIT "+strconv.Itoa(req.Limit), args, func(s MetricSample) error {
+	err = e.eachSample(ctx, src, args, " LIMIT "+strconv.Itoa(req.Limit), func(s MetricSample) error {
 		out.Samples = append(out.Samples, s)
 		return nil
 	})
 	return out, err
 }
 
-func (e *Engine) eachSample(ctx context.Context, limit string, args []any, fn func(MetricSample) error) error {
+// eachSample calls fn for each sample of src (usedSamples), newest first. limit is empty or " LIMIT n".
+func (e *Engine) eachSample(ctx context.Context, src string, args []any, limit string, fn func(MetricSample) error) error {
 	rows, err := e.db.QueryContext(ctx, `SELECT ts, alias, metric_name, "value", unit, CAST(to_json(labels) AS VARCHAR), import_id,
-		source_file, source_row `+
-		metricSamplesSQL+` ORDER BY ts DESC, alias, source_row`+limit, args...)
+		source_file, source_row `+src+` ORDER BY ts DESC, alias, source_row`+limit, args...)
 	if err != nil {
 		return fmt.Errorf("read the samples: %w", err)
 	}
@@ -218,7 +256,8 @@ func (e *Engine) WriteMetricSamplesCSV(ctx context.Context, req MetricSamplesReq
 	if err := w.Write([]string{"ts", "alias", "metric_name", "value", "unit", "labels", "source_file", "source_row"}); err != nil {
 		return err
 	}
-	err = e.eachSample(ctx, "", []any{req.Metric, from, to, "metrics", req.Resource}, func(s MetricSample) error {
+	src, args := usedSamples(req.Resource, req.Metric, from, to)
+	err = e.eachSample(ctx, src, args, "", func(s MetricSample) error {
 		return w.Write([]string{
 			s.Time.Format(time.RFC3339), domain.SafeCSVText(s.Alias), domain.SafeCSVText(s.MetricName),
 			strconv.FormatFloat(s.Value, 'f', -1, 64), domain.SafeCSVText(s.Unit), domain.SafeCSVText(labelText(s.Labels)),

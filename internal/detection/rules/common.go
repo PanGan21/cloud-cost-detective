@@ -109,17 +109,26 @@ func sameParent(a, b group, parent []domain.Dimension) bool {
 	return a.series.Currency == b.series.Currency && a.series.CostKind == b.series.CostKind
 }
 
-// fetchGroups reads the daily series of the dimensions. The dimensions start
-// with the provider and the billing account. The days of a series go from the
-// first date to the reference date of its account and currency. Thus all
-// groups of one account and currency have the same day indexes.
+// billKinds are the cost kinds that the anomaly rules and the M5 optimization rules use (sections 5.4.2 and
+// 5.4.3). Allocated cost is a share of actual cost, so it would show each change of a cluster a second time.
+var billKinds = []domain.CostKind{domain.CostKindActual, domain.CostKindEstimated}
+
+// fetchGroups reads the daily series of the dimensions with the actual and the estimated cost. The dimensions
+// start with the provider and the billing account. The days of a series go from the first date to the reference
+// date of its account and currency. Thus all groups of one account and currency have the same day indexes.
 func fetchGroups(ctx context.Context, rc detection.RuleContext, dims []domain.Dimension, filters []domain.Filter, quantity bool) ([]group, error) {
+	return fetchKindGroups(ctx, rc, dims, filters, quantity, billKinds)
+}
+
+// fetchKindGroups is fetchGroups with the cost kinds of the series.
+func fetchKindGroups(ctx context.Context, rc detection.RuleContext, dims []domain.Dimension, filters []domain.Filter, quantity bool,
+	kinds []domain.CostKind) ([]group, error) {
 	span, ok := rc.Span()
 	if !ok {
 		return nil, nil
 	}
 	list, err := rc.Analytics.Series(ctx, analytics.SeriesRequest{
-		Scope: domain.Scope{Filters: filters}, Period: span, Dimensions: dims, Quantity: quantity,
+		Scope: domain.Scope{Filters: filters, CostKinds: kinds}, Period: span, Dimensions: dims, Quantity: quantity,
 	})
 	if err != nil {
 		return nil, err
@@ -433,6 +442,8 @@ type draft struct {
 	riskReason string
 	// savings is the estimate of an optimization finding.
 	savings *savings.Estimate
+	// steps are the values of the next steps that only some rules have.
+	steps stepValues
 }
 
 // productionTags are the tag keys and values that mark production costs.
@@ -447,7 +458,7 @@ func finish(ctx context.Context, rc detection.RuleContext, ruleID string, d draf
 	if err != nil {
 		return detection.Finding{}, err
 	}
-	steps, err := nextSteps(ruleID, d.group)
+	steps, err := nextSteps(ruleID, d.group, d.steps)
 	if err != nil {
 		return detection.Finding{}, err
 	}

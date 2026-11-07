@@ -133,7 +133,7 @@ func (n *normalizer) metricRow(values []string) (*storage.MetricSample, []issue)
 		}
 		m.Unit = known.Unit
 		switch {
-		case valueOK && known.Type == domain.MetricCount && m.Value < 0:
+		case valueOK && (known.Type == domain.MetricCount || domain.IsKubernetesMetric(known.Name)) && m.Value < 0:
 			o.add(domain.ProblemCountNegative, domain.FieldValue, valueText, "")
 		case valueOK && known.Unit == domain.UnitPercent && (m.Value < 0 || m.Value > 100):
 			o.add(domain.ProblemPercentOutOfRange, domain.FieldValue, strconv.FormatFloat(m.Value, 'f', -1, 64), "")

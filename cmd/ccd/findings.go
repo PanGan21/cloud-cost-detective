@@ -778,12 +778,8 @@ func listRules(cmd *cobra.Command, _ []string) error {
 		}
 		out := cmd.OutOrStdout()
 		for _, r := range rules {
-			// A rule that waits for a connector cannot run, so it has no on or off, the same as in the settings of the UI.
 			state := ", on"
-			switch {
-			case slices.Contains(r.Requires, domain.NeedKubernetes):
-				state = ""
-			case !r.Enabled:
+			if !r.Enabled {
 				state = ", off"
 			}
 			fmt.Fprintf(out, "%s (%s%s): %s\n", r.ID, r.Name, state, r.Description)

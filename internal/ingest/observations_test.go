@@ -35,6 +35,31 @@ i-web-2:9100,2026-09-01T03:00:00Z,cpu_utilization_pct,ten,%,
 i-web-2:9100,2026-09-01T00:00:00Z,disk_io,5,ops,
 `
 
+// The Kubernetes metric names have the units cores and bytes, and a negative value is an error (section 5.1.8).
+func TestKubernetesMetricsAreValidated(t *testing.T) {
+	in, _ := newTestIngester(t)
+	imp := receiveCSV(t, in, "k.csv", `ResourceId,Timestamp,MetricName,Value,Unit,Labels
+prod-eks/shop/deployment/checkout,2026-09-01T00:00:00Z,k8s_cpu_request_cores,4,cores,
+prod-eks/shop/deployment/checkout,2026-09-01T00:00:00Z,k8s_cpu_usage_cores,0.5, Core ,
+prod-eks/shop/deployment/checkout,2026-09-01T00:00:00Z,k8s_memory_request_bytes,10737418240,B,
+prod-eks/shop/deployment/checkout,2026-09-01T00:00:00Z,k8s_memory_usage_bytes,4294967296,,
+prod-eks/shop/deployment/checkout,2026-09-01T01:00:00Z,k8s_cpu_usage_cores,-0.5,cores,
+prod-eks/shop/deployment/checkout,2026-09-01T01:00:00Z,k8s_memory_usage_bytes,4,GiB,
+`, "UTC")
+	if imp.RowsNew != 4 || imp.RowsRejected != 2 {
+		t.Fatalf("got %d new, %d rejected", imp.RowsNew, imp.RowsRejected)
+	}
+	if p := problemOf(imp, domain.ProblemCountNegative); p == nil || p.RowCount != 1 || p.Message != "Value is below 0. Counts and Kubernetes requests and usage cannot be below 0." {
+		t.Errorf("got %+v", p)
+	}
+	if p := problemOf(imp, domain.ProblemUnitInvalid); p == nil || p.Message != "Use bytes for k8s_memory_usage_bytes. The tool does not convert units." {
+		t.Errorf("got %+v", p)
+	}
+	if p := problemOf(imp, domain.ProblemMetricNameUnknown); p != nil {
+		t.Errorf("the Kubernetes names are known: %+v", p)
+	}
+}
+
 func problemOf(imp storage.Import, code domain.ProblemCode) *storage.Problem {
 	for i, p := range imp.Validation.Problems {
 		if p.Code == code {

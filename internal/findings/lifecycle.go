@@ -1,6 +1,7 @@
 package findings
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -46,9 +47,10 @@ const hiddenNote = "Hidden by suppression"
 // reconcile compares the findings of a run with the stored findings
 // (section 5.6, lifecycle). The review status belongs to the user, so it
 // changes only for a new finding that an active suppression hides.
-// reviewed holds the keys of the findings with review actions.
+// reviewed holds the keys of the findings with review actions. names holds the short name of each resource ID for the
+// rule notes. An ID with no name shows as it is.
 func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []storage.Finding, sups []storage.Suppression,
-	reviewed map[string]bool) (storage.AnalysisChanges, error) {
+	reviewed map[string]bool, names map[string]string) (storage.AnalysisChanges, error) {
 	byKey := make(map[string]storage.Finding, len(current))
 	for _, f := range current {
 		byKey[f.Key] = f
@@ -137,9 +139,13 @@ func reconcile(run storage.AnalysisRun, outcomes []detection.Outcome, current []
 		c.Events = append(c.Events, event(run, f.Key, domain.EventNoLongerDetected, note))
 	}
 	for i, r := range c.Run.Rules {
-		if names := kept[r.RuleID]; len(names) > 0 {
-			slices.Sort(names)
-			c.Run.Rules[i].Notes = append(c.Run.Rules[i].Notes, keptNote(names))
+		if ids := kept[r.RuleID]; len(ids) > 0 {
+			shown := make([]string, len(ids))
+			for j, id := range ids {
+				shown[j] = cmp.Or(names[id], id)
+			}
+			slices.Sort(shown)
+			c.Run.Rules[i].Notes = append(c.Run.Rules[i].Notes, keptNote(shown))
 		}
 	}
 	return c, nil

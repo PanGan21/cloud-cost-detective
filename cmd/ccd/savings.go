@@ -45,6 +45,9 @@ func totalText(t api.SavingsTotal) string {
 	default:
 		text += fmt.Sprintf(" %d findings are not estimated.", t.NotEstimated)
 	}
+	if t.Overlap {
+		text += " " + savings.OverlapText
+	}
 	return text
 }
 
@@ -74,7 +77,11 @@ func printSavings(out io.Writer, s api.Savings) {
 	}
 	_ = t.Flush()
 	price := "Price: " + priceWords[s.PriceSource]
-	if s.PriceSourceDetail != "" {
+	switch {
+	// The detail of the allocated cost starts with "Allocated cost of", so it goes alone.
+	case s.PriceSource == savings.PriceAllocated:
+		price = "Price: " + s.PriceSourceDetail
+	case s.PriceSourceDetail != "":
 		price += " (" + s.PriceSourceDetail + ")"
 	}
 	fmt.Fprintln(out, "  "+price)

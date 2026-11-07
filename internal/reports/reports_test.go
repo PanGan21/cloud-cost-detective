@@ -133,7 +133,7 @@ func TestSnapshotOfTheSample(t *testing.T) {
 	if s.Title != "Cost report, September 2026" || FileName(r.Period, r.Format, false) != "report-2026-09.html" || FileName(r.Period, r.Format, true) != "report-2026-09-ids-hidden.html" || r.Format != domain.ReportHTML {
 		t.Fatalf("got title %q and file %q", s.Title, FileName(r.Period, r.Format, false))
 	}
-	if len(s.Coverage.Accounts) != 2 || s.Coverage.Period.DayCount != 30 || s.Coverage.Period.DaysWithData != 30 {
+	if len(s.Coverage.Accounts) != 3 || s.Coverage.Period.DayCount != 30 || s.Coverage.Period.DaysWithData != 30 {
 		t.Fatalf("got coverage %+v", s.Coverage)
 	}
 
@@ -141,8 +141,8 @@ func TestSnapshotOfTheSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The main currency comes first, as on the Overview.
-	if len(s.Spend) != 2 || s.Spend[0].Currency != "USD" || s.Spend[1].Currency != "EUR" {
+	// The main currency comes first, as on the Overview. The allocated cost of the Kubernetes sample has its own group.
+	if len(s.Spend) != 3 || s.Spend[0].Currency != "USD" || s.Spend[len(s.Spend)-1].Currency != "EUR" {
 		t.Fatalf("got spend %+v", s.Spend)
 	}
 	for _, g := range sum.Groups {
@@ -778,7 +778,7 @@ func TestReportReadsLikeTheOverview(t *testing.T) {
 		t.Errorf("got USD answer %q", got)
 	}
 	// The EUR answer has the Overview words: the daily clause with the 2 % limit and the share of the change.
-	if got := plain(v.Answers[1].Text); got != "You spent 370.57 EUR in September 2026. That is 10.58 EUR less than August 2026 (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease." {
+	if got := plain(v.Answers[len(v.Answers)-1].Text); got != "You spent 370.57 EUR in September 2026. That is 10.58 EUR less than August 2026 (−2.8 %), but about the same each day. Three changes explain 94.7 % of the decrease." {
 		t.Errorf("got EUR answer %q", got)
 	}
 	if got := plain(v.Focus.Drivers[0]); got != "The largest change in USD: Vector DB is new and adds 100.80 USD." {
@@ -900,7 +900,7 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 	if v.Spend[0].Note != "October 2026 has days with no data, so the totals do not compare. The table compares the cost of each day with data." {
 		t.Errorf("got %q", v.Spend[0].Note)
 	}
-	if plain(v.Subtitle) != "Compared with September 2026. Data: Oct 1 to Oct 10, 2026, 2 accounts." {
+	if plain(v.Subtitle) != "Compared with September 2026. Data: Oct 1 to Oct 10, 2026, 3 accounts." {
 		t.Errorf("got subtitle %q", plain(v.Subtitle))
 	}
 	for _, d := range v.Daily {
@@ -940,7 +940,7 @@ func TestPeriodWithNoDataIsNotStored(t *testing.T) {
 	// June starts on Jun 13, and May has no data.
 	june := domain.Period{From: domain.MustDate("2026-06-01"), To: domain.MustDate("2026-06-30")}
 	v := viewOf(snapshotOf(t, w.create(t, Options{Period: &june})), false)
-	if got := plain(v.Subtitle); got != "Compared with May 2026, which has no data. Data: Jun 13 to Jun 30, 2026, 2 accounts." {
+	if got := plain(v.Subtitle); got != "Compared with May 2026, which has no data. Data: Jun 13 to Jun 30, 2026, 3 accounts." {
 		t.Errorf("got subtitle %q", got)
 	}
 	if got := plain(v.Answers[0].Text); !strings.Contains(got, " in June 2026 (Jun 13 to 30). There is no data for May 2026.") {
@@ -1095,7 +1095,9 @@ func TestSavingsSection(t *testing.T) {
 	}
 	md := string(w.download(t, r.ID).Body)
 	for _, want := range []string{
-		"## Savings", "Estimates from the analysis on", "### USD", "### EUR", "Potential savings: 458.30–1,148.60",
+		"## Savings", "Estimates from the analysis on", "### USD", "### EUR",
+		"Potential savings: 506.51–1,258.18 USD a month. The total counts only the open findings. Node and workload savings can overlap.",
+		"Allocated cost of checkout: CPU 116.89 USD and memory 36.53 USD a month",
 		"Potential savings: 76.71–153.42 EUR a month. The total counts only the open findings.", "From your bill", "Keep logs for: 90 days (default)",
 		// The formula shows the volume with the decimal place of its assumption, so that the product is right.
 		"avoidable_expected = (1.5625 − 1.2500) × 233.8 = 73.06 USD",
@@ -1125,7 +1127,7 @@ func TestSavingsSection(t *testing.T) {
 	for _, row := range rows[1:] {
 		if row[col] != "" {
 			estimated++
-			if _, err := domain.ParseDecimal(row[col]); err != nil || row[src] != "observed_unit_rate" {
+			if _, err := domain.ParseDecimal(row[col]); err != nil || (row[src] != "observed_unit_rate" && row[src] != "allocated_cost") {
 				t.Errorf("got %q and %q", row[col], row[src])
 			}
 		}

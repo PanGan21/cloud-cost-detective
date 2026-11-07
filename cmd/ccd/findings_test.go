@@ -43,9 +43,9 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	list := decodeJSON[api.FindingList](t, out)
-	// 4 anomaly findings and 7 optimization findings (section 7.1).
-	if list.Total != 11 {
-		t.Fatalf("got %d findings, want 11", list.Total)
+	// 4 anomaly findings and 8 optimization findings (section 7.1).
+	if list.Total != 12 {
+		t.Fatalf("got %d findings, want 12", list.Total)
 	}
 	out, err = cli("findings")
 	if err != nil || !strings.Contains(out, "Data Transfer cost in prod-main spiked on Aug 26") || !strings.Contains(out, "one-time") ||

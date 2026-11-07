@@ -72,6 +72,7 @@ type SavingsTotal struct {
 	High            domain.Money    `json:"high" doc:"The sum of the high values."`
 	FindingsCounted int             `json:"findings_counted" minimum:"0" doc:"The open, active findings in the total."`
 	NotEstimated    int             `json:"not_estimated" minimum:"0" doc:"The open, active optimization findings with no estimate."`
+	Overlap         bool            `json:"overlap" doc:"True when the counted findings include node findings and Kubernetes workload findings. The line then adds \"Node and workload savings can overlap.\""`
 }
 
 func moneyPtr(d *domain.Decimal, c domain.Currency) *domain.Money {
@@ -125,7 +126,7 @@ func totalsOf(list []savings.Total) []SavingsTotal {
 	for i, t := range list {
 		out[i] = SavingsTotal{
 			Currency: t.Currency, Low: domain.Money{Amount: t.Low, Currency: t.Currency}, High: domain.Money{Amount: t.High, Currency: t.Currency},
-			FindingsCounted: t.Counted, NotEstimated: t.NotEstimated,
+			FindingsCounted: t.Counted, NotEstimated: t.NotEstimated, Overlap: t.Overlap,
 		}
 	}
 	return out

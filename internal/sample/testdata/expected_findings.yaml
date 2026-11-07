@@ -7,7 +7,7 @@ data_set:
   first_date: 2026-06-13
   last_date: 2026-10-10
   reference_date: 2026-10-08
-  accounts: [prod-main, eu-prod]
+  accounts: [prod-main, eu-prod, prod-eks]
   currencies: [USD, EUR]
 
 expected:
@@ -93,16 +93,29 @@ expected:
       The rule uses tokens. The earlier window has 288 million tokens and the current window 230.4 million, both
       for 360.00 USD. The unit cost rises from 1.25 to 1.5625 USD for each 1 million tokens.
     savings: {low: "36.53", expected: "73.06", high: "73.06"}
-  - scenario: Kubernetes requests
+  - scenario: Kubernetes workload with a CPU p95 of 25 % and a memory maximum of 40 % of its requests
     rule: optimize.k8s_requests
+    scope: {billing_account: prod-eks, resource: prod-eks/shop/deployment/checkout}
     currency: USD
-    needs: [kubernetes]
+    title: Workload checkout may request too much CPU and memory
+    confidence: medium
+    note: >-
+      The window has 115.20 USD of CPU cost and 36.00 USD of memory cost, so Bc is 116.89 USD and Bm is 36.53 USD.
+      Pc is 1.0 ÷ 4 = 25 % and Mm is 4 ÷ 10 = 40 %. With the headroom of 30 %, rc is 32.5 % and rm is 52 %. The
+      CPU pairs cover all 720 hours, and the hourly samples lower the confidence one level.
+    savings: {low: "48.22", expected: "96.43", high: "109.58"}
 
 # The expected links of the sample metrics and inventory (section 5.1.10). The
-# sample adds the pattern from *:9100 to * for metrics.
+# sample adds the pattern from *:9100 to * for metrics. The 2 workloads get exact links.
 identity:
   metrics:
-    exact: {gpu-node-1: gpu-node-1, gpu-node-2: gpu-node-2, logs-archive: logs-archive}
+    # The workload IDs of the Kubernetes metrics are the resource IDs of the allocated cost.
+    exact:
+      gpu-node-1: gpu-node-1
+      gpu-node-2: gpu-node-2
+      logs-archive: logs-archive
+      prod-eks/shop/deployment/checkout: prod-eks/shop/deployment/checkout
+      prod-eks/shop/deployment/cart: prod-eks/shop/deployment/cart
     pattern: {"i-web-1:9100": i-web-1, "i-web-2:9100": i-web-2, "i-eu-1:9100": i-eu-1}
     suffix: {chat-prod: "arn:sample:inference:us-east-1:111122223333:endpoint/chat-prod"}
     none: ["10.0.3.4:9100"]
@@ -122,6 +135,14 @@ not_expected:
   - scenario: Second September file with 18 restated rows
     scope: {billing_account: prod-main, billing_period_start: 2026-09-01}
     reason: The sample import replaces the September partition. The restated rows are not a change in usage.
+  - scenario: Kubernetes workload that uses most of its requests
+    scope: {billing_account: prod-eks, resource: prod-eks/shop/deployment/cart}
+    reason: Its Pc is 0.8 ÷ 1 = 80 % and its Mm is 1.5 ÷ 2 = 75 %. Both are above the limits of 50 %.
+  - scenario: Allocated cost of the cluster prod-eks
+    scope: {billing_account: prod-eks, service: Kubernetes}
+    reason: >-
+      Anomaly rules do not read allocated cost. Each row of prod-eks also has the same amount, quantity, and price
+      on all 120 days.
   - scenario: Last 2 days with partial data
     dates: [2026-10-09, 2026-10-10]
     reason: These days are provisional. Rules do not use them.

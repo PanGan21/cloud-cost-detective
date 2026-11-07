@@ -27,7 +27,16 @@ type Total struct {
 	Counted int
 	// NotEstimated is the number of findings with no estimate.
 	NotEstimated int
+	// Overlap is true when the counted findings include node findings and workload findings. The allocated cost of a
+	// workload is a share of the cost of its nodes, so the total can count the same money two times (section 5.5).
+	Overlap bool
 }
+
+// OverlapText is the line of a total with node and workload findings.
+const OverlapText = "Node and workload savings can overlap."
+
+// nodeRules are the rules whose findings are on nodes that can run Kubernetes workloads.
+var nodeRules = []string{RuleIdleCompute, RuleOversized}
 
 // Totals adds the low and the high values of the items in each currency.
 // Each resource counts one time: the finding with the larger expected value,
@@ -51,10 +60,16 @@ func Totals(items []Item) []Total {
 			best[key] = it
 		}
 	}
+	nodes, workloads := map[domain.Currency]bool{}, map[domain.Currency]bool{}
 	for _, it := range best {
 		t := total(it.Currency)
 		t.Low, t.High = t.Low.Add(*it.Estimate.Low), t.High.Add(*it.Estimate.High)
 		t.Counted++
+		nodes[it.Currency] = nodes[it.Currency] || slices.Contains(nodeRules, it.RuleID)
+		workloads[it.Currency] = workloads[it.Currency] || it.RuleID == RuleK8sRequests
+	}
+	for c, t := range totals {
+		t.Overlap = nodes[c] && workloads[c]
 	}
 	out := make([]Total, 0, len(totals))
 	for _, t := range totals {

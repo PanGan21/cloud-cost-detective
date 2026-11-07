@@ -170,7 +170,8 @@ func TestNoPriceDataGivesNoEstimate(t *testing.T) {
 func TestRangesStayInOrderAndBelowTheBaseline(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		b := domain.DecimalOf(rapid.Int64Range(0, 100000).Draw(t, "b"))
-		rule := rapid.SampledFrom([]string{RuleIdleCompute, RuleOversized, RuleUnattachedStorage, RuleLogRetention, RuleGPUUtilization, RuleInferenceUnitCost}).Draw(t, "rule")
+		rule := rapid.SampledFrom([]string{RuleIdleCompute, RuleOversized, RuleUnattachedStorage, RuleLogRetention, RuleGPUUtilization, RuleInferenceUnitCost,
+			RuleK8sRequests}).Draw(t, "rule")
 		in := Input{RuleID: rule, Baseline: domain.Money{Amount: b, Currency: "USD"}, PriceSource: PriceObserved, Observed: []Assumption{
 			obs(ObservedDailyLogs, rapid.StringMatching(`[0-9]{1,6}`).Draw(t, "i")),
 			obs(ObservedStoredSize, rapid.StringMatching(`[1-9][0-9]{0,6}`).Draw(t, "s")),
@@ -178,6 +179,10 @@ func TestRangesStayInOrderAndBelowTheBaseline(t *testing.T) {
 			obs(ObservedUnitCostNow, rapid.StringMatching(`[0-9]{1,3}`).Draw(t, "u1")),
 			obs(ObservedUnitCostThen, rapid.StringMatching(`[0-9]{1,3}`).Draw(t, "u0")),
 			obs(ObservedVolume, rapid.StringMatching(`[0-9]{1,6}`).Draw(t, "v")),
+			obs(ObservedCPUCost, rapid.StringMatching(`[0-9]{1,5}`).Draw(t, "bc")),
+			obs(ObservedMemoryCost, rapid.StringMatching(`[0-9]{1,5}`).Draw(t, "bm")),
+			obs(ObservedCPUShare, rapid.StringMatching(`[0-9]{1,2}`).Draw(t, "pc")),
+			obs(ObservedMemoryShare, rapid.StringMatching(`[0-9]{1,2}`).Draw(t, "mm")),
 		}}
 		overrides := map[string]string{}
 		for _, a := range Assumptions(rule) {
@@ -195,6 +200,27 @@ func TestRangesStayInOrderAndBelowTheBaseline(t *testing.T) {
 			t.Fatalf("got %s %s %s with baseline %s", e.Low, e.Expected, e.High, b)
 		}
 	})
+}
+
+// The example of section 5.5: Bc = 200.00, Bm = 100.00, Pc = 25 %, Mm = 50 %, and m = 30 %.
+func TestKubernetesRequestsFormula(t *testing.T) {
+	in := Input{RuleID: RuleK8sRequests, Baseline: usd("300"), PriceSource: PriceAllocated, PriceDetail: "Allocated cost of checkout",
+		Observed: []Assumption{obs(ObservedCPUCost, "200"), obs(ObservedMemoryCost, "100"), obs(ObservedCPUShare, "25"), obs(ObservedMemoryShare, "50")}}
+	e := run(t, in, nil)
+	want(t, e, "85", "170", "200")
+	if e.PriceSource != PriceAllocated || !strings.Contains(e.Formula, "rc = min(1, 0.25 × (1 + 0.30)) = 0.325") ||
+		!strings.Contains(e.Formula, "avoidable_expected = 200.00 × (1 − 0.325) + 100.00 × (1 − 0.65) = 170.00 USD") {
+		t.Fatalf("got %s\n%s", e.PriceSource, e.Formula)
+	}
+	// The stored estimate gives the same input, so an override keeps the price source.
+	again := run(t, InputOf(RuleK8sRequests, e), map[string]string{Headroom: "0"})
+	want(t, again, "100", "200", "200")
+	if again.PriceSource != PriceAllocated {
+		t.Fatalf("got %s", again.PriceSource)
+	}
+	// A memory condition that does not pass gives no memory share, so the memory part is 0. The share is at most 1.
+	in.Observed = []Assumption{obs(ObservedCPUCost, "200"), obs(ObservedMemoryCost, "100"), obs(ObservedCPUShare, "90")}
+	want(t, run(t, in, nil), "0", "0", "20")
 }
 
 func TestMatchPrice(t *testing.T) {
@@ -266,6 +292,19 @@ func TestTotalsCountEachResourceOneTime(t *testing.T) {
 	}
 }
 
+// Node findings and workload findings in one currency can count the same money two times, so the total says so.
+func TestTotalsSayWhenNodeAndWorkloadSavingsOverlap(t *testing.T) {
+	got := Totals([]Item{
+		{RuleID: RuleOversized, Resource: "i-1", Currency: "USD", Estimate: estimated("1", "2", "3")},
+		{RuleID: RuleK8sRequests, Resource: "w-1", Currency: "USD", Estimate: estimated("1", "2", "3")},
+		{RuleID: RuleIdleCompute, Resource: "i-2", Currency: "EUR", Estimate: estimated("1", "2", "3")},
+		{RuleID: RuleK8sRequests, Resource: "w-2", Currency: "EUR"},
+	})
+	if len(got) != 2 || got[0].Overlap || !got[1].Overlap {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestMeasuredSavings(t *testing.T) {
 	r := domain.MustDate("2026-10-01")
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -306,7 +345,8 @@ func TestMeasuredSavings(t *testing.T) {
 func TestRangesWithDecimalsAndOutOfRangeOverrides(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		b := dec(rapid.StringMatching(`[0-9]{1,7}\.[0-9]{1,12}`).Draw(t, "b"))
-		rule := rapid.SampledFrom([]string{RuleIdleCompute, RuleOversized, RuleUnattachedStorage, RuleLogRetention, RuleGPUUtilization, RuleInferenceUnitCost}).Draw(t, "rule")
+		rule := rapid.SampledFrom([]string{RuleIdleCompute, RuleOversized, RuleUnattachedStorage, RuleLogRetention, RuleGPUUtilization, RuleInferenceUnitCost,
+			RuleK8sRequests}).Draw(t, "rule")
 		in := Input{RuleID: rule, Baseline: domain.Money{Amount: b, Currency: "JPY"}, PriceSource: PriceObserved, PriceDetail: "bill", Observed: []Assumption{
 			obs(ObservedDailyLogs, rapid.StringMatching(`[0-9]{1,6}\.[0-9]{0,5}1`).Draw(t, "i")),
 			obs(ObservedStoredSize, rapid.StringMatching(`[1-9][0-9]{0,6}\.[0-9]{1,4}`).Draw(t, "s")),
@@ -315,6 +355,10 @@ func TestRangesWithDecimalsAndOutOfRangeOverrides(t *testing.T) {
 			obs(ObservedUnitCostThen, rapid.StringMatching(`[0-9]{1,3}\.[0-9]{1,10}`).Draw(t, "u0")),
 			obs(ObservedVolume, rapid.StringMatching(`[0-9]{1,6}\.[0-9]{1,3}`).Draw(t, "v")),
 			obs(ObservedCurrentRate, rapid.StringMatching(`0\.[0-9]{1,6}1`).Draw(t, "rate")),
+			obs(ObservedCPUCost, rapid.StringMatching(`[0-9]{1,5}\.[0-9]{1,10}`).Draw(t, "bc")),
+			obs(ObservedMemoryCost, rapid.StringMatching(`[0-9]{1,5}\.[0-9]{1,10}`).Draw(t, "bm")),
+			obs(ObservedCPUShare, rapid.StringMatching(`[0-9]{1,2}\.[0-9]{1,10}`).Draw(t, "pc")),
+			obs(ObservedMemoryShare, rapid.StringMatching(`[0-9]{1,2}\.[0-9]{1,10}`).Draw(t, "mm")),
 		}}
 		overrides := map[string]string{}
 		for _, a := range Assumptions(rule) {
@@ -387,6 +431,19 @@ func TestPlainAndValueTextOfHugeValues(t *testing.T) {
 	}
 	if got := Plain(domain.DecimalOf(1000).Mul(domain.DecimalOf(1000))); got != "1000000" {
 		t.Errorf("got %s", got)
+	}
+}
+
+// A total has the decimals of its currency, and a price for each unit has two more.
+func TestMoneyValueText(t *testing.T) {
+	for _, c := range []struct {
+		unit Unit
+		cur  domain.Currency
+		want string
+	}{{UnitAmount, "USD", "1,116.89 USD"}, {UnitAmount, "JPY", "1,117 JPY"}, {UnitMoney, "USD", "1,116.8896 USD"}} {
+		if got := ValueText(Assumption{Value: "1116.889612", Unit: c.unit, Currency: c.cur}); got != c.want {
+			t.Errorf("%s in %s: got %q, want %q", c.unit, c.cur, got, c.want)
+		}
 	}
 }
 

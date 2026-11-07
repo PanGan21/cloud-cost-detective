@@ -33,6 +33,8 @@ type charge struct {
 	length int
 	// name is the resource name in the bill. It is the resource ID when it is empty.
 	name string
+	// kind is the cost kind, actual when it is empty.
+	kind domain.CostKind
 }
 
 // data collects charges and writes them as a billing file in the format of the sample.
@@ -55,7 +57,7 @@ func (d *data) csv() []byte {
 		"ChargePeriodStart", "ChargePeriodEnd", "BilledCost", "EffectiveCost", "ListCost", "BillingCurrency",
 		"ServiceName", "ProviderName", "BillingAccountId", "SubAccountId", "ResourceId", "ResourceName", "RegionId",
 		"SkuId", "SkuPriceId", "PricingCategory", "ConsumedQuantity", "ConsumedUnit", "ChargeCategory",
-		"ChargeFrequency", "BillingPeriodStart", "Tags", "x_LineItemId",
+		"ChargeFrequency", "BillingPeriodStart", "Tags", "x_LineItemId", "x_CostKind",
 	})
 	for i, c := range d.charges {
 		day := start.AddDays(c.day)
@@ -75,7 +77,7 @@ func (d *data) csv() []byte {
 			day.String(), day.AddDays(max(c.length, 1)).String(), cost, cost, cost, cmp.Or(c.currency, "USD"), c.service, "Test Cloud",
 			cmp.Or(c.account, "acct-1"), "",
 			c.resource, cmp.Or(c.name, c.resource), "", c.sku, "", "standard", quantity, unit, cmp.Or(c.category, "usage"), frequency, "", c.tags,
-			fmt.Sprintf("li-%d", i),
+			fmt.Sprintf("li-%d", i), string(cmp.Or(c.kind, domain.CostKindActual)),
 		})
 	}
 	w.Flush()
@@ -91,7 +93,7 @@ func (d *data) workspace(t *testing.T) *analytics.Engine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	profile, err := store.GetProfile(ctx, mappings.IDSample)
+	profile, err := store.GetProfile(ctx, mappings.IDGeneric)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +104,15 @@ func (d *data) workspace(t *testing.T) *analytics.Engine {
 	}
 	id := got.Import.ID
 	none := func(int, string) {}
-	if _, err := in.SetMapping(ctx, id, profile.Mapping, mappings.IDSample, ""); err != nil {
+	var columns []string
+	for _, c := range got.Import.Columns {
+		columns = append(columns, c.Name)
+	}
+	mapping, ok := ingest.FitProfile(profile.Mapping, columns)
+	if !ok {
+		t.Fatal("the generic profile does not fit the test data")
+	}
+	if _, err := in.SetMapping(ctx, id, mapping, mappings.IDGeneric, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := in.Validate(ctx, id, none); err != nil {

@@ -14,6 +14,8 @@ import (
 type Resource struct {
 	ID   string
 	Name string
+	// Allocated is true for the records with the cost kind allocated. Their IDs are candidates for the exact method only.
+	Allocated bool
 }
 
 // Alias is the name of a resource in one source.
@@ -41,9 +43,15 @@ type Index struct {
 // NewIndex indexes the billing resources.
 func NewIndex(resources []Resource) *Index {
 	x := &Index{ids: map[string]bool{}, suffix: map[string][]string{}, names: map[string][]string{}}
+	suffixed := map[string]bool{}
 	for _, r := range resources {
-		if !x.ids[r.ID] {
-			x.ids[r.ID] = true
+		x.ids[r.ID] = true
+		// Thus a workload ID never gets a link by suffix or by name (section 5.1.10).
+		if r.Allocated {
+			continue
+		}
+		if !suffixed[r.ID] {
+			suffixed[r.ID] = true
 			for i := 0; i < len(r.ID); i++ {
 				if r.ID[i] == '/' || r.ID[i] == ':' {
 					x.suffix[r.ID[i+1:]] = append(x.suffix[r.ID[i+1:]], r.ID)

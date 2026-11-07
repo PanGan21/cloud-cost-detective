@@ -19,7 +19,7 @@ func TestSavingsInTheCLI(t *testing.T) {
 	}
 	out, err := cli("findings")
 	if err != nil || !strings.Contains(out, "160.72–401.81 USD a month, potential") ||
-		!strings.Contains(out, "Potential savings: 458.30–1,148.60 USD a month.") || !strings.Contains(out, "Potential savings: 76.71–153.42 EUR a month.") {
+		!strings.Contains(out, "Potential savings: 506.51–1,258.18 USD a month. Node and workload savings can overlap.") || !strings.Contains(out, "Potential savings: 76.71–153.42 EUR a month.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	// The expected savings of the GPU findings are 321.45 USD when rounded. An anomaly never matches a savings condition.
@@ -130,10 +130,10 @@ func TestPriceCommandErrorsAndFormat(t *testing.T) {
 	}
 }
 
-func TestRulesShowNoStateForARuleThatWaitsForAConnector(t *testing.T) {
+func TestRulesShowTheStateOfTheKubernetesRule(t *testing.T) {
 	ws := t.TempDir()
 	out, err := run(t, context.Background(), "rules", "--workspace", ws)
-	if err != nil || !strings.Contains(out, "optimize.k8s_requests (Kubernetes requests): ") || !strings.Contains(out, "optimize.oversized (Oversized instances, on): ") {
+	if err != nil || !strings.Contains(out, "optimize.k8s_requests (Kubernetes requests, on): ") || !strings.Contains(out, "optimize.oversized (Oversized instances, on): ") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 }
