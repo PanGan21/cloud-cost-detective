@@ -879,7 +879,7 @@ Each savings estimate contains these fields:
 | `baseline_cost` | The current monthly cost of the scope, from analytics (section 5.4.3). |
 | `avoidable_low`, `avoidable_expected`, `avoidable_high` | The range of monthly cost that the change may avoid. |
 | `formula` | The formula as text, with each input value and the reason for each fixed factor. |
-| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, a unit (`percent`, `days`, `text`, `bytes`, `number`, or `money` with a `currency`), an allowed range, and a source: `observed`, `user_setting`, or `default`. |
+| `assumptions` | A list of assumptions. Each assumption has an ID, a text, a value, a unit (`percent`, `days`, `text`, `bytes`, `number`, or `money` or `amount` with a `currency`), an allowed range, and a source: `observed`, `user_setting`, or `default`. A `money` value is a price for each unit and shows 4 decimals. An `amount` value is a total and shows the decimals of its currency. |
 | `price_source` | `observed_unit_rate`, `list_cost`, `user_price`, `allocated_cost`, or `none`. |
 | `price_source_detail` | The SKU or the type and its rate, for example "vm-standard-2 at 0.1150 USD an hour". |
 | `status` | `potential` or `measured`. |
@@ -1461,12 +1461,12 @@ A fetch runs as a job of kind `connector_fetch` (section 5.10). It has two phase
 3. **Import.** The job waits for the write slot. Ingestion then receives each file with the input method `connector` and copies it into the archive. It applies the built-in profile of the kind: "Generic metrics", "Generic inventory", or "Generic FOCUS". The source time zone is UTC. Ingestion validates and commits each file with no question. The conflict choice is `skip`, so a fetch never replaces a record.
 4. **Problems.** Ingestion writes rejected rows to the rejected-rows CSV file, the same as for a user file. The fetch summary gives the problem lines of each import. If ingestion rejects all rows of a file, the fetch fails.
 5. **State.** After all imports commit, the fetch stores `fetched_to` and the state of the connector in one transaction. A fetch that fails keeps the earlier values. Then the job gives back the write slot.
-6. **Matching and analysis.** Each commit runs resource matching (section 5.1.10). Then the fetch starts an analysis run, or joins the analysis run that waits in the queue. Thus four fetches in sequence give one analysis run.
+6. **Matching and analysis.** Each commit runs resource matching (section 5.1.10). Then the fetch starts an analysis run, or joins the analysis run that waits in the queue. When an analysis run already runs, a fetch that commits starts a new analysis run. The fetches of `ccd fetch` start no analysis run. The command starts one analysis run after its last fetch. Thus one `ccd fetch` of four connections gives one analysis run.
 7. **Summary.** The `fetch_run` row stores the result: the period, the imports, the row counts, the notes, and the error.
 
 **Cancel.** The user can cancel a fetch in both phases. In the read phase, the connector stops its requests and deletes its files. In the import phase, the import that did not commit writes nothing. In both phases, `fetched_to` keeps its earlier value.
 
-**No new data.** A fetch with no rows makes no import. A file with the fingerprint of an earlier import makes no import either (section 5.1.7). The fetch cancels that import. In both cases, the fetch succeeds with the note "No new data."
+**No new data.** A fetch with no rows makes no import. A file with the fingerprint of an earlier import makes no import either (section 5.1.7). A file with no new rows after validation makes no import too. An example is a file with only duplicates and conflicts. The fetch cancels these imports. In all these cases, the fetch succeeds with the note "No new data."
 
 **Repeated fetches.** A fetch can stop after the commit of one file and before the next file. `fetched_to` then keeps its earlier value. The next fetch reads the same period again. Duplicate detection skips the rows that are already in the workspace (sections 5.1.7 and 5.1.8). Thus a repeated fetch never counts a value two times. A metrics file and a connection with the same series obey the origin rule of section 5.1.8.
 
@@ -1541,14 +1541,14 @@ Each connector declares its allowed operations. A guard in the client layer reje
 |---|---|---|
 | Prometheus | An `http.RoundTripper` | `GET <base>/api/v1/query`, `GET <base>/api/v1/query_range` |
 | OpenCost | An `http.RoundTripper` | `GET <base>/allocation` |
-| Kubernetes | An `http.RoundTripper` that `rest.Config.WrapTransport` adds to `client-go` | `GET /version`, `GET /api/v1/nodes`, `GET /api/v1/persistentvolumes` |
+| Kubernetes | An `http.RoundTripper` that `rest.Config.WrapTransport` adds to `client-go` | `GET <base>/version`, `GET <base>/api/v1/nodes`, `GET <base>/api/v1/persistentvolumes` |
 | Docker | An `http.RoundTripper` on the Unix socket transport | `GET /version`, `GET /v<version>/info`, `GET /v<version>/containers/json`, `GET /v<version>/containers/<id>/stats` |
 
 These rules apply:
 
 1. The guard compares the method and the path. It cleans the path with `path.Clean`. The cleaned path must equal the path of the request, and it must equal an allowed path. Thus a path with `..`, `//`, or a slash at the end is not allowed.
 2. The placeholders match exactly this text:
-   - `<base>` is the path of the connection address with no slash at the end, for example `/prometheus`. It is empty for an address with no path.
+   - `<base>` is the path of the connection address with no slash at the end, for example `/prometheus`. For Kubernetes, it is the path of the cluster server, for example `/k8s/clusters/c-1`. It is empty for an address with no path.
    - `<version>` matches the regular expression `1\.[0-9]+`, for example `1.47`.
    - `<id>` is a container ID: 64 lowercase hexadecimal characters.
 3. A path with an encoded slash (`%2F`) is not allowed.
@@ -1576,7 +1576,7 @@ The Prometheus connector reads the HTTP query API of Prometheus or of a compatib
 |---|---|---|
 | `url` | `http://127.0.0.1:9090` | The address rules of section 10.1, item 11. |
 | `auth` | `none` | `none`, `basic`, or `bearer`. |
-| `username` | Empty | Necessary for `basic`. |
+| `username` | Empty | Necessary for `basic`. With no user name, the field error is "A sign-in with a password needs a user name." The fix is "Add the user name." The CLI fix is "Add the user name, for example \"ccd connections set Prometheus username USER\"." |
 | Secret | None | The password for `basic`, or the token for `bearer`. |
 | `ca_file` | Empty | A PEM file with more CA certificates. A local path. |
 | `queries` | The three queries below | 1 to 20 queries. |
@@ -1633,7 +1633,7 @@ The fetch does not show the error text of Prometheus, because it can repeat the 
 
 The OpenCost connector reads the allocation API of OpenCost. OpenCost runs in the cluster. The usual address is a port forward: `kubectl port-forward -n opencost service/opencost 9003`. The connector gives the Kubernetes metric names and the allocated cost of each workload.
 
-**Version.** The connector supports OpenCost 1.113 and later. The golden files of the fake OpenCost server are real answers of OpenCost 1.113 (section 10.4, item 13). Open-source OpenCost serves one cluster. Its setting `CLUSTER_ID` gives the cluster ID.
+**Version.** The connector supports OpenCost 1.113 and later. The golden files of the fake OpenCost server are answers in the documented shape of OpenCost 1.113 (section 10.4, item 13). Open-source OpenCost serves one cluster. Its setting `CLUSTER_ID` gives the cluster ID.
 
 | Field | Default | Rules |
 |---|---|---|
@@ -1651,9 +1651,9 @@ The OpenCost connector reads the allocation API of OpenCost. OpenCost runs in th
 - The connector reads the 24 hours of a day, and then it writes the rows of the day. Thus a fetch that stops at a limit keeps whole days (section 5.9.3).
 - After the fetch, `fetched_to` is To. After a stop at a limit, it is the end of the last day that the fetch read.
 
-**Workload ID.** The ID is `<cluster>/<namespace>/<controller kind>/<controller name>`, for example `prod-eks/shop/deployment/checkout`. The cluster part is the cluster ID that OpenCost gives. Pods with no controller have the controller `__unallocated__` in OpenCost. Their cost rows keep this name. They get no metric rows, because they are not one workload.
+**Workload ID.** The ID is `<cluster>/<namespace>/<controller kind>/<controller name>`, for example `prod-eks/shop/deployment/checkout`. The cluster part is the cluster ID that OpenCost gives. Pods with no controller have the controller `__unallocated__` in OpenCost. Their cost rows keep this name. They get no metric rows, because they are not one workload. Persistent volumes with no pod have the name `__unmounted__` in OpenCost. Their cost rows have the namespace, the controller kind, and the controller `__unmounted__`, for example `prod-eks/__unmounted__/__unmounted__/__unmounted__`. They also get no metric rows.
 
-**Metrics file.** Each workload and each hour give four rows. The time is the start of the hour. The labels are empty. An hour in which the workload did not run gives no rows.
+**Metrics file.** Each workload and each hour give four rows. The time is the start of the hour. The labels are empty. An hour in which the workload did not run gives no rows. A field with the value `null` gives no row, because it is not a measured 0.
 
 | `MetricName` | Field of the allocation | `Unit` |
 |---|---|---|
@@ -1662,7 +1662,7 @@ The OpenCost connector reads the allocation API of OpenCost. OpenCost runs in th
 | `k8s_memory_request_bytes` | `ramByteRequestAverage` | bytes |
 | `k8s_memory_usage_bytes` | `ramByteUsageAverage` | bytes |
 
-**Billing file.** Each workload and each day give one row for each cost part with a sum that is not 0. Each value is the sum of the 24 hourly allocations of the day.
+**Billing file.** Each workload and each day give one row for each cost part with a sum that is not 0. Each value is the sum of the 24 hourly allocations of the day. A cost with the value `null` counts as 0.
 
 | `SkuId` | Cost | `ConsumedQuantity` | `ConsumedUnit` |
 |---|---|---|---|
@@ -1706,7 +1706,7 @@ The Kubernetes connector reads the nodes and the persistent volumes. It gives in
 
 The tool reads the kubeconfig at each test and each fetch. It never copies the file or its credentials into the workspace. A kubeconfig can name a login command, for example `aws eks get-token`. `client-go` runs this command with the permissions of the user, the same as `kubectl`. Thus the Kubernetes connector is available only when the server binds to `127.0.0.1` (section 5.9.2, "Local server only").
 
-**Requests.** The connector lists all objects of two types: `GET /api/v1/nodes` and `GET /api/v1/persistentvolumes`. Each request has `limit=500` and the `continue` token of the previous page. A type with more than 100,000 objects fails the fetch.
+**Requests.** The connector lists all objects of two types: `GET <base>/api/v1/nodes` and `GET <base>/api/v1/persistentvolumes`. `<base>` is the path of the cluster server (section 5.9.5). Each request has `limit=500` and the `continue` token of the previous page. A type with more than 100,000 objects fails the fetch.
 
 **Mapping.** The connector writes one generic inventory row for each node and each persistent volume. `ObservedAt` is the start time of the fetch in UTC. `Labels` is empty.
 
@@ -1715,7 +1715,7 @@ The tool reads the kubeconfig at each test and each fetch. It never copies the f
 | `ResourceId` | The part of `spec.providerID` after the last `/`, for example `i-0abc12` from `aws:///us-east-1a/i-0abc12`. For Azure, the path after `azure://`. With no provider ID, the node name. | `spec.csi.volumeHandle`, for example `vol-0abc12`. For the older AWS volume type, the part of `spec.awsElasticBlockStore.volumeID` after the last `/`. Else the volume name. |
 | `ResourceType` | `gpu_node` when `status.allocatable` has more than 0 of `nvidia.com/gpu` or `amd.com/gpu`. Else `instance`. | `volume` |
 | `State` | `ready` when the condition `Ready` is `True`. Else `not_ready`. | `status.phase` in lowercase, for example `bound` or `released`. |
-| `AttachedTo` | Empty | The `ResourceId` of the node whose `status.volumesAttached` lists the volume. An entry lists the volume when its `name` ends with `^<volume handle>`, or for the older AWS type with `/<volume ID>`. Empty when no node lists the volume. |
+| `AttachedTo` | Empty | The `ResourceId` of the node whose `status.volumesAttached` lists the volume. An entry lists the volume when its `name` ends with `^<volume handle>`, or for the older AWS type with `/<volume ID>` or `^<volume ID>`. After the CSI migration, a node lists a volume of the older AWS type with the name of the CSI driver. Empty when no node lists the volume. |
 | `Size`, `SizeUnit` | Empty | `spec.capacity.storage` in bytes, with the unit `B`. |
 | `InstanceType` | The label `node.kubernetes.io/instance-type`. | Empty |
 
@@ -1733,7 +1733,7 @@ A volume that no node lists is not attached to a node. Cloud providers then bill
    | An `http` server that is not local | "The cluster address uses http." | "Use the https address of the cluster." |
 
    A fetch applies the same checks before its first request.
-3. `GET /version`. Success: "Connected to Kubernetes v1.31.2 with the context prod-eks."
+3. `GET <base>/version`. Success: "Connected to Kubernetes v1.31.2 with the context prod-eks."
 4. For each type, one list request with `limit=1`. Success: "Nodes: the tool can list them." Status 403 gives "Nodes: no access (403)." with the fix "Apply docs/permissions/kubernetes.yaml for this user."
 
 A failed login command gives "The login command of the kubeconfig failed." with the fix "Run kubectl get nodes in a terminal to get new credentials. Then test again." The tool never shows the output of the command, because it can contain a token.
@@ -1753,7 +1753,7 @@ Docker on Windows uses a named pipe, so the connector is not available on Window
 1. `GET /version` gives the API version of the daemon. The connector uses that version in the other paths, for example `/v1.47/info`. A version below 1.41 (Docker 20.10) fails.
 2. `GET /v<version>/info` gives the host name (`Name`), the CPU count (`NCPU`), and the memory (`MemTotal`).
 3. `GET /v<version>/containers/json` gives the running containers. A host with more than 500 running containers fails the fetch.
-4. For each container: `GET /v<version>/containers/<id>/stats` with `stream=false` and `one-shot=true`.
+4. For each container: `GET /v<version>/containers/<id>/stats` with `stream=false` and `one-shot=true`. The status 404 or an answer with a zero `read` time shows a container that stopped after the list. The connector skips this container.
 
 **Values.** The alias of each sample is the host name. The sample time is the start time of the fetch.
 
@@ -1810,7 +1810,7 @@ A connector that needs write permission does not pass code review.
 
 #### 5.9.12 Risks
 
-- The APIs of OpenCost and Docker change between versions. Thus the golden files of their fakes are real answers of the minimum versions. These are OpenCost 1.113 and Docker 20.10 (API 1.41). A test reads each field that the connector uses from these files. A new minimum version needs new golden files from that version.
+- The APIs of OpenCost and Docker change between versions. Thus the golden files of their fakes are answers in the documented shape of the minimum versions. These are OpenCost 1.113 and Docker 20.10 (API 1.41). A test reads each field that the connector uses from these files. A new minimum version needs new golden files from that version.
 - Prometheus keeps 15 days of data by default. A first fetch then gives at most 15 days. The rules need samples on 14 days of the window, so they can run.
 - OpenCost prices can differ from the bill. The price source of a Kubernetes finding is thus `allocated_cost`, not the bill.
 - OpenCost data can be newer than the bill. The data end date of the workspace then comes from the cluster account. Each account keeps its own reference date (section 5.4.2), so the rules of the bill do not change.
@@ -2247,7 +2247,7 @@ The API has no endpoint that changes external systems.
   - `total` for a count metric: `total`, the sum of the samples of the day.
   - `idle_share` for a request with `idle_below`: `idle_share`, the percent of the hours with samples whose average is below `idle_below`.
 
-  The `chart` of the observation of an optimization finding is this query. Its `chart_limit` is the limit of the rule (section 13.5.6).
+  The `chart` of the observation of an optimization finding is this query. Its `chart_limit` is the limit of the rule (section 13.5.6). The chart can have another unit than the observed value. Then `chart_limit` is in the unit of the chart. `limit` gives the limit of the rule in the unit of the observed value.
 - `GET /findings/{key}` of an oversized finding also has `type_suggestions` in `savings`. These are the SKUs of the bill with the consumed unit of the resource, in the services of the resource. They also include the types of the user prices with that unit.
 - `GET /findings` adds `savings_totals`: one item for each currency, with `low`, `high`, `findings_counted`, and `not_estimated` (section 5.5). The totals use the same filters as the list. `has_savings` is true when the workspace has optimization findings in some list. The filter `type` accepts `increase` and `savings`.
 - `GET /findings/{key}` adds `savings` for an optimization finding. It has `baseline_cost`, `low`, `expected`, `high`, `formula`, `assumptions`, `price_source`, `price_source_detail`, and `measured`. Each assumption has `id`, `text`, `value`, `unit`, `min`, `max`, `default`, and `source`. `measured` has `status`, `value`, `value_per_unit`, `unit`, `confidence`, `caveats`, `reason`, `needs_data_to`, and the two windows.
@@ -2284,7 +2284,7 @@ The API has no endpoint that changes external systems.
 - `POST /connections/{id}/fetch` returns `202 Accepted` with a job of kind `connector_fetch`. With a fetch of the connection in the queue or running, it returns that job.
 - `GET /connections/{id}/fetches?limit=` returns the `fetch_run` rows, the newest first. The default limit is 20. Each row has the imports with their kind.
 - `DELETE /connections/{id}` marks the connection as deleted and cancels its fetch that waits or runs. `POST /connections/{id}/restore` undoes the latest delete. A name in use by a connection that is not deleted gives 409 with the type `connection-name-taken`.
-- `GET /imports` adds `connection_id` and `connection_name` to each import. The filter `connection` takes a connection ID, or `none` for the files of the user.
+- `GET /imports` adds `connection_id` and `connection_name` to each import. An import of a fetch also has `fetch_id` and `fetch_started_at`. `GET /imports/{id}` has the same fields. The filter `connection` takes a connection ID, or `none` for the files of the user.
 - A field that is not valid gives 422 with the type `connection-invalid` and `errors` for each field (section 8.1). Each text names the field and the rule, never the value. An example is "url must not contain a user name or a password."
 - A name in use gives 409 with the type `connection-name-taken` and the fix "Use another name." Only the connections that are not deleted count. An unknown connector gives 422. An `interval_hours` of more than 2 for Docker gives 422 with the text "interval_hours must be 0, 1, or 2 for Docker."
 - A server that does not bind to `127.0.0.1` rejects a Kubernetes or Docker connection, and a non-empty `ca_file`. Create, change, test, and fetch then give 403 with the type `local-files-off` (section 5.9.2).
@@ -2316,7 +2316,7 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd ask "QUESTION" [--yes] [--conversation ID] [--json]` | Ask the AI assistant. The command prints the four answer sections and then the evidence list: E-ID, label, value, and query. Each call starts a new conversation, unless `--conversation` gives one. The line "Data used" names the periods with the dates of the UI, for example "September 2026 compared with August 2026". The amounts of the evidence have a comma between the groups of thousands. If the endpoint needs consent, a terminal shows the preview and asks "Send? [y/N]". With no terminal, the command stops with exit code 4 and the fix "Run it in a terminal or add --yes." A workspace with no cost data stops the command with exit code 2. |
 | `ccd ai [status\|test\|set KEY VALUE\|set-key\|delete-key\|log\|delete-log]` | Show or change the AI settings, test the model, and manage the API key and the AI log. `set-key` reads the key from standard input, never from an argument. `set` takes the JSON name of a setting, for example `ccd ai set model llama3.1:8b`. A list setting takes values separated by commas. `test` prints the mode and the result of each test prompt. `delete-log` deletes the AI log permanently. |
 | `ccd connections [list\|show NAME\|add CONNECTOR [--name N]\|set NAME FIELD VALUE\|set-secret NAME\|test NAME\|delete NAME]` | Show and change connections (section 5.9). `show` prints the name of the environment variable for the secret, for example `CCD_SECRET_CONNECTION_<ID>_SECRET`. `add` saves a connection with the default fields and runs the test. `set` takes the JSON name of a field, for example `ccd connections set Prometheus url https://prom.example.com`. A list field takes values separated by commas. The field `queries` takes `@FILE`, a YAML file with the list of queries. `set-secret` reads the secret from standard input and does not show it in a terminal. `test` prints each check with its fix. `delete` deletes the connection and its secret permanently. Its imports stay. The output of `list` and `show` never contains a secret. |
-| `ccd fetch [NAME...]` | Fetch from connections. With no name, the command fetches from each ready connection. It waits for each fetch and prints its summary, for example "Prometheus: 86,400 samples from Nov 6, 10:00 to Nov 7, 09:50." A failed fetch prints its error and fix. Then the command continues with the next connection. A scheduler such as `cron` can run the command (section 5.9.4). |
+| `ccd fetch [NAME...]` | Fetch from connections. With no name, the command fetches from each ready connection. It waits for each fetch and prints its summary, for example "Prometheus: 86,400 samples from Nov 6, 10:00 to Nov 7, 09:50." A failed fetch prints its error and fix. Then the command continues with the next connection. After the last fetch, the command starts one analysis run if a fetch imported data. It waits for the analysis run. A scheduler such as `cron` can run the command (section 5.9.4). |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
 | `ccd setup aws\|azure\|gcp [--out DIR]` (M8) | Write the files that create a billing export and the read-only access for the tool. It changes nothing in the cloud account. |
@@ -2345,7 +2345,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
 2. **Host validation.** The server rejects each request with a `Host` header other than `127.0.0.1:<port>`, `localhost:<port>`, or a host that the user configured. This stops DNS rebinding attacks from web pages.
 3. **No CORS.** The server sends no CORS headers. Other web origins cannot read API responses.
 4. **Bind address.** The server binds to `127.0.0.1` by default. If the user binds it to another address, the server shows a warning and disables imports from local paths.
-5. **No write APIs.** The codebase has no client call that writes to an external system. The operation guard (section 5.9.5) enforces this at run time. The guard of each connector lists its methods. A CI test searches the source for write operations of cloud SDKs and fails on a match. In `internal/connectors`, the test also fails on the calls `Create`, `Update`, `Patch`, and `Delete` of `client-go`. In the packages of the M6 connectors, it also fails on each HTTP method other than GET. The M8 connectors can need other methods, for example to run a BigQuery query job. Their guards list these methods.
+5. **No write APIs.** The codebase has no client call that writes to an external system. The operation guard (section 5.9.5) enforces this at run time. The guard of each connector lists its methods. A CI test searches the source for write operations of cloud SDKs and fails on a match. In `internal/connectors`, the test also fails on the calls `Create`, `Update`, `UpdateStatus`, `Patch`, `Apply`, `ApplyStatus`, `Delete`, and `DeleteCollection` of each client, for example of `client-go`. The only exception is `sourcefile.Create`, which writes a local file of a fetch. In the packages of the M6 connectors, the test also fails on each HTTP method other than GET. The M8 connectors can need other methods, for example to run a BigQuery query job. Their guards list these methods.
 6. **Secrets.** The tool reads a secret from these sources, in this order:
    1. The environment variable with the prefix `CCD_SECRET_`, for example `CCD_SECRET_AI_API_KEY`.
    2. The OS keychain. The service is `cloud-cost-detective`. The account is `<absolute workspace folder>/<secret name>`, for example `<absolute workspace folder>/ai_api_key`. Section 5.9.2 gives the names of connection secrets.
@@ -2384,7 +2384,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
     7. The secret store of item 6 holds the secrets. A change of the address, or of `auth` between `basic` and `bearer`, deletes the stored secret (section 5.9.2).
     8. Logs, errors, and fetch rows never contain a secret or a header. They also never contain a query string, an answer body, or the output of a login command.
     9. A new connection fetches nothing until the user saves it. The tool has no connection after its installation.
-    10. A kubeconfig context must check the certificate of the cluster and must not use a proxy. An `http` cluster server must be local (section 5.9.8).
+    10. A kubeconfig context must check the certificate of the cluster and must not use a proxy. An `http` cluster server must be local (section 5.9.8). The tool ignores the proxy environment variables (HTTP_PROXY, HTTPS_PROXY). Known limit: the error output of a login command goes to the terminal of `ccd start`, the same as with kubectl.
 
 ### 10.2 Privacy
 
@@ -2461,9 +2461,9 @@ A condition with no currency is a usage error. A currency that no finding uses i
 12. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows. A second data set has 10 million metric samples.
 13. **Connector tests.** The tests never call a real external system. Each connector has a fake in `internal/connectors/fakes`:
     - **Prometheus.** An `httptest` server that answers `query` and `query_range` from golden JSON files. It records each request. A script can give the status 401 or 400, and a 503 before a 200. It can also give a slow answer, more than 2,000 series, two series for one alias, and `NaN` values.
-    - **OpenCost.** An `httptest` server that answers `allocation` from golden JSON files for each hour. The files are real answers of OpenCost 1.113, the minimum version (section 5.9.12). They have an `__unallocated__` workload.
-    - **Kubernetes.** An `httptest` API server that answers the three allowed paths from golden JSON files, with pages and `continue` tokens. A golden kubeconfig points to it. Thus the tests use the real `client-go` transport and the guard. A script can give 403 for one type and a failed login command. A node lists one volume in `status.volumesAttached`, and one volume has no node.
-    - **Docker.** An HTTP server on a Unix socket in a temporary folder. It answers the four allowed paths from golden JSON files of Docker 20.10 (API 1.41). Its CPU counters change between two fetches, and a script can restart a container.
+    - **OpenCost.** An `httptest` server that answers `allocation` from golden JSON files for each hour. The files are answers in the documented shape of OpenCost 1.113, the minimum version (section 5.9.12). They have an `__unallocated__` workload, an `__unmounted__` volume, and one `null` value.
+    - **Kubernetes.** An `httptest` API server that answers the three allowed paths from golden JSON files, with pages and `continue` tokens. A golden kubeconfig points to it. Thus the tests use the real `client-go` transport and the guard. A script can give 403 for one type, a failed login command, and a server path such as `/k8s/clusters/c-1`. The nodes list volumes in `status.volumesAttached`. One of these is a volume of the older AWS type with the name of the CSI driver. One volume has no node.
+    - **Docker.** An HTTP server on a Unix socket in a temporary folder. It answers the four allowed paths from golden JSON files in the documented shape of Docker API 1.41. Its CPU counters change between two fetches. A script can restart a container or give empty stats.
 
     These tests use the fakes:
     - **Golden files.** Each fetch writes generic files that match golden CSV files byte for byte. Each import has the expected counts.
@@ -3409,7 +3409,7 @@ Data answers "What data does the tool have, and where did it come from?".
 - **Metrics coverage.** One line under the coverage bars gives the metrics and the inventory. An example is "Metrics: 220 resources, Sep 1 to Sep 30. Inventory: observed Oct 3." With none, the line says "No metrics or inventory yet. Optimization rules need them." with the action "Import a file". The line shows also when the workspace has no cost data. The sample dates and the observation date use only times that are not in the future. An import warns about a later time, so that time does not show here.
 - **Metrics and inventory imports.** The "Type" column names the file type of each import. The "Period" column shows the dates of the samples or of the observations. "Rows" counts the samples or the records. The detail has no source partitions and no totals. It shows the count of samples for each metric name and the number of aliases with no link.
 - **Delete of a metrics or inventory import.** The dialog is "Delete metrics-sep.csv? This deletes 84,000 metric samples. Totals do not change. Findings update after the deletion." The dialog stays, because findings change.
-- **Connections.** The section lists the connections of section 5.9, sorted by name. A row shows the name, the place, and the result of the last fetch. A failed fetch shows its text, for example "Failed 1 hour ago: Nothing answers at 127.0.0.1:9003." The time of the next fetch shows under the result, for example "Next fetch at 14:00". A connection that is not ready says "Not tested. Test it in Settings." with a link to the connection in Settings. A connection that is not available on this server says "Needs a server on 127.0.0.1." and has no "Fetch now" (section 5.9.2). Each other row has "Fetch now". It is a text button, because "Import a file" stays the primary action of the screen. While a fetch of the connection waits or runs, the button says "Fetching", and the user cannot press it. The result then shows the message of the job, for example "Reading Prometheus: day 12 of 60". The name links to the page of the connection. The billing connections of milestone M8 show in the same list.
+- **Connections.** The section lists the connections of section 5.9, sorted by name. A row shows the name, the place, and the result of the last fetch. A failed fetch shows its text, for example "Failed 1 hour ago: Nothing answers at 127.0.0.1:9003." The time of the next fetch shows under the result, for example "Next fetch at 14:00". A connection that is not ready says "Not tested. Test it in Settings." with a link to the connection in Settings. After a failed test, the text is "The test failed. Test it in Settings." A connection that is not available on this server says "Needs a server on 127.0.0.1." and has no "Fetch now" (section 5.9.2). Each other row has "Fetch now". It is a text button, because "Import a file" stays the primary action of the screen. While a fetch of the connection waits or runs, the button says "Fetching", and the user cannot press it. The result then shows the message of the job, for example "Reading Prometheus: day 12 of 60". The name links to the page of the connection. The billing connections of milestone M8 show in the same list.
 - **No connections.** The section says "No connections yet. A connection fetches metrics, inventory, or allocated cost with no files." with the link "Add connection". The link opens `/settings#connections`. Settings uses the same text (section 13.5.10).
 - **Imports of connections.** The Imports table lists only the files of the user. A line under the table says "Imports of connections are on the page of each connection." Thus an hourly Docker fetch does not fill the table.
 - **Delete of a connection import.** The dialog adds "The next fetch does not read these days again." (section 5.9.3).
