@@ -181,6 +181,8 @@ type SavingsChange struct {
 	Savings  Savings
 	Impact   domain.Money
 	Priority domain.Decimal
+	// NextSteps are the new next steps when they use values of the estimate, or nil.
+	NextSteps *domain.NextSteps
 	// Event is the history line of the change, or nil.
 	Event *FindingEvent
 }
@@ -193,6 +195,15 @@ func saveSavings(ctx context.Context, tx *sql.Tx, c SavingsChange) error {
 		WHERE "key" = ?`, c.Impact.Amount.Round(10).String(), c.Priority.Round(10).String(), c.Key)
 	if err != nil {
 		return fmt.Errorf("save the impact of finding %s: %w", c.Key, err)
+	}
+	if c.NextSteps != nil {
+		steps, err := jsonText(*c.NextSteps)
+		if err != nil {
+			return fmt.Errorf("save the next steps of finding %s: %w", c.Key, err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE finding SET next_steps = CAST(? AS JSON) WHERE "key" = ?`, steps, c.Key); err != nil {
+			return fmt.Errorf("save the next steps of finding %s: %w", c.Key, err)
+		}
 	}
 	if c.Event != nil {
 		return insertFindingEvent(ctx, tx, *c.Event)

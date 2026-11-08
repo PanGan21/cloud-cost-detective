@@ -301,3 +301,34 @@ func BytesText(v domain.Decimal) string {
 	}
 	return domain.Grouped(gb.Round(1).String(), "-") + " GB"
 }
+
+// NewRequests are the new requests of an estimate of optimize.k8s_requests as a share of the current requests, for
+// example "33 %": min(100, the observed share × (1 + the headroom)), with the headroom of the estimate. They round up
+// to a whole percent, so that the new request keeps at least the headroom. A share is "" when its condition does not pass.
+func NewRequests(e Estimate) (cpu, memory string) {
+	def := formulas[RuleK8sRequests].assumptions[0]
+	c := calc{}
+	overrides := map[string]string{}
+	if a, ok := observed(e.Assumptions, Headroom); ok {
+		overrides[Headroom] = a.Value
+	}
+	c.assume(def, overrides)
+	m := c.values[Headroom]
+	share := func(id string) string {
+		a, ok := observed(e.Assumptions, id)
+		if !ok {
+			return ""
+		}
+		v, err := domain.ParseDecimal(a.Value)
+		if err != nil {
+			return ""
+		}
+		v = minDecimal(hundred, v.Mul(hundred.Add(m)).Quo(hundred))
+		whole := v.Round(0)
+		if whole.CmpTo(v) < 0 {
+			whole = whole.Add(one)
+		}
+		return whole.String() + " %"
+	}
+	return share(ObservedCPUShare), share(ObservedMemoryShare)
+}

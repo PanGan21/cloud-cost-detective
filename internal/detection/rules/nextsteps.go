@@ -72,8 +72,27 @@ func nextSteps(ruleID string, g group, values stepValues) (domain.NextSteps, err
 		}
 		*list = filled
 	}
-	steps.Generic = generic
+	// A rule with only generic steps, such as optimize.k8s_requests, has no steps for any cloud provider, so the page does not say so.
+	steps.Generic = generic && hasProviderSteps(ruleID)
 	return steps, nil
+}
+
+// hasProviderSteps reports whether a rule has a template for at least one cloud provider.
+func hasProviderSteps(ruleID string) bool {
+	files, err := fs.Glob(templates, "templates/"+ruleID+"/*.md")
+	return err == nil && len(files) > 1
+}
+
+// scopeGroup is the group of the dimensions with one value in a scope, so that the steps of a stored finding can be filled again.
+func scopeGroup(scope domain.Scope) group {
+	var g group
+	for _, f := range scope.Filters {
+		if len(f.Values) == 1 {
+			g.dims = append(g.dims, f.Dimension)
+			g.series.Values = append(g.series.Values, f.Values[0])
+		}
+	}
+	return g
 }
 
 func fillStep(ruleID, step string, data stepData) (string, error) {

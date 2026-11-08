@@ -195,6 +195,10 @@ func newFindingShowCommand() *cobra.Command {
 			if len(args) != 1 {
 				return errors.New(`Name one finding key, for example "ccd findings show KEY". Run "ccd findings" to see the keys.`)
 			}
+			// A key is never only digits, so a number comes from the # column of the list.
+			if listNumber.MatchString(args[0]) {
+				return fmt.Errorf(`%s is the number of the finding in the list. Use the key from the KEY column of "ccd findings".`, args[0])
+			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -212,6 +216,8 @@ func newFindingShowCommand() *cobra.Command {
 		},
 	}
 }
+
+var listNumber = regexp.MustCompile(`^[0-9]+$`)
 
 // printFinding writes the parts of the finding page (section 13.5.6) as plain text.
 func printFinding(cmd *cobra.Command, f api.FindingDetail) {
@@ -282,11 +288,31 @@ func observedText(v domain.ObservedValue) string {
 
 var rateUnit = regexp.MustCompile(`^([A-Z]{3}) per `)
 
-// findingScopeText shows a scope as "service is Data Transfer, billing_account_id is prod-main".
+// dimensionWords are the names of the dimensions in the words of the finding page, for example "cloud provider".
+var dimensionWords = map[domain.Dimension]string{
+	domain.DimensionProvider: "cloud provider", domain.DimensionBillingAccount: "account", domain.DimensionSubAccount: "sub-account",
+	domain.DimensionServiceCategory: "service category", domain.DimensionService: "service", domain.DimensionResource: "resource",
+	domain.DimensionRegion: "region", domain.DimensionSKU: "SKU", domain.DimensionChargeCategory: "charge category",
+	domain.DimensionChargeFrequency: "charge frequency", domain.DimensionPricingCategory: "pricing category",
+}
+
+// dimensionWord names a dimension, for example "account" or "tag env".
+func dimensionWord(d domain.Dimension) string {
+	if key, ok := d.TagKey(); ok {
+		return "tag " + key
+	}
+	if w, ok := dimensionWords[d]; ok {
+		return w
+	}
+	return string(d)
+}
+
+// findingScopeText shows a scope with the words of the finding page, for example
+// "cloud provider is Kubernetes, account is prod-eks, currency is USD".
 func findingScopeText(s domain.Scope) string {
 	var parts []string
 	for _, f := range s.Filters {
-		parts = append(parts, fmt.Sprintf("%s is %s", f.Dimension, strings.Join(f.Values, " or ")))
+		parts = append(parts, fmt.Sprintf("%s is %s", dimensionWord(f.Dimension), strings.Join(f.Values, " or ")))
 	}
 	for _, c := range s.Currencies {
 		parts = append(parts, "currency is "+string(c))

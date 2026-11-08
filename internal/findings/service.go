@@ -42,15 +42,15 @@ var ErrNoData = domain.Errorf(domain.KindConflict, "Import a billing file or the
 // HasData reports whether the workspace has cost data that an analysis run can read.
 func (s *Service) HasData(ctx context.Context) (bool, error) { return s.engine.HasData(ctx) }
 
-// HasNewRules reports whether the latest analysis run had data and did not know a rule of this version.
-// A new version can add rules, and one run then shows their results and their data needs (section 5.6).
+// HasNewRules reports whether the latest analysis run had data and did not know a rule or a rule version of this version.
+// A new version can add or change rules, and one run then shows their results, their next steps and their data needs (section 5.6).
 func (s *Service) HasNewRules(ctx context.Context) (bool, error) {
 	runs, err := s.store.AnalysisRuns(ctx, 1)
 	if err != nil || len(runs) == 0 || runs[0].ReferenceDate == nil {
 		return false, err
 	}
 	for _, r := range s.rules {
-		if !slices.ContainsFunc(runs[0].Rules, func(x storage.RuleRun) bool { return x.RuleID == r.ID() }) {
+		if !slices.ContainsFunc(runs[0].Rules, func(x storage.RuleRun) bool { return x.RuleID == r.ID() && x.Version == r.Version() }) {
 			return true, nil
 		}
 	}
@@ -103,7 +103,7 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
-	if err := s.applyOverrides(ctx, outcomes); err != nil {
+	if err := s.applyOverrides(ctx, outcomes, shared); err != nil {
 		return storage.AnalysisRun{}, err
 	}
 	progress(90, "Saving the findings")

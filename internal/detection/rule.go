@@ -27,6 +27,13 @@ type Rule interface {
 	Evaluate(ctx context.Context, rc RuleContext) (Result, error)
 }
 
+// EstimateSteps is a rule whose next steps use values of the savings estimate. After an assumption override, the
+// findings component fills the steps again with the new estimate (section 5.6).
+type EstimateSteps interface {
+	// StepsOf returns the next steps of a finding on the scope. name is the short name of its resource.
+	StepsOf(scope domain.Scope, name string, e savings.Estimate) (domain.NextSteps, error)
+}
+
 // Param is one limit of a rule.
 type Param struct {
 	Name        string

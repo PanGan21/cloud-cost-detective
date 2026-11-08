@@ -147,6 +147,9 @@ func (s *Service) Download(ctx context.Context, id string) (File, error) {
 	if err := json.Unmarshal(r.Snapshot, &snap); err != nil {
 		return File{}, fmt.Errorf("read the snapshot of report %s: %w", id, err)
 	}
+	if snap.SavingsTotals == nil {
+		snap.SavingsTotals = savingsTotals(snap)
+	}
 	body, err := render(snap, r.Format)
 	if err != nil {
 		return File{}, err
@@ -423,6 +426,7 @@ func (s *Service) addFindings(ctx context.Context, snap *Snapshot) error {
 		}
 		snap.Findings = append(snap.Findings, findingOf(len(snap.Findings)+1, d))
 	}
+	snap.SavingsTotals = savingsTotals(*snap)
 	rules, err := s.findings.Rules(ctx)
 	if err != nil {
 		return err

@@ -341,6 +341,42 @@ type newRule struct{ detection.Rule }
 
 func (newRule) ID() string { return "anomaly.new_in_this_version" }
 
+// oldVersion is a rule of an earlier tool version. It has no next steps that use the estimate.
+type oldVersion struct{ detection.Rule }
+
+func (oldVersion) Version() string { return "0.9" }
+
+// After an upgrade that changes a rule version, one run fills the next steps of a finding with an override again.
+func TestNewRuleVersionFillsTheStepsAgain(t *testing.T) {
+	ts := sampleService(t)
+	ctx := context.Background()
+	workload := "prod-eks/shop/deployment/checkout"
+	current := ts.rules
+	ts.rules = slices.Clone(current)
+	i := slices.IndexFunc(ts.rules, func(r detection.Rule) bool { return r.ID() == savings.RuleK8sRequests })
+	ts.rules[i] = oldVersion{ts.rules[i]}
+	ts.analyze(t)
+	f := ts.byRule(t, savings.RuleK8sRequests, workload)
+	if _, err := ts.ChangeAssumption(ctx, f.Key, savings.Headroom, ptr("40")); err != nil {
+		t.Fatal(err)
+	}
+	want := "Set the CPU request of each pod of checkout to about 35 % of its current value."
+	if got := ts.byRule(t, savings.RuleK8sRequests, workload).NextSteps.Change[0]; got == want {
+		t.Fatalf("the old version must keep the old step, got %q", got)
+	}
+	ts.rules = current
+	if added, err := ts.HasNewRules(ctx); err != nil || !added {
+		t.Fatalf("with a new rule version: got %t %v", added, err)
+	}
+	ts.analyze(t)
+	if got := ts.byRule(t, savings.RuleK8sRequests, workload).NextSteps.Change[0]; got != want {
+		t.Fatalf("got step %q, want %q", got, want)
+	}
+	if added, err := ts.HasNewRules(ctx); err != nil || added {
+		t.Fatalf("after the run: got %t %v", added, err)
+	}
+}
+
 // The savings total uses the filters of the list, so it matches the shown findings.
 func TestTotalsUseTheFiltersOfTheList(t *testing.T) {
 	ts := sampleService(t)
@@ -549,4 +585,35 @@ func TestKeptNoteUsesTheShortName(t *testing.T) {
 			t.Fatalf("got notes %v", r.Notes)
 		}
 	}
+}
+
+// The steps "Set the request" use the headroom of the estimate, also after an override and a later run.
+func TestHeadroomOverrideChangesTheSteps(t *testing.T) {
+	ts := sampleService(t)
+	ctx := context.Background()
+	workload := "prod-eks/shop/deployment/checkout"
+	f := ts.byRule(t, savings.RuleK8sRequests, workload)
+	check := func(cpu, memory string) {
+		t.Helper()
+		want := []string{
+			"Set the CPU request of each pod of checkout to about " + cpu + " of its current value.",
+			"Set the memory request of each pod of checkout to about " + memory + " of its current value.",
+		}
+		if got := ts.byRule(t, savings.RuleK8sRequests, workload).NextSteps.Change; !slices.Equal(got[:2], want) {
+			t.Fatalf("got steps %q, want %q", got, want)
+		}
+	}
+	check("33 %", "52 %")
+	for _, c := range []struct{ headroom, cpu, memory string }{{"40", "35 %", "56 %"}, {"0", "25 %", "40 %"}, {"100", "50 %", "80 %"}} {
+		if _, err := ts.ChangeAssumption(ctx, f.Key, savings.Headroom, ptr(c.headroom)); err != nil {
+			t.Fatal(err)
+		}
+		check(c.cpu, c.memory)
+	}
+	ts.analyze(t)
+	check("50 %", "80 %")
+	if _, err := ts.ChangeAssumption(ctx, f.Key, savings.Headroom, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("33 %", "52 %")
 }

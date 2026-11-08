@@ -459,6 +459,10 @@ func answerOf(s Snapshot, g SpendGroup, changes *analytics.ContributorsGroup) an
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
 	prev := PeriodText(s.ComparePeriod)
 	text := "You spent " + kindText(moneyText(g.Net), g.CostKind) + " in " + spentText(s) + "."
+	// Allocated cost is a share of the actual cost, so the answer does not call it spending (section 5.7).
+	if g.CostKind == domain.CostKindAllocated {
+		text = "Allocated cost in " + spentText(s) + ": " + kindText(moneyText(g.Net), g.CostKind)
+	}
 	direction, same, sentence := sign(g.Compare.Change.Amount), false, ""
 	switch {
 	case a.DaysWithData == 0:
@@ -482,8 +486,14 @@ func answerOf(s Snapshot, g SpendGroup, changes *analytics.ContributorsGroup) an
 			text += " " + e
 		}
 	}
+	if g.CostKind == domain.CostKindAllocated {
+		text += " " + allocatedNote
+	}
 	return answerView{Text: text}
 }
+
+// allocatedNote says that allocated cost is no more spending.
+const allocatedNote = "Allocated cost is a share of the actual cost, not more spending."
 
 func aboutSame(ratio *domain.Decimal) bool {
 	return ratio != nil && ratio.AbsValue().CmpTo(sameLimit) < 0

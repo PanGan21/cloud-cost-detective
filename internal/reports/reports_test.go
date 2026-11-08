@@ -862,7 +862,9 @@ func TestPartialPeriodComparesDaysWithData(t *testing.T) {
 	s := snapshotOf(t, w.create(t, Options{Period: &october}))
 	v := viewOf(s, false)
 	for _, a := range v.Answers {
-		if !strings.Contains(a.Text, " in October 2026 so far (Oct 1 to 10). On the days with data, that is ") || !strings.Contains(a.Text, " each day ") {
+		// The answer of the allocated cost names the period first, because allocated cost is no more spending.
+		if !strings.Contains(a.Text, " in October 2026 so far (Oct 1 to 10)") || !strings.Contains(a.Text, ". On the days with data, that is ") ||
+			!strings.Contains(a.Text, " each day ") {
 			t.Errorf("the answer compares totals of 10 and 30 days: %q", plain(a.Text))
 		}
 	}
@@ -1082,6 +1084,77 @@ func TestAnswerSharesItsCasesWithTheOverview(t *testing.T) {
 		if got := plain(answerOf(s, g, &changes).Text); !strings.HasSuffix(got, want) {
 			t.Errorf("%s: got %q, want the end %q", c.Name, got, want)
 		}
+	}
+}
+
+// The JSON report has the savings totals in the form of the findings list, also when it is redacted and when the
+// stored snapshot is from an earlier version with no totals.
+func TestJSONSavingsTotals(t *testing.T) {
+	w := sampleWorkspace(t)
+	type total struct {
+		Currency        string       `json:"currency"`
+		Low             domain.Money `json:"low"`
+		High            domain.Money `json:"high"`
+		FindingsCounted int          `json:"findings_counted"`
+		NotEstimated    int          `json:"not_estimated"`
+		Overlap         bool         `json:"overlap"`
+	}
+	check := func(name string, body []byte) {
+		t.Helper()
+		var got struct {
+			SavingsTotals []total `json:"savings_totals"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.SavingsTotals) != 2 {
+			t.Fatalf("%s: got %+v", name, got.SavingsTotals)
+		}
+		usd, eur := got.SavingsTotals[0], got.SavingsTotals[1]
+		if usd.Currency != "USD" || usd.Low.Rounded().String() != "506.51" || usd.High.Rounded().String() != "1258.18" ||
+			usd.High.Currency != "USD" || usd.FindingsCounted == 0 || !usd.Overlap {
+			t.Errorf("%s: got USD %+v", name, usd)
+		}
+		if eur.Currency != "EUR" || eur.Low.Rounded().String() != "76.71" || eur.FindingsCounted != 1 || eur.Overlap {
+			t.Errorf("%s: got EUR %+v", name, eur)
+		}
+	}
+	r := w.create(t, Options{Format: domain.ReportJSON})
+	check("plain", w.download(t, r.ID).Body)
+	check("redacted", w.download(t, w.create(t, Options{Format: domain.ReportJSON, Redact: true}).ID).Body)
+	var old map[string]any
+	if err := json.Unmarshal(r.Snapshot, &old); err != nil {
+		t.Fatal(err)
+	}
+	delete(old, "savings_totals")
+	data, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.DB().ExecContext(context.Background(), "UPDATE report SET snapshot = ? WHERE id = ?", string(data), r.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("earlier version", w.download(t, r.ID).Body)
+}
+
+// Allocated cost is a share of the actual cost: the answer does not call it spending, and each amount of its group has the mark.
+func TestAllocatedCostIsNoSpending(t *testing.T) {
+	w := sampleWorkspace(t)
+	september := domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")}
+	md := plain(string(w.download(t, w.create(t, Options{Format: domain.ReportMarkdown, Period: &september}).ID).Body))
+	for _, want := range []string{
+		"Allocated cost in September 2026: 187.20 USD alloc. That is 6.24 USD alloc. less than August 2026",
+		"Allocated cost is a share of the actual cost, not more spending.",
+		"The largest change in USD, allocated: Kubernetes costs 6.24 USD alloc. less than in August 2026.",
+		"| Kubernetes | 193.44 USD alloc. | 187.20 USD alloc. | −6.24 USD alloc. |",
+		"Gross cost 187.20 USD alloc., credits 0.00 USD alloc., refunds 0.00 USD alloc.",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the Markdown report has no %q", want)
+		}
+	}
+	if strings.Contains(md, "You spent 187.20 USD alloc.") {
+		t.Error("the report calls allocated cost spending")
 	}
 }
 

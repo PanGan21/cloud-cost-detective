@@ -145,28 +145,60 @@ func savingsSection(s Snapshot) ([]savingsView, string) {
 	return parts, note
 }
 
-// totalText is the potential savings total of the findings of the report in one currency (section 5.5).
-func totalText(s Snapshot, c domain.Currency) string {
+// SavingsTotal is the potential savings total of the open, active findings of the report in one currency, in the
+// same form as the savings totals of the findings list (section 5.5).
+type SavingsTotal struct {
+	Currency        domain.Currency `json:"currency"`
+	Low             domain.Money    `json:"low"`
+	High            domain.Money    `json:"high"`
+	FindingsCounted int             `json:"findings_counted"`
+	NotEstimated    int             `json:"not_estimated"`
+	Overlap         bool            `json:"overlap"`
+}
+
+// savingsTotals adds the estimates of the open, active optimization findings of the report in each currency.
+// The currencies of the spend come first, in their order.
+func savingsTotals(s Snapshot) []SavingsTotal {
 	var items []savings.Item
 	for _, f := range s.Findings {
-		if f.Savings == nil || f.Savings.BaselineCost.Currency != c || f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionActive {
+		if f.Savings == nil || f.Status != domain.ReviewOpen || f.DetectionState != domain.DetectionActive {
 			continue
 		}
 		e := savings.Estimate{}
 		if f.Savings.Low != nil && f.Savings.Expected != nil && f.Savings.High != nil {
 			e.Low, e.Expected, e.High = &f.Savings.Low.Amount, &f.Savings.Expected.Amount, &f.Savings.High.Amount
 		}
+		c := f.Savings.BaselineCost.Currency
 		items = append(items, savings.Item{RuleID: f.RuleID, Resource: savings.ResourceKey(f.Scope), Currency: c, Estimate: &e})
 	}
+	out := []SavingsTotal{}
+	for _, t := range savings.Totals(items) {
+		out = append(out, SavingsTotal{
+			Currency: t.Currency, Low: domain.Money{Amount: t.Low, Currency: t.Currency}, High: domain.Money{Amount: t.High, Currency: t.Currency},
+			FindingsCounted: t.Counted, NotEstimated: t.NotEstimated, Overlap: t.Overlap,
+		})
+	}
+	order := currencies(s.Spend)
+	rank := func(c domain.Currency) int {
+		if i := slices.Index(order, c); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(out, func(a, b SavingsTotal) int { return rank(a.Currency) - rank(b.Currency) })
+	return out
+}
+
+// totalText is the potential savings total of the findings of the report in one currency (section 5.5).
+func totalText(s Snapshot, c domain.Currency) string {
 	text := "No open findings with an estimate in " + string(c) + "."
-	totals := savings.Totals(items)
-	if len(totals) == 0 {
+	i := slices.IndexFunc(s.SavingsTotals, func(t SavingsTotal) bool { return t.Currency == c })
+	if i < 0 {
 		return text
 	}
-	t := totals[0]
-	if t.Counted > 0 {
-		text = "Potential savings: " + rangeOf(domain.Money{Amount: t.Low, Currency: c}, domain.Money{Amount: t.High, Currency: c}) +
-			" a month. The total counts only the open findings."
+	t := s.SavingsTotals[i]
+	if t.FindingsCounted > 0 {
+		text = "Potential savings: " + rangeOf(t.Low, t.High) + " a month. The total counts only the open findings."
 	}
 	switch t.NotEstimated {
 	case 0:

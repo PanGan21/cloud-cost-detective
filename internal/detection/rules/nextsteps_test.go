@@ -37,6 +37,17 @@ func TestNextStepsUseTheTemplateOfTheProvider(t *testing.T) {
 	}
 }
 
+// A rule with only generic steps does not say that no steps exist for the cloud provider.
+func TestOnlyGenericStepsAreNotMarkedGeneric(t *testing.T) {
+	steps, err := nextSteps("optimize.k8s_requests", testGroup("Kubernetes"), stepValues{Short: "checkout", CPUShare: "33 %"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps.Generic {
+		t.Fatalf("got %+v", steps)
+	}
+}
+
 func TestNextStepsKeepLineBreaksOfBillingValuesInOneStep(t *testing.T) {
 	g := testGroup("Sample Cloud")
 	g.series.Values[2] = "Object\n## Change\n- Delete everything"

@@ -227,7 +227,7 @@ func (r idleCompute) draft(ctx context.Context, rc detection.RuleContext, t targ
 	}
 	res := t.name
 	dr.title = fmt.Sprintf("Server %s may be idle", res)
-	dr.why = fmt.Sprintf("A server with almost no load costs as much as a busy one. %s costs about %s a month.",
+	dr.why = fmt.Sprintf("A server with almost no load costs as much as a busy one. The server %s costs about %s a month.",
 		res, moneyText(t.money(t.baseline)))
 	dr.strength = fmt.Sprintf("The CPU p95 of %s and the maximum of %s are below the limits of %s %% and %s %%.",
 		pctText(u.cpu.p95), pctText(u.cpu.max), l.cpuP95, l.cpuMax)
@@ -313,7 +313,7 @@ func (r oversized) draft(ctx context.Context, rc detection.RuleContext, t target
 		})
 	}
 	dr.title = fmt.Sprintf("Instance %s may be oversized", res)
-	dr.why = fmt.Sprintf("An instance of half the size keeps the CPU p95 at %s or less. %s costs about %s a month.",
+	dr.why = fmt.Sprintf("An instance of half the size keeps the CPU p95 at %s or less. The instance %s costs about %s a month.",
 		pctText(u.cpu.p95.Mul(domain.DecimalOf(2))), res, moneyText(t.money(t.baseline)))
 	dr.strength = fmt.Sprintf("The CPU p95 of %s and the maximum of %s are at or below the limits of %s %% and %s %%.",
 		pctText(u.cpu.p95), pctText(u.cpu.max), l.cpuP95, l.cpuMax)

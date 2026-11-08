@@ -336,6 +336,7 @@ func driverText(s Snapshot, g analytics.ContributorsGroup, label string) string 
 	}
 	c := g.Contributors[0]
 	name, prev := KeyText(c.Dimension, c.Key), PeriodText(s.ComparePeriod)
+	money := func(m domain.Money) string { return kindText(moneyText(m), g.CostKind) }
 	// With the same days of both periods, the amounts are of those days, so the text names them.
 	in := ""
 	if len(s.ChangesPeriods) == 2 {
@@ -343,15 +344,15 @@ func driverText(s Snapshot, g analytics.ContributorsGroup, label string) string 
 	}
 	switch c.Status {
 	case analytics.ContributorNew:
-		return label + ": " + name + " is new and adds " + moneyText(c.B) + in + "."
+		return label + ": " + name + " is new and adds " + money(c.B) + in + "."
 	case analytics.ContributorRemoved:
 		when := " now"
 		if in != "" {
 			when = in
 		}
-		return label + ": " + name + " has no cost" + when + ". It cost " + moneyText(c.A) + " in " + prev + "."
+		return label + ": " + name + " has no cost" + when + ". It cost " + money(c.A) + " in " + prev + "."
 	}
-	return label + ": " + name + " costs " + moneyText(abs(c.Change)) + " " + changeWords(c.Change) + in + " than in " + prev + "."
+	return label + ": " + name + " costs " + money(abs(c.Change)) + " " + changeWords(c.Change) + in + " than in " + prev + "."
 }
 
 // impactShare is a monthly impact as a part of the total of a one-month period, for example "4.5 % of the September 2026 total".
@@ -372,8 +373,9 @@ func spendViewOf(s Snapshot, g SpendGroup) spendView {
 	c := g.Compare
 	k := g.CostKind
 	v := spendView{
-		Name:  groupText(g.CostGroup),
-		Parts: "Gross cost " + moneyText(g.Gross) + ", credits " + moneyText(g.Credits) + ", refunds " + moneyText(g.Refunds) + ".",
+		Name: groupText(g.CostGroup),
+		Parts: "Gross cost " + kindText(moneyText(g.Gross), k) + ", credits " + kindText(moneyText(g.Credits), k) + ", refunds " +
+			kindText(moneyText(g.Refunds), k) + ".",
 	}
 	a, b := s.Coverage.ComparePeriod, s.Coverage.Period
 	if a.DaysWithData == 0 || b.DaysWithData == 0 {
@@ -383,15 +385,15 @@ func spendViewOf(s Snapshot, g SpendGroup) spendView {
 	}
 	if !partial(s) {
 		v.Rows = []spendRow{
-			{"Net cost", kindText(moneyText(c.B), k), kindText(moneyText(c.A), k), changeText(c.Change), relativeText(c.A, c.RelativeChange), changeClass(c.Change)},
-			{"Daily average", kindText(moneyText(c.DailyAverageB), k), kindText(moneyText(c.DailyAverageA), k), changeText(c.DailyAverageChange), "", changeClass(c.DailyAverageChange)},
+			{"Net cost", kindText(moneyText(c.B), k), kindText(moneyText(c.A), k), kindText(changeText(c.Change), k), relativeText(c.A, c.RelativeChange), changeClass(c.Change)},
+			{"Daily average", kindText(moneyText(c.DailyAverageB), k), kindText(moneyText(c.DailyAverageA), k), kindText(changeText(c.DailyAverageChange), k), "", changeClass(c.DailyAverageChange)},
 		}
 		return v
 	}
 	v.Rows = []spendRow{{"Net cost", kindText(moneyText(c.B), k), kindText(moneyText(c.A), k), "–", "", ""}}
 	if d := g.DataDayAverages; d != nil {
 		v.Rows = append(v.Rows, spendRow{
-			"Each day with data", kindText(moneyText(d.B), k), kindText(moneyText(d.A), k), changeText(d.Change),
+			"Each day with data", kindText(moneyText(d.B), k), kindText(moneyText(d.A), k), kindText(changeText(d.Change), k),
 			relativeText(d.A, d.RelativeChange), changeClass(d.Change),
 		})
 	}
@@ -530,6 +532,9 @@ const zoomBelow = 0.5
 func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 	prev, cur := PeriodText(s.ComparePeriod), PeriodText(s.Period)
 	v := changeView{Name: groupText(g.CostGroup)}
+	// Each amount of an estimated or allocated group has its mark (section 13.3.2).
+	money := func(m domain.Money) string { return kindText(moneyText(m), g.CostKind) }
+	changed := func(m domain.Money) string { return kindText(changeText(m), g.CostKind) }
 	if len(s.ChangesPeriods) == 2 {
 		prev, cur = PeriodText(s.ChangesPeriods[0].Period), PeriodText(s.ChangesPeriods[1].Period)
 		v.Note = SameDaysNote(s.ComparePeriod, s.Period, s.ChangesPeriods[1].DayCount)
@@ -537,26 +542,26 @@ func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 	type span struct{ from, to float64 }
 	var spans []span
 	a, b := toFloat(g.TotalA.Amount), toFloat(g.TotalB.Amount)
-	v.Steps = append(v.Steps, step{Label: prev, Amount: moneyText(g.TotalA), Class: "total"})
-	v.Rows = append(v.Rows, changeRow{Label: prev, Before: moneyText(g.TotalA)})
+	v.Steps = append(v.Steps, step{Label: prev, Amount: money(g.TotalA), Class: "total"})
+	v.Rows = append(v.Rows, changeRow{Label: prev, Before: money(g.TotalA)})
 	spans = append(spans, span{0, a})
 	run := a
 	add := func(label string, change domain.Money, row changeRow) {
-		v.Steps = append(v.Steps, step{Label: label, Amount: changeText(change), Class: changeClass(change)})
-		row.Label, row.Change, row.Class = label, changeText(change), changeClass(change)
+		v.Steps = append(v.Steps, step{Label: label, Amount: changed(change), Class: changeClass(change)})
+		row.Label, row.Change, row.Class = label, changed(change), changeClass(change)
 		v.Rows = append(v.Rows, row)
 		next := run + toFloat(change.Amount)
 		spans = append(spans, span{run, next})
 		run = next
 	}
 	for _, c := range g.Contributors {
-		add(contributorLabel(c), c.Change, changeRow{Before: moneyText(c.A), After: moneyText(c.B), Split: splitText(c.Split)})
+		add(contributorLabel(c), c.Change, changeRow{Before: money(c.A), After: money(c.B), Split: splitText(c.Split)})
 	}
 	if g.Rest != nil && g.Rest.Count > 0 {
 		add(restLabel(s.ChangesBy, g.Rest.Count), g.Rest.Change, changeRow{})
 	}
-	v.Steps = append(v.Steps, step{Label: cur, Amount: moneyText(g.TotalB), Class: "total"})
-	v.Rows = append(v.Rows, changeRow{Label: cur, After: moneyText(g.TotalB), Change: changeText(g.Change), Class: changeClass(g.Change)})
+	v.Steps = append(v.Steps, step{Label: cur, Amount: money(g.TotalB), Class: "total"})
+	v.Rows = append(v.Rows, changeRow{Label: cur, After: money(g.TotalB), Change: changed(g.Change), Class: changeClass(g.Change)})
 	spans = append(spans, span{0, b})
 
 	levels := []float64{a, b}

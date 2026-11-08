@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -277,5 +279,17 @@ func TestSampleAnalysisIsRepeatable(t *testing.T) {
 	first, second := keys(), keys()
 	if len(first) == 0 || !slices.Equal(first, second) {
 		t.Fatalf("two runs differ:\n%v\n%v", first, second)
+	}
+}
+
+// Each sentence of "Why it may matter" starts with a capital, so no sentence starts with a resource name.
+func TestWhyItMattersSentencesStartWithACapital(t *testing.T) {
+	_, all := analyze(t)
+	for _, f := range all {
+		for _, s := range strings.Split(f.WhyItMatters, ". ") {
+			if r, _ := utf8.DecodeRuneInString(s); !unicode.IsUpper(r) {
+				t.Errorf("%s: a sentence starts with %q: %q", f.RuleID, s, f.WhyItMatters)
+			}
+		}
 	}
 }

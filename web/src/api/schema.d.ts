@@ -3444,7 +3444,7 @@ export interface components {
         };
         NextSteps: {
             change: string[];
-            /** @description True when no template exists for the cloud provider, so the steps are generic. The page then says so. */
+            /** @description True when the rule has steps for other cloud providers but not for this one, so the steps are generic. The page then says so. */
             generic: boolean;
             investigate: string[];
         };

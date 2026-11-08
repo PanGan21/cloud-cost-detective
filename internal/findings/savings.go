@@ -17,7 +17,7 @@ import (
 
 // applyOverrides calculates the estimate of each optimization finding of the
 // run again with the stored overrides of the user, and sets the impact.
-func (s *Service) applyOverrides(ctx context.Context, outcomes []detection.Outcome) error {
+func (s *Service) applyOverrides(ctx context.Context, outcomes []detection.Outcome, shared map[string]bool) error {
 	overrides, err := s.store.Overrides(ctx)
 	if err != nil {
 		return err
@@ -46,9 +46,36 @@ func (s *Service) applyOverrides(ctx context.Context, outcomes []detection.Outco
 			}
 			d.Savings = &e
 			d.Impact = impactOf(e)
+			steps, err := s.estimateSteps(ctx, o.Rule, d.Scope, e, shared)
+			if err != nil {
+				return err
+			}
+			if steps != nil {
+				d.NextSteps = *steps
+			}
 		}
 	}
 	return nil
+}
+
+// estimateSteps fills the next steps of a finding again with a new estimate, when the steps of its rule use values of
+// the estimate. Else it returns nil. shared are the resource names that more than one resource has.
+func (s *Service) estimateSteps(ctx context.Context, rule detection.Rule, scope domain.Scope, e savings.Estimate,
+	shared map[string]bool) (*domain.NextSteps, error) {
+	r, ok := rule.(detection.EstimateSteps)
+	if !ok {
+		return nil, nil
+	}
+	resource := scopeValue(scope, domain.DimensionResource)
+	names, err := s.engine.DisplayNames(ctx, []string{resource}, shared)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := r.StepsOf(scope, names[resource], e)
+	if err != nil {
+		return nil, err
+	}
+	return &steps, nil
 }
 
 // impactOf returns the impact of an optimization finding: the expected value of
@@ -170,6 +197,9 @@ func (s *Service) ChangeAssumption(ctx context.Context, key, id string, value *s
 	out := SavingsChange{Savings: storage.Savings{Estimate: e, Measured: f.Savings.Measured}, Impact: impactOf(e)}
 	out.Priority = Priority(out.Impact.Amount, f.Confidence, f.Risk)
 	change := storage.SavingsChange{Key: key, Savings: out.Savings, Impact: out.Impact, Priority: out.Priority}
+	if change.NextSteps, err = s.ruleSteps(ctx, f, e); err != nil {
+		return SavingsChange{}, err
+	}
 	if !same {
 		note := changedText(def, old, currentValue(e, def), value == nil)
 		change.Event = &storage.FindingEvent{FindingKey: key, RunID: f.LastSeenRun, At: s.now(), Kind: domain.EventAssumptionChanged, Note: note}
@@ -179,6 +209,19 @@ func (s *Service) ChangeAssumption(ctx context.Context, key, id string, value *s
 		return SavingsChange{}, err
 	}
 	return out, nil
+}
+
+// ruleSteps fills the next steps of a stored finding again with a new estimate, or returns nil (estimateSteps).
+func (s *Service) ruleSteps(ctx context.Context, f storage.Finding, e savings.Estimate) (*domain.NextSteps, error) {
+	i := slices.IndexFunc(s.rules, func(r detection.Rule) bool { return r.ID() == f.RuleID })
+	if i < 0 {
+		return nil, nil
+	}
+	shared, err := s.engine.SharedNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.estimateSteps(ctx, s.rules[i], f.Scope, e, shared)
 }
 
 // validAssumption checks a value against the unit and the range of an assumption.

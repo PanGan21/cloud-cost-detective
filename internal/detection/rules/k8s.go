@@ -18,7 +18,7 @@ import (
 type k8sRequests struct{}
 
 func (k8sRequests) ID() string            { return savings.RuleK8sRequests }
-func (k8sRequests) Version() string       { return "2.0" }
+func (k8sRequests) Version() string       { return "2.1" }
 func (k8sRequests) Kind() domain.RuleKind { return domain.RuleContinuous }
 func (k8sRequests) Name() string          { return "Kubernetes requests" }
 func (k8sRequests) Description() string {
@@ -294,7 +294,7 @@ func (r k8sRequests) draft(ctx context.Context, rc detection.RuleContext, t k8sT
 	dr := draft{group: t.group, riskPeriod: t.window, baseRisk: domain.RiskMedium}
 	dr.title = fmt.Sprintf("Workload %s may request too much %s", res, k8sWords(u.cpuPass, u.memPass))
 	dr.why = fmt.Sprintf("Kubernetes reserves node capacity for each request, so a request that is too high costs money also when the "+
-		"workload is idle. %s has about %s a month of allocated CPU and memory cost.", res, moneyText(t.money(t.baseline)))
+		"workload is idle. The workload %s has about %s a month of allocated CPU and memory cost.", res, moneyText(t.money(t.baseline)))
 	dr.riskReason = "A lower request can slow the workload when its node is busy. " +
 		"A lower memory request can also let Kubernetes stop the pod when the node has no free memory."
 	dr.strength = k8sStrength(u, l)
@@ -307,13 +307,7 @@ func (r k8sRequests) draft(ctx context.Context, rc detection.RuleContext, t k8sT
 	}
 	dr.evidence = append(dr.evidence, domain.EvidenceItem{ID: fmt.Sprintf("E%d", len(dr.evidence)+1), Label: "Tags", Value: tagsValue(tags),
 		QueryRef: rf.records(t.query, t.window)})
-	dr.steps = stepValues{Short: res}
-	if u.cpuPass {
-		dr.steps.CPUShare = newRequestText(u.pc)
-	}
-	if u.memPass {
-		dr.steps.MemoryShare = newRequestText(u.mm)
-	}
+	dr.steps = k8sSteps(res, e)
 	dr.withSavings(e)
 	return dr, true, rf.err
 }
@@ -412,7 +406,7 @@ func k8sPoints(dr *draft, name string, u k8sUse) {
 		dr.missingData = append(dr.missingData, "Memory metrics of "+name)
 	}
 	if u.cpu.DaysWithPairs < windowDays {
-		dr.lower = append(dr.lower, fmt.Sprintf("%s has CPU request and usage samples on %d of the %d days of the window.",
+		dr.lower = append(dr.lower, fmt.Sprintf("The workload %s has CPU request and usage samples on %d of the %d days of the window.",
 			name, u.cpu.DaysWithPairs, windowDays))
 	}
 	if u.cpu.Hours > 0 && 10*u.cpu.HoursWithPairs < 9*u.cpu.Hours {
@@ -426,17 +420,13 @@ func k8sPoints(dr *draft, name string, u k8sUse) {
 
 func slowSteps(step *float64) bool { return step != nil && *step > usualStepLimit }
 
-// newRequestText is the new request as a share of the current request, with the default headroom of the estimate,
-// for example "33 %". It rounds up to a whole percent, so that the new request keeps at least the headroom.
-func newRequestText(observed domain.Decimal) string {
-	headroom := domain.MustDecimal(savings.Assumptions(savings.RuleK8sRequests)[0].Default)
-	v := observed.Mul(hundred.Add(headroom)).Quo(hundred)
-	if v.CmpTo(hundred) > 0 {
-		v = hundred
-	}
-	whole := v.Round(0)
-	if whole.CmpTo(v) < 0 {
-		whole = whole.Add(domain.DecimalOf(1))
-	}
-	return whole.String() + " %"
+// k8sSteps are the values of the next steps: the new requests of the estimate (section 5.4.3).
+func k8sSteps(name string, e savings.Estimate) stepValues {
+	cpu, memory := savings.NewRequests(e)
+	return stepValues{Short: name, CPUShare: cpu, MemoryShare: memory}
+}
+
+// StepsOf fills the next steps again with the new requests of an estimate after an assumption override.
+func (r k8sRequests) StepsOf(scope domain.Scope, name string, e savings.Estimate) (domain.NextSteps, error) {
+	return nextSteps(r.ID(), scopeGroup(scope), k8sSteps(name, e))
 }

@@ -223,6 +223,25 @@ func TestKubernetesRequestsFormula(t *testing.T) {
 	want(t, run(t, in, nil), "0", "0", "20")
 }
 
+// The new requests use the headroom of the estimate, round up to a whole percent, and are at most 100 %.
+func TestNewRequests(t *testing.T) {
+	in := Input{RuleID: RuleK8sRequests, Baseline: usd("300"), PriceSource: PriceAllocated,
+		Observed: []Assumption{obs(ObservedCPUCost, "200"), obs(ObservedMemoryCost, "100"), obs(ObservedCPUShare, "25"), obs(ObservedMemoryShare, "40")}}
+	for headroom, w := range map[string][2]string{"": {"33 %", "52 %"}, "40": {"35 %", "56 %"}, "0": {"25 %", "40 %"}, "100": {"50 %", "80 %"}} {
+		overrides := map[string]string{}
+		if headroom != "" {
+			overrides[Headroom] = headroom
+		}
+		if cpu, memory := NewRequests(run(t, in, overrides)); cpu != w[0] || memory != w[1] {
+			t.Errorf("headroom %q: got %s and %s, want %s and %s", headroom, cpu, memory, w[0], w[1])
+		}
+	}
+	in.Observed = []Assumption{obs(ObservedCPUCost, "200"), obs(ObservedMemoryCost, "100"), obs(ObservedCPUShare, "90")}
+	if cpu, memory := NewRequests(run(t, in, nil)); cpu != "100 %" || memory != "" {
+		t.Fatalf("got %q and %q", cpu, memory)
+	}
+}
+
 func TestMatchPrice(t *testing.T) {
 	q := PriceQuery{Provider: "AWS", SKUOrType: "vm-2", Region: "eu-west-1", Unit: " Hours ", Currency: "USD"}
 	all := Price{ID: "all", Provider: "AWS", SKUOrType: "vm-2", Unit: "hours", Amount: usd("0.10")}

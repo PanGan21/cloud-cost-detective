@@ -40,9 +40,12 @@ type Snapshot struct {
 	AnalysisRun    *AnalysisRun             `json:"analysis_run,omitempty"`
 	Findings       []Finding                `json:"findings"`
 	// FindingsOutside counts the findings with the selected statuses that the report does not include, because they are outside the period.
-	FindingsOutside int        `json:"findings_outside_period"`
-	RulesNotRun     []RuleNote `json:"rules_not_run"`
-	Method          []string   `json:"method"`
+	FindingsOutside int `json:"findings_outside_period"`
+	// SavingsTotals are the potential savings totals of the findings of the report. A snapshot of an earlier version
+	// has none, so the download calculates them (savingsTotals).
+	SavingsTotals []SavingsTotal `json:"savings_totals"`
+	RulesNotRun   []RuleNote     `json:"rules_not_run"`
+	Method        []string       `json:"method"`
 	// AI holds one AI paragraph for each currency, when the user selected AI explanations.
 	AI []AIParagraph `json:"ai,omitempty"`
 	// AIAtExport is true in a preview with AI explanations. The preview never calls the model, so it says that export makes them.

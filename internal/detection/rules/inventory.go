@@ -121,7 +121,7 @@ func (r unattachedStorage) draft(ctx context.Context, rc detection.RuleContext, 
 	dr := draft{
 		group: t.group, riskPeriod: t.window, baseRisk: domain.RiskHigh,
 		title:      fmt.Sprintf("Volume %s is not attached", res),
-		why:        fmt.Sprintf("A volume that no server uses still costs money each day. %s costs about %s a month.", res, moneyText(t.money(t.baseline))),
+		why:        fmt.Sprintf("A volume that no server uses still costs money each day. The volume %s costs about %s a month.", res, moneyText(t.money(t.baseline))),
 		riskReason: "A delete of the volume deletes its data. Take a snapshot first.",
 		strength:   fmt.Sprintf("The inventory record of %s shows no attachment.", observedDay(newest)),
 	}
@@ -381,7 +381,7 @@ func (r logRetention) draft(ctx context.Context, rc detection.RuleContext, t tar
 	dr := draft{
 		group: t.group, riskPeriod: t.window, baseRisk: domain.RiskMedium,
 		title: fmt.Sprintf("Logs in %s may be kept too long", res),
-		why: fmt.Sprintf("Storage cost often continues to grow until someone sets a retention or lifecycle rule. %s costs about %s a month.",
+		why: fmt.Sprintf("Storage cost often continues to grow until someone sets a retention or lifecycle rule. The cost of %s is about %s a month.",
 			res, moneyText(t.money(t.baseline))),
 		riskReason: "A retention rule deletes old logs. Make sure that nothing reads them.",
 		strength:   fmt.Sprintf("The stored size grew in %d of the last %d changes from week to week.", grown, storageWeeks-1),

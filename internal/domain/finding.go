@@ -337,7 +337,7 @@ type EvidenceItem struct {
 type NextSteps struct {
 	Investigate []string `json:"investigate"`
 	Change      []string `json:"change"`
-	Generic     bool     `json:"generic" doc:"True when no template exists for the cloud provider, so the steps are generic. The page then says so."`
+	Generic     bool     `json:"generic" doc:"True when the rule has steps for other cloud providers but not for this one, so the steps are generic. The page then says so."`
 }
 
 // Settings of milestone M2 in the setting table.

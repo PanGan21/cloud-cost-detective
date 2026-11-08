@@ -51,7 +51,13 @@ func TestSavingsInTheCLI(t *testing.T) {
 			key = f.Key
 		}
 	}
+	if _, err := cli("findings", "show", "3"); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "Use the key from the KEY column") {
+		t.Fatalf("a number of the list: got %v", err)
+	}
 	out, err = cli("findings", "show", key)
+	if err != nil || !strings.Contains(out, "Scope: cloud provider is ") || !strings.Contains(out, ", account is ") {
+		t.Fatalf("the scope does not use the words of the page: %v\n%s", err, out)
+	}
 	for _, want := range []string{"Potential savings: 39.77–167.62 USD a month, expected 79.54 USD", "How we estimated this",
 		"avoidable_expected =", "Keep logs for", "90 days", "Default", "Observed", "Price: from your bill"} {
 		if err != nil || !strings.Contains(out, want) {

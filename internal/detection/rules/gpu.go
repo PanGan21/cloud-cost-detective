@@ -165,7 +165,7 @@ func (r gpuUtilization) draft(ctx context.Context, rc detection.RuleContext, t t
 	dr := draft{
 		group: t.group, riskPeriod: t.window, baseRisk: domain.RiskMedium,
 		title: fmt.Sprintf("GPU %s is idle in %s of its hours", res, shareText),
-		why: fmt.Sprintf("A GPU costs the same when it is idle. %s costs about %s a month, and it is idle in %d of %d hours with samples.",
+		why: fmt.Sprintf("A GPU costs the same when it is idle. The GPU %s costs about %s a month, and it is idle in %d of %d hours with samples.",
 			res, moneyText(t.money(t.baseline)), idle.idle, idle.total),
 		riskReason: "Jobs at night or at weekends can need the GPU. Check the schedule of the jobs first.",
 		strength:   fmt.Sprintf("The GPU average is below %s %% in %d of %d hours with samples.", limit, idle.idle, idle.total),
