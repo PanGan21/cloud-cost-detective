@@ -85,12 +85,13 @@ function MetricFindingChart({ finding, request }: { finding: FindingDetail; requ
         summary={
           limitValue === undefined
             ? t('metricChart.summary', { lines: shows })
-            : t('metricChart.summaryLimit', { lines: shows, value: format.metricValue(limitValue, unit) })
+            : t('metricChart.summaryLimit', { lines: shows, metric: request.metric, value: format.metricValue(limitValue, unit, false, request.metric) })
         }
         points={daily.data.points}
         lines={lines}
         limit={limit}
         unit={unit}
+        metric={request.metric}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState, type Ref, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, useState, type Ref, type SyntheticEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from '../../api/endpoints.ts';
 import { keys } from '../../api/queries.ts';
@@ -9,6 +9,7 @@ import { describedBy } from '../../components/describedBy.ts';
 import { Drawer } from '../../components/Drawer.tsx';
 import { FieldNotes } from '../../components/FieldNotes.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { scheduleText } from '../data/connectionText.ts';
@@ -17,15 +18,22 @@ import {
   defaultQueries,
   draftOf,
   fieldShows,
+  MAX_EXPRESSION,
+  MAX_QUERIES,
   METRIC_NAMES,
+  nextFetchAfterTest,
   problemsOf,
+  QUERY_PARTS,
+  queryPartKey,
   requestOf,
   scheduleChoices,
   secretGoesAway,
   secretKind,
   serverProblems,
+  withoutQueryProblems,
   type ConnectionDraft,
   type DraftProblems,
+  type QueryPart,
 } from './connectionForm.ts';
 import { TestLines } from './TestLines.tsx';
 import styles from './Settings.module.css';
@@ -50,10 +58,12 @@ function firstConnector(connectors: readonly Connector[], wanted: string | undef
 // The fields stay locked during the test, so the result matches the saved values.
 export function ConnectionPanel({ connectors, connections, connection, initialConnector, onClose }: ConnectionPanelProps) {
   const t = useT();
+  const format = useFormat();
   const announce = useAnnounce();
   const client = useQueryClient();
   const baseId = useId();
   const firstControl = useRef<HTMLInputElement>(null);
+  const resultBox = useRef<HTMLDivElement>(null);
   const [saved, setSaved] = useState(connection);
   // A stored connection keeps its connector, also when this server cannot use it.
   const [connector, setConnector] = useState(() =>
@@ -67,6 +77,10 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
   const [secretRemoved, setSecretRemoved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [queriesOpen, setQueriesOpen] = useState(false);
+  // The result shows under the button, which can be at the bottom of the panel.
+  useEffect(() => {
+    if (outcome !== undefined) resultBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [outcome]);
   if (connector === undefined || draft === undefined) return null;
   const fieldId = (name: string) => `${baseId}-${name}`;
 
@@ -83,12 +97,25 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
     setDraft({ ...draft, ...patch });
   };
 
+  // The problems in the order of the fields in the panel. The queries come last.
+  const problemOrder = () => {
+    const queryKeys = connector.fields
+      .filter((field) => field.type === 'queries')
+      .flatMap((field) => [field.name, ...draft.queries.flatMap((_, index) => QUERY_PARTS.map((part) => queryPartKey(field.name, index, part)))]);
+    const others = connector.fields.filter((field) => field.type !== 'queries').map((field) => field.name);
+    return ['name', ...others, 'interval_hours', ...queryKeys];
+  };
+
   const focusFirst = (problems: DraftProblems) => {
-    const order = ['name', ...connector.fields.map((field) => field.name), 'interval_hours'];
-    const first = order.find((name) => problems[name] !== undefined);
+    const first = problemOrder().find((name) => problems[name] !== undefined);
     if (first === undefined) return;
     const problem = problems[first];
-    if (connector.fields.some((field) => field.name === first && field.type === 'queries')) setQueriesOpen(true);
+    // The fields of a query take focus only when the queries are open.
+    if (connector.fields.some((field) => field.type === 'queries' && (first === field.name || first.startsWith(`${field.name}-`)))) {
+      flushSync(() => {
+        setQueriesOpen(true);
+      });
+    }
     document.getElementById(fieldId(first))?.focus();
     if (problem !== undefined) announce(t('settings.notSaved', { problem }));
   };
@@ -113,11 +140,8 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
       setDraft({ ...draft, secret: '' });
       const test = await api.testConnection(stored.id);
       setResult(test);
-      const text = !test.ready
-        ? t('connections.savedNotReady')
-        : t(stored.interval_hours === 0 ? 'connections.savedTestedManual' : 'connections.savedTested');
-      setOutcome(text);
-      announce(text);
+      // The status box of the panel reads the result, so a status message would read it a second time.
+      setOutcome(outcomeText(test.ready, stored, Date.now(), t, format));
     } catch (failure) {
       const problems = serverProblems(failure, ['name', 'interval_hours', ...connector.fields.filter((field) => fieldShows(field, draft)).map((field) => field.name)]);
       if (problems === undefined) {
@@ -141,7 +165,7 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
     event.preventDefault();
     if (testing) return;
     const problems = Object.fromEntries(
-      Object.entries(problemsOf(connector, draft)).map(([name, problem]) => [name, problem === undefined ? undefined : t(problem.id, { number: problem.number ?? 0 })]),
+      Object.entries(problemsOf(connector, draft)).map(([name, problem]) => [name, problem === undefined ? undefined : t(problem.id)]),
     );
     setShown(problems);
     if (Object.keys(problems).length > 0) {
@@ -212,12 +236,17 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
             <QueriesField
               id={fieldId(queriesField.name)}
               connector={connector}
+              name={queriesField.name}
               queries={draft.queries}
               open={queriesOpen}
-              problem={shown[queriesField.name]}
+              problems={shown}
               onToggle={setQueriesOpen}
               onChange={(queries) => {
                 change({ queries });
+              }}
+              onReplace={(queries) => {
+                change({ queries });
+                setShown(withoutQueryProblems(shown, queriesField.name));
               }}
             />
           )}
@@ -230,15 +259,28 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
           <button type="submit" className="button button-primary" aria-disabled={testing}>
             {t(testing ? 'connections.testing' : 'connections.saveAndTest')}
           </button>
-          <div role="status" className={styles.connectionResult}>
+          <div ref={resultBox} role="status" className={styles.connectionResult}>
             {testing ? <p className="small-note">{t('connections.testingNote')}</p> : null}
             {result === undefined ? null : <TestLines checks={result.checks} />}
+            {/* The space keeps the last line and the message apart when a screen reader reads the box. The grid ignores it. */}
+            {result === undefined || outcome === undefined ? null : ' '}
             {outcome === undefined ? null : <p>{outcome}</p>}
           </div>
         </div>
       </form>
     </Drawer>
   );
+}
+
+// The message under the test lines (section 13.5.10). Only the first passed test of a connection with no fetch starts a
+// fetch at once.
+function outcomeText(ready: boolean, connection: Connection, now: number, t: Translate, format: Formatters): string {
+  if (!ready) return t('connections.savedNotReady');
+  if (connection.interval_hours === 0) return t('connections.savedTestedManual');
+  const next = nextFetchAfterTest(connection);
+  if (next === undefined) return t('connections.savedTested');
+  if (new Date(next).getTime() <= now) return t('connections.savedTestedDue');
+  return t('connections.savedTestedNext', { date: format.instantDay(next), time: format.time(next) });
 }
 
 interface TextFieldProps {
@@ -399,20 +441,34 @@ function ScheduleField({ id, connector, draft, problem, onChange }: ScheduleFiel
 
 interface QueriesFieldProps {
   id: string;
+  // The name of the field, which starts the problem key of each query part.
+  name: string;
   connector: Connector;
   queries: readonly PrometheusQuery[];
   open: boolean;
-  problem: string | undefined;
+  problems: DraftProblems;
   onToggle: (open: boolean) => void;
+  // A change to the fields of a query.
   onChange: (queries: PrometheusQuery[]) => void;
+  // A new list: a query added or removed, or the default queries.
+  onReplace: (queries: PrometheusQuery[]) => void;
 }
 
 // The Prometheus queries start closed, with their labels in the summary (section 13.5.10).
-function QueriesField({ id, connector, queries, open, problem, onToggle, onChange }: QueriesFieldProps) {
+function QueriesField({ id, name, connector, queries, open, problems, onToggle, onChange, onReplace }: QueriesFieldProps) {
   const t = useT();
+  const problem = problems[name];
+  const full = queries.length >= MAX_QUERIES;
   const labels = queries.map((query) => query.label.trim()).filter((label) => label !== '');
   const set = (index: number, patch: Partial<PrometheusQuery>) => {
     onChange(queries.map((query, at) => (at === index ? { ...query, ...patch } : query)));
+  };
+  // The removed query takes its Remove button away, so the focus goes to the next query, else to "Add query".
+  const remove = (index: number) => {
+    flushSync(() => {
+      onReplace(queries.filter((_, at) => at !== index));
+    });
+    document.getElementById(index < queries.length - 1 ? `${id}-${String(index)}-remove` : `${id}-add`)?.focus();
   };
   return (
     <div className={styles.field}>
@@ -434,20 +490,24 @@ function QueriesField({ id, connector, queries, open, problem, onToggle, onChang
               id={`${id}-${String(index)}`}
               number={index + 1}
               query={query}
+              problem={(part) => problems[queryPartKey(name, index, part)]}
               onChange={(patch) => {
                 set(index, patch);
               }}
               onRemove={() => {
-                onChange(queries.filter((_, at) => at !== index));
+                remove(index);
               }}
             />
           ))}
           <div className="actions">
             <button
+              id={`${id}-add`}
               type="button"
               className="button"
+              aria-disabled={full}
+              aria-describedby={full ? `${id}-limit` : undefined}
               onClick={() => {
-                onChange([...queries, { label: '', metric: METRIC_NAMES[0] ?? '', expression: '', alias_label: '' }]);
+                if (!full) onReplace([...queries, { label: '', metric: METRIC_NAMES[0] ?? '', expression: '', alias_label: '' }]);
               }}
             >
               {t('connections.addQuery')}
@@ -456,12 +516,17 @@ function QueriesField({ id, connector, queries, open, problem, onToggle, onChang
               type="button"
               className="link-button"
               onClick={() => {
-                onChange(defaultQueries(connector));
+                onReplace(defaultQueries(connector));
               }}
             >
               {t('connections.resetQueries')}
             </button>
           </div>
+          {full ? (
+            <p id={`${id}-limit`} className="small-note">
+              {t('connections.queriesLimit', { max: MAX_QUERIES })}
+            </p>
+          ) : null}
         </div>
       </details>
       {problem === undefined ? null : (
@@ -473,15 +538,26 @@ function QueriesField({ id, connector, queries, open, problem, onToggle, onChang
   );
 }
 
-function QueryFields({ id, number, query, onChange, onRemove }: { id: string; number: number; query: PrometheusQuery; onChange: (patch: Partial<PrometheusQuery>) => void; onRemove: () => void }) {
+interface QueryFieldsProps {
+  id: string;
+  number: number;
+  query: PrometheusQuery;
+  problem: (part: QueryPart) => string | undefined;
+  onChange: (patch: Partial<PrometheusQuery>) => void;
+  onRemove: () => void;
+}
+
+function QueryFields({ id, number, query, problem, onChange, onRemove }: QueryFieldsProps) {
   const t = useT();
   const metrics = METRIC_NAMES.includes(query.metric) ? METRIC_NAMES : [...METRIC_NAMES, query.metric];
-  const field = (part: keyof PrometheusQuery) => `${id}-${part}`;
+  const field = (part: QueryPart) => `${id}-${part}`;
+  const metricProblem = problem('metric');
+  const expressionProblem = problem('expression');
   return (
     <fieldset className={styles.query}>
       <legend className={styles.queryLegend}>
         <span>{t('connections.query', { number })}</span>
-        <button type="button" className="link-button" aria-label={t('connections.removeQueryLabel', { number })} onClick={onRemove}>
+        <button id={`${id}-remove`} type="button" className="link-button" aria-label={t('connections.removeQueryLabel', { number })} onClick={onRemove}>
           {t('connections.removeQuery')}
         </button>
       </legend>
@@ -490,7 +566,7 @@ function QueryFields({ id, number, query, onChange, onRemove }: { id: string; nu
         label={t('connections.query.label')}
         help={t('connections.query.labelHelp')}
         value={query.label}
-        problem={undefined}
+        problem={problem('label')}
         onChange={(label) => {
           onChange({ label });
         }}
@@ -501,7 +577,8 @@ function QueryFields({ id, number, query, onChange, onRemove }: { id: string; nu
           id={field('metric')}
           className="select mono"
           value={query.metric}
-          aria-describedby={`${field('metric')}-help`}
+          aria-invalid={metricProblem !== undefined}
+          aria-describedby={describedBy(field('metric'), metricProblem)}
           onChange={(event) => {
             onChange({ metric: event.target.value });
           }}
@@ -515,7 +592,7 @@ function QueryFields({ id, number, query, onChange, onRemove }: { id: string; nu
         <FieldNotes
           id={field('metric')}
           help={t(COUNT_METRICS.includes(query.metric) ? 'connections.query.countHelp' : 'connections.query.metricHelp')}
-          problem={undefined}
+          problem={metricProblem}
         />
       </div>
       <div className={styles.field}>
@@ -526,19 +603,20 @@ function QueryFields({ id, number, query, onChange, onRemove }: { id: string; nu
           rows={3}
           spellCheck={false}
           value={query.expression}
-          aria-describedby={`${field('expression')}-help`}
+          aria-invalid={expressionProblem !== undefined}
+          aria-describedby={describedBy(field('expression'), expressionProblem)}
           onChange={(event) => {
             onChange({ expression: event.target.value });
           }}
         />
-        <FieldNotes id={field('expression')} help={t('connections.query.expressionHelp')} problem={undefined} />
+        <FieldNotes id={field('expression')} help={t('connections.query.expressionHelp', { max: MAX_EXPRESSION })} problem={expressionProblem} />
       </div>
       <TextField
         id={field('alias_label')}
         label={t('connections.query.alias')}
         help={t('connections.query.aliasHelp')}
         value={query.alias_label}
-        problem={undefined}
+        problem={problem('alias_label')}
         mono
         onChange={(alias) => {
           onChange({ alias_label: alias });
@@ -598,7 +676,7 @@ function Permissions({ connector }: { connector: Connector }) {
           <QueryStatus query={policy} />
           {policy.data === undefined ? null : (
             <>
-              <pre className={cx('mono', styles.policyText)} tabIndex={0} aria-label={t('connections.policyLabel', { file: policy.data.file })}>
+              <pre className={styles.policyText} tabIndex={0} aria-label={t('connections.policyLabel', { file: policy.data.file })}>
                 {policy.data.text}
               </pre>
               <div>

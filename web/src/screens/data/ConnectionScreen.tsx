@@ -8,6 +8,7 @@ import { useScreenTitle } from '../../components/AppShellPage.ts';
 import { JOB_STATUS_LABELS } from '../../components/jobText.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { TableFrame } from '../../components/TableFrame.tsx';
+import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
 import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { usePathname } from '../../state/url.ts';
@@ -62,6 +63,13 @@ function ConnectionView({ connection }: { connection: Connection }) {
   const [limit, setLimit] = useState(PAGE_SIZE);
   const fetches = useConnectionFetches(connection.id, limit);
   const rows = fetches.data?.fetches ?? [];
+  // "Show more" goes away after the last page, so the focus goes to the first new row.
+  const focusAfterMore = useFocusAfterChange(rows.length);
+  const showMore = () => {
+    const first = rows.length;
+    setLimit(limit + PAGE_SIZE);
+    focusAfterMore(() => document.querySelectorAll<HTMLElement>('[data-fetch-row]')[first]);
+  };
   return (
     <>
       <div className="section-header">
@@ -80,6 +88,10 @@ function ConnectionView({ connection }: { connection: Connection }) {
         ) : null}
       </div>
       <SummaryLine connection={connection} />
+      {/* The link is above the table, so "Show more" and the arrival of the rows do not move it. */}
+      <p>
+        <AppLink href={connectionEditHref(connection.id)}>{t('connection.editInSettings')}</AppLink>
+      </p>
       {fetch.error === null ? null : <ProblemNote error={fetch.error} />}
       <section className="section" aria-label={t('table.fetches')}>
         {fetches.isPending ? <FetchesSkeleton /> : <QueryStatus query={fetches} />}
@@ -97,7 +109,7 @@ function ConnectionView({ connection }: { connection: Connection }) {
               className="button"
               aria-disabled={fetches.isFetching}
               onClick={() => {
-                if (!fetches.isFetching) setLimit(limit + PAGE_SIZE);
+                if (!fetches.isFetching) showMore();
               }}
             >
               {t('connection.showMore')}
@@ -105,9 +117,6 @@ function ConnectionView({ connection }: { connection: Connection }) {
           </div>
         ) : null}
       </section>
-      <p>
-        <AppLink href={connectionEditHref(connection.id)}>{t('connection.editInSettings')}</AppLink>
-      </p>
     </>
   );
 }
@@ -134,7 +143,7 @@ function FetchTable({ rows }: { rows: readonly FetchRun[] }) {
   const t = useT();
   return (
     <TableFrame label={t('table.fetches')}>
-      <table className="ledger stack-table">
+      <table className={cx('ledger stack-table', styles.fetchTable)}>
         <thead>
           <tr>
             <th scope="col">{t('connection.table.started')}</th>
@@ -162,7 +171,7 @@ function FetchRow({ row }: { row: FetchRun }) {
       : format.period(fetchDays(row.period_from, row.period_to));
   return (
     <tr>
-      <th scope="row" className={styles.fileCell}>
+      <th scope="row" className={styles.fileCell} tabIndex={-1} data-fetch-row="">
         {format.instant(row.started_at)}
       </th>
       <td data-label={t('connection.table.result')}>
@@ -186,12 +195,15 @@ function FetchRow({ row }: { row: FetchRun }) {
   );
 }
 
+const OLD_NO_NEW_DATA_NOTE = 'No new data.';
+
 // The rows of a fetch, its error with the fix, or its state while it runs. The notes and the problem lines of each
 // import follow the result (section 5.9.3).
 function FetchRunResult({ row }: { row: FetchRun }) {
   const t = useT();
   const format = useFormat();
-  const notes = [...row.notes, ...row.imports.flatMap((item) => item.problems)];
+  // Fetches of an earlier version have the note "No new data.", and the result line already shows it.
+  const notes = [...row.notes.filter((note) => note !== OLD_NO_NEW_DATA_NOTE), ...row.imports.flatMap((item) => item.problems)];
   let result: string;
   if (row.status === 'failed') result = t('connection.failed', { detail: row.error?.detail ?? '' });
   else if (row.status === 'succeeded') result = rowsText(row.rows, t, format) ?? t('connections.noNewData');

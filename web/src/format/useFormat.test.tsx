@@ -69,3 +69,20 @@ test('unit rates have the same decimals, and at least the decimals of the curren
   renderWithApp(<Rates />);
   expect((await screen.findByTestId('rates')).textContent).toBe('0.2000|0.2300|0.0300|1.2346');
 });
+
+function Metrics() {
+  const format = useFormat();
+  const values = [
+    format.metricValue('10737418240', 'bytes', false, 'k8s_memory_request_bytes'),
+    format.metricValue('3758096384', 'bytes', false, 'k8s_memory_usage_bytes'),
+    format.metricValue('10737418240', 'bytes'),
+    format.metricValue('1', 'cores'),
+    format.metricValue('1.5', 'cores'),
+  ];
+  return <p data-testid="metrics">{values.join('|')}</p>;
+}
+
+test('the memory of Kubernetes shows in GiB, other sizes in GB, and one core is singular', async () => {
+  renderWithApp(<Metrics />, { locale: 'de-DE' });
+  expect((await screen.findByTestId('metrics')).textContent).toBe('10\u00a0GiB|3,5\u00a0GiB|10,7\u00a0GB|1\u00a0core|1,5\u00a0cores');
+});

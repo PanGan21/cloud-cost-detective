@@ -7,7 +7,7 @@ import { endSentence, hiddenText, latestReview, reasonText } from './findingText
 // The note that the server gives a finding that ended because it no longer passes the limits of the run.
 const LIMITS_NOTE = 'It no longer passes the limits you set.';
 
-function runText(change: FindingRunChange, t: Translate, endedByLimits: boolean): string {
+function runText(change: FindingRunChange, t: Translate, format: Formatters, endedByLimits: boolean): string {
   const text =
     change.kind === 'no_longer_detected' && (endedByLimits || change.note === LIMITS_NOTE)
       ? t('finding.history.endedByLimits', { run: change.run_id })
@@ -19,7 +19,7 @@ function runText(change: FindingRunChange, t: Translate, endedByLimits: boolean)
         });
   // The text of a suppressed change already says what its note says.
   if (change.kind === 'suppressed' || change.note === undefined || change.note === '') return text;
-  return t('finding.history.note', { text, note: change.note });
+  return t('finding.history.note', { text, note: format.serverText(change.note) });
 }
 
 function reviewText(event: ReviewEvent, suppressions: readonly Suppression[], t: Translate, format: Formatters): string {
@@ -59,10 +59,10 @@ function historyRows(
   history.forEach((entry, index) => {
     const { run, review, assumption } = entry;
     let text = '';
-    if (run !== undefined) text = runText(run, t, endedByLimits && index === lastEnd);
+    if (run !== undefined) text = runText(run, t, format, endedByLimits && index === lastEnd);
     // A changed assumption is an action of the user. Its note says the whole change, for example
     // "Changed "Keep logs for" from 90 to 30 days." (section 5.5).
-    if (assumption !== undefined) text = assumption.note;
+    if (assumption !== undefined) text = format.serverText(assumption.note);
     if (review !== undefined) text = reviewText(review, suppressions, t, format);
     const undone = review?.undone_at === undefined ? 0 : 1;
     const last = rows.at(-1);

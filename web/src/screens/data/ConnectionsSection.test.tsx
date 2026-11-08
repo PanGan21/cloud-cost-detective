@@ -68,13 +68,34 @@ test('each row shows the place, the last fetch, and the next fetch, sorted by na
   expect(within(rowOf('Prometheus')).getByRole('button', { name: 'Fetch now from Prometheus' })).toBeDefined();
 });
 
-test('a connection that is not ready links to its test and has no Fetch now', async () => {
+test('a connection that is not ready links to its test and still has Fetch now', async () => {
   vi.spyOn(api, 'connections').mockResolvedValue({ connections: [untested()] });
   renderWithApp(<ConnectionsSection />);
   await screen.findByRole('rowheader', { name: 'Prometheus' });
   expect(rowOf('Prometheus').textContent).toContain('Not tested. Test it in Settings.');
   expect(screen.getByRole('link', { name: 'Test it in Settings' }).getAttribute('href')).toBe('/settings#connection-c1');
-  expect(screen.queryByRole('button', { name: /Fetch now/ })).toBeNull();
+  expect(within(rowOf('Prometheus')).getByRole('button', { name: 'Fetch now from Prometheus' })).toBeDefined();
+});
+
+test('a connection whose test failed says so and still has Fetch now', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aConnection({ ready: false, tested_at: '2026-11-07T11:00:00Z' })] });
+  renderWithApp(<ConnectionsSection />);
+  await screen.findByRole('rowheader', { name: 'Prometheus' });
+  expect(rowOf('Prometheus').textContent).toContain('The test failed. Test it in Settings.');
+  expect(within(rowOf('Prometheus')).getByRole('button', { name: 'Fetch now from Prometheus' })).toBeDefined();
+});
+
+test('a connection that is not ready keeps its status and shows the error of its failed fetch', async () => {
+  const failed = lastFetch({
+    status: 'failed',
+    started_at: '2026-11-07T11:59:40Z',
+    finished_at: '2026-11-07T11:59:50Z',
+    error: { title: 'Fetch failed', detail: 'Nothing answers at 127.0.0.1:9090.', fix: 'Start the server.' },
+  });
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [untested({ last_fetch: failed })] });
+  renderWithApp(<ConnectionsSection />);
+  await screen.findByRole('rowheader', { name: 'Prometheus' });
+  expect(rowOf('Prometheus').textContent).toContain('Not tested. Test it in Settings.Failed just now: Nothing answers at 127.0.0.1:9090.');
 });
 
 test('a connection that this server cannot use says why and has no Fetch now', async () => {
@@ -121,4 +142,13 @@ test('a fetch that the schedule started also shows as Fetching', async () => {
   vi.spyOn(api, 'job').mockResolvedValue(fetchJob());
   renderWithApp(<ConnectionsSection />);
   expect((await screen.findByRole('button', { name: 'Fetching from Prometheus' })).getAttribute('aria-disabled')).toBe('true');
+});
+
+test('a fetch that ended less than one minute ago says just now', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({
+    connections: [aConnection({ last_fetch: lastFetch({ status: 'succeeded', started_at: '2026-11-07T11:59:00Z', finished_at: '2026-11-07T11:59:30Z', rows: { metrics: 40 } }) })],
+  });
+  renderWithApp(<ConnectionsSection />);
+  await screen.findByRole('rowheader', { name: 'Prometheus' });
+  expect(rowOf('Prometheus').textContent).toContain('Fetched just now: 40 samples');
 });

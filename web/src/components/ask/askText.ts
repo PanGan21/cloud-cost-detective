@@ -88,9 +88,9 @@ export function answerPlainText(result: AiAnswerResult, answer: AiAnswer, t: Tra
   ].join('\n\n');
 }
 
-// The stand-in names in a text, for example "account-1" and "resource-17", each one time.
+// The stand-in names in a text, for example "account-1", "resource-17" and "connection-2", each one time.
 export function standIns(text: string): string[] {
-  return [...new Set(text.match(/\b(?:account|resource)-\d+\b/g) ?? [])];
+  return [...new Set(text.match(/\b(?:account|resource|connection)-\d+\b/g) ?? [])];
 }
 
 // True when a text of the answer has a number or a name that answer validation cannot match.

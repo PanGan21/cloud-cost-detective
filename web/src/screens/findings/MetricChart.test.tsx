@@ -50,14 +50,25 @@ test('an optimization finding charts the daily p95 and maximum with the limit of
   expect(Array.from(rows[1]?.children ?? [], (cell) => cell.textContent)).toEqual(['Oct 8', '21.2 %', '44.0 %', '1,440']);
 });
 
-test('the CPU use of a Kubernetes workload has a plain name, and its line is in cores', async () => {
+test('the CPU use of a Kubernetes workload has a plain name, its line is the CPU p95 limit, and 1 core is singular', async () => {
   const k8s = { resource: 'prod-eks/shop/deployment/checkout', metric: 'k8s_cpu_usage_cores', period: request.period };
   const k8sChart: QueryRef = { function: 'metric_daily', params: k8s };
   vi.spyOn(api, 'finding').mockResolvedValue({ ...oversized, observation: { ...oversized.observation, chart: k8sChart, chart_limit: { number: '2', unit: 'cores' } } });
-  vi.spyOn(api, 'metricDaily').mockResolvedValue({ query_ref: k8sChart, kind: 'levels', unit: 'cores', points });
+  const cores = [
+    { date: '2026-10-07', p95: 1, max: 1.2, average: 0.6, samples: 24 },
+    { date: '2026-10-08', p95: 0.9, max: 1.4, average: 0.6, samples: 24 },
+  ];
+  vi.spyOn(api, 'metricDaily').mockResolvedValue({ query_ref: k8sChart, kind: 'levels', unit: 'cores', points: cores });
   renderWithApp(<FindingDetailScreen />, { path: `/findings/${oversized.key}` });
   const figure = await screen.findByRole('figure', { name: 'CPU use each day' });
-  expect(within(figure).getByText(/^Limit of the rule, 2\scores$/)).toBeDefined();
+  // The line has the name of the CPU limit, so it does not look like the limit of a memory finding.
+  expect(within(figure).getByText(/^CPU p95 limit, 2\scores$/)).toBeDefined();
+  expect(within(figure).getByText(/The dashed line shows the CPU p95 limit, 2.cores\./)).toBeDefined();
+  // The scale has a middle value too, so small values are easy to read.
+  expect(within(figure).getByText(/^1\score$/)).toBeDefined();
+  await userEvent.click(within(figure).getByRole('button', { name: 'Show as table' }));
+  const rows = within(figure).getAllByRole('row').slice(1);
+  expect(Array.from(rows[0]?.children ?? [], (cell) => cell.textContent)).toEqual(['Oct 7', '1\u00a0core', '1.2\u00a0cores', '24']);
 });
 
 test('the stored size shows one line, the size of each day, with no limit and a decimal unit', async () => {

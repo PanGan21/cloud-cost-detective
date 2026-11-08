@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { localNumbers } from './number.ts';
+import { inputNumber, localNumbers, readNumber } from './number.ts';
 
 test('the numbers of a server text take the number format of the user and keep their decimals', () => {
   const title = 'Price for each unit of vm-standard-4 in prod-main rose 15.0 % from Sep 6';
@@ -27,4 +27,21 @@ test('IDs, names, dates, times, and whole numbers do not change', () => {
 test('a number with more decimals than the browser can format stays as the server wrote it', () => {
   const text = 'ratio 0.123456789012345678901';
   expect(localNumbers('de-DE', text)).toBe(text);
+});
+
+test('reads a typed number in the number format, and refuses group separators in both formats', () => {
+  expect(readNumber('de-DE', ' 12,5 ')).toEqual({ value: '12.5' });
+  expect(readNumber('de-DE', '20')).toEqual({ value: '20' });
+  expect(readNumber('de-DE', '12.5')).toEqual({ problem: 'separator' });
+  expect(readNumber('de-DE', '1.000')).toEqual({ problem: 'grouped' });
+  expect(readNumber('de-DE', '1.000,5')).toEqual({ problem: 'grouped' });
+  expect(readNumber('en-US', '12.5')).toEqual({ value: '12.5' });
+  expect(readNumber('en-US', '12,5')).toEqual({ problem: 'separator' });
+  expect(readNumber('en-US', '1,000')).toEqual({ problem: 'grouped' });
+  expect(readNumber('en-US', '1,000.5')).toEqual({ problem: 'grouped' });
+  expect(readNumber('en-US', '−3')).toEqual({ value: '-3' });
+  expect(readNumber('en-US', 'twenty')).toEqual({ problem: 'invalid' });
+  expect(readNumber('en-US', '')).toEqual({ problem: 'invalid' });
+  expect(inputNumber('de-DE', '12.5000000000')).toBe('12,5');
+  expect(inputNumber('en-US', '12.5000000000')).toBe('12.5');
 });

@@ -22,7 +22,7 @@ export function WhatNext({ currency, query }: { currency: string; query: UseQuer
           {t('overview.next')}
         </h2>
         {list === undefined || list.total === 0 ? null : (
-          <AppLink href={findingsHref(currency)}>{t('overview.seeAll', { count: list.total })}</AppLink>
+          <AppLink href={findingsHref(currency)}>{t('overview.seeAll', { count: list.total, currency })}</AppLink>
         )}
       </div>
       {list === undefined ? <QueryStatus query={query} /> : null}

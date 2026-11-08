@@ -172,13 +172,35 @@ test('a price with a decimal comma asks for a decimal point', async () => {
   await userEvent.type(within(panel).getByRole('textbox', { name: 'Unit' }), 'hour');
   await userEvent.type(within(panel).getByRole('textbox', { name: 'Price for each unit' }), '0,10');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
-  expect(within(panel).getByText('Use a decimal point, not a comma, for example 0.10.')).toBeDefined();
+  expect(within(panel).getByText('Use "." before the decimals, for example 3.5.')).toBeDefined();
   const amount = within(panel).getByRole('textbox', { name: 'Price for each unit' });
   await userEvent.clear(amount);
   await userEvent.type(amount, '1,000');
   await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
-  expect(within(panel).getByText('Type the price without thousands separators, for example 1000 or 0.10.')).toBeDefined();
+  expect(within(panel).getByText('Enter the number without thousands separators, for example 1000 or 3.5.')).toBeDefined();
   expect(create).not.toHaveBeenCalled();
+});
+
+test('with the number format de-DE, a price takes a decimal comma', async () => {
+  vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
+  const create = vi.spyOn(api, 'createPrice').mockResolvedValue({ price });
+  renderWithApp(<PricesSection />, { locale: 'de-DE' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Add price' }));
+  const panel = await screen.findByRole('dialog');
+  expect(within(panel).getByText('A number more than 0, for example 0,115.')).toBeDefined();
+  await userEvent.type(within(panel).getByRole('combobox', { name: 'Cloud provider' }), 'aws');
+  await userEvent.type(within(panel).getByRole('combobox', { name: 'SKU or instance type' }), 'vm-standard-2');
+  await userEvent.type(within(panel).getByRole('textbox', { name: 'Unit' }), 'hour');
+  const amount = within(panel).getByRole('textbox', { name: 'Price for each unit' });
+  await userEvent.type(amount, '1.000');
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
+  expect(within(panel).getByText('Enter the number without thousands separators, for example 1000 or 3,5.')).toBeDefined();
+  await userEvent.clear(amount);
+  await userEvent.type(amount, '0,115');
+  await userEvent.click(within(panel).getByRole('button', { name: 'Save price' }));
+  await waitFor(() => {
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: { amount: '0.115', currency: 'USD' } }));
+  });
 });
 
 test('the rows sort with no difference between capitals and small letters', async () => {

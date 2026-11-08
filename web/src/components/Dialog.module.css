@@ -3,6 +3,8 @@
   inset: 0;
   z-index: 40;
   display: grid;
+  /* A column with no minimum width, so that a long title cannot make the dialog wider than the screen. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: var(--gutter);
   background: rgb(21 26 34 / 45%);
@@ -19,6 +21,11 @@
   padding: var(--space-5);
   background: var(--sheet);
   border: 1px solid var(--rule);
+}
+
+/* A long word in the title, such as a file name, wraps. */
+.dialog > h2 {
+  overflow-wrap: anywhere;
 }
 
 .body {

@@ -178,6 +178,13 @@
   overflow-wrap: anywhere;
 }
 
+/* A name keeps its words whole, and the long place, such as a socket path, wraps instead. */
+.nameCell {
+  min-width: 10rem;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .nextFetch {
   display: block;
 }
@@ -251,11 +258,32 @@
   gap: 0 var(--space-3);
 }
 
+/* The place, such as a socket path, can be longer than a phone screen, so it breaks at any character. */
 .connectionLine {
   max-width: var(--text-width);
+  overflow-wrap: anywhere;
 }
 
 /* "Fetch now" and "Fetching" have the same width, so the button keeps its place at the end of the line. */
 .fetchPrimary {
   min-width: 8rem;
+}
+
+/* Fixed columns, so that the rows of "Show more" do not move the rows above them to the side. */
+@media (min-width: 640px) {
+  .fetchTable {
+    table-layout: fixed;
+  }
+
+  .fetchTable th:nth-child(1) {
+    width: 11rem;
+  }
+
+  .fetchTable th:nth-child(3) {
+    width: 12rem;
+  }
+
+  .fetchTable th:nth-child(4) {
+    width: 9rem;
+  }
 }

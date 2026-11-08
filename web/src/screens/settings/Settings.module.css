@@ -229,6 +229,11 @@
   visibility: hidden;
 }
 
+/* The row of a deleted connection while "Undo" shows. The hidden row cannot get focus. */
+.hiddenRow {
+  visibility: hidden;
+}
+
 .offNote {
   color: var(--ink);
   font-weight: 600;
@@ -360,15 +365,17 @@
   gap: var(--space-2);
 }
 
+/* The policy is plain text in the font of the page. Its lines wrap, so it scrolls only from top to bottom. */
 .policyText {
   max-height: 20rem;
-  overflow: auto;
+  overflow: hidden auto;
   margin: 0;
   padding: var(--space-3);
-  font-size: 13px;
-  line-height: 18px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   background: var(--sheet);
   border: 1px solid var(--rule);
 }

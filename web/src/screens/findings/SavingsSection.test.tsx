@@ -86,6 +86,22 @@ test('a number of days must be whole, and the field says so before a request', a
   expect(save).toHaveBeenCalledWith(retentionDetail.key, 'keep_days', '30.0');
 });
 
+test('with the number format de-DE, the field shows and takes a decimal comma', async () => {
+  const headroom = { id: 'headroom', text: 'Headroom above peak use', value: '30', unit: 'percent', min: '0', max: '100', default: '30', source: 'default' } as const;
+  vi.spyOn(api, 'finding').mockResolvedValue(withSavings({ assumptions: [headroom] }));
+  const save = vi.spyOn(api, 'setAssumption').mockResolvedValue({ savings: retentionSavings, impact: usd('191.5'), priority: '103' });
+  renderWithApp(<FindingDetailScreen />, { path: PATH, locale: 'de-DE' });
+  await userEvent.click(await screen.findByRole('button', { name: 'Change “Headroom above peak use”' }));
+  const field = within(section()).getByRole('textbox', { name: 'Headroom above peak use' });
+  await userEvent.clear(field);
+  await userEvent.type(field, '12.5{Enter}');
+  expect(within(section()).getByText('Use "," before the decimals, for example 3,5.')).toBeDefined();
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.clear(field);
+  await userEvent.type(field, '12,5{Enter}');
+  expect(save).toHaveBeenCalledWith(retentionDetail.key, 'headroom', '12.5');
+});
+
 test('a saved value updates the range at once, and focus returns to "Change"', async () => {
   const savings: SavingsEstimate = { ...retentionSavings, low: usd('150'), expected: usd('300'), high: usd('395.96'), assumptions: [yourSetting] };
   const changed = { ...retentionDetail, savings };
@@ -236,6 +252,16 @@ test('a changed assumption has its own line in the history', async () => {
   renderWithApp(<FindingDetailScreen />, { path: PATH });
   const history = await screen.findByRole('region', { name: 'History' });
   expect(within(history).getByText('Changed "Keep logs for" from 90 to 30 days.')).toBeDefined();
+});
+
+test('with the number format de-DE, the history line of a changed assumption shows a decimal comma', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue({
+    ...retentionDetail,
+    history: [...retentionDetail.history, { at: '2026-10-12T08:00:00Z', assumption: { note: 'Changed "Headroom above peak use" from 30 to 12.5 %.' } }],
+  });
+  renderWithApp(<FindingDetailScreen />, { path: PATH, locale: 'de-DE' });
+  const history = await screen.findByRole('region', { name: 'History' });
+  expect(within(history).getByText('Changed "Headroom above peak use" from 30 to 12,5 %.')).toBeDefined();
 });
 
 test('the difference of an optimization finding is no cost increase, so it has no "+" and no red', async () => {

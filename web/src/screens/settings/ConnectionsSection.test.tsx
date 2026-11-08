@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { Connection, ConnectionTest } from '../../api/types.ts';
-import { aConnection, allConnectors, untested } from '../../test/connections.ts';
+import { aConnection, allConnectors, lastFetch, untested } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ConnectionsSection } from './ConnectionsSection.tsx';
 
@@ -142,7 +142,12 @@ test('a second save of the panel changes the saved connection, and a failed chec
   const dialog = panel();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
   expect(await within(dialog).findByText('Start the server, or start kubectl port-forward to it. Then test again.')).toBeDefined();
-  expect(within(dialog).getByText('Saved. Fix the failed checks, then test again.')).toBeDefined();
+  // A screen reader reads the line as one text, so a space keeps the text and the fix apart.
+  expect(within(dialog).getByRole('status').querySelector('li')?.textContent).toBe(
+    'Failed Nothing answers at 127.0.0.1:9090. Start the server, or start kubectl port-forward to it. Then test again.',
+  );
+  // The status box of the panel reads the result. No second status message reads it again.
+  expect(screen.getAllByText('Saved. Fix the failed checks, then test again.')).toHaveLength(1);
   await userEvent.selectOptions(within(dialog).getByLabelText('Fetch'), 'Only when you run it');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
   expect(await within(dialog).findByText('Saved and tested. Fetch it from the Data screen.')).toBeDefined();
@@ -279,4 +284,95 @@ test('Delete shows an undo message, and Undo restores the connection', async () 
   expect(await screen.findByText('Deleted Prometheus. Its imports stay.')).toBeDefined();
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(restore).toHaveBeenCalledWith('c1');
+});
+
+test('the row of a deleted connection keeps its place while Undo shows, so Undo does not move the rows below', async () => {
+  const list = vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aConnection()] });
+  vi.spyOn(api, 'deleteConnection').mockImplementation(() => {
+    list.mockResolvedValue({ connections: [] });
+    return Promise.resolve();
+  });
+  vi.spyOn(api, 'restoreConnection').mockImplementation(() => {
+    list.mockResolvedValue({ connections: [aConnection()] });
+    return Promise.resolve(aConnection());
+  });
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete Prometheus' }));
+  await screen.findByText('Deleted Prometheus. Its imports stay.');
+  await waitFor(() => {
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+  // The hidden row stays in the table, and the empty state does not show.
+  const row = screen.getByText('Prometheus', { selector: 'th' }).closest('tr');
+  expect(row?.className).toMatch(/hiddenRow/);
+  expect(row?.id).toBe('');
+  expect(screen.queryByText(/^No connections yet/)).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => {
+    expect(screen.getByText('Prometheus', { selector: 'th' }).closest('tr')?.className).toBe('');
+  });
+});
+
+test('a passed test after an edit of a connection with fetches gives the next fetch, not a first fetch', async () => {
+  const fetched = aConnection({ last_fetch: lastFetch({ status: 'succeeded', started_at: '2099-11-09T10:00:00Z', finished_at: '2099-11-09T10:01:00Z' }) });
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [fetched] });
+  vi.spyOn(api, 'updateConnection').mockResolvedValue(fetched);
+  vi.spyOn(api, 'testConnection').mockResolvedValue(PASSED);
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Prometheus' }));
+  const dialog = panel();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  expect(await within(dialog).findByText('Saved and tested. Next fetch Nov 10 at 10:00 AM.')).toBeDefined();
+  expect(within(dialog).queryByText(/first fetch/)).toBeNull();
+});
+
+test('an empty field of a query opens the queries, takes the focus, and shows its error', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+  const create = vi.spyOn(api, 'createConnection');
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+  const dialog = panel();
+  await userEvent.click(within(dialog).getByText('Queries: CPU, Memory, GPU'));
+  const expressions = within(dialog).getAllByLabelText('Expression');
+  await userEvent.clear(expressions[1] as HTMLElement);
+  await userEvent.click(within(dialog).getByText('Queries: CPU, Memory, GPU'));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  const expression = within(dialog).getAllByLabelText('Expression')[1] as HTMLElement;
+  expect(document.activeElement).toBe(expression);
+  expect(expression.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(expression.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Enter a value. This field is necessary.');
+  expect(create).not.toHaveBeenCalled();
+});
+
+test('Remove moves the focus to the next query, else to Add query, and clears the old query errors', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+  const dialog = panel();
+  await userEvent.click(within(dialog).getByText('Queries: CPU, Memory, GPU'));
+  await userEvent.clear(within(dialog).getAllByLabelText('Label')[2] as HTMLElement);
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  expect(within(dialog).getByText('Enter a value. This field is necessary.')).toBeDefined();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Remove query 1' }));
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Remove query 1' }));
+  expect(within(dialog).queryByText('Enter a value. This field is necessary.')).toBeNull();
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Remove query 2' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Remove query 1' }));
+  expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Add query' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  expect(within(dialog).getByText('Add a query. A connection needs 1 to 20 queries.')).toBeDefined();
+});
+
+test('Add query stops at 20 queries and says why', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }));
+  const dialog = panel();
+  await userEvent.click(within(dialog).getByText('Queries: CPU, Memory, GPU'));
+  const add = within(dialog).getByRole('button', { name: 'Add query' });
+  for (let count = 3; count < 22; count += 1) await userEvent.click(add);
+  expect(within(dialog).getAllByRole('button', { name: /^Remove query/ })).toHaveLength(20);
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  expect(document.getElementById(add.getAttribute('aria-describedby') ?? '')?.textContent).toBe('A connection can have at most 20 queries.');
+  expect(within(dialog).getAllByText('A PromQL expression with at most 4,000 characters.')).toHaveLength(20);
 });

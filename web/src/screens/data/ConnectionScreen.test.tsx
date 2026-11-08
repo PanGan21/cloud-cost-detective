@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
@@ -37,7 +37,7 @@ test('the page names the connection, its schedule, and its next fetch, and lists
         error: { title: 'Fetch failed', detail: 'Nothing answers at 127.0.0.1:9090.', fix: 'Start the server, or start kubectl port-forward to it. Then test again.' },
       }),
       // The period ends at midnight, so its last UTC day is the day before.
-      aFetch({ id: 'f3', started_at: '2026-11-05T10:00:00Z', period_from: '2026-11-04T00:00:00Z', period_to: '2026-11-05T00:00:00Z', imports: [], rows: {}, notes: ['No new data.'] }),
+      aFetch({ id: 'f3', started_at: '2026-11-05T10:00:00Z', period_from: '2026-11-04T00:00:00Z', period_to: '2026-11-05T00:00:00Z', imports: [], rows: {}, notes: [] }),
     ],
   });
   renderWithApp(<ConnectionScreen />, { path: PATH });
@@ -52,11 +52,19 @@ test('the page names the connection, its schedule, and its next fetch, and lists
     '–',
     '–',
   ]);
-  expect(cellsOf(rows[3] ?? null)[1]).toBe('No new dataNo new data.');
+  expect(cellsOf(rows[3] ?? null)[1]).toBe('No new data');
   expect(cellsOf(rows[3] ?? null)[2]).toBe('Nov 4, 2026');
   expect(screen.getByRole('link', { name: 'Metrics' }).getAttribute('href')).toBe('/data/imports/imp-1');
   expect(screen.getByRole('link', { name: 'Edit in Settings' }).getAttribute('href')).toBe('/settings#connection-c1-edit');
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+});
+
+test('a fetch with no rows says No new data one time, also with the note of an earlier version', async () => {
+  vi.spyOn(api, 'connection').mockResolvedValue(aConnection());
+  vi.spyOn(api, 'connectionFetches').mockResolvedValue({ fetches: [aFetch({ imports: [], rows: {}, notes: ['No new data.', 'The server sent 3 samples with no value.'] })] });
+  renderWithApp(<ConnectionScreen />, { path: PATH });
+  const rows = await screen.findAllByRole('row');
+  expect(cellsOf(rows[1] ?? null)[1]).toBe('No new dataThe server sent 3 samples with no value.');
 });
 
 test('while the page loads, it keeps the place of the name line and the table', async () => {
@@ -88,6 +96,20 @@ test('a full page of fetches has Show more, which asks for the next 20', async (
   renderWithApp(<ConnectionScreen />, { path: PATH });
   await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
   expect(list).toHaveBeenLastCalledWith('c1', 40);
+});
+
+test('when Show more goes away after the last page, the focus goes to the first new row', async () => {
+  vi.spyOn(api, 'connection').mockResolvedValue(aConnection());
+  const page = (count: number) => Array.from({ length: count }, (_, index) => aFetch({ id: `f${String(index)}`, started_at: `2026-10-${String(index + 1).padStart(2, '0')}T10:00:00Z` }));
+  vi.spyOn(api, 'connectionFetches').mockImplementation((_, limit) => Promise.resolve({ fetches: page(limit === 20 ? 20 : 25) }));
+  renderWithApp(<ConnectionScreen />, { path: PATH });
+  await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+  await waitFor(() => {
+    expect(document.activeElement?.textContent).toBe('Oct 21, 10:00 AM');
+  });
 });
 
 test('with no fetches, the page says when the first fetch starts and links to the test', async () => {

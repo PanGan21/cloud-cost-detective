@@ -12,6 +12,8 @@ export function TestLines({ checks }: { checks: readonly TestCheck[] }) {
       {checks.map((check, index) => (
         <li key={`${String(index)}:${check.text}`}>
           <strong>{t('connections.checkState', { state: check.state })}</strong> {check.text}
+          {/* The space keeps the text and the fix apart when a screen reader reads the line. */}
+          {check.fix === undefined || check.fix === '' ? null : ' '}
           {check.fix === undefined || check.fix === '' ? null : <span className={cx('small-note', styles.testFix)}>{check.fix}</span>}
         </li>
       ))}

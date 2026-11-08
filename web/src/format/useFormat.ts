@@ -3,7 +3,22 @@ import { useIntl } from 'react-intl';
 import type { Money, Period } from '../api/types.ts';
 import { isWholeMonth, parseIsoDate } from './dates.ts';
 import { compareDecimals } from './decimal.ts';
-import { formatBytes, formatCount, formatDecimal, formatMoneyNumber, formatPercentNumber, formatRateNumber, localNumbers, withUnit } from './number.ts';
+import {
+  formatBytes,
+  formatCount,
+  formatDecimal,
+  formatGib,
+  formatMoneyNumber,
+  formatPercentNumber,
+  formatRateNumber,
+  inputNumber,
+  isGibMetric,
+  localNumbers,
+  numberSeparators,
+  readNumber,
+  withUnit,
+  type NumberRead,
+} from './number.ts';
 
 export interface Formatters {
   // Plain text for places that cannot hold the Amount component, such as chart tooltips.
@@ -24,11 +39,17 @@ export interface Formatters {
   // A number with one decimal, for example "233.8".
   oneDecimal: (value: string) => string;
   // A metric value with its unit, for example "38.5 %" for the unit percent, or "5.1 TB" for bytes.
-  // A table column of percents uses one fixed decimal, so the digits line up.
-  metricValue: (value: string, unit: string, column?: boolean) => string;
+  // A table column of percents uses one fixed decimal, so the digits line up. The memory metrics of Kubernetes show in GiB.
+  metricValue: (value: string, unit: string, column?: boolean, metric?: string) => string;
   // A cost for each unit, such as "0.2300 USD per hour", with the same decimals in every place.
   rate: (value: string, currency: string) => string;
   count: (value: number) => string;
+  // A number that the user typed in a field, read in the number format of the user, for example "12,5" in de-DE.
+  readNumber: (text: string) => NumberRead;
+  // A decimal from the API as the text of a field, for example "12,5" in de-DE.
+  inputNumber: (value: string) => string;
+  // The decimal separator of the number format, for example "," in de-DE.
+  decimalSeparator: string;
   // A text that the server writes, such as a finding title, with its numbers in the number format of the user.
   serverText: (text: string) => string;
   date: (iso: string) => string;
@@ -107,14 +128,19 @@ export function useFormat(): Formatters {
       decimal: (value) => formatDecimal(locale, value, { fractionDigits: { min: 0, max: 4 }, signed: false }),
       bytes: (value) => formatBytes(locale, value),
       oneDecimal: (value) => formatDecimal(locale, value, { fractionDigits: { min: 1, max: 1 }, signed: false }),
-      metricValue: (value, unit, column = false) => {
-        if (unit === 'bytes') return formatBytes(locale, value);
+      metricValue: (value, unit, column = false, metric) => {
+        if (unit === 'bytes') return isGibMetric(metric) ? formatGib(locale, value) : formatBytes(locale, value);
         const digits = column && unit === 'percent' ? { min: 1, max: 1 } : { min: 0, max: 4 };
         const number = formatDecimal(locale, value, { fractionDigits: digits, signed: false });
-        return withUnit(number, unit === 'percent' ? '%' : unit);
+        // "1 core", but "0.5 cores" and "2 cores".
+        const one = unit === 'cores' && number === formatDecimal(locale, '1', { fractionDigits: digits, signed: false });
+        return withUnit(number, unit === 'percent' ? '%' : one ? 'core' : unit);
       },
       rate: (value, currency) => formatRateNumber(locale, value, currency),
       count: (value) => formatCount(locale, value),
+      readNumber: (text) => readNumber(locale, text),
+      inputNumber: (value) => inputNumber(locale, value),
+      decimalSeparator: numberSeparators(locale).decimal,
       serverText: (text) => localNumbers(locale, text),
       date,
       dateWithYear,

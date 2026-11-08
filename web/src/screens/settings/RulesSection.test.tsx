@@ -33,7 +33,7 @@ test('shows each limit with its default, unit, and explanation', async () => {
   expect(screen.getByRole('button', { name: 'Save limits' }).getAttribute('aria-disabled')).toBe('true');
 });
 
-test('a limit in money says that it is in the bill currency', async () => {
+test('a limit in money says that it is in the currency of the finding', async () => {
   const minAmount = {
     name: 'min_amount',
     label: 'Minimum amount',
@@ -48,7 +48,7 @@ test('a limit in money says that it is in the bill currency', async () => {
     rules: [{ ...spikeRule, params: [minAmount] }],
   });
   renderWithApp(<RulesSection onUnsaved={() => undefined} />);
-  expect(await screen.findByText(/^Default: 5.in the currency of the bill$/)).toBeDefined();
+  expect(await screen.findByText(/^Default: 5.in the currency of the finding$/)).toBeDefined();
 });
 
 test('saves only the limits that differ from their default', async () => {
@@ -221,6 +221,58 @@ test('says what is wrong with a limit outside its range', async () => {
   expect(await screen.findByText('Not saved. Enter a number, for example 20 or 3.5.')).toBeDefined();
   // The error takes the place of the help text, so a screen reader reads only the error.
   expect(increase.getAttribute('aria-describedby')).toBe(screen.getByText('Enter a number, for example 20 or 3.5.').id);
+});
+
+test('with the number format de-DE, a limit takes a decimal comma and refuses a decimal point and thousands separators', async () => {
+  const update = vi.spyOn(api, 'updateRule').mockResolvedValue({ rule: withValues(spikeRule, { min_increase_percent: '12.5' }) });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />, { locale: 'de-DE' });
+  const increase = await screen.findByLabelText<HTMLInputElement>('Minimum rise');
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '12.5');
+  expect(screen.getByText('Use "," before the decimals, for example 3,5.')).toBeDefined();
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '1.000');
+  expect(screen.getByText('Enter the number without thousands separators, for example 1000 or 3,5.')).toBeDefined();
+  await userEvent.clear(increase);
+  await userEvent.type(increase, 'zwanzig');
+  expect(screen.getByText('Enter a number, for example 20 or 3,5.')).toBeDefined();
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '12,5');
+  expect(increase.getAttribute('aria-invalid')).toBe('false');
+  await userEvent.click(screen.getByRole('button', { name: 'Save limits' }));
+  // The API gets a decimal with a point, and the field shows the saved value in the number format.
+  expect(update).toHaveBeenCalledWith('anomaly.spike', { enabled: true, params: { min_increase_percent: '12.5', min_history_days: '21' } });
+  await waitFor(() => {
+    expect(increase.value).toBe('12,5');
+  });
+});
+
+test('with the number format de-DE, Save limits is off while a limit has a format error, and a press saves nothing', async () => {
+  const update = vi.spyOn(api, 'updateRule');
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />, { locale: 'de-DE' });
+  const increase = await screen.findByLabelText('Minimum rise');
+  const save = screen.getByRole('button', { name: 'Save limits' });
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '12.5');
+  expect(save.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(save);
+  expect(update).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(increase);
+  expect(await screen.findByText('Not saved. Use "," before the decimals, for example 3,5.')).toBeDefined();
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '12,5');
+  expect(save.getAttribute('aria-disabled')).toBe('false');
+});
+
+test('with the number format en-US, a limit refuses a decimal comma and thousands separators', async () => {
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
+  const increase = await screen.findByLabelText('Minimum rise');
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '12,5');
+  expect(screen.getByText('Use "." before the decimals, for example 3.5.')).toBeDefined();
+  await userEvent.clear(increase);
+  await userEvent.type(increase, '1,000');
+  expect(screen.getByText('Enter the number without thousands separators, for example 1000 or 3.5.')).toBeDefined();
 });
 
 test('the switch shows the state of the rule, and a turned-off rule says that its findings stay', async () => {

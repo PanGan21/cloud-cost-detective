@@ -45,6 +45,31 @@ test('"See samples" lists the samples with their time, metric, value, and source
   expect(download).toHaveBeenCalledWith(request);
 });
 
+test('the memory samples of a Kubernetes workload show in GiB, the same as the evidence', async () => {
+  const memory = { ...request, resource: 'prod-eks/shop/deployment/checkout', metric: 'k8s_memory_request_bytes' };
+  vi.spyOn(api, 'metricSamples').mockResolvedValue({
+    query_ref: { function: 'metric_samples', params: {} },
+    total_count: 1,
+    samples: [
+      {
+        ts: '2026-10-08T09:00:00Z',
+        alias: 'checkout',
+        metric_name: 'k8s_memory_request_bytes',
+        value: 10737418240,
+        labels: {},
+        import_id: 'imp-3',
+        unit: 'bytes',
+        source_file: 'k8s.csv',
+        source_row: 12,
+      },
+    ],
+  });
+  const target: SamplesTarget = { ...samples, title: 'Memory request, last 7 days', request: memory };
+  renderWithApp(<RecordsDrawer />, { path: `/?records=${encodeRecordsTarget(target)}` });
+  const drawer = await screen.findByRole('dialog', { name: 'Memory request, last 7 days' });
+  expect(await within(drawer).findByText(/^10\sGiB$/)).toBeDefined();
+});
+
 test('"See record" shows the inventory records with their file and row', async () => {
   vi.spyOn(api, 'inventoryRecords').mockResolvedValue({
     query_ref: { function: 'inventory_records', params: {} },

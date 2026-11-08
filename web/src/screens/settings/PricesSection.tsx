@@ -12,8 +12,9 @@ import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { TableFrame } from '../../components/TableFrame.tsx';
 import { UndoMessage } from '../../components/UndoMessage.tsx';
 import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
-import { compareDecimals, isDecimal, plainDecimal } from '../../format/decimal.ts';
-import { useFormat } from '../../format/useFormat.ts';
+import { compareDecimals } from '../../format/decimal.ts';
+import { numberProblem } from '../../format/numberField.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import type { MessageId } from '../../i18n/messages.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
@@ -36,42 +37,47 @@ type Field = keyof Draft;
 const FIELD_ORDER: readonly Field[] = ['provider', 'sku', 'region', 'unit', 'amount', 'currency', 'note'];
 type Problems = Partial<Record<Field, string>>;
 
-function draftOf(price: UserPrice | undefined, currency: string): Draft {
+// The amount shows in the number format of the user.
+function draftOf(price: UserPrice | undefined, currency: string, format: Formatters): Draft {
   if (price === undefined) return { provider: '', sku: '', region: '', unit: '', amount: '', currency, note: '' };
   return {
     provider: price.provider,
     sku: price.sku_or_type,
     region: price.region_id ?? '',
     unit: price.unit,
-    amount: plainDecimal(price.amount.amount),
+    amount: format.inputNumber(price.amount.amount),
     currency: price.amount.currency,
     note: price.note ?? '',
   };
 }
 
-function requestOf(draft: Draft): UserPriceRequest {
+function requestOf(draft: Draft, format: Formatters): UserPriceRequest {
   const region = draft.region.trim();
   const note = draft.note.trim();
   return {
     provider: draft.provider.trim(),
     sku_or_type: draft.sku.trim(),
     unit: draft.unit.trim(),
-    amount: { amount: draft.amount.trim(), currency: draft.currency },
+    amount: { amount: format.readNumber(draft.amount).value ?? draft.amount.trim(), currency: draft.currency },
     ...(region === '' ? {} : { region_id: region }),
     ...(note === '' ? {} : { note }),
   };
 }
 
-function problemsOf(draft: Draft, t: Translate): Problems {
+function problemsOf(draft: Draft, t: Translate, format: Formatters): Problems {
   const problems: Problems = {};
   if (draft.provider.trim() === '') problems.provider = t('prices.error.provider');
   if (draft.sku.trim() === '') problems.sku = t('prices.error.sku');
   if (draft.unit.trim() === '') problems.unit = t('prices.error.unit');
-  const amount = draft.amount.trim();
-  // A comma with 3 digits after it, as in 1,000, is a thousands separator. Else a comma is a decimal comma, as in 0,10.
-  if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(amount)) problems.amount = t('prices.error.thousands');
-  else if (/^\d*,\d+$/.test(amount)) problems.amount = t('prices.error.comma');
-  else if (!isDecimal(amount) || compareDecimals(amount, '0') <= 0) problems.amount = t('prices.error.amount');
+  const amount = format.readNumber(draft.amount);
+  // A number in another format gets its own fix. Any other text, 0, or less gets the price error.
+  const amountProblem =
+    amount.problem === 'grouped' || amount.problem === 'separator'
+      ? numberProblem(amount, t, format)
+      : amount.value === undefined || compareDecimals(amount.value, '0') <= 0
+        ? t('prices.error.amount', { example: format.decimal('0.115') })
+        : undefined;
+  if (amountProblem !== undefined) problems.amount = amountProblem;
   if (draft.currency === '') problems.currency = t('prices.error.currency');
   return problems;
 }
@@ -79,6 +85,7 @@ function problemsOf(draft: Draft, t: Translate): Problems {
 // Optional unit prices for savings estimates when the bill has no unit rate (section 13.5.10).
 export function PricesSection() {
   const t = useT();
+  const format = useFormat();
   const prices = usePrices();
   const client = useQueryClient();
   const announce = useAnnounce();
@@ -114,7 +121,7 @@ export function PricesSection() {
     focusAfterUndo(() => addButton.current);
     setDeleted(undefined);
     try {
-      await refresh(await api.createPrice(requestOf(draftOf(price, price.amount.currency))));
+      await refresh(await api.createPrice(requestOf(draftOf(price, price.amount.currency, format), format)));
       announce(t('prices.restored', { name: price.sku_or_type }));
     } catch (failure) {
       setError(failure);
@@ -269,6 +276,7 @@ interface PriceFormProps {
 // The form in a panel over the page. An error shows at its field, and a save with errors saves nothing.
 function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
   const t = useT();
+  const format = useFormat();
   const announce = useAnnounce();
   const coverage = useCoverage().data;
   const mainCurrency = coverage?.currencies[0]?.currency ?? 'USD';
@@ -279,7 +287,7 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
   const currencies = [...workspaceCurrencies, ...Intl.supportedValuesOf('currency').filter((code) => !workspaceCurrencies.includes(code))];
   const firstField = useRef<HTMLInputElement>(null);
   const ids = { provider: useId(), sku: useId(), region: useId(), unit: useId(), amount: useId(), currency: useId(), note: useId() };
-  const [draft, setDraft] = useState(() => draftOf(price, mainCurrency));
+  const [draft, setDraft] = useState(() => draftOf(price, mainCurrency, format));
   const [shown, setShown] = useState<Problems>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -298,7 +306,7 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
   const submit = async (event: SyntheticEvent) => {
     event.preventDefault();
     if (saving) return;
-    const problems = problemsOf(draft, t);
+    const problems = problemsOf(draft, t, format);
     setShown(problems);
     if (Object.keys(problems).length > 0) {
       focusFirst(problems);
@@ -306,7 +314,7 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
     }
     setSaving(true);
     setError(null);
-    const request = requestOf(draft);
+    const request = requestOf(draft, format);
     try {
       const change = price === undefined ? await api.createPrice(request) : await api.updatePrice(price.id, request);
       await onSaved(request.sku_or_type, change);
@@ -354,7 +362,7 @@ function PriceForm({ price, onClose, onSaved }: PriceFormProps) {
           ))}
         </datalist>
       )}
-      <FieldNotes id={ids[field]} help={t(help)} problem={shown[field]} />
+      <FieldNotes id={ids[field]} help={t(help, { example: format.decimal('0.115') })} problem={shown[field]} />
     </div>
   );
 

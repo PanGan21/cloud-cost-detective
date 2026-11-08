@@ -33,9 +33,13 @@ export function ConnectionsSection() {
   const addParam = firstValue(search, 'add');
   const [editing, setEditing] = useState<Editing>(addParam === undefined ? undefined : 'new');
   const [deleted, setDeleted] = useState<Connection>();
+  // The row of a deleted connection keeps its place, hidden, until the undo message closes. Thus "Undo" does not move
+  // the rows below.
+  const [gap, setGap] = useState<Connection>();
   const focusAfterUndo = useFocusAfterChange(deleted);
   const [error, setError] = useState<unknown>(null);
   const list = sortedConnections(connections.data?.connections ?? []);
+  const rows = gap === undefined || list.some((item) => item.id === gap.id) ? list : sortedConnections([...list, gap]);
   const connectorList = connectors.data?.connectors ?? [];
 
   const close = () => {
@@ -50,6 +54,7 @@ export function ConnectionsSection() {
     try {
       await api.deleteConnection(connection.id);
       setDeleted(connection);
+      setGap(connection);
       await client.invalidateQueries({ queryKey: keys.connections });
     } catch (failure) {
       setError(failure);
@@ -66,6 +71,7 @@ export function ConnectionsSection() {
       setError(failure);
     } finally {
       await client.invalidateQueries({ queryKey: keys.connections });
+      setGap(undefined);
     }
   };
 
@@ -88,10 +94,11 @@ export function ConnectionsSection() {
       </div>
       <QueryStatus query={connections} />
       {connectors.isError ? <ProblemNote error={connectors.error} /> : null}
-      {connections.data !== undefined && list.length === 0 ? <p>{t('connections.empty')}</p> : null}
-      {list.length === 0 ? null : (
+      {connections.data !== undefined && rows.length === 0 ? <p>{t('connections.empty')}</p> : null}
+      {rows.length === 0 ? null : (
         <ConnectionTable
-          connections={list}
+          connections={rows}
+          hiddenId={gap?.id}
           connectors={connectorList}
           onEdit={setEditing}
           onDelete={(connection) => void remove(connection)}
@@ -115,6 +122,7 @@ export function ConnectionsSection() {
           onTimeout={() => {
             focusAfterUndo(() => addButton.current);
             setDeleted(undefined);
+            setGap(undefined);
           }}
         />
       )}
@@ -124,12 +132,13 @@ export function ConnectionsSection() {
 
 interface ConnectionTableProps {
   connections: readonly Connection[];
+  hiddenId: string | undefined;
   connectors: readonly Connector[];
   onEdit: (connection: Connection) => void;
   onDelete: (connection: Connection) => void;
 }
 
-function ConnectionTable({ connections, connectors, onEdit, onDelete }: ConnectionTableProps) {
+function ConnectionTable({ connections, hiddenId, connectors, onEdit, onDelete }: ConnectionTableProps) {
   const t = useT();
   return (
     <TableFrame label={t('table.connections')}>
@@ -151,6 +160,7 @@ function ConnectionTable({ connections, connectors, onEdit, onDelete }: Connecti
             <ConnectionRow
               key={connection.id}
               connection={connection}
+              hidden={connection.id === hiddenId}
               typeName={connectors.find((connector) => connector.id === connection.connector)?.name ?? connection.connector}
               onEdit={onEdit}
               onDelete={onDelete}
@@ -164,13 +174,14 @@ function ConnectionTable({ connections, connectors, onEdit, onDelete }: Connecti
 
 interface ConnectionRowProps {
   connection: Connection;
+  hidden: boolean;
   typeName: string;
   onEdit: (connection: Connection) => void;
   onDelete: (connection: Connection) => void;
 }
 
 // "Test" runs the test of the stored connection and shows its lines in the row (section 13.5.10).
-function ConnectionRow({ connection, typeName, onEdit, onDelete }: ConnectionRowProps) {
+function ConnectionRow({ connection, hidden, typeName, onEdit, onDelete }: ConnectionRowProps) {
   const t = useT();
   const format = useFormat();
   const client = useQueryClient();
@@ -193,7 +204,7 @@ function ConnectionRow({ connection, typeName, onEdit, onDelete }: ConnectionRow
     }
   };
   return (
-    <tr id={connectionAnchor(connection.id)}>
+    <tr id={hidden ? undefined : connectionAnchor(connection.id)} className={hidden ? styles.hiddenRow : undefined}>
       <th scope="row">{connection.name}</th>
       <td data-label={t('connections.table.type')}>{typeName}</td>
       <td data-label={t('connections.table.place')} className={cx('mono', styles.place)}>

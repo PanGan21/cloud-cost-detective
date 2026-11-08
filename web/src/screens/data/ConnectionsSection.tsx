@@ -58,7 +58,7 @@ function ConnectionRow({ connection }: { connection: Connection }) {
   const fetch = useConnectionFetch(connection);
   return (
     <tr>
-      <th scope="row" className={styles.fileCell}>
+      <th scope="row" className={styles.nameCell}>
         <AppLink href={connectionHref(connection.id)} className="quiet-link" data-nav-row="">
           {connection.name}
         </AppLink>
@@ -74,7 +74,8 @@ function ConnectionRow({ connection }: { connection: Connection }) {
         </div>
       </td>
       <td>
-        {connection.available && connection.ready ? (
+        {/* A connection that is not ready can fetch too. Its error then says what to fix (section 5.9.2). */}
+        {connection.available ? (
           <button
             type="button"
             className={cx('link-button', styles.fetchButton)}
@@ -92,8 +93,8 @@ function ConnectionRow({ connection }: { connection: Connection }) {
   );
 }
 
-// The last fetch, the fetch that runs now, or what the user must do first. A connection that is not ready has no
-// "Fetch now" on this screen, so its line says how to make it ready.
+// The last fetch, the fetch that runs now, or what the user must do first. A connection that is not ready says how to
+// make it ready, so that the schedule fetches it.
 function FetchResult({ connection, fetching, message }: { connection: Connection; fetching: boolean; message: string | undefined }) {
   const t = useT();
   const format = useFormat();
@@ -101,11 +102,16 @@ function FetchResult({ connection, fetching, message }: { connection: Connection
   if (!connection.available) return <span>{connection.reason ?? t('connections.needsLocal')}</span>;
   if (fetching) return <span>{message ?? t('job.status.running')}</span>;
   if (!connection.ready) {
+    // A "Fetch now" of a connection that is not ready can fail, so its error shows under the status.
+    const failed = connection.last_fetch?.status === 'failed' ? connection.last_fetch : undefined;
     return (
-      <span>
-        {t(connection.tested_at === undefined ? 'connections.notTested' : 'connections.testFailed')}{' '}
-        <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>.
-      </span>
+      <>
+        <span>
+          {t(connection.tested_at === undefined ? 'connections.notTested' : 'connections.testFailed')}{' '}
+          <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>.
+        </span>
+        {failed === undefined ? null : <span className={cx('small-note', styles.nextFetch)}>{lastFetchText(failed, now, t, format)}</span>}
+      </>
     );
   }
   const next = nextFetchText(connection, now, t, format);

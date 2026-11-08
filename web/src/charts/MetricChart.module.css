@@ -51,6 +51,13 @@
   stroke-width: 1;
 }
 
+/* The middle of the scale, so that small values such as 0.75 cores are easy to read. */
+.grid {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
 .main,
 .second {
   fill: none;

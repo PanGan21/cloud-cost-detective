@@ -39,3 +39,7 @@ test('standIns finds each stand-in name once', () => {
   expect(standIns('Why did account-1 and resource-17 and account-1 cost more?')).toEqual(['account-1', 'resource-17']);
   expect(standIns('Why did prod cost more?')).toEqual([]);
 });
+
+test('standIns finds connection stand-in names', () => {
+  expect(standIns('Why did connection-2 and account-1 send less data?')).toEqual(['connection-2', 'account-1']);
+});

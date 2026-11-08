@@ -5,9 +5,10 @@ import { keys, useRules } from '../../api/queries.ts';
 import type { Rule, RuleList, RuleParam, RuleSettingsRequest } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
-import { compareDecimals, isDecimal, plainDecimal } from '../../format/decimal.ts';
+import { compareDecimals } from '../../format/decimal.ts';
 import { withUnit } from '../../format/number.ts';
-import { useFormat } from '../../format/useFormat.ts';
+import { numberProblem } from '../../format/numberField.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
@@ -18,7 +19,7 @@ import styles from './Settings.module.css';
 type Values = Record<string, string>;
 
 // Only the limits that differ from their default go to the server, so a later default still applies to the others.
-function userValues(params: readonly RuleParam[], values: Values): Values {
+function userValues(params: readonly RuleParam[], values: Partial<Values>): Values {
   const changed: Values = {};
   for (const param of params) {
     const value = values[param.name] ?? param.value;
@@ -31,13 +32,16 @@ function currentValues(params: readonly RuleParam[]): Values {
   return Object.fromEntries(params.map((param) => [param.name, param.value]));
 }
 
-function draftOf(params: readonly RuleParam[]): Values {
-  return Object.fromEntries(params.map((param) => [param.name, plainDecimal(param.value)]));
+// The fields show the limits in the number format of the user.
+function draftOf(params: readonly RuleParam[], format: Formatters): Values {
+  return Object.fromEntries(params.map((param) => [param.name, format.inputNumber(param.value)]));
 }
 
-function paramProblem(param: RuleParam, text: string, t: Translate, decimal: (value: string) => string): string | undefined {
-  const value = text.trim();
-  if (!isDecimal(value)) return t('settings.paramErrorNumber');
+function paramProblem(param: RuleParam, text: string, t: Translate, format: Formatters): string | undefined {
+  const read = format.readNumber(text);
+  if (read.value === undefined) return numberProblem(read, t, format);
+  const value = read.value;
+  const decimal = format.decimal;
   const { min, max } = param;
   const low = min !== undefined && compareDecimals(value, min) < 0;
   const high = max !== undefined && compareDecimals(value, max) > 0;
@@ -87,7 +91,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
   const descriptionId = useId();
   const nameId = useId();
   const stateId = useId();
-  const [draft, setDraft] = useState<Values>(() => draftOf(rule.params));
+  const [draft, setDraft] = useState<Values>(() => draftOf(rule.params, format));
   // The draft as it was at the last save or the last change on the server.
   const [syncedDraft, setSyncedDraft] = useState(draft);
   // New values from the server replace only the fields that the user did not change after that point.
@@ -98,7 +102,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     const next = Object.fromEntries(
       rule.params.map((param) => {
         const typed = draft[param.name];
-        return [param.name, typed === undefined || typed === syncedDraft[param.name] ? plainDecimal(param.value) : typed];
+        return [param.name, typed === undefined || typed === syncedDraft[param.name] ? format.inputNumber(param.value) : typed];
       }),
     );
     setDraftSource(serverValues);
@@ -107,11 +111,13 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
   }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const problems = Object.fromEntries(rule.params.map((param) => [param.name, paramProblem(param, draft[param.name] ?? '', t, format.decimal)]));
-  const trimmed = Object.fromEntries(Object.entries(draft).map(([name, value]) => [name, value.trim()]));
+  const problems = Object.fromEntries(rule.params.map((param) => [param.name, paramProblem(param, draft[param.name] ?? '', t, format)]));
+  const invalid = Object.values(problems).some((problem) => problem !== undefined);
+  // The limits as decimals for the API. A text that is not a number is undefined.
+  const typed = Object.fromEntries(Object.entries(draft).map(([name, value]) => [name, format.readNumber(value).value]));
   const changed = rule.params.some((param) => {
-    const value = trimmed[param.name] ?? '';
-    return !isDecimal(value) || compareDecimals(value, param.value) !== 0;
+    const value = typed[param.name];
+    return value === undefined || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
   // A row that disappears has no unsaved changes.
@@ -154,7 +160,7 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     }
     if (!changed || saving) return;
     setSyncedDraft(draft);
-    void save({ enabled: rule.enabled, params: userValues(rule.params, trimmed) });
+    void save({ enabled: rule.enabled, params: userValues(rule.params, typed) });
   };
 
   return (
@@ -215,9 +221,10 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
               }}
             />
           ))}
-          {/* The buttons use aria-disabled, because a disabled button loses focus after a save or a reset. */}
+          {/* The buttons use aria-disabled, because a disabled button loses focus after a save or a reset. A field with an
+              error shows at once, so "Save limits" looks off until the user corrects it. A press still focuses the field. */}
           <div className="actions">
-            <button type="submit" className="button" aria-disabled={saving || !changed}>
+            <button type="submit" className="button" aria-disabled={saving || !changed || invalid}>
               {t('settings.ruleSave')}
             </button>
             <button

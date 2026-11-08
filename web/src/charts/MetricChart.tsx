@@ -24,14 +24,16 @@ interface MetricChartProps {
   limit: number | undefined;
   // The unit of the values, for example percent or bytes.
   unit: string;
+  // The metric of the chart. The limit line of the CPU use of a Kubernetes workload has its own name.
+  metric: string;
 }
 
 // The main metric of an optimization finding by day, with the limit of the rule as a dashed line (section 13.5.6).
 // "Show as table" gives the same values.
-export function MetricChart({ caption, summary, points, lines, limit, unit }: MetricChartProps) {
+export function MetricChart({ caption, summary, points, lines, limit, unit, metric }: MetricChartProps) {
   const t = useT();
   const format = useFormat();
-  const valueText = (value: number) => format.metricValue(decimalText(value), unit);
+  const valueText = (value: number) => format.metricValue(decimalText(value), unit, false, metric);
   const headingId = useId();
   const [asTable, setAsTable] = useState(false);
   const top = niceCeil(Math.max(1e-9, limit ?? 0, ...points.flatMap((point) => lines.map((line) => line.value(point)))));
@@ -49,16 +51,18 @@ export function MetricChart({ caption, summary, points, lines, limit, unit }: Me
       </figcaption>
       <p className="sr-only">{summary}</p>
       {asTable ? (
-        <MetricTable caption={caption} points={points} lines={lines} unit={unit} />
+        <MetricTable caption={caption} points={points} lines={lines} unit={unit} metric={metric} />
       ) : (
         <div className={styles.chart} aria-hidden="true">
           {/* The top and the bottom of the scale, in a column of their own, so they never cover a line. */}
           <span className={styles.scale}>
             <span>{valueText(top)}</span>
+            <span>{valueText(top / 2)}</span>
             <span>{valueText(0)}</span>
           </span>
           <svg className={styles.svg} viewBox={`0 0 100 ${String(HEIGHT)}`} preserveAspectRatio="none">
             <line x1="0" x2="100" y1={HEIGHT} y2={HEIGHT} className={styles.axis} vectorEffect="non-scaling-stroke" />
+            <line x1="0" x2="100" y1={y(top / 2)} y2={y(top / 2)} className={styles.grid} vectorEffect="non-scaling-stroke" />
             {limit === undefined ? null : (
               <line x1="0" x2="100" y1={y(limit)} y2={y(limit)} className={styles.limit} vectorEffect="non-scaling-stroke" />
             )}
@@ -85,7 +89,7 @@ export function MetricChart({ caption, summary, points, lines, limit, unit }: Me
         {limit === undefined ? null : (
           <li>
             <span className={styles.swatchLimit} />
-            {t('metricChart.limit', { value: valueText(limit) })}
+            {t('metricChart.limit', { metric, value: valueText(limit) })}
           </li>
         )}
       </ul>
@@ -102,10 +106,10 @@ export function MetricChart({ caption, summary, points, lines, limit, unit }: Me
   );
 }
 
-function MetricTable({ caption, points, lines, unit }: Pick<MetricChartProps, 'caption' | 'points' | 'lines' | 'unit'>) {
+function MetricTable({ caption, points, lines, unit, metric }: Pick<MetricChartProps, 'caption' | 'points' | 'lines' | 'unit' | 'metric'>) {
   const t = useT();
   const format = useFormat();
-  const valueText = (value: number) => format.metricValue(decimalText(value), unit, true);
+  const valueText = (value: number) => format.metricValue(decimalText(value), unit, true, metric);
   return (
     <TableFrame label={t('table.chart')} className={styles.table}>
       <table className="ledger">

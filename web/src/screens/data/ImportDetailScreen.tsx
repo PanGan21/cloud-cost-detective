@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useImport, useJob, useMappings, useRefreshData } from '../../api/queries.ts';
-import type { ImportDetail, Job, SourcePartition } from '../../api/types.ts';
+import type { CostKind, ImportDetail, Job, SourcePartition } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
@@ -28,18 +28,24 @@ import { TableFrame } from '../../components/TableFrame.tsx';
 const DETAIL_PATH = /^\/data\/imports\/([^/]+)$/;
 
 export function ImportDetailScreen() {
-  const t = useT();
   const match = DETAIL_PATH.exec(usePathname());
   const id = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
   const detail = useImport(id);
   if (detail.error instanceof ApiError && detail.error.status === 404) return <ImportNotFound />;
   return (
     <div className="page">
-      <AppLink href="/data">{t('importDetail.back')}</AppLink>
+      <BackLink detail={detail.data} />
       <QueryStatus query={detail} />
       {detail.data === undefined ? null : <ImportDetailView detail={detail.data} />}
     </div>
   );
+}
+
+// An import of a connection goes back to the page of its connection, which lists its fetches.
+function BackLink({ detail }: { detail: ImportDetail | undefined }) {
+  const t = useT();
+  if (detail?.connection_id === undefined || detail.connection_name === undefined) return <AppLink href="/data">{t('importDetail.back')}</AppLink>;
+  return <AppLink href={connectionHref(detail.connection_id)}>{t('importDetail.backTo', { name: detail.connection_name })}</AppLink>;
 }
 
 function ImportNotFound() {
@@ -446,6 +452,7 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
               period: format.period(period),
               periodName,
               amounts: <ListOf items={totals} />,
+              endsWithPeriod: String(endsWithPeriod(detail.totals.at(-1)?.cost_kind, t)),
             }}
           />
         )}
@@ -455,7 +462,10 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
       )}
       {detail.superseded_records > 0 && changes.length > 0 ? (
         <p>
-          <Msg id="delete.change" values={{ amounts: <ListOf items={changes} /> }} />
+          <Msg
+            id="delete.change"
+            values={{ amounts: <ListOf items={changes} />, endsWithPeriod: String(endsWithPeriod(detail.delete_change?.at(-1)?.cost_kind, t)) }}
+          />
         </p>
       ) : null}
       {/* The fetch keeps its fetched_to, so the deleted days stay out of the workspace (section 5.9.3). */}
@@ -463,6 +473,13 @@ function DeleteDialog({ detail, onCancel, onConfirm }: { detail: ImportDetail; o
       <p>{t('delete.findings')}</p>
     </Dialog>
   );
+}
+
+// "5.60 USD alloc." ends with a period, so the sentence after it needs no second period.
+function endsWithPeriod(kind: CostKind | undefined, t: Translate): boolean {
+  if (kind === 'allocated') return t('amount.allocated', { amount: '' }).endsWith('.');
+  if (kind === 'estimated') return t('amount.estimated', { amount: '' }).endsWith('.');
+  return false;
 }
 
 function replacedList(detail: ImportDetail, format: Formatters, t: Translate): string | undefined {

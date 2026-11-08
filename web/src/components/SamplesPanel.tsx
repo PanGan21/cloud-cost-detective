@@ -84,7 +84,7 @@ function SampleList({ request }: { request: MetricSamplesRequest }) {
                 <tr key={`${sample.source_file}:${String(sample.source_row)}`}>
                   <td data-label={t('samples.time')}>{format.utcInstant(sample.ts)}</td>
                   <td data-label={t('samples.value')} className="number">
-                    <span className="mono">{format.metricValue(String(sample.value), sample.unit)}</span>
+                    <span className="mono">{format.metricValue(String(sample.value), sample.unit, false, request.metric)}</span>
                   </td>
                   <td data-label={t('samples.sourceRow')} className="number mono">
                     {format.count(sample.source_row)}

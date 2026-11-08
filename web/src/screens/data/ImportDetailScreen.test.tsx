@@ -256,9 +256,30 @@ describe('ImportDetailScreen, partitions', () => {
     );
     expect((await screen.findByText(/^From the connection/)).textContent).toBe('From the connection Prometheus, fetch of Nov 7 at 10:00 AM');
     expect(screen.getByRole('link', { name: 'Prometheus' }).getAttribute('href')).toBe('/data/connections/c1');
+    // The back link goes to the page of the connection, where the import came from.
+    expect(screen.getByRole('link', { name: '‹ Prometheus' }).getAttribute('href')).toBe('/data/connections/c1');
     expect(screen.queryByText('Mapping profile')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Delete import' }));
     expect(screen.getByRole('dialog').textContent).toContain('The next fetch does not read these days again.');
+  });
+
+  test('an allocated amount ends the sentence with its own period', async () => {
+    renderDetail(
+      anImport({
+        kind: 'billing',
+        source_name: 'opencost-20261107T1000Z.billing.csv.gz',
+        record_count: 12,
+        charge_period: { from: '2026-11-01', to: '2026-11-07' },
+        totals: [{ currency: 'USD', cost_kind: 'allocated', amount: { amount: '5.6', currency: 'USD' } }],
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    expect(screen.getByRole('dialog').textContent).toContain('Totals for November will drop by 5.60 USD alloc.Findings update');
+  });
+
+  test('an import of a file goes back to Data', async () => {
+    renderDetail(anImport({}));
+    expect((await screen.findByRole('link', { name: '‹ Data' })).getAttribute('href')).toBe('/data');
   });
 
   test('the delete dialog of an inventory import names its records', async () => {

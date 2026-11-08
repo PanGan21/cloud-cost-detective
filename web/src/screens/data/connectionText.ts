@@ -40,10 +40,13 @@ export function fetchDays(from: string, to: string): { from: string; to: string 
   return { from: first, to: last };
 }
 
+const MINUTE_MS = 60_000;
+
 // The result of the last fetch, for example "Fetched 2 hours ago: 86,400 samples" (section 13.5.9).
 export function lastFetchText(fetch: FetchRun | undefined, now: number, t: Translate, format: Formatters): string {
   if (fetch === undefined) return t('connections.noFetches');
-  const ago = format.ago(fetch.finished_at ?? fetch.started_at, now);
+  const at = fetch.finished_at ?? fetch.started_at;
+  const ago = now - new Date(at).getTime() < MINUTE_MS ? t('connections.justNow') : format.ago(at, now);
   if (fetch.status === 'failed') return t('connections.failed', { ago, error: fetch.error?.detail ?? '' });
   if (fetch.status === 'cancelled') return t('connections.cancelled', { ago });
   const rows = rowsText(fetch.rows, t, format);

@@ -16,7 +16,23 @@ export type DraftProblems = Partial<Record<string, string>>;
 
 const SCHEDULE_HOURS = [1, 6, 24];
 const MAX_NAME = 64;
-const MAX_QUERIES = 20;
+const HOUR_MS = 3_600_000;
+export const MAX_QUERIES = 20;
+export const MAX_EXPRESSION = 4000;
+
+// The parts of a query in the order of the panel.
+export const QUERY_PARTS = ['label', 'metric', 'expression', 'alias_label'] as const;
+export type QueryPart = (typeof QUERY_PARTS)[number];
+
+// The problem key of one part of a query, for example "queries-1-label" for the label of query 2.
+export function queryPartKey(field: string, index: number, part: QueryPart): string {
+  return `${field}-${String(index)}-${part}`;
+}
+
+// The problems without those of the queries. A new list of queries moves the positions, so the old problems no longer apply.
+export function withoutQueryProblems(problems: DraftProblems, field: string): DraftProblems {
+  return Object.fromEntries(Object.entries(problems).filter(([key]) => key !== field && !key.startsWith(`${field}-`)));
+}
 
 export const METRIC_NAMES = [
   'cpu_utilization_pct',
@@ -112,6 +128,14 @@ function listOf(text: string): string[] {
     .filter((item) => item !== '');
 }
 
+// When the schedule fetches after a passed test (section 5.9.4): one interval after the start of the last fetch.
+// Undefined for a connection with no fetch, because its first fetch starts at once.
+export function nextFetchAfterTest(connection: Connection): string | undefined {
+  const last = connection.last_fetch;
+  if (last === undefined) return undefined;
+  return new Date(new Date(last.started_at).getTime() + connection.interval_hours * HOUR_MS).toISOString();
+}
+
 export function requestOf(connector: Connector, draft: ConnectionDraft): ConnectionCreate {
   const config: Record<string, unknown> = {};
   for (const field of connector.fields) {
@@ -137,8 +161,11 @@ export function problemsOf(connector: Connector, draft: ConnectionDraft): Partia
     if (!fieldShows(field, draft)) continue;
     if (field.type === 'queries') {
       if (draft.queries.length === 0 || draft.queries.length > MAX_QUERIES) problems[field.name] = { id: 'connections.error.queries' };
-      const incomplete = draft.queries.findIndex((query) => [query.label, query.metric, query.expression, query.alias_label].some((part) => part.trim() === ''));
-      if (incomplete >= 0) problems[field.name] = { id: 'connections.error.query', number: incomplete + 1 };
+      draft.queries.forEach((query, index) => {
+        for (const part of QUERY_PARTS) {
+          if (query[part].trim() === '') problems[queryPartKey(field.name, index, part)] = { id: 'connections.error.required' };
+        }
+      });
     } else if (field.required && field.type !== 'secret' && (draft.values[field.name] ?? '').trim() === '') {
       problems[field.name] = { id: 'connections.error.required' };
     }
@@ -147,7 +174,7 @@ export function problemsOf(connector: Connector, draft: ConnectionDraft): Partia
 }
 
 // The field of a server error, for example "body.config.url" gives "url", and "body.config.queries[1].label" gives
-// "queries". The text names the field and the rule, never the value (section 8.2). An error of a field that does not
+// "queries-1-label". The text names the field and the rule, never the value (section 8.2). An error of a field that does not
 // show, for example "body.config", gives undefined, so that the general error note shows it.
 export function serverProblems(error: unknown, shownFields: readonly string[]): DraftProblems | undefined {
   if (!(error instanceof ApiError) || error.problem === undefined) return undefined;
@@ -158,9 +185,10 @@ export function serverProblems(error: unknown, shownFields: readonly string[]): 
   if (error.status !== 422 || errors.length === 0) return undefined;
   const problems: DraftProblems = {};
   for (const item of errors) {
-    const field = /^(?:body\.)?(?:config\.)?([a-z_]+)/.exec(item.location ?? '')?.[1];
+    const [, field, index, part] = /^(?:body\.)?(?:config\.)?([a-z_]+)(?:\[(\d+)\]\.([a-z_]+))?/.exec(item.location ?? '') ?? [];
     if (field === undefined || item.message === undefined || !shownFields.includes(field)) return undefined;
-    problems[field] ??= item.message;
+    const queryPart = QUERY_PARTS.find((name) => name === part);
+    problems[index === undefined || queryPart === undefined ? field : queryPartKey(field, Number.parseInt(index, 10), queryPart)] ??= item.message;
   }
   return problems;
 }

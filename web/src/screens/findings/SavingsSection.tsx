@@ -10,8 +10,9 @@ import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { MeasuredSavings } from '../../components/SavingsRange.tsx';
-import { compareDecimals, isDecimal, plainDecimal } from '../../format/decimal.ts';
+import { compareDecimals } from '../../format/decimal.ts';
 import { withUnit } from '../../format/number.ts';
+import { numberProblem } from '../../format/numberField.ts';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
@@ -46,9 +47,10 @@ function allowedText(assumption: Assumption, t: Translate, format: Formatters): 
 
 // The same checks as the server, so a value outside the range shows its error before a request (section 13.5.6).
 function valueProblem(assumption: Assumption, text: string, t: Translate, format: Formatters): string | undefined {
-  const value = text.trim();
-  if (assumption.unit === 'text') return value === '' ? t('savings.typeEmpty') : undefined;
-  if (!isDecimal(value)) return t('settings.paramErrorNumber');
+  if (assumption.unit === 'text') return text.trim() === '' ? t('savings.typeEmpty') : undefined;
+  const read = format.readNumber(text);
+  if (read.value === undefined) return numberProblem(read, t, format);
+  const value = read.value;
   // A whole number can end with zeros after the point, as in 30.0, the same as on the server.
   if (assumption.unit === 'days' && !/^\d+(\.0+)?$/.test(value)) return t('savings.wholeDays');
   const { min, max } = assumption;
@@ -204,7 +206,9 @@ function AssumptionRow({ findingKey, assumption, suggestions, onResult }: Assump
       field.current?.focus();
       return;
     }
-    void send(() => api.setAssumption(findingKey, assumption.id, draft.trim()), t('savings.saved', { name: assumption.text }));
+    // A number goes to the server as a decimal with a point, whatever the number format of the user.
+    const value = assumption.unit === 'text' ? draft.trim() : (format.readNumber(draft).value ?? draft.trim());
+    void send(() => api.setAssumption(findingKey, assumption.id, value), t('savings.saved', { name: assumption.text }));
   };
 
   const reset = () => {
@@ -277,7 +281,7 @@ function AssumptionRow({ findingKey, assumption, suggestions, onResult }: Assump
                 className="link-button"
                 aria-label={t('savings.changeLabel', { name: assumption.text })}
                 onClick={() => {
-                  setDraft(assumption.unit === 'text' ? assumption.value : plainDecimal(assumption.value));
+                  setDraft(assumption.unit === 'text' ? assumption.value : format.inputNumber(assumption.value));
                   setError(null);
                   setEditing(true);
                 }}

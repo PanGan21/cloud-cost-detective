@@ -1,7 +1,17 @@
 import { expect, test } from 'vitest';
 import { ApiError } from '../../api/client.ts';
-import { aConnection, dockerConnector, prometheusConnector } from '../../test/connections.ts';
-import { defaultName, draftOf, problemsOf, requestOf, scheduleChoices, secretGoesAway, serverProblems } from './connectionForm.ts';
+import { aConnection, dockerConnector, lastFetch, prometheusConnector } from '../../test/connections.ts';
+import {
+  defaultName,
+  draftOf,
+  nextFetchAfterTest,
+  problemsOf,
+  requestOf,
+  scheduleChoices,
+  secretGoesAway,
+  serverProblems,
+  withoutQueryProblems,
+} from './connectionForm.ts';
 
 test('the schedule choices of Docker stop at 2 hours, and a value from the CLI shows in its order', () => {
   expect(scheduleChoices(prometheusConnector, 24)).toEqual([1, 6, 24, 0]);
@@ -24,11 +34,22 @@ test('a list field takes commas or semicolons, and the request has no secret', (
   expect(draftOf(dockerConnector, []).intervalHours).toBe(1);
 });
 
-test('a query with an empty field names the query by its number', () => {
+test('an empty field of a query has its problem at that field', () => {
   const draft = draftOf(prometheusConnector, []);
-  const queries = draft.queries.map((query, index) => (index === 1 ? { ...query, expression: ' ' } : query));
-  expect(problemsOf(prometheusConnector, { ...draft, queries }).queries).toEqual({ id: 'connections.error.query', number: 2 });
+  const queries = draft.queries.map((query, index) => (index === 1 ? { ...query, expression: ' ', alias_label: '' } : query));
+  const problems = problemsOf(prometheusConnector, { ...draft, queries });
+  expect(Object.keys(problems)).toEqual(['queries-1-expression', 'queries-1-alias_label']);
+  expect(problems['queries-1-expression']).toEqual({ id: 'connections.error.required' });
   expect(problemsOf(prometheusConnector, { ...draft, queries: [] }).queries).toEqual({ id: 'connections.error.queries' });
+});
+
+test('a new list of queries removes the problems of the queries only', () => {
+  expect(withoutQueryProblems({ name: 'A', queries: 'B', 'queries-0-label': 'C' }, 'queries')).toEqual({ name: 'A' });
+});
+
+test('the next fetch after a test is one interval after the last fetch, and none before the first fetch', () => {
+  expect(nextFetchAfterTest(aConnection())).toBeUndefined();
+  expect(nextFetchAfterTest(aConnection({ interval_hours: 6, last_fetch: lastFetch({ started_at: '2026-11-07T10:00:00Z' }) }))).toBe('2026-11-07T16:00:00.000Z');
 });
 
 test('the user name is necessary only for a password', () => {
@@ -55,11 +76,11 @@ test('a server error names its field, and a name in use belongs to the name fiel
     detail: 'queries: Query 2 has no alias label.',
     errors: [
       { location: 'body.config.queries[1].alias_label', message: 'Query 2 has no alias label.' },
-      { location: 'body.interval_hours', message: 'interval_hours must be 0, 1, or 2 for Docker.' },
+      { location: 'body.interval_hours', message: 'The interval must be 0, 1, or 2 hours for Docker.' },
     ],
   });
   const shown = ['name', 'interval_hours', 'url', 'queries'];
-  expect(serverProblems(invalid, shown)).toEqual({ queries: 'Query 2 has no alias label.', interval_hours: 'interval_hours must be 0, 1, or 2 for Docker.' });
+  expect(serverProblems(invalid, shown)).toEqual({ 'queries-1-alias_label': 'Query 2 has no alias label.', interval_hours: 'The interval must be 0, 1, or 2 hours for Docker.' });
   const taken = new ApiError('problem', 409, { type: 'connection-name-taken', title: 'Conflict', status: 409, detail: 'A connection has this name.', fix: 'Use another name.' });
   expect(serverProblems(taken, shown)).toEqual({ name: 'A connection has this name. Use another name.' });
   expect(serverProblems(new ApiError('network', 0), shown)).toBeUndefined();
