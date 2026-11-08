@@ -7,11 +7,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/ai/aitest"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 // realIDsIn returns the real account IDs, resource IDs, and resource names of the workspace that a text contains.
@@ -174,6 +176,70 @@ func TestKubernetesFindingHasNoRealIDsWithSharingOff(t *testing.T) {
 	}
 }
 
+// TestNameAndIDGetTheirOwnStandIns checks that the answer shows the exact real values: a resource name and its
+// resource ID have two stand-in names (section 5.8.3).
+func TestNameAndIDGetTheirOwnStandIns(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	const name, id = "checkout", "prod-eks/shop/deployment/checkout"
+	m, err := w.store.Pseudonyms(ctx, storage.PseudonymResource, []string{name, id}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m[name] == m[id] {
+		t.Fatalf("got one stand-in name for both: %v", m)
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Push(aitest.Text(aitest.Answer(m[name]+" is the name of "+m[id]+".", "E1")))
+	res, _ := w.ask(t, AskRequest{Question: "Why does checkout cost more?"})
+	entry, err := w.ai.LogEntry(ctx, res.LogID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := name + " is the name of " + id + "."
+	if entry.ShownAnswer == nil || entry.ShownAnswer.Facts[0].Text != want {
+		t.Fatalf("got shown answer %+v, want %q", entry.ShownAnswer, want)
+	}
+	if entry.Answer.Facts[0].Text != m[name]+" is the name of "+m[id]+"." {
+		t.Fatalf("the stored answer changed: %q", entry.Answer.Facts[0].Text)
+	}
+	sent := allRequests(fake)
+	if strings.Contains(sent, "checkout") || !strings.Contains(sent, m[name]) {
+		t.Fatalf("the question did not get the stand-in name of %s", name)
+	}
+}
+
+// TestQuestionHidesConnections checks that the names and the targets of the connections in a question become
+// stand-in names (section 5.8.3, item 7). A default name such as "Prometheus 2" stays.
+func TestQuestionHidesConnections(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, c := range []storage.Connection{
+		{ID: "c1", Connector: "prometheus", Name: "shop-prom", Config: json.RawMessage(`{"url":"https://prom.shop.internal:9443/"}`)},
+		{ID: "c2", Connector: "kubernetes", Name: "Kubernetes 2", Config: json.RawMessage(`{"context":"team-ctx","kubeconfig":""}`)},
+	} {
+		c.IntervalHours, c.CreatedAt, c.UpdatedAt = 24, now, now
+		if err := w.store.CreateConnection(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Push(aitest.Text(aitest.Answer("See E1.", "E1")))
+	w.ask(t, AskRequest{Question: "Why do SHOP-PROM, prom.shop.internal:9443, prom.shop.internal, and team-ctx of Kubernetes 2 cost more?"})
+	sent := allRequests(fake)
+	for _, real := range []string{"shop-prom", "SHOP-PROM", "prom.shop.internal", "team-ctx"} {
+		if strings.Contains(sent, real) {
+			t.Errorf("the requests contain %s", real)
+		}
+	}
+	if !strings.Contains(sent, "connection-1") || !strings.Contains(sent, "Kubernetes 2") {
+		t.Fatalf("the question did not get the stand-in names: %.2000s", sent)
+	}
+}
+
 // TestSharingOnSendsRealIDs checks the switches: with sharing on, the real IDs go as they are.
 func TestSharingOnSendsRealIDs(t *testing.T) {
 	w := sampleWorkspace(t)
@@ -314,6 +380,8 @@ func TestTagsOutsideTheAllowlistStayLocal(t *testing.T) {
 			{Key: "=team", Value: "SECRET2"}, {Key: "app=", Value: "SECRET3"}, {Key: "team", Value: "web, a"},
 		}}, "Env=prod, team=web, a, (other tags not shared)"},
 		{"older text", domain.ObservedValue{Text: "owner=alice@example.com, team=evil"}, `"value":"(not shared)"`},
+		// The value of a shared tag that is also a hidden name gets the stand-in of that name (section 5.7).
+		{"hidden name", domain.ObservedValue{Tags: []domain.Tag{{Key: "team", Value: "shop"}}}, "team=account-"},
 	} {
 		value, _ := json.Marshal(c.value)
 		if _, err := w.store.DB().ExecContext(ctx, `UPDATE evidence_item SET "value" = ? WHERE finding_key = ? AND label = 'Tags'`, string(value), key); err != nil {
@@ -326,7 +394,7 @@ func TestTagsOutsideTheAllowlistStayLocal(t *testing.T) {
 				b.Write(r.Body)
 			}
 			sent := strings.ReplaceAll(b.String(), `\"`, `"`)
-			for _, secret := range []string{"alice", "evil", "SECRET", "owner="} {
+			for _, secret := range []string{"alice", "evil", "SECRET", "owner=", "team=shop"} {
 				if i := strings.Index(sent, secret); i >= 0 {
 					t.Errorf("%s, %s: the requests contain %q: %s", c.name, mode, secret, sent[max(0, i-80):min(len(sent), i+80)])
 				}

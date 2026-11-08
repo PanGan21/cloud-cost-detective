@@ -15,7 +15,7 @@ import (
 )
 
 // identifier is one text that redaction replaces: an account ID, a resource
-// ID, or a resource name. A resource name gets the pseudonym of its resource ID.
+// ID, or a resource name. Each text has its own pseudonym, so that Reverse gives the exact text back (section 5.8.3).
 type identifier struct {
 	text string
 	kind storage.PseudonymKind
@@ -41,6 +41,8 @@ type Redactor struct {
 	reals map[string]string
 	// tableRead is true after Assign read the whole pseudonym table one time.
 	tableRead bool
+	// owners maps each resource name and each linked alias to its resource ID.
+	owners map[string]string
 }
 
 // New returns a redactor for the identifiers.
@@ -48,7 +50,7 @@ func New(ids storage.Identifiers) *Redactor {
 	r := &Redactor{
 		index: map[string][]identifier{}, foldIndex: map[string][]identifier{},
 		found: map[storage.PseudonymKind][]string{}, seen: map[identifier]bool{},
-		pseudonyms: map[storage.PseudonymKind]map[string]string{}, reals: map[string]string{},
+		pseudonyms: map[storage.PseudonymKind]map[string]string{}, reals: map[string]string{}, owners: ids.ResourceNames,
 	}
 	added := map[string]bool{}
 	addText := func(id identifier) {
@@ -71,13 +73,16 @@ func New(ids storage.Identifiers) *Redactor {
 	for _, res := range ids.Resources {
 		add(identifier{text: res, kind: storage.PseudonymResource, real: res})
 	}
+	for _, c := range ids.Connections {
+		add(identifier{text: c, kind: storage.PseudonymConnection, real: c})
+	}
 	names := make([]string, 0, len(ids.ResourceNames))
 	for name := range ids.ResourceNames {
 		names = append(names, name)
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		add(identifier{text: name, kind: storage.PseudonymResource, real: ids.ResourceNames[name]})
+		add(identifier{text: name, kind: storage.PseudonymResource, real: name})
 	}
 	for _, index := range []map[string][]identifier{r.index, r.foldIndex} {
 		for _, list := range index {
@@ -161,7 +166,7 @@ func (r *Redactor) scan(s string, fold bool) string {
 // number. With save false, it does not store new pseudonyms. The first call also
 // reads the whole table for Reverse. Later calls add only their new pseudonyms.
 func (r *Redactor) Assign(ctx context.Context, store *storage.Store, save bool) error {
-	for _, kind := range []storage.PseudonymKind{storage.PseudonymAccount, storage.PseudonymResource} {
+	for _, kind := range []storage.PseudonymKind{storage.PseudonymAccount, storage.PseudonymResource, storage.PseudonymConnection} {
 		var missing []string
 		for _, v := range r.found[kind] {
 			if _, ok := r.pseudonyms[kind][v]; !ok {
@@ -227,7 +232,7 @@ func (r *Redactor) replace(s string, fold bool) string {
 }
 
 // pseudonymText matches a text in the form of a pseudonym, at word boundaries.
-var pseudonymText = regexp.MustCompile(`\b(?:account|resource)-[0-9]+\b`)
+var pseudonymText = regexp.MustCompile(`\b(?:account|resource|connection)-[0-9]+\b`)
 
 // Pseudonyms returns the start and end of each text in s that has the form of a pseudonym.
 func Pseudonyms(s string) [][]int {
@@ -246,6 +251,14 @@ func Pseudonyms(s string) [][]int {
 func (r *Redactor) Real(pseudonym string) (string, bool) {
 	v, ok := r.reals[pseudonym]
 	return v, ok
+}
+
+// ResourceID returns the resource ID of a resource name or a linked alias. Other values stay.
+func (r *Redactor) ResourceID(real string) string {
+	if id, ok := r.owners[real]; ok {
+		return id
+	}
+	return real
 }
 
 // Reverse returns s with each known pseudonym at word boundaries changed to

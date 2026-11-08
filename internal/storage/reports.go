@@ -158,6 +158,8 @@ type PseudonymKind string
 const (
 	PseudonymAccount  PseudonymKind = "account"
 	PseudonymResource PseudonymKind = "resource"
+	// PseudonymConnection replaces the name and the target of a connection in the question of the user (section 5.8.3).
+	PseudonymConnection PseudonymKind = "connection"
 )
 
 // Pseudonyms returns the pseudonym of each value, for example "account-1". A
@@ -240,6 +242,8 @@ type Identifiers struct {
 	Resources []string
 	// ResourceNames maps each resource name to a resource ID that has it.
 	ResourceNames map[string]string
+	// Connections holds the names and the targets of the connections. Identifiers does not set them.
+	Connections []string
 }
 
 // Identifiers returns the account IDs, resource IDs, and resource names that a

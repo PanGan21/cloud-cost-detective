@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Redaction knows the aliases and the AttachedTo values. A linked alias gets the
-// pseudonym of its billing resource, and an alias with an IP address never
+// Redaction knows the aliases and the AttachedTo values. A linked alias gets its own
+// pseudonym, and an alias with an IP address never
 // stays in a redacted report (section 5.7, section 10.4 item 7).
 func TestRedactedReportHasNoAliases(t *testing.T) {
 	w := sampleWorkspace(t)
@@ -33,9 +33,9 @@ func TestRedactedReportHasNoAliases(t *testing.T) {
 			t.Fatalf("the redacted text has %q: %s", real, title)
 		}
 	}
-	// The alias i-web-2:9100 and the billing ID i-web-2 get one pseudonym.
+	// The alias i-web-2:9100 and the billing ID i-web-2 get two pseudonyms, so that each pseudonym has one real value.
 	words := strings.Fields(strings.NewReplacer(",", "").Replace(title))
-	if words[2] != words[3] {
+	if words[2] == words[3] {
 		t.Fatalf("got %q", title)
 	}
 }

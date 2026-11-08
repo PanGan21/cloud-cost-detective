@@ -30,9 +30,9 @@ func TestRedactorMatchesWholeWords(t *testing.T) {
 	r.Scan(text)
 	r.pseudonyms = map[storage.PseudonymKind]map[string]string{
 		storage.PseudonymAccount:  {"prod": "account-1", "prod-main": "account-2", "123456789012": "account-3"},
-		storage.PseudonymResource: {"db": "resource-1", "i-0abc": "resource-2"},
+		storage.PseudonymResource: {"db": "resource-1", "i-0abc": "resource-2", "web server": "resource-3"},
 	}
-	want := "account-2 and account-1, resource-1 in mongodb, arn:aws:iam::account-3:role/x, resource-2 is the resource-2, account-1-mainx"
+	want := "account-2 and account-1, resource-1 in mongodb, arn:aws:iam::account-3:role/x, resource-2 is the resource-3, account-1-mainx"
 	if got := r.Replace(text); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
@@ -120,5 +120,27 @@ func TestReverseCleansRealValues(t *testing.T) {
 	}
 	if got := Clean("prod​-main­\x07"); got != "prod-main" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A resource name and its resource ID get two pseudonyms, so that Reverse gives each text back (section 5.8.3).
+func TestNameAndIDReverseExactly(t *testing.T) {
+	store := openStore(t)
+	id := "prod-eks/shop/deployment/checkout"
+	r := New(storage.Identifiers{Resources: []string{id}, ResourceNames: map[string]string{"checkout": id}})
+	text := "app=checkout costs more. checkout (" + id + ")"
+	r.Scan(text)
+	if err := r.Assign(context.Background(), store, true); err != nil {
+		t.Fatal(err)
+	}
+	sent := r.Replace(text)
+	if strings.Contains(sent, "checkout") {
+		t.Fatalf("got %q", sent)
+	}
+	if got := r.Reverse(sent); got != text {
+		t.Fatalf("got  %q\nwant %q", got, text)
+	}
+	if r.ResourceID("checkout") != id || r.ResourceID(id) != id {
+		t.Fatalf("got %q and %q", r.ResourceID("checkout"), r.ResourceID(id))
 	}
 }

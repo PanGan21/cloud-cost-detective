@@ -325,6 +325,10 @@ func (env *toolEnv) filterValue(dim domain.Dimension, v string) (string, error) 
 		return v, nil
 	}
 	if known && strings.HasPrefix(v, prefix) {
+		if dim == domain.DimensionResource {
+			// The stand-in of a resource name filters by its resource ID.
+			return env.red.r.ResourceID(real), nil
+		}
 		return real, nil
 	}
 	if !shared {

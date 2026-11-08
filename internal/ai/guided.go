@@ -15,6 +15,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 // wordRules are the word rules of the classifier, in order (section 5.8.1).
@@ -178,7 +179,7 @@ func params(q string, ref domain.Date, services, billingAccounts []string, set A
 	for _, loc := range redact.Pseudonyms(q) {
 		name := q[loc[0]:loc[1]]
 		real, ok := red.Real(name)
-		if !ok {
+		if !ok || strings.HasPrefix(name, string(storage.PseudonymConnection)+"-") {
 			continue
 		}
 		dim := domain.DimensionResource

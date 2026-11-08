@@ -62,6 +62,26 @@ func TestRedactedReportHidesTagsOutsideTheAllowlist(t *testing.T) {
 	}
 }
 
+// The value of a shared tag that is also a hidden name shows the stand-in of that name in each format (section 5.7).
+func TestSharedTagWithAHiddenNameShowsTheStandIn(t *testing.T) {
+	w := sampleWorkspace(t)
+	value, _ := json.Marshal(domain.ObservedValue{Tags: []domain.Tag{{Key: "team", Value: "shop"}}})
+	if _, err := w.store.DB().ExecContext(context.Background(), `UPDATE evidence_item SET "value" = ? WHERE label = 'Tags'`, string(value)); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []domain.ReportFormat{domain.ReportHTML, domain.ReportMarkdown, domain.ReportCSV, domain.ReportJSON} {
+		text := strings.ReplaceAll(string(w.download(t, w.create(t, Options{Format: format, Redact: true}).ID).Body), `\`, "")
+		want := "team=account-"
+		if format == domain.ReportJSON {
+			text = strings.Join(strings.Fields(strings.ReplaceAll(text, `": "`, `":"`)), "")
+			want = `{"key":"team","value":"account-`
+		}
+		if strings.Contains(text, "team=shop") || strings.Contains(text, `"value":"shop"`) || !strings.Contains(text, want) {
+			t.Errorf("%s: the redacted report shows the hidden name, or has no %q", format, want)
+		}
+	}
+}
+
 // The label of the largest change by a tag key that is not shared names no value in a redacted report, also a value
 // shorter than the free-text limit, and also for a change of an older version with no dimension.
 func TestRedactedReportHidesTheLargestChangeByTag(t *testing.T) {

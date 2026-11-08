@@ -5,6 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
@@ -49,11 +53,47 @@ func newRedaction(ctx context.Context, store *storage.Store, set AssistantSettin
 	if set.ShareResourceIDs {
 		ids.Resources, ids.ResourceNames = nil, map[string]string{}
 	}
+	if ids.Connections, err = connectionWords(ctx, store); err != nil {
+		return nil, err
+	}
 	x := &redaction{r: redact.New(ids), store: store, save: save}
 	if err := x.r.Assign(ctx, store, save); err != nil {
 		return nil, err
 	}
 	return x, nil
+}
+
+// connectionWords returns the names and the targets of the connections: the address with its host and port,
+// the kubeconfig and its context, and the socket path. The AI provider never gets them (section 10.4).
+// A name that is the connector name with an optional number, for example "Prometheus 2", tells nothing, so it stays.
+func connectionWords(ctx context.Context, store *storage.Store) ([]string, error) {
+	list, err := store.ListConnections(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, c := range list {
+		base, _, _ := strings.Cut(c.Name, " ")
+		if !strings.EqualFold(base, c.Connector) || strings.TrimLeft(strings.TrimPrefix(c.Name, base), " 0123456789") != "" {
+			out = append(out, c.Name)
+		}
+		var config map[string]any
+		if err := json.Unmarshal(c.Config, &config); err != nil {
+			return nil, fmt.Errorf("read the connection %s: %w", c.ID, err)
+		}
+		for _, key := range []string{"context", "kubeconfig", "socket"} {
+			if v, _ := config[key].(string); v != "" {
+				out = append(out, v)
+			}
+		}
+		if v, _ := config["url"].(string); v != "" {
+			out = append(out, v, strings.TrimSuffix(v, "/"))
+			if u, err := url.Parse(v); err == nil && u.Host != "" {
+				out = append(out, u.Host, u.Hostname())
+			}
+		}
+	}
+	return out, nil
 }
 
 // question replaces the known identifiers in the question of the user. The match ignores case.
@@ -123,7 +163,9 @@ func walkStrings(v any, field string, fn func(field, s string) string) any {
 			t[i] = walkStrings(t[i], field, fn)
 		}
 	case map[string]any:
-		for k := range t {
+		// In the order of the keys, so that Scan finds the identifiers in the same order each time and a preview
+		// gives the same new pseudonyms as the request.
+		for _, k := range slices.Sorted(maps.Keys(t)) {
 			t[k] = walkStrings(t[k], k, fn)
 		}
 	}

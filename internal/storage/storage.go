@@ -55,8 +55,9 @@ type Store struct {
 
 // OpenWorkspace locks the workspace folder dir, opens its database, applies
 // the migrations, and writes the built-in mapping profiles. It makes the
-// folder if it does not exist.
+// folder if it does not exist. It sets the umask of the process to 077, so all new files of the process are private.
 func OpenWorkspace(ctx context.Context, dir string) (*Store, error) {
+	privateUmask()
 	lock, err := AcquireLock(dir)
 	if err != nil {
 		return nil, err

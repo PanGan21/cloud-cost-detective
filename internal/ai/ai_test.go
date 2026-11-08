@@ -175,6 +175,9 @@ func TestCapabilityTestSetsTheMode(t *testing.T) {
 			if c.name == "key refused" && got.JSONTest.Fix != "Add the API key of this AI provider." {
 				t.Fatalf("got fix %q", got.JSONTest.Fix)
 			}
+			if c.mode == ModeGuided && !strings.HasPrefix(got.ToolTest.Fix, "Guided mode works without tool calls, so you need to do nothing.") {
+				t.Fatalf("a guided model: got tool test fix %q", got.ToolTest.Fix)
+			}
 			if fake.Left() != 0 {
 				t.Fatalf("%d steps of the script were not used", fake.Left())
 			}
@@ -261,6 +264,10 @@ func TestSettingsRules(t *testing.T) {
 func TestSecretsFileWithOpenPermissionIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(dir+"/"+secrets.FileName, []byte("ai_api_key: x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// An open workspace sets the umask of the test process to 077.
+	if err := os.Chmod(dir+"/"+secrets.FileName, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := secrets.New(dir).Get(secrets.AIKey); !isKind(err, domain.KindForbidden) {

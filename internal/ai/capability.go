@@ -185,4 +185,4 @@ func toolTest(ctx context.Context, p *provider, method JSONMethod, answerTokens 
 	return step, nil
 }
 
-const noToolsFix = "Nothing to do: guided mode works without tool calls. For tool mode, use a model that supports tool calls."
+const noToolsFix = "Guided mode works without tool calls, so you need to do nothing. For tool mode, use a model that can call tools."

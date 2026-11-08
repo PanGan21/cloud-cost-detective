@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -356,5 +357,31 @@ func TestDeleteWorkspaceWithADatabaseThatCannotBeRead(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the folder stayed: %v", err)
+	}
+}
+
+// TestWriteAheadLogStaysPrivate checks the log that DuckDB makes again after a checkpoint (section 5.2).
+func TestWriteAheadLogStaysPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix file permissions")
+	}
+	dir := t.TempDir()
+	s, err := OpenWorkspace(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	ctx := context.Background()
+	for _, q := range []string{"CREATE TABLE perm_test (n INTEGER)", "CHECKPOINT", "INSERT INTO perm_test VALUES (1)"} {
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(filepath.Join(dir, DatabaseFile+".wal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("got permission %v, want 0600", info.Mode().Perm())
 	}
 }
