@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/docs/permissions"
+	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/fakes"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/httpclient"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
@@ -169,4 +171,20 @@ func analysisJobs(t *testing.T, ws string) []storage.Job {
 		t.Fatal(err)
 	}
 	return slices.DeleteFunc(jobs, func(j storage.Job) bool { return j.Kind != domain.JobAnalysisRun })
+}
+
+// A hint with a command quotes a connection name that a shell splits or changes, so the user can copy the command.
+func TestHintsQuoteTheConnectionName(t *testing.T) {
+	for name, want := range map[string]string{
+		"Prom": "Prom", "prod-eks.eu_1": "prod-eks.eu_1", "Prometheus ü": "'Prometheus ü'", "Prom main": "'Prom main'",
+		"it's": `'it'\''s'`, "$HOME": "'$HOME'", "": "''",
+	} {
+		if got := shellArg(name); got != want {
+			t.Errorf("%q: got %s, want %s", name, got, want)
+		}
+	}
+	conn := api.Connection{Name: "Prom main", Config: map[string]any{"auth": "bearer"}}
+	if got := cliFix(conn, httpclient.FixStoreToken); got != `Run "ccd connections set-secret 'Prom main'", then test again.` {
+		t.Fatalf("got %s", got)
+	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
@@ -234,12 +235,9 @@ func (c *client) wait(cmd *cobra.Command, job api.Job) (api.Job, error) {
 }
 
 // isTerminal reports whether a standard stream is a terminal: an output can
-// write a line again in place, and an input can ask the user.
+// write a line again in place, and an input can ask the user. /dev/null is a
+// character device but not a terminal.
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return ok && term.IsTerminal(int(f.Fd()))
 }

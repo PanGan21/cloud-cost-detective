@@ -56,7 +56,7 @@ func workspaceDir(flag string) (dir, name string, err error) {
 }
 
 // openCore locks and opens the workspace. Like each server start, it marks
-// interrupted jobs and imports as failed and deletes old unfinished imports.
+// interrupted jobs and imports as failed and deletes old unfinished imports and the files of interrupted fetches.
 func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.Logger) (*core, error) {
 	store, err := storage.OpenWorkspace(ctx, dir)
 	if err != nil {
@@ -100,6 +100,10 @@ func prepare(ctx context.Context, store *storage.Store) error {
 		return err
 	}
 	if err := store.FailInterruptedFetches(ctx); err != nil {
+		return err
+	}
+	// The lock of the workspace is ours, so no fetch runs and each fetch folder is from a process that stopped.
+	if err := connectors.RemoveFetchFolders(store.Dir()); err != nil {
 		return err
 	}
 	_, err := store.CleanupStaleImports(ctx, time.Now().Add(-staleImportAge))

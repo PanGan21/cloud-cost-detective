@@ -39,6 +39,10 @@ func listJobs(cmd *cobra.Command, _ []string) error {
 		if flagJSON(cmd) {
 			return printJSON(cmd, list)
 		}
+		zone, err := reportingZone(cmd.Context(), c)
+		if err != nil {
+			return err
+		}
 		t := newTable(cmd.OutOrStdout())
 		fmt.Fprintln(t, "ID\tKIND\tSTATUS\tPROGRESS\tCREATED\tMESSAGE")
 		for _, j := range list.Jobs {
@@ -46,7 +50,7 @@ func listJobs(cmd *cobra.Command, _ []string) error {
 			if j.Error != nil {
 				msg = j.Error.Detail
 			}
-			fmt.Fprintf(t, "%s\t%s\t%s\t%d %%\t%s\t%s\n", j.ID, j.Kind, j.Status, j.Progress, j.CreatedAt.Format("2006-01-02 15:04"), msg)
+			fmt.Fprintf(t, "%s\t%s\t%s\t%d %%\t%s\t%s\n", j.ID, j.Kind, j.Status, j.Progress, localTime(j.CreatedAt, zone), msg)
 		}
 		return t.Flush()
 	})

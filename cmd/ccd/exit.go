@@ -44,7 +44,7 @@ func dataError(err error) error { return &exitError{code: exitData, err: err} }
 // lockError gives the lock error its exit code and message.
 func lockError(err error) error {
 	if errors.Is(err, storage.ErrLocked) {
-		return &exitError{code: exitLocked, err: errors.New("Another ccd process uses this workspace")}
+		return &exitError{code: exitLocked, err: errors.New("Another ccd command uses this workspace. Wait for the other command to end, then run this command again.")}
 	}
 	return err
 }

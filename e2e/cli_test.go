@@ -121,7 +121,7 @@ func checkLockedWorkspace(t *testing.T, s *server) {
 		}
 	}()
 	_, stderr, code = cli(t, "summary", "--workspace", s.dir)
-	if code != 3 || !strings.Contains(stderr, "Another ccd process") {
+	if code != 3 || !strings.Contains(stderr, "Another ccd command") {
 		t.Errorf("ccd summary on a locked workspace exited with %d, want 3; stderr:\n%s", code, stderr)
 	}
 }

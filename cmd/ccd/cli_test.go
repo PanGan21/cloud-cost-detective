@@ -306,7 +306,7 @@ func TestLockedWorkspaceExitsWithCode3(t *testing.T) {
 	}
 	defer func() { _ = lock.Release() }()
 	_, err = run(t, context.Background(), "summary", "--workspace", ws)
-	if exitCode(err) != exitLocked || err.Error() != "Another ccd process uses this workspace" {
+	if exitCode(err) != exitLocked || !strings.HasPrefix(err.Error(), "Another ccd command uses this workspace. Wait for the other command to end") {
 		t.Fatalf("got %v", err)
 	}
 }

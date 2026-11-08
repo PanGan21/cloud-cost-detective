@@ -60,7 +60,7 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	}
 	localPaths := isLoopback(host)
 	if !localPaths {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the server binds to %s, so other computers can try to reach it. Imports from local paths are off.\n", host)
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the server binds to %s, so other computers can try to reach it. Imports from local paths are off. Kubernetes connections, Docker connections, and connections with a CA file do not work.\n", host)
 	}
 	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 	core, err := openCore(ctx, dir, name, localPaths, log)
@@ -162,8 +162,8 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// analyzeNewRules queues one analysis run when this version has rules that the latest run did not know.
-// Thus the new rules show their results and their data needs after an upgrade, without a new import.
+// analyzeNewRules queues one analysis run when this version has rules or rule versions that the latest run did not know.
+// Thus after an upgrade the rules show their new results, next steps and data needs, without a new import.
 func analyzeNewRules(ctx context.Context, c *core) error {
 	added, err := c.deps.Findings.HasNewRules(ctx)
 	if err != nil || !added {
