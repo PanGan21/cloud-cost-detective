@@ -1,6 +1,6 @@
-# OpenCost connector: minimum access
+# OpenCost: minimum access
 
-The OpenCost connector reads the allocated cost and the CPU and memory use of each workload of a Kubernetes cluster. It reads the allocation API of OpenCost.
+An OpenCost connection reads the allocated cost and the CPU and memory use of each workload of a Kubernetes cluster. It reads the allocation API of OpenCost.
 
 ## The one request
 
@@ -14,7 +14,7 @@ The tool sends only this request. A guard in the tool blocks each other request 
 
 ## Version
 
-The connector supports OpenCost 1.113 and later. The API of OpenCost changes between versions. The tests of the connector use answers in the format of OpenCost 1.113.
+The tool supports OpenCost 1.113 and later. The API of OpenCost changes between versions. The tests of the tool use answers in the format of OpenCost 1.113.
 
 ## Port forward
 

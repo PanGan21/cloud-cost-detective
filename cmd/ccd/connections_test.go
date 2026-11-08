@@ -40,7 +40,7 @@ func TestConnectionsAndFetchInTheCLI(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	if _, err := cli("connections", "set", "Prom", "url", "http://user:pw@127.0.0.1:1"); exitCode(err) != exitUsage ||
-		!strings.Contains(err.Error(), "url must not contain a user name or a password.") || strings.Contains(err.Error(), "pw") {
+		!strings.Contains(err.Error(), "The address must not contain a user name or a password.") || strings.Contains(err.Error(), "pw") {
 		t.Fatalf("got %v", err)
 	}
 	if _, err := cli("connections", "set", "Prom", "nosuch", "x"); exitCode(err) != exitUsage || !strings.Contains(err.Error(), "The fields are: name, interval_hours, url") {

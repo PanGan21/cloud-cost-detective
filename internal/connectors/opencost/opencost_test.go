@@ -183,7 +183,7 @@ func TestFetchReadsOnlyTheLast60Days(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "The fetch reads only the last 60 days. Samples from Aug 29 to Sep 7 are not in the workspace."
+	want := "The fetch reads only the last 60 days. Data from Aug 29 to Sep 7 is not in the workspace."
 	if len(res.Notes) != 1 || res.Notes[0] != want || len(fake.Requests()) != 60*24 {
 		t.Errorf("want the note %q and %d requests, got %q and %d", want, 60*24, res.Notes, len(fake.Requests()))
 	}
@@ -293,6 +293,19 @@ func TestTestFailures(t *testing.T) {
 	}
 }
 
+func TestTestWithBearerAndNoSecretAsksForTheToken(t *testing.T) {
+	fake := fakes.NewOpenCost(t)
+	c, _ := newConnector(day7)
+	res, err := c.Test(context.Background(), connection(t, fake.Server.URL, map[string]any{"auth": "bearer"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := connectors.TestLine{State: connectors.TestFailed, Text: "Add the token for this address.", Fix: "Store the token, then test again."}
+	if res.Ready() || res.Lines[0] != want || len(fake.Requests()) != 0 {
+		t.Errorf("got %+v and %d requests", res.Lines, len(fake.Requests()))
+	}
+}
+
 func TestGuard(t *testing.T) {
 	fake := fakes.NewOpenCost(t)
 	c, logs := newConnector(day7)
@@ -386,12 +399,20 @@ func TestCheck(t *testing.T) {
 		texts = append(texts, e.Text)
 	}
 	want := []string{
-		"currency must be an ISO 4217 code, for example USD.",
-		"label_keys must have at most 20 keys.",
-		"label_keys must have keys of 1 to 128 characters.",
+		"The currency must be a code of 3 capital letters, for example USD.",
+		"The list must have at most 20 label keys.",
+		"Each label key must be a Prometheus label name of 1 to 128 characters, for example app.",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("want %q, got %q", want, texts)
+	}
+	for _, keys := range [][]string{{"bad key"}, {"app;team"}, {"1app"}, {"app.kubernetes.io/name"}} {
+		bad := DefaultConfig()
+		bad.LabelKeys = keys
+		b, _ := json.Marshal(bad)
+		if errs := c.Check(b); len(errs) != 1 || errs[0].Field != "label_keys" || errs[0].Fix == "" {
+			t.Errorf("%q: got %+v", keys, errs)
+		}
 	}
 	if got := c.Target(valid); got != "127.0.0.1:9003" {
 		t.Errorf("target: %s", got)

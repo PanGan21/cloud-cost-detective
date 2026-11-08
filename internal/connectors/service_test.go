@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -236,14 +237,20 @@ func TestCreateGivesDefaultsAndChecksFields(t *testing.T) {
 		in   Input
 		want string
 	}{
-		{Input{Connector: "nosuch"}, "connector must be one of: fake."},
-		{Input{Connector: "fake", Config: map[string]any{marker: "x"}}, "config has a field that is not known."},
-		{Input{Connector: "fake", Config: map[string]any{"url": "https://" + marker + ":pw@host"}}, "url must not contain a user name or a password."},
-		{Input{Connector: "fake", Config: map[string]any{"url": "http://prom.example.com"}}, "url must use https for a host that is not local."},
-		{Input{Connector: "fake", Config: map[string]any{"url": "https://h/?q=" + marker}}, "url must not contain a query."},
-		{Input{Connector: "fake", Config: map[string]any{"auth": marker}}, "auth must be one of: none, basic, bearer."},
+		{Input{Connector: "nosuch"}, "The connection type must be one of: fake."},
+		{Input{Connector: "fake", Config: map[string]any{marker: "x"}}, "The settings have a field that is not known."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "https://" + marker + ":pw@host"}}, "The address must not contain a user name or a password."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://prom.example.com"}}, "The address must use https for a host that is not local."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "https://h/?q=" + marker}}, "The address must not contain a query."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "ftp://h"}}, "The address must start with http:// or https://, for example http://127.0.0.1:9999."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999//prom"}}, "The address must not contain a double slash in its path."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999/prom//"}}, "The address must not contain a double slash in its path."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999/a/../prom/"}}, "The address must not contain the parts . or .. in its path."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999/a/."}}, "The address must not contain the parts . or .. in its path."},
+		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999/a%2Fb"}}, "The address must not contain %2F in its path."},
+		{Input{Connector: "fake", Config: map[string]any{"auth": marker}}, "The sign-in must be one of: none, basic, bearer."},
 		{Input{Connector: "fake", Config: map[string]any{"label_keys": []any{"a", "b", "c"}}}, "label_keys must have at most 2 keys."},
-		{Input{Connector: "fake", IntervalHours: ptr(169)}, "interval_hours must be a whole number from 0 to 168."},
+		{Input{Connector: "fake", IntervalHours: ptr(169)}, "The interval must be a whole number of hours from 0 to 168."},
 	}
 	for _, c := range cases {
 		_, err := e.s.Create(ctx, c.in)
@@ -263,9 +270,18 @@ func isType(err error, typ string) bool {
 	return ok && e.Type == typ
 }
 
+func TestUnknownFieldListsTheFields(t *testing.T) {
+	e := newEnv(t, true)
+	_, err := e.s.Create(context.Background(), Input{Connector: "fake", Config: map[string]any{"MARKER-1234": "x"}})
+	var c *ConfigError
+	if !errors.As(err, &c) || c.Fix() != "Use only these fields: url, auth, ca_file, label_keys." {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestDockerIntervalText(t *testing.T) {
 	err := checkInterval(Description{Name: "Docker", MaxIntervalHours: 2}, 3)
-	if got := fieldTexts(err); got != "interval_hours must be 0, 1, or 2 for Docker." {
+	if got := fieldTexts(err); got != "The interval must be 0, 1, or 2 hours for Docker." {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -287,6 +303,10 @@ func TestChangeOfAddressOrAuthDeletesTheSecret(t *testing.T) {
 	}
 	if v.Test != nil {
 		t.Fatal("a change of the config kept the test")
+	}
+	v, removed, err = e.s.Change(ctx, v.ID, Input{Config: map[string]any{"auth": "basic", "url": "http://127.0.0.1:9999/"}})
+	if err != nil || removed || !v.SecretSet {
+		t.Fatalf("a slash at the end: got %+v, %v, %v", v, removed, err)
 	}
 	v, removed, err = e.s.Change(ctx, v.ID, Input{Config: map[string]any{"auth": "basic", "url": "http://127.0.0.1:9998"}})
 	if err != nil || !removed || v.SecretSet {
@@ -440,7 +460,7 @@ func TestFetchImportsAndStoresTheState(t *testing.T) {
 	}
 	e.wait(t, j)
 	f = e.lastFetch(t, v.ID)
-	if f.Status != domain.JobSucceeded || len(f.ImportIDs) != 0 || f.Notes[len(f.Notes)-1] != NoNewData || !e.fake.fetches[1].From.Equal(day) {
+	if f.Status != domain.JobSucceeded || len(f.ImportIDs) != 0 || len(f.Rows) != 0 || slices.Contains(f.Notes, NoNewData) || !e.fake.fetches[1].From.Equal(day) {
 		t.Fatalf("got %+v, %+v", f, e.fake.fetches)
 	}
 }
@@ -458,7 +478,7 @@ func TestRepeatedFetchOfOneFileMakesNoImport(t *testing.T) {
 	e.now = e.now.Add(time.Minute)
 	e.wait(t, must(e.s.Fetch(ctx, v.ID, TriggerManual)))
 	f := e.lastFetch(t, v.ID)
-	if f.Status != domain.JobSucceeded || len(f.ImportIDs) != 0 || !strings.Contains(strings.Join(f.Notes, " "), NoNewData) {
+	if f.Status != domain.JobSucceeded || len(f.ImportIDs) != 0 || slices.Contains(f.Notes, NoNewData) {
 		t.Fatalf("got %+v", f)
 	}
 }
@@ -477,7 +497,7 @@ func TestFetchWithOnlyKnownRowsCancelsItsImport(t *testing.T) {
 	j := e.wait(t, must(e.s.Fetch(ctx, v.ID, TriggerManual)))
 	f := e.lastFetch(t, v.ID)
 	if j.Status != domain.JobSucceeded || j.NextJobID != "" || f.Status != domain.JobSucceeded || len(f.ImportIDs) != 0 ||
-		!strings.Contains(strings.Join(f.Notes, " "), NoNewData) {
+		slices.Contains(f.Notes, NoNewData) {
 		t.Fatalf("got %+v, %+v", j, f)
 	}
 	imp, err := e.store.GetImport(ctx, j.ImportID)

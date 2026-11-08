@@ -302,7 +302,7 @@ export interface paths {
         get: operations["get-connection"];
         /**
          * Change a connection
-         * @description Replaces the name, the interval, and the config. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.
+         * @description Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.
          */
         put: operations["change-connection"];
         post?: never;
@@ -2144,7 +2144,7 @@ export interface components {
             tested_at?: string;
         };
         ConnectionChange: {
-            /** @description Replaces the config. A missing key gets its default. An unknown key gives 422. */
+            /** @description Replaces the config. A missing config keeps the config. In a config, a missing key gets its default. An unknown key gives 422. */
             config?: {
                 [key: string]: unknown;
             };
@@ -2551,7 +2551,7 @@ export interface components {
         FetchImport: {
             id: string;
             kind: components["schemas"]["ImportKind"];
-            /** @description The problem lines of the import, for example rejected rows. */
+            /** @description The errors and warnings of the import that the user can act on, for example rejected rows. GET /imports/{id} has all lines. */
             problems: string[];
             /** Format: int64 */
             rows_conflict: number;

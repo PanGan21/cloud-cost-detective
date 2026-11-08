@@ -30,6 +30,12 @@ import (
 // ID is the connector ID.
 const ID = "kubernetes"
 
+// The fixes that the CLI changes into its own texts.
+const (
+	FixNoKubeconfig = "Enter the path of your kubeconfig file."
+	FixNoAccess     = "Give this user the read role of the policy. Settings shows the policy of this connection."
+)
+
 var operations = []connectors.Operation{
 	{Method: http.MethodGet, Path: "<base>/version"},
 	{Method: http.MethodGet, Path: "<base>/api/v1/nodes"},
@@ -54,7 +60,7 @@ func (*Connector) ID() string { return ID }
 
 func (*Connector) Permissions() []string {
 	return []string{
-		"The version of the cluster",
+		"The version of the cluster, through GET only",
 		"The list of nodes, through GET only",
 		"The list of persistent volumes, through GET only",
 	}
@@ -183,7 +189,7 @@ func problem(ctx context.Context, err error, host, what string) error {
 func statusProblem(code int, what string) error {
 	switch {
 	case code == http.StatusForbidden:
-		return domain.Errorf(domain.KindUpstream, "Apply docs/permissions/kubernetes.yaml for this user.", "%s: no access (403).", what)
+		return domain.Errorf(domain.KindUpstream, FixNoAccess, "%s: no access (403).", what)
 	case code == http.StatusUnauthorized:
 		return domain.Errorf(domain.KindUpstream, "Run kubectl get nodes in a terminal to get new credentials. Then test again.", "The cluster refused the credentials (401).")
 	case code >= 500 || code == http.StatusTooManyRequests:
@@ -240,8 +246,12 @@ func (*Connector) Target(config json.RawMessage) string {
 	if err != nil {
 		return ""
 	}
-	if cfg.Context == "" {
+	name := cfg.Context
+	if name == "" {
+		name = currentContext(cfg)
+	}
+	if name == "" {
 		return "Current context"
 	}
-	return "Context " + cfg.Context
+	return "Context " + name
 }

@@ -42,7 +42,7 @@ func New(log *slog.Logger) *Connector {
 func (*Connector) ID() string { return ID }
 
 func (*Connector) Permissions() []string {
-	return []string{"Read the cost allocation of the cluster (GET /allocation)."}
+	return []string{"The cost allocation of each workload, through GET only"}
 }
 
 func (*Connector) AllowedOperations() []connectors.Operation {

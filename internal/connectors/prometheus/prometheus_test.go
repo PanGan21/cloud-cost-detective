@@ -190,7 +190,7 @@ func TestFetchReadsOnlyTheLast60Days(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "The fetch reads only the last 60 days. Samples from Aug 29 to Sep 7 are not in the workspace."
+	want := "The fetch reads only the last 60 days. Data from Aug 29 to Sep 7 is not in the workspace."
 	if len(res.Notes) != 1 || res.Notes[0] != want {
 		t.Errorf("want the note %q, got %q", want, res.Notes)
 	}
@@ -370,12 +370,15 @@ func TestTestAppliesTheProblemChecks(t *testing.T) {
 func TestTestNeedsTheSecretOfTheSignIn(t *testing.T) {
 	fake := fakes.NewPrometheus(t)
 	c, _ := newConnector(day7)
-	res, err := c.Test(context.Background(), connection(t, fake.Server.URL, map[string]any{"auth": "bearer"}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Ready() || res.Lines[0].Text != "Add the password for this address." || len(fake.Requests()) != 0 {
-		t.Errorf("got %+v and %d requests", res.Lines, len(fake.Requests()))
+	for auth, word := range map[string]string{"bearer": "token", "basic": "password"} {
+		res, err := c.Test(context.Background(), connection(t, fake.Server.URL, map[string]any{"auth": auth, "username": "u"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := connectors.TestLine{State: connectors.TestFailed, Text: "Add the " + word + " for this address.", Fix: "Store the " + word + ", then test again."}
+		if res.Ready() || res.Lines[0] != want || len(fake.Requests()) != 0 {
+			t.Errorf("%s: got %+v and %d requests", auth, res.Lines, len(fake.Requests()))
+		}
 	}
 }
 
@@ -539,9 +542,9 @@ func TestCheck(t *testing.T) {
 	}
 	want := []string{
 		"A sign-in with a password needs a user name.",
-		"Query 1: metric must be a metric name of the tool, for example cpu_utilization_pct.",
-		"Query 2: expression must have 1 to 4,000 characters.",
-		"Query 3: alias_label must be a Prometheus label name, for example instance.",
+		"Query 1: the metric must be a metric name of the tool, for example cpu_utilization_pct.",
+		"Query 2: the query must have 1 to 4,000 characters.",
+		"Query 3: the alias label must be a Prometheus label name, for example instance.",
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("want %q, got %q", want, texts)
@@ -549,7 +552,7 @@ func TestCheck(t *testing.T) {
 	none := DefaultConfig()
 	none.Queries = nil
 	b, _ = json.Marshal(none)
-	if errs := c.Check(b); len(errs) != 1 || errs[0].Text != "queries must have 1 to 20 queries." {
+	if errs := c.Check(b); len(errs) != 1 || errs[0].Text != "The list must have 1 to 20 queries." {
 		t.Errorf("got %+v", errs)
 	}
 	if got := c.Target(valid); got != "127.0.0.1:9090" {

@@ -83,7 +83,7 @@ type FetchImport struct {
 	RowsDuplicate int64              `json:"rows_duplicate"`
 	RowsConflict  int64              `json:"rows_conflict"`
 	RowsRejected  int64              `json:"rows_rejected"`
-	Problems      []string           `json:"problems" doc:"The problem lines of the import, for example rejected rows."`
+	Problems      []string           `json:"problems" doc:"The errors and warnings of the import that the user can act on, for example rejected rows. GET /imports/{id} has all lines."`
 }
 
 // FetchRun is one fetch of a connection.
@@ -148,7 +148,7 @@ type ConnectionCreate struct {
 type ConnectionChange struct {
 	Name          *string        `json:"name,omitempty" doc:"A missing name keeps the name."`
 	IntervalHours *int           `json:"interval_hours,omitempty" doc:"A missing interval keeps the interval."`
-	Config        map[string]any `json:"config,omitempty" doc:"Replaces the config. A missing key gets its default. An unknown key gives 422."`
+	Config        map[string]any `json:"config,omitempty" doc:"Replaces the config. A missing config keeps the config. In a config, a missing key gets its default. An unknown key gives 422."`
 }
 
 // ConnectionSecret is the body of PUT /connections/{id}/secret.
@@ -229,7 +229,7 @@ func registerConnections(api huma.API, s *server) {
 		s.getConnection)
 	huma.Register(api, operation(http.MethodPut, "/connections/{id}", "change-connection", "Connections",
 		"Change a connection",
-		"Replaces the name, the interval, and the config. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.",
+		"Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.",
 		[]int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
 		s.changeConnection)
 	huma.Register(api, operation(http.MethodDelete, "/connections/{id}", "delete-connection", "Connections",
@@ -404,13 +404,25 @@ func (s *server) fetchRunOf(ctx context.Context, f storage.FetchRun) (FetchRun, 
 			RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict, RowsRejected: imp.RowsRejected, Problems: []string{},
 		}
 		if imp.Validation != nil {
-			for _, p := range imp.Validation.Problems {
-				fi.Problems = append(fi.Problems, p.Message)
-			}
+			fi.Problems = fetchProblems(imp.Validation.Problems)
 		}
 		out.Imports = append(out.Imports, fi)
 	}
 	return out, nil
+}
+
+// fetchProblems are the problem lines that a fetch shows: errors and warnings. A connector leaves some optional
+// columns empty by design, and the information lines repeat at each fetch, so the user cannot act on them. The
+// import shows all lines (section 5.9.3, step 3).
+func fetchProblems(problems []storage.Problem) []string {
+	out := []string{}
+	for _, p := range problems {
+		if p.Level == domain.LevelInfo || p.Code == domain.ProblemOptionalFieldEmpty {
+			continue
+		}
+		out = append(out, p.Message)
+	}
+	return out
 }
 
 func (s *server) createConnection(ctx context.Context, in *connectionCreateInput) (*connectionOutput, error) {

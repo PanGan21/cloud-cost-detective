@@ -64,10 +64,12 @@ type Field struct {
 	// LocalPath is true for a path on this computer, for example ca_file. A non-empty value needs a server on 127.0.0.1.
 	LocalPath bool
 	Options   []string // the values of a select field
+	// Capitals is true for a code in capitals, for example a currency. The core changes a text value to capitals.
+	Capitals bool
 }
 
 // FieldError is one problem of a config. Text names the field and the rule, never the value, for example
-// "url must not contain a user name or a password." Fix is optional.
+// "The address must not contain a user name or a password." Fix is optional.
 type FieldError struct {
 	Field string
 	Text  string

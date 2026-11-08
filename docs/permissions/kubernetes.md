@@ -1,6 +1,6 @@
-# Kubernetes connector: minimum access
+# Kubernetes: minimum access
 
-The Kubernetes connector reads the nodes and the persistent volumes of one cluster. It uses only read access. It sends only these requests:
+A Kubernetes connection reads the nodes and the persistent volumes of one cluster. It uses only read access. It sends only these requests:
 
 | Request | Use |
 |---|---|
@@ -89,7 +89,7 @@ The tool reads the kubeconfig at each test and each fetch. It never copies the f
 - **`proxy-url`.** A proxy can read and change the requests and the answers. The guard of the tool cannot control what the proxy sends to the cluster. Use a context with no proxy.
 - **An `http` address that is not on this computer.** The network can then read the credentials. Use the `https` address of the cluster. An `http` address on this computer is permitted.
 
-A kubeconfig can run a login command, for example `aws eks get-token`. The tool runs this command with the permissions of the user, the same as `kubectl`. Thus the Kubernetes connector works only when the server of the tool binds to `127.0.0.1`.
+A kubeconfig can run a login command, for example `aws eks get-token`. The tool runs this command with the permissions of the user, the same as `kubectl`. Thus a Kubernetes connection works only when the server of the tool binds to `127.0.0.1`.
 
 The tool ignores the proxy environment variables (HTTP_PROXY, HTTPS_PROXY).
 

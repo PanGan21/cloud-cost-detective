@@ -44,6 +44,9 @@ type Run struct {
 	// ReadDay reads [from, to), which is one UTC day or a part of it. budget is the number of rows
 	// that the files can still take. It returns ErrRowLimit when the day has more rows than budget.
 	ReadDay func(ctx context.Context, from, to time.Time, budget int) (Rows, error)
+	// Ping sends one small request. Read calls it for an empty period, so that a fetch with no days still
+	// fails when the server does not answer.
+	Ping func(ctx context.Context) error
 }
 
 // Period applies the 60-day rule of section 5.9.6 to the start of a period that ends at to.
@@ -56,7 +59,7 @@ func Period(fetchedTo, to time.Time) (from time.Time, note string) {
 	if !fetchedTo.Before(oldest) {
 		return fetchedTo, ""
 	}
-	return oldest, fmt.Sprintf("The fetch reads only the last %d days. Samples from %s to %s are not in the workspace.",
+	return oldest, fmt.Sprintf("The fetch reads only the last %d days. Data from %s to %s is not in the workspace.",
 		HistoryDays, fetchedTo.UTC().Format("Jan 2"), oldest.Add(-time.Nanosecond).UTC().Format("Jan 2"))
 }
 
@@ -64,6 +67,11 @@ func Period(fetchedTo, to time.Time) (from time.Time, note string) {
 // last day that the files hold. A limit stops the read before a day and keeps the earlier days.
 // The deadline of ctx is the time limit of the read phase. A cancel of ctx is not a limit.
 func (r Run) Read(ctx context.Context, from, to time.Time) (connectors.FetchResult, error) {
+	if !from.Before(to) && r.Ping != nil {
+		if err := r.Ping(ctx); err != nil {
+			return connectors.FetchResult{}, err
+		}
+	}
 	files, err := r.create()
 	if err != nil {
 		return connectors.FetchResult{}, err

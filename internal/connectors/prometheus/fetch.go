@@ -43,6 +43,10 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 			skipped[from] = n
 			return daily.Rows{domain.KindMetrics: rows}, err
 		},
+		Ping: func(ctx context.Context) error {
+			_, err := get(ctx, cl, "/api/v1/query", url.Values{"query": {"1"}}, "")
+			return err
+		},
 	}
 	res, err := run.Read(ctx, from, to)
 	if err != nil {

@@ -1,6 +1,6 @@
-# Prometheus connector: minimum access
+# Prometheus: minimum access
 
-The Prometheus connector reads the samples of PromQL queries. It reads the HTTP query API of Prometheus or of a compatible server, for example Thanos or VictoriaMetrics.
+A Prometheus connection reads the samples of PromQL queries. It reads the HTTP query API of Prometheus or of a compatible server, for example Thanos or VictoriaMetrics.
 
 ## The two requests
 
@@ -46,7 +46,7 @@ Do these steps:
 
 1. Make the password file with `htpasswd -c /etc/nginx/ccd.htpasswd ccd`.
 2. Enter `https://<host>:9091` as the address of the connection.
-3. Set the sign-in to `basic`, the user name to `ccd`, and type the password.
+3. Set the sign-in to "Password", the user name to `ccd`, and type the password.
 4. If the certificate of the proxy does not come from a public CA, enter the CA file of the certificate in the CA file field.
 
 The tool sends the password only to the address of the connection. A change of the address deletes the stored password.

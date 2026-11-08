@@ -75,7 +75,7 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 	}
 	errs := httpclient.CheckAuth(cfg.Auth, cfg.Username)
 	if len(cfg.Queries) < 1 || len(cfg.Queries) > maxQueries {
-		errs = append(errs, connectors.FieldError{Field: "queries", Text: fmt.Sprintf("queries must have 1 to %d queries.", maxQueries)})
+		errs = append(errs, connectors.FieldError{Field: "queries", Text: fmt.Sprintf("The list must have 1 to %d queries.", maxQueries), Fix: "Add a query, or remove some queries."})
 	}
 	for i, q := range cfg.Queries {
 		errs = append(errs, q.check(i+1)...)
@@ -94,20 +94,20 @@ func (*Connector) Target(config json.RawMessage) string {
 
 func (q Query) check(n int) []connectors.FieldError {
 	var errs []connectors.FieldError
-	fail := func(format string, args ...any) {
-		errs = append(errs, connectors.FieldError{Field: "queries", Text: fmt.Sprintf("Query %d: ", n) + fmt.Sprintf(format, args...)})
+	fail := func(text, fix string) {
+		errs = append(errs, connectors.FieldError{Field: "queries", Text: fmt.Sprintf("Query %d: ", n) + text, Fix: fix})
 	}
 	if q.Label == "" || utf8.RuneCountInString(q.Label) > maxLabelLength {
-		fail("label must have 1 to %d characters.", maxLabelLength)
+		fail(fmt.Sprintf("the label must have 1 to %d characters.", maxLabelLength), "Type a short label, for example CPU.")
 	}
 	if _, ok := domain.MetricOf(q.Metric); !ok {
-		fail("metric must be a metric name of the tool, for example %s.", domain.MetricCPU)
+		fail("the metric must be a metric name of the tool, for example "+domain.MetricCPU+".", "Select one of the metrics of the tool.")
 	}
 	if q.Expression == "" || utf8.RuneCountInString(q.Expression) > maxExpressionLength {
-		fail("expression must have 1 to %s characters.", count(maxExpressionLength))
+		fail("the query must have 1 to "+count(maxExpressionLength)+" characters.", "Type a PromQL query.")
 	}
 	if !labelName.MatchString(q.AliasLabel) {
-		fail("alias_label must be a Prometheus label name, for example instance.")
+		fail("the alias label must be a Prometheus label name, for example instance.", "Use only letters, digits, and _, and start with a letter or _.")
 	}
 	return errs
 }

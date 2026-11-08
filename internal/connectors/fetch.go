@@ -28,7 +28,7 @@ func (Trigger) Values() []Trigger { return []Trigger{TriggerManual, TriggerSched
 // ReadLimit is the time limit of the read phase of a fetch (section 5.9.3, "Limits").
 const ReadLimit = 15 * time.Minute
 
-// NoNewData is the note of a fetch that adds no rows.
+// NoNewData is the text of a fetch that adds no rows. The fetch has no note with it, because a client shows it from the rows.
 const NoNewData = "No new data."
 
 // profiles are the built-in mapping profiles of the kinds that a fetch writes (section 5.9.3, step 3).
@@ -142,13 +142,6 @@ func (s *Service) fetchSteps(ctx context.Context, run *jobs.Run, id string, f *s
 	}
 	if err := s.importFiles(ctx, run, c, result, fetchedTo, f); err != nil {
 		return err
-	}
-	var rows int64
-	for _, n := range f.Rows {
-		rows += n
-	}
-	if rows == 0 {
-		f.Notes = append(f.Notes, NoNewData)
 	}
 	return nil
 }

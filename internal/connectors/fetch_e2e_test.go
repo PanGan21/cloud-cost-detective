@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -98,6 +99,17 @@ func checkImport(t *testing.T, imp storage.Import, kind domain.ImportKind, profi
 	}
 }
 
+func TestOpenCostCurrencyGetsCapitals(t *testing.T) {
+	e := newFetchEnv(t, opencost.New(slog.New(slog.NewTextHandler(io.Discard, nil))), fakes.OpenCostDay)
+	v, err := e.s.Create(context.Background(), connectors.Input{Connector: opencost.ID, Config: map[string]any{"currency": "eur"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(v.Config), `"currency":"EUR"`) {
+		t.Fatalf("got %s", v.Config)
+	}
+}
+
 func TestOpenCostFetchThroughTheService(t *testing.T) {
 	day6 := fakes.OpenCostDay
 	day7 := day6.AddDate(0, 0, 1)
@@ -134,8 +146,21 @@ func TestOpenCostFetchThroughTheService(t *testing.T) {
 	if len(imports) != 0 {
 		t.Fatalf("got %+v", imports)
 	}
-	if f.Status != domain.JobSucceeded || !slices.Contains(f.Notes, connectors.NoNewData) {
+	if f.Status != domain.JobSucceeded || slices.Contains(f.Notes, connectors.NoNewData) {
 		t.Fatalf("got %+v", f)
+	}
+
+	// A fetch with an empty period still asks the server, so a server that does not answer fails the fetch.
+	fake.SetStatus(http.StatusUnauthorized)
+	j, err := e.s.Fetch(ctx, id, connectors.TriggerManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, err = e.queue.Wait(ctx, j.ID); err == nil && j.Status != domain.JobFailed {
+		t.Fatalf("a fetch with an empty period did not ask the server: got %+v", j)
+	}
+	if last := e.connection(t, id); !last.FetchedTo.Equal(day7) {
+		t.Fatalf("got fetched_to %v", last.FetchedTo)
 	}
 }
 

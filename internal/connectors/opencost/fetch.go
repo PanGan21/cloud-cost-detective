@@ -52,6 +52,10 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 		ReadDay: func(ctx context.Context, from, to time.Time, budget int) (daily.Rows, error) {
 			return readDay(ctx, cl, cfg, from, to, budget)
 		},
+		Ping: func(ctx context.Context) error {
+			_, err := allocations(ctx, cl, url.Values{"window": {"1d"}, "aggregate": {"cluster"}, "step": {"1d"}})
+			return err
+		},
 	}
 	res, err := run.Read(ctx, from.Truncate(day), to)
 	if err != nil {

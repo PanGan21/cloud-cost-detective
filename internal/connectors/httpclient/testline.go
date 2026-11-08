@@ -11,7 +11,10 @@ func SecretLine(auth, secret string) (line connectors.TestLine, ok bool) {
 	if auth == AuthNone || secret != "" {
 		return connectors.TestLine{}, true
 	}
-	return connectors.TestLine{State: connectors.TestFailed, Text: "Add the password for this address.", Fix: "Add the password or the token."}, false
+	if auth == AuthBearer {
+		return connectors.TestLine{State: connectors.TestFailed, Text: "Add the token for this address.", Fix: FixStoreToken}, false
+	}
+	return connectors.TestLine{State: connectors.TestFailed, Text: "Add the password for this address.", Fix: FixStorePassword}, false
 }
 
 // ErrorLine is the failed test line of an error.

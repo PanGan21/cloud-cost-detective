@@ -120,8 +120,27 @@ func (e *ConfigError) Fix() string {
 	return "Correct the value, then try again."
 }
 
-func invalid(field, text string) error {
-	return &ConfigError{Errors: []FieldError{{Field: field, Text: text}}}
+// fieldErrors joins the field errors of the checks, so that the user sees all problems at once (section 8.1).
+// It returns another error as it is.
+func fieldErrors(errs ...error) error {
+	var all ConfigError
+	for _, err := range errs {
+		var c *ConfigError
+		switch {
+		case errors.As(err, &c):
+			all.Errors = append(all.Errors, c.Errors...)
+		case err != nil:
+			return err
+		}
+	}
+	if len(all.Errors) == 0 {
+		return nil
+	}
+	return &all
+}
+
+func invalid(field, text, fix string) error {
+	return &ConfigError{Errors: []FieldError{{Field: field, Text: text, Fix: fix}}}
 }
 
 // errConnectionNotFound is the error of a connection that does not exist or is deleted. It does not repeat the ID of the request.
@@ -349,31 +368,31 @@ func (s *Service) requireAvailable(r registered, config json.RawMessage) error {
 func (s *Service) Create(ctx context.Context, in Input) (View, error) {
 	r, ok := s.byID[in.Connector]
 	if !ok {
-		return View{}, invalid("connector", "connector must be one of: "+strings.Join(s.ids(), ", ")+".")
+		return View{}, invalid("connector", "The connection type must be one of: "+strings.Join(s.ids(), ", ")+".", "Select one of these types.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	config, err := s.config(r, in.Config)
-	if err != nil {
+	config, configErr := s.config(r, in.Config)
+	interval := r.desc.DefaultIntervalHours
+	if in.IntervalHours != nil {
+		interval = *in.IntervalHours
+	}
+	var name string
+	var nameCheck error
+	if in.Name != nil {
+		name, nameCheck = checkName(*in.Name)
+	}
+	if err := fieldErrors(nameCheck, checkInterval(r.desc, interval), configErr); err != nil {
 		return View{}, err
 	}
 	if err := s.requireAvailable(r, config); err != nil {
 		return View{}, err
 	}
-	interval := r.desc.DefaultIntervalHours
-	if in.IntervalHours != nil {
-		interval = *in.IntervalHours
-	}
-	if err := checkInterval(r.desc, interval); err != nil {
-		return View{}, err
-	}
-	var name string
-	if in.Name != nil {
-		if name, err = checkName(*in.Name); err != nil {
+	if in.Name == nil {
+		var err error
+		if name, err = s.defaultName(ctx, r.desc.Name); err != nil {
 			return View{}, err
 		}
-	} else if name, err = s.defaultName(ctx, r.desc.Name); err != nil {
-		return View{}, err
 	}
 	now := s.now()
 	c := storage.Connection{ID: storage.NewID(), Connector: in.Connector, Name: name, Config: config, IntervalHours: interval, CreatedAt: now, UpdatedAt: now}
@@ -383,7 +402,7 @@ func (s *Service) Create(ctx context.Context, in Input) (View, error) {
 	return s.Get(ctx, c.ID)
 }
 
-// Change replaces the name, the interval, and the config of a connection. A change of the config clears the
+// Change replaces the name, the interval, and the config of a connection. A nil field keeps its value. A change of the config clears the
 // stored test. A change of the address or of the sign-in type deletes the stored secret: secretRemoved is then true.
 func (s *Service) Change(ctx context.Context, id string, in Input) (v View, secretRemoved bool, err error) {
 	s.mu.Lock()
@@ -392,23 +411,23 @@ func (s *Service) Change(ctx context.Context, id string, in Input) (v View, secr
 	if err != nil {
 		return View{}, false, err
 	}
-	config, err := s.config(r, in.Config)
-	if err != nil {
-		return View{}, false, err
-	}
-	if err := s.requireAvailable(r, config); err != nil {
-		return View{}, false, err
+	config := c.Config
+	var configErr error
+	if in.Config != nil {
+		config, configErr = s.config(r, in.Config)
 	}
 	changed := c
+	var nameCheck error
 	if in.Name != nil {
-		if changed.Name, err = checkName(*in.Name); err != nil {
-			return View{}, false, err
-		}
+		changed.Name, nameCheck = checkName(*in.Name)
 	}
 	if in.IntervalHours != nil {
 		changed.IntervalHours = *in.IntervalHours
 	}
-	if err := checkInterval(r.desc, changed.IntervalHours); err != nil {
+	if err := fieldErrors(nameCheck, checkInterval(r.desc, changed.IntervalHours), configErr); err != nil {
+		return View{}, false, err
+	}
+	if err := s.requireAvailable(r, config); err != nil {
 		return View{}, false, err
 	}
 	changed.Config, changed.UpdatedAt = config, s.now()
@@ -480,10 +499,13 @@ func (s *Service) ids() []string {
 func checkName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n < 1 || n > maxName {
-		return "", invalid("name", "name must have 1 to 64 characters.")
+		return "", invalid("name", "The name must have 1 to 64 characters.", "Type a name of 1 to 64 characters.")
 	}
 	return name, nil
 }
+
+// intervalFix is the fix of an interval that is not valid. 0 means that the schedule does not fetch.
+const intervalFix = "Use 0 to fetch only when you start it, or a number of hours in the range."
 
 func checkInterval(d Description, hours int) error {
 	limit := d.MaxIntervalHours
@@ -494,7 +516,7 @@ func checkInterval(d Description, hours int) error {
 		return nil
 	}
 	if limit >= maxInterval {
-		return invalid("interval_hours", fmt.Sprintf("interval_hours must be a whole number from 0 to %d.", limit))
+		return invalid("interval_hours", fmt.Sprintf("The interval must be a whole number of hours from 0 to %d.", limit), intervalFix)
 	}
 	values := make([]string, limit+1)
 	for i := range values {
@@ -504,7 +526,7 @@ func checkInterval(d Description, hours int) error {
 	if len(values) > 1 {
 		list = strings.Join(values[:len(values)-1], ", ") + ", or " + values[len(values)-1]
 	}
-	return invalid("interval_hours", "interval_hours must be "+list+" for "+d.Name+".")
+	return invalid("interval_hours", "The interval must be "+list+" hours for "+d.Name+".", intervalFix)
 }
 
 // defaultName is the name of the connector, with a number for a second connection, for example "Prometheus 2".
@@ -528,7 +550,7 @@ func (s *Service) defaultName(ctx context.Context, base string) (string, error) 
 func (s *Service) SetSecret(ctx context.Context, id, value string) (View, error) {
 	return s.changeSecret(ctx, id, func(name string) error {
 		if value == "" {
-			return invalid("secret", "secret must not be empty.")
+			return invalid("secret", "The password or the token must not be empty.", "Paste the password or the token.")
 		}
 		_, err := s.opts.Secrets.Set(name, value)
 		return err
@@ -557,7 +579,7 @@ func (s *Service) changeSecret(ctx context.Context, id string, change func(name 
 		return View{}, err
 	}
 	if !hasSecret(r.desc) {
-		return View{}, invalid("secret", "A "+r.desc.Name+" connection has no secret.")
+		return View{}, invalid("secret", "A "+r.desc.Name+" connection has no password or token.", "Do not store a secret for this connection.")
 	}
 	if err := change(secrets.ConnectionSecret(id)); err != nil {
 		return View{}, err
@@ -712,7 +734,12 @@ func (s *Service) Restore(ctx context.Context, id string) (View, error) {
 		if errors.Is(err, storage.ErrNotFound) {
 			return View{}, errConnectionNotFound()
 		}
-		return View{}, nameErr(err)
+		if errors.Is(err, storage.ErrNameTaken) {
+			// The deleted connection cannot get another name, so the fix names the other connection.
+			return View{}, &domain.Error{Kind: domain.KindConflict, Type: ProblemNameTaken, Detail: "Another connection has this name.",
+				Fix: "Rename that connection, then undo the delete again."}
+		}
+		return View{}, err
 	}
 	return s.Get(ctx, id)
 }

@@ -33,7 +33,7 @@ func loadCluster(c Config) (*cluster, error) {
 		return nil, err
 	}
 	if !slices.ContainsFunc(paths, exists) {
-		return nil, domain.Errorf(domain.KindInvalid, "Enter the path of your kubeconfig file.", "No kubeconfig at %s.", httpclient.Display(paths[0]))
+		return nil, domain.Errorf(domain.KindInvalid, FixNoKubeconfig, "No kubeconfig at %s.", httpclient.Display(paths[0]))
 	}
 	rules := &clientcmd.ClientConfigLoadingRules{Precedence: paths}
 	raw, err := rules.Load()
@@ -58,6 +58,20 @@ func loadCluster(c Config) (*cluster, error) {
 		return nil, domain.Errorf(domain.KindInvalid, "Run kubectl config view to find the error.", "The kubeconfig is not valid.")
 	}
 	return &cluster{context: name, host: server.Host, base: strings.TrimSuffix(server.Path, "/"), rest: rc}, nil
+}
+
+// currentContext is the name of the current context of the kubeconfig, or empty when the tool cannot read it.
+// It only reads the file. It runs no login command.
+func currentContext(c Config) string {
+	paths, err := kubeconfigPaths(c.Kubeconfig)
+	if err != nil || !slices.ContainsFunc(paths, exists) {
+		return ""
+	}
+	raw, err := (&clientcmd.ClientConfigLoadingRules{Precedence: paths}).Load()
+	if err != nil {
+		return ""
+	}
+	return raw.CurrentContext
 }
 
 // kubeconfigPaths gives the files to read: the field, else the files of $KUBECONFIG, else ~/.kube/config.

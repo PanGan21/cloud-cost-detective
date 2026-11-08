@@ -2,11 +2,12 @@ package connectors
 
 import (
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // httpsFix is the fix of an address that is not local and does not use https (section 10.1, item 11).
@@ -18,11 +19,13 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 	out := map[string]any{}
 	var errs []FieldError
 	known := map[string]bool{}
+	var names []string
 	for _, f := range d.Fields {
 		if f.Type == FieldSecret {
 			continue
 		}
 		known[f.Name] = true
+		names = append(names, f.Name)
 		v, ok := config[f.Name]
 		if !ok || v == nil {
 			v = f.Default
@@ -31,12 +34,15 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 			errs = append(errs, *e)
 			continue
 		}
+		if s, ok := v.(string); ok && f.Capitals {
+			v = strings.ToUpper(s)
+		}
 		out[f.Name] = v
 	}
 	for key := range config {
 		if !known[key] {
 			// The key comes from the request, so the text does not repeat it.
-			errs = append(errs, FieldError{Text: "config has a field that is not known."})
+			errs = append(errs, FieldError{Text: "The settings have a field that is not known.", Fix: "Use only these fields: " + strings.Join(names, ", ") + "."})
 			break
 		}
 	}
@@ -45,7 +51,7 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
-		return nil, []FieldError{{Text: "config is not valid."}}
+		return nil, []FieldError{{Text: "The settings are not valid.", Fix: "Correct the settings, then try again."}}
 	}
 	if errs := cfg.Check(b); len(errs) > 0 {
 		return nil, errs
@@ -55,23 +61,25 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 
 // checkField checks the type of one value and the rules of its field type.
 func checkField(f Field, v any) *FieldError {
-	fail := func(format string, args ...any) *FieldError {
-		return &FieldError{Field: f.Name, Text: f.Name + " " + fmt.Sprintf(format, args...)}
+	label := phrase(f.Label)
+	fail := func(text, fix string) *FieldError {
+		return &FieldError{Field: f.Name, Text: "The " + label + " " + text, Fix: fix}
 	}
 	switch f.Type {
 	case FieldText, FieldPath, FieldURL, FieldSelect:
 		s, ok := v.(string)
 		if !ok {
-			return fail("must be text.")
+			return fail("must be text.", "Type the "+label+" as text.")
 		}
 		if f.Required && strings.TrimSpace(s) == "" {
-			return fail("must not be empty.")
+			return fail("must not be empty.", "Type the "+label+".")
 		}
 		if f.Type == FieldSelect && !slices.Contains(f.Options, s) {
-			return fail("must be one of: %s.", strings.Join(f.Options, ", "))
+			return fail("must be one of: "+strings.Join(f.Options, ", ")+".", "Select one of these values.")
 		}
 		if f.Type == FieldURL && s != "" {
-			return checkAddress(f.Name, s)
+			example, _ := f.Default.(string)
+			return checkAddress(f.Name, label, s, example)
 		}
 	case FieldList:
 		list, ok := v.([]any)
@@ -79,44 +87,70 @@ func checkField(f Field, v any) *FieldError {
 			if _, typed := v.([]string); typed {
 				return nil
 			}
-			return fail("must be a list of texts.")
+			return fail("must be a list of texts.", "Separate the values with commas.")
 		}
 		for _, item := range list {
 			if _, ok := item.(string); !ok {
-				return fail("must be a list of texts.")
+				return fail("must be a list of texts.", "Separate the values with commas.")
 			}
 		}
 		if f.Required && len(list) == 0 {
-			return fail("must not be empty.")
+			return fail("must not be empty.", "Type at least one value.")
 		}
 	case FieldQueries:
 		if v == nil {
-			return fail("must be a list.")
+			return fail("must be a list.", "Give a list of queries.")
 		}
 	}
 	return nil
 }
 
-// checkAddress applies the address rules of section 10.1, item 11.
-func checkAddress(name, address string) *FieldError {
-	fail := func(text, fix string) *FieldError { return &FieldError{Field: name, Text: name + " " + text, Fix: fix} }
+// phrase is a field label in a sentence, for example "address" for "Address". A label that starts with an
+// abbreviation, for example "CA file", stays.
+func phrase(label string) string {
+	if len(label) > 1 && unicode.IsUpper(rune(label[1])) {
+		return label
+	}
+	return strings.ToLower(label[:1]) + label[1:]
+}
+
+// checkAddress applies the address rules of section 10.1, item 11. It also refuses a path that the guard
+// blocks (section 5.9.5), because each request of the connection would then fail.
+func checkAddress(name, label, address, example string) *FieldError {
+	fail := func(text, fix string) *FieldError {
+		return &FieldError{Field: name, Text: "The " + label + " " + text, Fix: fix}
+	}
 	u, err := url.Parse(address)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-		return fail("must start with http:// or https://.", "")
+		text := "must start with http:// or https://."
+		if example != "" {
+			text = "must start with http:// or https://, for example " + example + "."
+		}
+		return fail(text, "Add http:// or https:// at the start of the "+label+".")
 	}
 	switch {
 	case u.User != nil:
-		return fail("must not contain a user name or a password.", "Remove the user name and the password from the address. Store the password or the token as the secret.")
+		return fail("must not contain a user name or a password.", "Remove the user name and the password from the "+label+". Store the password or the token as the secret.")
 	case u.RawQuery != "" || u.ForceQuery:
-		return fail("must not contain a query.", "")
+		return fail("must not contain a query.", "Remove the query (the part after ?) from the "+label+".")
 	case u.Fragment != "" || strings.Contains(address, "#"):
-		return fail("must not contain a fragment.", "")
+		return fail("must not contain a fragment.", "Remove the part after # from the "+label+".")
 	case u.Hostname() == "":
-		return fail("must contain a host name.", "")
+		return fail("must contain a host name.", "Add the host name after http:// or https://.")
 	case u.Scheme == "http" && !isLocalHost(u.Hostname()):
 		return fail("must use https for a host that is not local.", httpsFix)
+	case strings.Contains(strings.ToLower(u.EscapedPath()), "%2f"):
+		return fail("must not contain %2F in its path.", "Use / in place of %2F in the "+label+".")
 	}
-	return nil
+	// The requests of a connection go to the path of the address with no slash at the end, and a request path.
+	probe := strings.TrimSuffix(u.Path, "/") + "/api"
+	if path.Clean(probe) == probe {
+		return nil
+	}
+	if strings.Contains(probe, "//") {
+		return fail("must not contain a double slash in its path.", "Remove the double slash from the "+label+".")
+	}
+	return fail("must not contain the parts . or .. in its path.", "Remove the parts . and .. from the "+label+".")
 }
 
 // isLocalHost reports whether a host is localhost or a loopback address (section 1, "Local endpoint").
@@ -151,6 +185,7 @@ func text(v any) string {
 }
 
 // sameAddress compares the scheme, the host, the port, and the path of two addresses. Scheme and host ignore case.
+// A slash at the end of the path does not count, because the requests do not use it.
 func sameAddress(a, b string) bool {
 	if a == b {
 		return true
@@ -161,7 +196,7 @@ func sameAddress(a, b string) bool {
 		return false
 	}
 	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Hostname(), ub.Hostname()) &&
-		ua.Port() == ub.Port() && ua.Path == ub.Path
+		ua.Port() == ub.Port() && strings.TrimSuffix(ua.Path, "/") == strings.TrimSuffix(ub.Path, "/")
 }
 
 // usesLocalFiles reports whether a connection reads local files: a local-only connector, or a path field with a value.

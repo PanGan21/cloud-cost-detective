@@ -66,10 +66,10 @@ func (*Connector) ID() string { return ID }
 
 func (*Connector) Permissions() []string {
 	return []string{
-		"The version of Docker",
-		"The host name, the CPU count, and the memory of the host",
-		"The list of running containers",
-		"The CPU and memory use of each running container",
+		"The version of Docker, through GET only",
+		"The host name, the CPU count, and the memory of the host, through GET only",
+		"The list of running containers, through GET only",
+		"The CPU and memory use of each running container, through GET only",
 	}
 }
 

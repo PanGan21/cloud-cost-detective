@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -226,7 +227,7 @@ func TestForbiddenType(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := res.Lines[len(res.Lines)-1]
-	want := connectors.TestLine{State: connectors.TestFailed, Text: "Persistent volumes: no access (403).", Fix: "Apply docs/permissions/kubernetes.yaml for this user."}
+	want := connectors.TestLine{State: connectors.TestFailed, Text: "Persistent volumes: no access (403).", Fix: "Give this user the read role of the policy. Settings shows the policy of this connection."}
 	if last != want || res.Ready() {
 		t.Errorf("got %+v, want %+v", res.Lines, want)
 	}
@@ -447,6 +448,14 @@ func TestDescribe(t *testing.T) {
 	}
 	if got := cfg.Target(json.RawMessage(`{"kubeconfig":"","context":"prod-eks"}`)); got != "Context prod-eks" {
 		t.Errorf("target: got %q", got)
+	}
+	path := fakes.NewKubernetes(t).Kubeconfig(t)
+	if got := cfg.Target(json.RawMessage(`{"kubeconfig":` + strconv.Quote(path) + `,"context":""}`)); got != "Context fake" {
+		t.Errorf("target of the current context: got %q", got)
+	}
+	missing := filepath.Join(t.TempDir(), "none")
+	if got := cfg.Target(json.RawMessage(`{"kubeconfig":` + strconv.Quote(missing) + `,"context":""}`)); got != "Current context" {
+		t.Errorf("target with no kubeconfig: got %q", got)
 	}
 	if errs := cfg.Check(json.RawMessage(`{"kubeconfig":"","context":""}`)); errs != nil {
 		t.Errorf("check: got %+v", errs)

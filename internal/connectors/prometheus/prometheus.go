@@ -44,8 +44,8 @@ func (*Connector) ID() string { return ID }
 
 func (*Connector) Permissions() []string {
 	return []string{
-		"Run PromQL queries at one time (GET /api/v1/query).",
-		"Run PromQL queries over a period (GET /api/v1/query_range).",
+		"Query results at one time, through GET only",
+		"Query results over a period, through GET only",
 	}
 }
 

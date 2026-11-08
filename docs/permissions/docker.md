@@ -1,6 +1,6 @@
-# Docker connector: minimum access
+# Docker: minimum access
 
-The Docker connector reads the CPU and memory use of the containers on one Docker host. It reads the Docker API through the Unix socket of the daemon, for example `/var/run/docker.sock`.
+A Docker connection reads the CPU and memory use of the containers on one Docker host. It reads the Docker API through the Unix socket of the daemon, for example `/var/run/docker.sock`.
 
 ## Socket access gives full control of the host
 
@@ -63,7 +63,7 @@ Then a process of the user of the tool can only read the version, the host data,
 
 ## Remote hosts
 
-The connector reads only a local socket. For a remote host, run the tool on that host. You can also forward the socket over SSH, for example:
+A Docker connection reads only a local socket. For a remote host, run the tool on that host. You can also forward the socket over SSH, for example:
 
 ```text
 ssh -L /tmp/docker.sock:/var/run/docker.sock host-1

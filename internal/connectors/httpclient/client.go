@@ -29,6 +29,13 @@ const (
 	AuthBearer = "bearer"
 )
 
+// The fixes for a missing secret. The CLI changes them into its commands.
+const (
+	FixAddSecret     = "Add the password or the token."
+	FixStorePassword = "Store the password, then test again."
+	FixStoreToken    = "Store the token, then test again."
+)
+
 // Options configure one client.
 type Options struct {
 	Address      *url.URL // from ParseAddress
@@ -148,7 +155,7 @@ func (c *Client) status(res *http.Response) error {
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
 		fix := "Check the user name and the password, or the token."
 		if c.opts.Auth == AuthNone || c.opts.Secret == "" {
-			fix = "Add the password or the token."
+			fix = FixAddSecret
 		}
 		e = domain.Errorf(domain.KindUpstream, fix, "The server refused the credentials (%d).", code)
 	case code >= 500 || code == http.StatusTooManyRequests:

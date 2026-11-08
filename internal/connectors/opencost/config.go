@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/httpclient"
@@ -19,6 +20,9 @@ type Config struct {
 	Currency  string   `json:"currency"`
 	LabelKeys []string `json:"label_keys"`
 }
+
+// labelKey is the rule of a Prometheus label name. OpenCost gives the labels with these names.
+var labelKey = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
 const (
 	maxLabelKeys      = 20
@@ -45,7 +49,7 @@ func (*Connector) Describe() connectors.Description {
 		MaxIntervalHours:     168,
 		Fields: append(httpclient.Fields(d.URL, "kubectl port-forward -n opencost service/opencost 9003"),
 			connectors.Field{
-				Name: "currency", Label: "Currency", Type: connectors.FieldText, Default: d.Currency, Required: true,
+				Name: "currency", Label: "Currency", Type: connectors.FieldText, Default: d.Currency, Required: true, Capitals: true,
 				Help: "The currency of your OpenCost configuration.",
 			},
 			connectors.Field{
@@ -63,14 +67,18 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 	}
 	errs := httpclient.CheckAuth(cfg.Auth, cfg.Username)
 	if !domain.Currency(cfg.Currency).Known() {
-		errs = append(errs, connectors.FieldError{Field: "currency", Text: "currency must be an ISO 4217 code, for example USD."})
+		errs = append(errs, connectors.FieldError{Field: "currency", Text: "The currency must be a code of 3 capital letters, for example USD.", Fix: "Use the ISO 4217 code of the currency of OpenCost, for example USD or EUR."})
 	}
 	if len(cfg.LabelKeys) > maxLabelKeys {
-		errs = append(errs, connectors.FieldError{Field: "label_keys", Text: fmt.Sprintf("label_keys must have at most %d keys.", maxLabelKeys)})
+		errs = append(errs, connectors.FieldError{Field: "label_keys", Text: fmt.Sprintf("The list must have at most %d label keys.", maxLabelKeys), Fix: "Remove some label keys."})
 	}
 	for _, k := range cfg.LabelKeys {
-		if k == "" || len(k) > maxLabelKeyLength {
-			errs = append(errs, connectors.FieldError{Field: "label_keys", Text: fmt.Sprintf("label_keys must have keys of 1 to %d characters.", maxLabelKeyLength)})
+		if len(k) > maxLabelKeyLength || !labelKey.MatchString(k) {
+			errs = append(errs, connectors.FieldError{
+				Field: "label_keys",
+				Text:  fmt.Sprintf("Each label key must be a Prometheus label name of 1 to %d characters, for example app.", maxLabelKeyLength),
+				Fix:   "Separate the keys with commas. Use only letters, digits, and _ in a key, and start it with a letter or _.",
+			})
 			break
 		}
 	}
