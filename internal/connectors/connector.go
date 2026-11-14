@@ -27,6 +27,19 @@ type Connection struct {
 	Name      string
 	Config    json.RawMessage // the fields of the connector, never a secret
 	Secret    string          // empty when the connection has no secret
+	// Others returns the other connections that are not deleted, for the checks "Same export", "Same table", and
+	// "Same account" of a test (sections 5.12.5 to 5.12.7 and 5.12.11). The service always sets it.
+	Others func(ctx context.Context) ([]Other, error)
+}
+
+// Other is another connection that is not deleted.
+type Other struct {
+	ID        string
+	Connector string // for example "aws_export"
+	Name      string
+	Config    json.RawMessage
+	// Accounts are the billing account IDs of the active cost records of its imports, sorted.
+	Accounts []string
 }
 
 // FetchRequest is the input of one fetch.
@@ -37,6 +50,13 @@ type FetchRequest struct {
 	From, To time.Time
 	State    json.RawMessage // the state that the previous fetch returned
 	Dir      string          // a temporary folder in the workspace for the files
+	// Holder names the other import that holds a source partition, for example "the connection AWS billing" or
+	// "the file billing-sep.csv". It is "" when no other import has active records in the partition. A quick start
+	// skips a held month (section 5.12.11). The fetch always sets it.
+	Holder func(ctx context.Context, provider, account string, month time.Time) (string, error)
+	// Progress shows a job message, for example "Reading AWS billing export: September 2026, file 3 of 12"
+	// (section 5.12.3, step 2). The fetch always sets it.
+	Progress func(message string)
 }
 
 // FetchResult is the output of one fetch.
@@ -54,8 +74,12 @@ type FetchResult struct {
 // SourceFile is one file that a fetch wrote.
 type SourceFile struct {
 	Kind domain.ImportKind
-	Path string
-	Rows int
+	Path string // a file, or a folder with the files of one billing month
+	Rows int    // -1 when the connector does not count the rows
+	// The billing connectors set these fields (section 5.12.3). An M6 connector leaves them empty.
+	Profile  string    // the ID of a built-in profile
+	TimeZone string    // the source time zone
+	Month    time.Time // the first day of the billing month that the import replaces in full
 }
 
 // TestState is the state of one line of a test result.
@@ -74,6 +98,9 @@ type TestLine struct {
 	State TestState
 	Text  string
 	Fix   string // empty when the check passed
+	// Field is the field of the config that a failed check names, for example "bucket", or "secret" for the secret.
+	// The CLI then gives the command that sets it as the fix (section 9). Empty for other checks.
+	Field string
 }
 
 // TestResult has one line for each check.

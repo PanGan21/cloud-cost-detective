@@ -1,12 +1,14 @@
 package connectors
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
@@ -120,7 +122,7 @@ func (s *Service) fetchSteps(ctx context.Context, run *jobs.Run, id string, f *s
 		return fmt.Errorf("make the folder of the fetch: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	req := FetchRequest{To: f.StartedAt, State: c.State, Dir: dir}
+	req := FetchRequest{To: f.StartedAt, State: c.State, Dir: dir, Holder: s.holder(c.ID), Progress: func(m string) { run.Progress(0, m) }}
 	if c.FetchedTo != nil {
 		req.From = *c.FetchedTo
 	}
@@ -134,16 +136,36 @@ func (s *Service) fetchSteps(ctx context.Context, run *jobs.Run, id string, f *s
 		f.PeriodFrom = &from
 	}
 	fetchedTo := result.FetchedTo
-	if fetchedTo.IsZero() {
+	switch {
+	case months(c.Connector):
+		// The period of a billing fetch is the watched months. The newest one is the month of the fetch start (section 5.12.3).
+		fetchedTo = f.StartedAt
+		end := billing.MonthStart(f.StartedAt).AddDate(0, 1, 0)
+		f.PeriodTo = &end
+	case fetchedTo.IsZero():
 		// A connector with no days reads the current state, so fetched_to is the start of the fetch (section 6).
 		fetchedTo = f.StartedAt
-	} else {
+	default:
 		f.PeriodTo = &fetchedTo
 	}
-	if err := s.importFiles(ctx, run, c, result, fetchedTo, f); err != nil {
-		return err
+	return s.importFiles(ctx, run, c, req, result, fetchedTo, f)
+}
+
+// months reports whether a connector reads whole billing months: a billing source or a quick start (section 5.12).
+func months(connector string) bool {
+	return billing.IsSource(connector) || billing.IsQuickStart(connector)
+}
+
+// holder returns the FetchRequest.Holder of a connection.
+func (s *Service) holder(connectionID string) func(context.Context, string, string, time.Time) (string, error) {
+	return func(ctx context.Context, provider, account string, month time.Time) (string, error) {
+		key := storage.PartitionKey{Provider: provider, BillingAccountID: account, BillingPeriodStart: domain.DateOf(month)}
+		h, held, err := s.opts.Store.HeldMonth(ctx, connectionID, key)
+		if err != nil || !held {
+			return "", err
+		}
+		return h.Phrase(), nil
 	}
-	return nil
 }
 
 // periodStart is the start of the period that the connector read: From of the result, else From of the request.
@@ -155,8 +177,13 @@ func periodStart(result FetchResult, req FetchRequest) time.Time {
 }
 
 // read runs the read phase with its time limit. It writes no data, so it does not wait for the write slot.
+// A billing source has the time limit of 60 minutes (section 5.12.3, "Limits").
 func (s *Service) read(ctx context.Context, r registered, conn Connection, req FetchRequest) (FetchResult, error) {
-	rctx, cancel := context.WithTimeout(ctx, ReadLimit)
+	limit, limitErr := ReadLimit, domain.Errorf(domain.KindUpstream, "Try again later.", "The fetch took more than 15 minutes.")
+	if billing.IsSource(conn.Connector) {
+		limit, limitErr = billing.ReadLimit, billing.TimeLimitError()
+	}
+	rctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	result, err := r.conn.Fetch(rctx, conn, req)
 	switch {
@@ -165,29 +192,47 @@ func (s *Service) read(ctx context.Context, r registered, conn Connection, req F
 	case ctx.Err() != nil:
 		return FetchResult{}, ctx.Err()
 	case errors.Is(err, context.DeadlineExceeded) && rctx.Err() != nil:
-		return FetchResult{}, domain.Errorf(domain.KindUpstream, "Try again later.", "The fetch took more than 15 minutes.")
+		return FetchResult{}, limitErr
 	}
 	return FetchResult{}, failure(err, r.desc)
 }
 
 // importFiles imports the files in the write slot and then stores fetched_to and the state in one transaction
 // (section 5.9.3, steps 3 to 5). A failure or a cancel keeps the earlier fetched_to and state.
-func (s *Service) importFiles(ctx context.Context, run *jobs.Run, c storage.Connection, result FetchResult, fetchedTo time.Time, f *storage.FetchRun) error {
+func (s *Service) importFiles(ctx context.Context, run *jobs.Run, c storage.Connection, req FetchRequest, result FetchResult,
+	fetchedTo time.Time, f *storage.FetchRun) error {
 	release, err := run.WriteSlot(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
 	origin := storage.ImportOrigin{ConnectionID: c.ID, Connector: c.Connector, ConnectionAddedAt: c.CreatedAt}
+	state := result.State
+	var mf *monthFetch
+	if months(c.Connector) {
+		if mf, err = newMonthFetch(s, run, c, origin, req.State, result.State, f); err != nil {
+			return err
+		}
+	}
 	files := result.Files
 	for i, file := range files {
 		if file.Rows == 0 {
 			continue
 		}
 		step := fmt.Sprintf("Importing %s", file.Kind)
+		if !file.Month.IsZero() {
+			step = "Importing billing: " + billing.MonthName(file.Month)
+		}
 		percent := func(p int) int { return (i*100 + p) / len(files) }
 		run.Progress(percent(0), step)
-		imp, made, err := s.importFile(ctx, run, origin, file, func(p int, _ string) { run.Progress(percent(p), step) })
+		progress := func(p int, _ string) { run.Progress(percent(p), step) }
+		if mf != nil && !file.Month.IsZero() {
+			if err := mf.importMonth(ctx, file, progress); err != nil {
+				return err
+			}
+			continue
+		}
+		imp, made, err := s.importFile(ctx, run, origin, file, progress)
 		if err != nil {
 			return err
 		}
@@ -196,44 +241,68 @@ func (s *Service) importFiles(ctx context.Context, run *jobs.Run, c storage.Conn
 			f.Rows[imp.Kind] += imp.RowsNew
 		}
 	}
-	return s.opts.Store.SetFetchState(ctx, c.ID, fetchedTo, result.State)
+	if mf != nil {
+		if state, err = mf.state.Encode(); err != nil {
+			return err
+		}
+	}
+	return s.opts.Store.SetFetchState(ctx, c.ID, fetchedTo, state)
 }
 
 // importFile receives, validates, and commits one file with the built-in profile of its kind, the time zone UTC,
 // and the conflict choice skip. made is false for a file with the fingerprint of an earlier import, and for a file
 // with no new rows: the fetch cancels that import (section 5.9.3, "No new data").
 func (s *Service) importFile(ctx context.Context, run *jobs.Run, origin storage.ImportOrigin, file SourceFile, progress storage.Progress) (storage.Import, bool, error) {
-	profileID, ok := profiles[file.Kind]
-	if !ok {
-		return storage.Import{}, false, fmt.Errorf("the connector wrote a file of the kind %q, which has no profile", file.Kind)
-	}
-	profile, err := s.opts.Store.GetProfile(ctx, profileID)
-	if err != nil {
-		return storage.Import{}, false, err
-	}
 	got, err := s.opts.Ingest.ReceiveFetched(ctx, origin, file.Path)
 	if err != nil || got.AlreadyImported {
 		return storage.Import{}, false, err
 	}
-	id := got.Import.ID
-	run.SetImport(id)
-	fail := func(err error) (storage.Import, bool, error) {
-		return storage.Import{}, false, errors.Join(err, s.opts.Ingest.Cancel(context.WithoutCancel(ctx), id, "the fetch failed"))
+	run.SetImport(got.Import.ID)
+	imp, err := s.validateFetched(ctx, got.Import, file, progress)
+	if err != nil {
+		return storage.Import{}, false, err
 	}
-	if got.Import.Kind != file.Kind {
+	if imp.RowsNew == 0 {
+		return storage.Import{}, false, s.cancelNoData(ctx, imp.ID)
+	}
+	if err := s.commit(ctx, imp.ID, domain.ConflictSkip, progress); err != nil {
+		return storage.Import{}, false, err
+	}
+	imp, err = s.opts.Store.GetImport(ctx, imp.ID)
+	return imp, err == nil, err
+}
+
+// validateFetched maps and validates a received import of a fetch with the profile and the time zone of its file. The
+// default is the profile of the kind and UTC. A failure cancels the import. All rows rejected is a failure.
+func (s *Service) validateFetched(ctx context.Context, got storage.Import, file SourceFile, progress storage.Progress) (storage.Import, error) {
+	id := got.ID
+	fail := func(err error) (storage.Import, error) {
+		return storage.Import{}, errors.Join(err, s.opts.Ingest.Cancel(context.WithoutCancel(ctx), id, "the fetch failed"))
+	}
+	profileID, ok := file.Profile, file.Profile != ""
+	if !ok {
+		if profileID, ok = profiles[file.Kind]; !ok {
+			return fail(fmt.Errorf("the connector wrote a file of the kind %q, which has no profile", file.Kind))
+		}
+	}
+	profile, err := s.opts.Store.GetProfile(ctx, profileID)
+	if err != nil {
+		return fail(err)
+	}
+	if got.Kind != file.Kind {
 		return fail(domain.Errorf(domain.KindInvalid, "Report this problem. The tool has an error in the connection.",
-			"The connection wrote %s data in place of %s data.", got.Import.Kind, file.Kind))
+			"The connection wrote %s data in place of %s data.", got.Kind, file.Kind))
 	}
 	// A connector file need not have all columns of its profile, for example the OpenCost cost has no ListCost.
-	columns := make([]string, len(got.Import.Columns))
-	for i, c := range got.Import.Columns {
+	columns := make([]string, len(got.Columns))
+	for i, c := range got.Columns {
 		columns[i] = c.Name
 	}
 	mapping, ok := ingest.FitProfile(profile.Mapping, columns)
 	if !ok {
 		return fail(fmt.Errorf("the profile %s does not fit the file of the connector", profile.ID))
 	}
-	mapping.SourceTimeZone = "UTC"
+	mapping.SourceTimeZone = cmp.Or(file.TimeZone, "UTC")
 	if _, err := s.opts.Ingest.SetMapping(ctx, id, mapping, profile.ID, ""); err != nil {
 		return fail(err)
 	}
@@ -248,20 +317,18 @@ func (s *Service) importFile(ctx context.Context, run *jobs.Run, origin storage.
 		return fail(domain.Errorf(domain.KindInvalid, "Report this problem. The connection wrote rows that are not valid.",
 			"The tool rejected all rows of %s.", imp.SourceName))
 	}
-	if imp.RowsNew == 0 {
-		return storage.Import{}, false, s.opts.Ingest.Cancel(context.WithoutCancel(ctx), id, "the fetch has no new data")
-	}
-	if err := s.commit(ctx, id, progress); err != nil {
-		return storage.Import{}, false, err
-	}
-	imp, err = s.opts.Store.GetImport(ctx, id)
-	return imp, err == nil, err
+	return imp, nil
 }
 
-// commit commits an import with the conflict choice skip. A commit that fails before it starts, for example on a
+// cancelNoData cancels an import of a fetch that adds nothing (section 5.9.3, "No new data").
+func (s *Service) cancelNoData(ctx context.Context, id string) error {
+	return s.opts.Ingest.Cancel(context.WithoutCancel(ctx), id, "the fetch has no new data")
+}
+
+// commit commits an import with the conflict choice. A commit that fails before it starts, for example on a
 // cancel, leaves the import validated. commit then cancels it, so that no import of a fetch stays open.
-func (s *Service) commit(ctx context.Context, id string, progress storage.Progress) error {
-	err := s.opts.Ingest.Commit(ctx, id, domain.ConflictSkip, progress)
+func (s *Service) commit(ctx context.Context, id string, choice domain.ConflictChoice, progress storage.Progress) error {
+	err := s.opts.Ingest.Commit(ctx, id, choice, progress)
 	if err == nil {
 		return nil
 	}

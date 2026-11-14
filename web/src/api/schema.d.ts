@@ -2614,7 +2614,7 @@ export interface components {
             separator?: string;
         };
         /** @enum {string} */
-        FieldType: "text" | "url" | "path" | "select" | "list" | "queries" | "secret";
+        FieldType: "text" | "url" | "path" | "select" | "list" | "queries" | "number" | "secret";
         Filter: {
             /** @description The dimension to filter on. */
             dimension: components["schemas"]["Dimension"];

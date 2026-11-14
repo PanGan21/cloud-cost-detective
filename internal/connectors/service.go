@@ -90,7 +90,11 @@ func New(opts Options) (*Service, error) {
 		if _, dup := s.byID[c.ID()]; dup {
 			return nil, fmt.Errorf("two connectors have the ID %s", c.ID())
 		}
-		r := registered{conn: c, cfg: cfg, desc: cfg.Describe()}
+		desc := cfg.Describe()
+		if !opts.Local {
+			desc = remoteDefaults(desc)
+		}
+		r := registered{conn: c, cfg: cfg, desc: desc}
 		s.list = append(s.list, r)
 		s.byID[c.ID()] = r
 	}
@@ -183,8 +187,9 @@ func (s *Service) Connectors() []Info {
 	return out
 }
 
-// PolicyFile is the name of the permission policy of a connector in docs/permissions (section 5.9.11).
-func PolicyFile(id string) string { return id + ".md" }
+// PolicyFile is the name of the permission policy of a connector in docs/permissions (sections 5.9.11 and 5.12.10),
+// for example aws-export.md for aws_export.
+func PolicyFile(id string) string { return strings.ReplaceAll(id, "_", "-") + ".md" }
 
 // Policy returns the permission policy of a connector as text.
 func (s *Service) Policy(id string) (string, error) {
@@ -199,6 +204,24 @@ func (s *Service) Policy(id string) (string, error) {
 		return "", fmt.Errorf("read the permission policy of %s: %w", id, err)
 	}
 	return string(b), nil
+}
+
+// Setup returns the steps and the files of the setup helper for a config (section 5.12.9). A missing key gets its
+// default. A connector with no setup helper gives the error not found. Setup reads no external system and saves nothing.
+func (s *Service) Setup(id string, config map[string]any) (Setup, error) {
+	r, ok := s.byID[id]
+	if !ok {
+		return Setup{}, errConnectorNotFound()
+	}
+	helper, ok := r.conn.(SetupHelper)
+	if !ok {
+		return Setup{}, domain.Errorf(domain.KindNotFound, "Open the setup steps of a billing connection.", "%s has no setup steps.", r.desc.Name)
+	}
+	valid, err := s.config(r, config)
+	if err != nil {
+		return Setup{}, err
+	}
+	return helper.Setup(valid, s.now()), nil
 }
 
 // View is one connection with the values that the API and the CLI show.
@@ -224,6 +247,8 @@ type View struct {
 	Available   bool
 	Reason      string
 	CreatedAt   time.Time
+	// WatchedMonths are the watched months of a billing or quick-start connection, oldest first, for example "2026-08".
+	WatchedMonths []string
 }
 
 // Input is the body of a create or a change. A nil field keeps its value, or gets its default for a new connection.
@@ -307,6 +332,12 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 	}
 	v.Reason = s.unavailable(r, c.Config)
 	v.Available = v.Reason == ""
+	if months(c.Connector) {
+		var err error
+		if v.WatchedMonths, err = watchedMonths(c.Config, s.now()); err != nil {
+			return View{}, fmt.Errorf("read the history of connection %s: %w", c.ID, err)
+		}
+	}
 	v.Target = r.cfg.Target(c.Config)
 	if v.HasSecret = hasSecret(r.desc); v.HasSecret {
 		name := secrets.ConnectionSecret(c.ID)
@@ -353,6 +384,18 @@ func (s *Service) requireAvailable(r registered, config json.RawMessage) error {
 		return nil
 	case reason != NeedsLocalServer:
 		return domain.Errorf(domain.KindUnsupported, "Use a connection type that this computer supports.", "%s", reason)
+	}
+	var values map[string]any
+	if json.Unmarshal(config, &values) == nil && localAuth(r.desc, values) {
+		// On this server, LocalOnly is true only for a connector with no other sign-in type (remoteDefaults).
+		fix := "Start the server on 127.0.0.1."
+		if !r.desc.LocalOnly {
+			fix = "Start the server on 127.0.0.1, or use another sign-in type."
+		}
+		return &domain.Error{
+			Kind: domain.KindForbidden, Type: ProblemLocalFilesOff, Fix: fix,
+			Detail: "The " + r.desc.Name + " connection uses the sign-in of this computer. The server binds to an address other than 127.0.0.1, so it cannot use it.",
+		}
 	}
 	fix := "Start the server on 127.0.0.1."
 	if !r.desc.LocalOnly {
@@ -546,20 +589,40 @@ func (s *Service) defaultName(ctx context.Context, base string) (string, error) 
 	return name, nil
 }
 
+// maxSecret is the size limit of the secret of a connector that examines the form of its secret (section 5.12.4, rule 7).
+const maxSecret = 16 * 1024
+
 // SetSecret stores the secret of a connection and clears its stored test.
 func (s *Service) SetSecret(ctx context.Context, id, value string) (View, error) {
-	return s.changeSecret(ctx, id, func(name string) error {
-		if value == "" {
-			return invalid("secret", "The password or the token must not be empty.", "Paste the password or the token.")
+	return s.changeSecret(ctx, id, func(r registered, name string) error {
+		if err := checkSecret(r, value); err != nil {
+			return err
 		}
 		_, err := s.opts.Secrets.Set(name, value)
 		return err
 	})
 }
 
+// checkSecret examines the secret before the store saves it. The texts never repeat the secret.
+func checkSecret(r registered, value string) error {
+	checker, ok := r.conn.(SecretChecker)
+	switch {
+	case ok && len(value) > maxSecret:
+		return invalid("secret", "The secret must have at most 16 KB.", "Check that you copied only the secret.")
+	case ok:
+		if e := checker.CheckSecret(value); e != nil {
+			return invalid("secret", e.Text, e.Fix)
+		}
+		return nil
+	case value == "":
+		return invalid("secret", "The password or the token must not be empty.", "Paste the password or the token.")
+	}
+	return nil
+}
+
 // RemoveSecret deletes the secret of a connection and clears its stored test.
 func (s *Service) RemoveSecret(ctx context.Context, id string) (View, error) {
-	return s.changeSecret(ctx, id, func(name string) error {
+	return s.changeSecret(ctx, id, func(_ registered, name string) error {
 		_, store, err := s.opts.Secrets.Get(name)
 		if err != nil {
 			return err
@@ -571,7 +634,7 @@ func (s *Service) RemoveSecret(ctx context.Context, id string) (View, error) {
 	})
 }
 
-func (s *Service) changeSecret(ctx context.Context, id string, change func(name string) error) (View, error) {
+func (s *Service) changeSecret(ctx context.Context, id string, change func(r registered, name string) error) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, r, err := s.active(ctx, id)
@@ -581,7 +644,7 @@ func (s *Service) changeSecret(ctx context.Context, id string, change func(name 
 	if !hasSecret(r.desc) {
 		return View{}, invalid("secret", "A "+r.desc.Name+" connection has no password or token.", "Do not store a secret for this connection.")
 	}
-	if err := change(secrets.ConnectionSecret(id)); err != nil {
+	if err := change(r, secrets.ConnectionSecret(id)); err != nil {
 		return View{}, err
 	}
 	if err := s.opts.Store.ClearConnectionTest(ctx, id, s.now()); err != nil {
@@ -642,7 +705,28 @@ func (s *Service) connection(c storage.Connection) (Connection, error) {
 	if err != nil {
 		return Connection{}, err
 	}
-	return Connection{ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, Secret: secret}, nil
+	return Connection{ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, Secret: secret, Others: s.others(c.ID)}, nil
+}
+
+// others returns the connections other than id that are not deleted, with the billing accounts of their active records.
+func (s *Service) others(id string) func(ctx context.Context) ([]Other, error) {
+	return func(ctx context.Context) ([]Other, error) {
+		list, err := s.opts.Store.ListConnections(ctx, false)
+		if err != nil {
+			return nil, err
+		}
+		accounts, err := s.opts.Store.ConnectionAccounts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var out []Other
+		for _, c := range list {
+			if c.ID != id {
+				out = append(out, Other{ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, Accounts: accounts[c.ID]})
+			}
+		}
+		return out, nil
+	}
 }
 
 // failure gives an error of a test or a fetch the text of the user. A request that the guard blocked names the connector (section 5.9.5, rule 6).
@@ -674,6 +758,7 @@ type storedLine struct {
 	State TestState `json:"state"`
 	Text  string    `json:"text"`
 	Fix   string    `json:"fix,omitempty"`
+	Field string    `json:"field,omitempty"`
 }
 
 func encodeTest(t TestResult) (json.RawMessage, error) {

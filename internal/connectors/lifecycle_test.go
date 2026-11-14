@@ -205,7 +205,7 @@ func TestAFailedCommitCancelsTheImport(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
-	if err := e.s.commit(cancelled, id, func(int, string) {}); !errors.Is(err, context.Canceled) {
+	if err := e.s.commit(cancelled, id, domain.ConflictSkip, func(int, string) {}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 	imp, err := e.store.GetImport(ctx, id)

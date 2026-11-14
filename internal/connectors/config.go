@@ -2,6 +2,8 @@ package connectors
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"path"
@@ -36,6 +38,9 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 		}
 		if s, ok := v.(string); ok && f.Capitals {
 			v = strings.ToUpper(s)
+		}
+		if n, ok := wholeNumber(v); ok && f.Type == FieldNumber {
+			v = n
 		}
 		out[f.Name] = v
 	}
@@ -101,8 +106,26 @@ func checkField(f Field, v any) *FieldError {
 		if v == nil {
 			return fail("must be a list.", "Give a list of queries.")
 		}
+	case FieldNumber:
+		if n, ok := wholeNumber(v); !ok || n < f.Min || n > f.Max {
+			return fail(fmt.Sprintf("must be a whole number from %d to %d.", f.Min, f.Max), fmt.Sprintf("Type a whole number from %d to %d.", f.Min, f.Max))
+		}
 	}
 	return nil
+}
+
+// wholeNumber returns a value as an int: a JSON number with no fraction, or an int default.
+func wholeNumber(v any) (int, bool) {
+	switch x := v.(type) {
+	case int:
+		return x, true
+	case float64:
+		if x != math.Trunc(x) || math.Abs(x) > 1e9 {
+			return 0, false
+		}
+		return int(x), true
+	}
+	return 0, false
 }
 
 // phrase is a field label in a sentence, for example "address" for "Address". A label that starts with an
@@ -162,8 +185,9 @@ func isLocalHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// secretReset reports whether a change of the config deletes the stored secret (section 5.9.2): a change of the
-// scheme, the host, the port, or the path of an address, or a change of auth between basic and bearer.
+// secretReset reports whether a change of the config deletes the stored secret (sections 5.9.2 and 5.12.4): a change
+// of the scheme, the host, the port, or the path of an address, a change of auth between basic and bearer, or a
+// change of a field that the secret belongs to.
 func secretReset(d Description, before, after json.RawMessage) bool {
 	var old, cur map[string]any
 	if json.Unmarshal(before, &old) != nil || json.Unmarshal(after, &cur) != nil {
@@ -171,6 +195,9 @@ func secretReset(d Description, before, after json.RawMessage) bool {
 	}
 	for _, f := range d.Fields {
 		if f.Type == FieldURL && !sameAddress(text(old[f.Name]), text(cur[f.Name])) {
+			return true
+		}
+		if f.SecretBound && text(old[f.Name]) != text(cur[f.Name]) {
 			return true
 		}
 	}
@@ -199,7 +226,8 @@ func sameAddress(a, b string) bool {
 		ua.Port() == ub.Port() && strings.TrimSuffix(ua.Path, "/") == strings.TrimSuffix(ub.Path, "/")
 }
 
-// usesLocalFiles reports whether a connection reads local files: a local-only connector, or a path field with a value.
+// usesLocalFiles reports whether a connection reads local files: a local-only connector, a path field with a value,
+// or the sign-in of this computer (section 5.12.4, rule 1).
 func usesLocalFiles(d Description, config json.RawMessage) bool {
 	if d.LocalOnly {
 		return true
@@ -207,6 +235,9 @@ func usesLocalFiles(d Description, config json.RawMessage) bool {
 	var values map[string]any
 	if json.Unmarshal(config, &values) != nil {
 		return false
+	}
+	if localAuth(d, values) {
+		return true
 	}
 	for _, f := range d.Fields {
 		if f.LocalPath && strings.TrimSpace(text(values[f.Name])) != "" {
@@ -219,4 +250,32 @@ func usesLocalFiles(d Description, config json.RawMessage) bool {
 // hasSecret reports whether the connector has a secret field.
 func hasSecret(d Description) bool {
 	return slices.ContainsFunc(d.Fields, func(f Field) bool { return f.Type == FieldSecret })
+}
+
+// localAuth reports whether the config uses the sign-in of this computer, for example the AWS profile.
+func localAuth(d Description, values map[string]any) bool {
+	return slices.Contains(d.LocalAuth, text(values["auth"]))
+}
+
+// remoteDefaults is the description for a server that does not bind to 127.0.0.1 (section 5.12.4, rule 1). The field
+// auth gets the first option that does not use the sign-in of this computer as its default. A connector with no
+// such option needs a server on 127.0.0.1.
+func remoteDefaults(d Description) Description {
+	if len(d.LocalAuth) == 0 {
+		return d
+	}
+	fields := slices.Clone(d.Fields)
+	for i, f := range fields {
+		if f.Name != "auth" || !slices.Contains(d.LocalAuth, text(f.Default)) {
+			continue
+		}
+		j := slices.IndexFunc(f.Options, func(o string) bool { return !slices.Contains(d.LocalAuth, o) })
+		if j < 0 {
+			d.LocalOnly = true
+			continue
+		}
+		fields[i].Default = f.Options[j]
+	}
+	d.Fields = fields
+	return d
 }

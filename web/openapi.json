@@ -2597,6 +2597,7 @@
           "select",
           "list",
           "queries",
+          "number",
           "secret"
         ],
         "type": "string"
