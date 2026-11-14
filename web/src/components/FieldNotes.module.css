@@ -5,6 +5,8 @@
 
 .fieldNote > * {
   grid-area: 1 / 1;
+  /* A help text can have a long name with no spaces, for example a BigQuery table. */
+  overflow-wrap: anywhere;
 }
 
 .hiddenNote {

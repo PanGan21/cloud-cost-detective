@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api } from '../../api/endpoints.ts';
 import { keys, useConnections, useConnectors } from '../../api/queries.ts';
-import type { Connection, ConnectionTest, Connector } from '../../api/types.ts';
+import type { Connection, Connector } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { TableFrame } from '../../components/TableFrame.tsx';
@@ -15,7 +15,6 @@ import { firstValue, href, useGo, useRawSearch, withParam } from '../../state/ur
 import { connectionAnchor, connectionEditAnchor, scheduleText, sortedConnections, testStateText } from '../data/connectionText.ts';
 import { ConnectionPanel } from './ConnectionPanel.tsx';
 import styles from './Settings.module.css';
-import { TestLines } from './TestLines.tsx';
 
 // undefined: the panel is closed. "new": the panel adds a connection. A connection: the panel changes it.
 type Editing = 'new' | Connection | undefined;
@@ -32,6 +31,7 @@ export function ConnectionsSection() {
   const addButton = useRef<HTMLButtonElement>(null);
   const addParam = firstValue(search, 'add');
   const [editing, setEditing] = useState<Editing>(addParam === undefined ? undefined : 'new');
+  const [testOnOpen, setTestOnOpen] = useState(false);
   const [deleted, setDeleted] = useState<Connection>();
   // The row of a deleted connection keeps its place, hidden, until the undo message closes. Thus "Undo" does not move
   // the rows below.
@@ -86,6 +86,7 @@ export function ConnectionsSection() {
           type="button"
           className="button"
           onClick={() => {
+            setTestOnOpen(false);
             setEditing('new');
           }}
         >
@@ -100,7 +101,14 @@ export function ConnectionsSection() {
           connections={rows}
           hiddenId={gap?.id}
           connectors={connectorList}
-          onEdit={setEditing}
+          onEdit={(connection) => {
+            setTestOnOpen(false);
+            setEditing(connection);
+          }}
+          onTest={(connection) => {
+            setTestOnOpen(true);
+            setEditing(connection);
+          }}
           onDelete={(connection) => void remove(connection)}
         />
       )}
@@ -111,6 +119,7 @@ export function ConnectionsSection() {
           connections={list}
           connection={editing === 'new' ? undefined : editing}
           initialConnector={editing === 'new' ? addParam : undefined}
+          testOnOpen={testOnOpen}
           onClose={close}
         />
       )}
@@ -135,10 +144,11 @@ interface ConnectionTableProps {
   hiddenId: string | undefined;
   connectors: readonly Connector[];
   onEdit: (connection: Connection) => void;
+  onTest: (connection: Connection) => void;
   onDelete: (connection: Connection) => void;
 }
 
-function ConnectionTable({ connections, hiddenId, connectors, onEdit, onDelete }: ConnectionTableProps) {
+function ConnectionTable({ connections, hiddenId, connectors, onEdit, onTest, onDelete }: ConnectionTableProps) {
   const t = useT();
   return (
     <TableFrame label={t('table.connections')}>
@@ -163,6 +173,7 @@ function ConnectionTable({ connections, hiddenId, connectors, onEdit, onDelete }
               hidden={connection.id === hiddenId}
               typeName={connectors.find((connector) => connector.id === connection.connector)?.name ?? connection.connector}
               onEdit={onEdit}
+              onTest={onTest}
               onDelete={onDelete}
             />
           ))}
@@ -177,32 +188,15 @@ interface ConnectionRowProps {
   hidden: boolean;
   typeName: string;
   onEdit: (connection: Connection) => void;
+  onTest: (connection: Connection) => void;
   onDelete: (connection: Connection) => void;
 }
 
-// "Test" runs the test of the stored connection and shows its lines in the row (section 13.5.10).
-function ConnectionRow({ connection, hidden, typeName, onEdit, onDelete }: ConnectionRowProps) {
+// "Test" opens the panel, which runs the test of the stored connection. The lines show in the panel, so the rows below
+// do not move (section 13.5.10).
+function ConnectionRow({ connection, hidden, typeName, onEdit, onTest, onDelete }: ConnectionRowProps) {
   const t = useT();
   const format = useFormat();
-  const client = useQueryClient();
-  const announce = useAnnounce();
-  const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<ConnectionTest>();
-  const [error, setError] = useState<unknown>(null);
-  const test = async () => {
-    if (testing) return;
-    setTesting(true);
-    setError(null);
-    try {
-      setResult(await api.testConnection(connection.id));
-      announce(t('connections.tested', { name: connection.name }));
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setTesting(false);
-      await client.invalidateQueries({ queryKey: keys.connections });
-    }
-  };
   return (
     <tr id={hidden ? undefined : connectionAnchor(connection.id)} className={hidden ? styles.hiddenRow : undefined}>
       <th scope="row">{connection.name}</th>
@@ -213,10 +207,6 @@ function ConnectionRow({ connection, hidden, typeName, onEdit, onDelete }: Conne
       <td data-label={t('connections.table.schedule')}>{scheduleText(connection.interval_hours, t)}</td>
       <td data-label={t('connections.table.test')}>
         {connection.available ? testStateText(connection, t, format) : (connection.reason ?? t('connections.needsLocal'))}
-        {/* The button keeps its word, so the actions do not move. The cell says that the test runs. */}
-        {testing ? <span className={cx('small-note', styles.testFix)}>{t('connections.testing')}</span> : null}
-        {result === undefined || testing ? null : <TestLines checks={result.checks} />}
-        {error === null ? null : <ProblemNote error={error} />}
       </td>
       <td>
         <span className={styles.rowActions}>
@@ -235,10 +225,11 @@ function ConnectionRow({ connection, hidden, typeName, onEdit, onDelete }: Conne
             <button
               type="button"
               className="link-button"
-              aria-disabled={testing}
               aria-label={t('connections.testLabel', { name: connection.name })}
               data-connection-test=""
-              onClick={() => void test()}
+              onClick={() => {
+                onTest(connection);
+              }}
             >
               {t('connections.test')}
             </button>

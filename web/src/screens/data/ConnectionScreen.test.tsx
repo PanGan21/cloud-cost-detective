@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import { aConnection, aFetch, allConnectors } from '../../test/connections.ts';
+import type { FetchImport } from '../../api/types.ts';
+import { aBillingConnection, aConnection, aFetch, allConnectors, billingConnectors } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ConnectionScreen } from './ConnectionScreen.tsx';
 
@@ -16,6 +17,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -126,4 +128,51 @@ test('an unknown or deleted connection says that it does not exist and links to 
   renderWithApp(<ConnectionScreen />, { path: PATH });
   expect(await screen.findByRole('heading', { name: 'This connection does not exist' })).toBeDefined();
   expect(screen.getByRole('link', { name: 'Open Data' }).getAttribute('href')).toBe('/data');
+});
+
+test('a billing connection says what it watches, and each import names its month', async () => {
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+  vi.spyOn(api, 'connection').mockResolvedValue(aBillingConnection());
+  const month = (id: string, value: string, state: 'committed' | 'deleted'): FetchImport => ({
+    id,
+    kind: 'billing',
+    source_name: `aws-billing-${value}`,
+    state,
+    problems: [],
+    rows_new: 1,
+    rows_duplicate: 0,
+    rows_conflict: 0,
+    rows_rejected: 0,
+    month: value,
+  });
+  vi.spyOn(api, 'connectionFetches').mockResolvedValue({
+    fetches: [
+      aFetch({
+        period_from: '2026-07-01T00:00:00Z',
+        period_to: '2026-11-01T00:00:00Z',
+        rows: { billing: 1_204_332 },
+        imports: [month('m9', '2026-09', 'committed'), month('m10', '2026-10', 'committed'), month('m8', '2026-08', 'deleted')],
+        notes: ['The fetch replaced September 2026 of the file billing-sep.csv. Totals changed by −1,204.10 USD.'],
+      }),
+    ],
+  });
+  renderWithApp(<ConnectionScreen />, { path: '/data/connections/b1' });
+  const line = 'AWS billing export at s3://my-billing/billing/ccd-focus. Watches July to October 2026. Every 24 hours.';
+  expect(await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === line)).toBeDefined();
+  const rows = await screen.findAllByRole('row');
+  expect(cellsOf(rows[1] ?? null).slice(1)).toEqual([
+    '1,204,332 cost recordsThe fetch replaced September 2026 of the file billing-sep.csv. Totals changed by −1,204.10 USD.',
+    'July to October 2026',
+    'September 2026October 2026August 2026 Replaced by a later fetch',
+  ]);
+  expect(screen.getByRole('link', { name: 'September 2026' }).getAttribute('href')).toBe('/data/imports/m9');
+  expect(screen.queryByRole('link', { name: /August 2026/ })).toBeNull();
+});
+
+test('a quick start counts daily totals', async () => {
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+  vi.spyOn(api, 'connection').mockResolvedValue(aBillingConnection({ connector: 'aws_cost_api', name: 'AWS cost totals', target: 'Cost Explorer, account 111122223333' }));
+  vi.spyOn(api, 'connectionFetches').mockResolvedValue({ fetches: [aFetch({ rows: { billing: 2_340 }, imports: [] })] });
+  renderWithApp(<ConnectionScreen />, { path: '/data/connections/b1' });
+  expect(await screen.findByText('2,340 daily totals')).toBeDefined();
 });

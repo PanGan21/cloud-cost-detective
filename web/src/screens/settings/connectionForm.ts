@@ -81,13 +81,26 @@ export function defaultQueries(connector: Connector): PrometheusQuery[] {
   return queriesOf(connector.fields.find((field) => field.type === 'queries')?.default);
 }
 
+// True for a sign-in value that this server cannot use, because it reads files of this computer (section 5.12.4).
+export function authOff(connector: Connector, value: string, local: boolean): boolean {
+  return !local && connector.local_auth.includes(value);
+}
+
+// The sign-in of a new connection. A server that does not bind to 127.0.0.1 gets the first value with a stored secret.
+function defaultAuth(connector: Connector, field: ConnectorField, local: boolean): string {
+  const value = textOf(field.default);
+  if (!authOff(connector, value, local)) return value;
+  return (field.options ?? []).find((option) => !authOff(connector, option, local)) ?? value;
+}
+
 // The draft of a new connection with the defaults of the connector, or of a stored connection.
-export function draftOf(connector: Connector, connections: readonly Connection[], connection?: Connection): ConnectionDraft {
+export function draftOf(connector: Connector, connections: readonly Connection[], connection?: Connection, local = true): ConnectionDraft {
   const values: Record<string, string> = {};
   let queries: PrometheusQuery[] = [];
   for (const field of connector.fields) {
     const value = connection === undefined ? field.default : connection.config[field.name];
     if (field.type === 'queries') queries = queriesOf(value);
+    else if (connection === undefined && field.name === 'auth') values[field.name] = defaultAuth(connector, field, local);
     else if (field.type !== 'secret') values[field.name] = textOf(value);
   }
   return {
@@ -99,26 +112,42 @@ export function draftOf(connector: Connector, connections: readonly Connection[]
   };
 }
 
-// A field shows only when it applies: the user name for a password, and the secret for a password or a token.
+// The sign-in values that need a stored secret.
+const SECRET_AUTH = ['basic', 'bearer', 'access_key', 'sas', 'key'];
+
+// A field shows only when it applies. A field with "when" shows only for the values that it names, for example the
+// profile for "AWS profile on this computer". Else the user name shows for a password, and the secret for a sign-in
+// with a secret.
 export function fieldShows(field: ConnectorField, draft: ConnectionDraft): boolean {
+  if (field.when !== undefined) return Object.entries(field.when).every(([name, values]) => values.includes(draft.values[name] ?? ''));
   const auth = draft.values.auth;
   if (auth === undefined) return true;
   if (field.name === 'username') return auth === 'basic';
-  if (field.type === 'secret') return auth === 'basic' || auth === 'bearer';
+  if (field.type === 'secret') return SECRET_AUTH.includes(auth);
   return true;
 }
 
-export function secretKind(draft: ConnectionDraft): 'password' | 'token' {
-  return draft.values.auth === 'bearer' ? 'token' : 'password';
+export type SecretKind = 'password' | 'token' | 'access_key' | 'sas' | 'key';
+
+export function secretKind(draft: ConnectionDraft): SecretKind {
+  const auth = draft.values.auth;
+  if (auth === 'bearer') return 'token';
+  if (auth === 'access_key' || auth === 'sas' || auth === 'key') return auth;
+  return 'password';
 }
 
-// The server deletes the stored secret when the address or the kind of the secret changes (section 5.9.2).
+// A billing connection keeps its secret only for these values (section 5.12.4, rule 8).
+const SECRET_OWNERS = ['access_key_id', 'account', 'container'];
+
+// The server deletes the stored secret when the address or the kind of the secret changes (section 5.9.2). For a
+// billing connection, a change of the access key ID, the storage account, or the container also deletes it.
 export function secretGoesAway(connection: Connection | undefined, draft: ConnectionDraft): boolean {
   if (connection === undefined || !connection.secret_set || connection.secret_store === 'env') return false;
   const savedUrl = textOf(connection.config.url);
   const savedAuth = textOf(connection.config.auth);
   const authChanged = savedAuth !== draft.values.auth && savedAuth !== 'none' && draft.values.auth !== 'none';
-  return savedUrl !== (draft.values.url ?? '') || authChanged;
+  const ownerChanged = SECRET_OWNERS.some((name) => textOf(connection.config[name]) !== (draft.values[name] ?? ''));
+  return savedUrl !== (draft.values.url ?? '') || authChanged || ownerChanged;
 }
 
 function listOf(text: string): string[] {
@@ -142,6 +171,7 @@ export function requestOf(connector: Connector, draft: ConnectionDraft): Connect
     if (field.type === 'secret') continue;
     if (field.type === 'queries') config[field.name] = draft.queries.map((query) => ({ ...query, expression: query.expression.trim() }));
     else if (field.type === 'list') config[field.name] = listOf(draft.values[field.name] ?? '');
+    else if (field.type === 'number') config[field.name] = Number.parseInt((draft.values[field.name] ?? '').trim(), 10);
     else config[field.name] = (draft.values[field.name] ?? '').trim();
   }
   return {
@@ -152,9 +182,14 @@ export function requestOf(connector: Connector, draft: ConnectionDraft): Connect
   };
 }
 
+export interface FieldProblem {
+  id: MessageId;
+  values?: Record<string, number>;
+}
+
 // The checks that the panel can make before a save. The server checks the rest, for example the address rules.
-export function problemsOf(connector: Connector, draft: ConnectionDraft): Partial<Record<string, { id: MessageId; number?: number }>> {
-  const problems: Partial<Record<string, { id: MessageId; number?: number }>> = {};
+export function problemsOf(connector: Connector, draft: ConnectionDraft): Partial<Record<string, FieldProblem>> {
+  const problems: Partial<Record<string, FieldProblem>> = {};
   const name = draft.name.trim();
   if (name === '' || name.length > MAX_NAME) problems.name = { id: 'connections.error.name' };
   for (const field of connector.fields) {
@@ -166,11 +201,21 @@ export function problemsOf(connector: Connector, draft: ConnectionDraft): Partia
           if (query[part].trim() === '') problems[queryPartKey(field.name, index, part)] = { id: 'connections.error.required' };
         }
       });
+    } else if (field.type === 'number') {
+      if (!wholeNumberIn(draft.values[field.name] ?? '', field)) problems[field.name] = { id: 'connections.error.number', values: { min: field.min ?? 0, max: field.max ?? 0 } };
     } else if (field.required && field.type !== 'secret' && (draft.values[field.name] ?? '').trim() === '') {
       problems[field.name] = { id: 'connections.error.required' };
     }
   }
   return problems;
+}
+
+// A whole number in the range of the field, for example 0 to 36 months of history.
+export function wholeNumberIn(text: string, field: ConnectorField): boolean {
+  const value = text.trim();
+  if (!/^\d+$/.test(value)) return false;
+  const number = Number.parseInt(value, 10);
+  return number >= (field.min ?? 0) && number <= (field.max ?? Number.MAX_SAFE_INTEGER);
 }
 
 // The field of a server error, for example "body.config.url" gives "url", and "body.config.queries[1].label" gives

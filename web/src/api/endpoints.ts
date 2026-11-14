@@ -39,6 +39,7 @@ import type {
   ConnectionTest,
   ConnectorList,
   ConnectorPolicy,
+  ConnectorSetup,
   FetchList,
   CompareRequest,
   CompareResponse,
@@ -200,6 +201,8 @@ export const api = {
 
   connectors: () => apiJson<ConnectorList>('GET', '/connectors'),
   connectorPolicy: (connectorId: string) => apiJson<ConnectorPolicy>('GET', `/connectors/${id(connectorId)}/policy`),
+  connectorSetup: (connectorId: string, config: Record<string, unknown>) =>
+    apiJson<ConnectorSetup>('POST', `/connectors/${id(connectorId)}/setup`, { config }),
   connections: () => apiJson<ConnectionList>('GET', '/connections'),
   connection: (connectionId: string) => apiJson<Connection>('GET', `/connections/${id(connectionId)}`),
   createConnection: (request: ConnectionCreate) => apiJson<Connection>('POST', '/connections', request),

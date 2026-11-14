@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
 import { ApiError } from '../../api/client.ts';
-import { aConnection, dockerConnector, lastFetch, prometheusConnector } from '../../test/connections.ts';
+import { aBillingConnection, aConnection, awsExportConnector, dockerConnector, lastFetch, prometheusConnector } from '../../test/connections.ts';
 import {
   defaultName,
   draftOf,
+  fieldShows,
   nextFetchAfterTest,
   problemsOf,
   requestOf,
@@ -103,4 +104,36 @@ test('a server error of a field that does not show goes to the general error not
     errors: [{ location: 'body.config.username', message: 'Add a user name.' }],
   });
   expect(serverProblems(hidden, ['name', 'interval_hours', 'url'])).toBeUndefined();
+});
+
+test('a billing connection keeps its secret only for the same sign-in, access key ID, account, and container', () => {
+  const stored = aBillingConnection();
+  const draft = draftOf(awsExportConnector, [], stored);
+  expect(secretGoesAway(stored, draft)).toBe(false);
+  expect(secretGoesAway(stored, { ...draft, values: { ...draft.values, bucket: 'other' } })).toBe(false);
+  expect(secretGoesAway(stored, { ...draft, values: { ...draft.values, access_key_id: 'AKIAOTHER' } })).toBe(true);
+  expect(secretGoesAway(stored, { ...draft, values: { ...draft.values, auth: 'profile' } })).toBe(true);
+});
+
+test('a field with "when" shows only for its values, and a number goes to the server as a number', () => {
+  const draft = draftOf(awsExportConnector, []);
+  const field = (name: string) => {
+    const found = awsExportConnector.fields.find((item) => item.name === name);
+    if (found === undefined) throw new Error(`No field ${name}.`);
+    return found;
+  };
+  expect(fieldShows(field('profile'), draft)).toBe(true);
+  expect(fieldShows(field('secret'), draft)).toBe(false);
+  const withKey = { ...draft, values: { ...draft.values, auth: 'access_key' } };
+  expect(fieldShows(field('secret'), withKey)).toBe(true);
+  expect(requestOf(awsExportConnector, withKey).config).toEqual(expect.objectContaining({ history_months: 3 }));
+  expect(problemsOf(awsExportConnector, { ...draft, values: { ...draft.values, history_months: '2.5' } }).history_months).toEqual({
+    id: 'connections.error.number',
+    values: { min: 0, max: 36 },
+  });
+});
+
+test('a server that does not bind to 127.0.0.1 gives a new connection the sign-in with a stored secret', () => {
+  expect(draftOf(awsExportConnector, [], undefined, true).values.auth).toBe('profile');
+  expect(draftOf(awsExportConnector, [], undefined, false).values.auth).toBe('access_key');
 });

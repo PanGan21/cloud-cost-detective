@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { ImportDetail } from '../../api/types.ts';
+import { aBillingConnection, billingConnectors } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ImportDetailScreen } from './ImportDetailScreen.tsx';
 
@@ -37,6 +38,8 @@ function anImport(changes: Partial<ImportDetail>): ImportDetail {
     ...changes,
   };
 }
+
+const GENERIC_FOCUS = { id: 'generic-focus', name: 'Generic FOCUS', version: 1, built_in: true, mapping: { kind: 'billing' as const, fields: [], source_time_zone: 'UTC' } };
 
 function renderDetail(detail: ImportDetail) {
   vi.spyOn(api, 'import').mockResolvedValue(detail);
@@ -261,6 +264,74 @@ describe('ImportDetailScreen, partitions', () => {
     expect(screen.queryByText('Mapping profile')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Delete import' }));
     expect(screen.getByRole('dialog').textContent).toContain('The next fetch does not read these days again.');
+  });
+
+  test('a month import of a billing connection names its month and its profile, and its delete dialog names the month', async () => {
+    vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+    vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aBillingConnection()] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'import').mockResolvedValue(
+      anImport({
+        source_name: 'AWS billing, September 2026',
+        input_method: 'connector',
+        connection_id: 'b1',
+        connection_name: 'AWS billing',
+        fetch_id: 'f1',
+        fetch_started_at: '2026-11-14T10:00:00Z',
+        mapping_profile_id: 'generic-focus',
+        record_count: 1204,
+        partitions: [
+          {
+            provider: 'AWS',
+            billing_account_id: '111122223333',
+            billing_period_start: '2026-09-01',
+            active_records: 0,
+            replaced: true,
+            rows_new: 1204,
+            rows_duplicate: 0,
+            rows_conflict: 0,
+          },
+        ],
+      }),
+    );
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [{ ...GENERIC_FOCUS }] });
+    renderWithApp(<ImportDetailScreen />, { path: '/data/imports/imp-1' });
+    await waitFor(() => {
+      expect(screen.getByText(/^From the connection/).textContent).toBe(
+        'From the connection AWS billing, fetch of Nov 14 at 10:00 AM. September 2026, Generic FOCUS.',
+      );
+    });
+    expect(screen.getByRole('heading', { level: 1, name: 'AWS billing, September 2026' })).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete import' }));
+    const dialog = screen.getByRole('dialog').textContent;
+    expect(dialog).toContain('The next fetch reads September 2026 again only when the export of that month changes.');
+    expect(dialog).not.toContain('these days');
+  });
+
+  test('the delete dialog of a quick-start month says when the next fetch reads the month again', async () => {
+    vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+    vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aBillingConnection({ id: 'q1', name: 'AWS cost totals', connector: 'aws_cost_api' })] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    renderDetail(
+      anImport({
+        source_name: 'AWS cost totals, November 2026',
+        input_method: 'connector',
+        connection_id: 'q1',
+        connection_name: 'AWS cost totals',
+        fetch_id: 'f1',
+        fetch_started_at: '2026-11-14T10:00:00Z',
+        partitions: [
+          { provider: 'AWS', billing_account_id: '111122223333', billing_period_start: '2026-11-01', active_records: 0, replaced: false, rows_new: 41, rows_duplicate: 0, rows_conflict: 0 },
+        ],
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog').textContent).toContain(
+        'The next fetch reads November 2026 again only when it is the current month or the month before it.',
+      );
+    });
+    expect(screen.getByRole('dialog').textContent).not.toContain('these days');
   });
 
   test('an allocated amount ends the sentence with its own period', async () => {

@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type Ref, type SyntheticEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from '../../api/endpoints.ts';
-import { keys } from '../../api/queries.ts';
-import type { Connection, ConnectionTest, Connector, ConnectorField, PrometheusQuery } from '../../api/types.ts';
+import { keys, useWorkspace } from '../../api/queries.ts';
+import type { Connection, ConnectionTest, Connector, ConnectorField, ConnectorGroup, PrometheusQuery } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { describedBy } from '../../components/describedBy.ts';
 import { Drawer } from '../../components/Drawer.tsx';
@@ -14,6 +14,7 @@ import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { scheduleText } from '../data/connectionText.ts';
 import {
+  authOff,
   COUNT_METRICS,
   defaultQueries,
   draftOf,
@@ -35,6 +36,7 @@ import {
   type DraftProblems,
   type QueryPart,
 } from './connectionForm.ts';
+import { SetupSteps } from './SetupSteps.tsx';
 import { TestLines } from './TestLines.tsx';
 import styles from './Settings.module.css';
 
@@ -45,18 +47,35 @@ interface ConnectionPanelProps {
   connection: Connection | undefined;
   // The connector that a new connection starts with, for example from /settings?add=opencost.
   initialConnector: string | undefined;
+  // True for "Test" in a row: the panel runs the test of the stored connection when it opens.
+  testOnOpen: boolean;
   onClose: () => void;
+}
+
+const GROUP_ORDER: readonly ConnectorGroup[] = ['billing', 'quick_start', 'usage'];
+
+// The billing exports first, then the quick starts, then the usage data (section 13.5.10).
+function inGroupOrder(connectors: readonly Connector[]): Connector[] {
+  return GROUP_ORDER.flatMap((group) => connectors.filter((connector) => connector.group === group));
 }
 
 // The wanted connector, else the first that this server can use.
 function firstConnector(connectors: readonly Connector[], wanted: string | undefined): Connector | undefined {
-  const usable = connectors.filter((connector) => connector.available);
+  const usable = inGroupOrder(connectors).filter((connector) => connector.available);
   return usable.find((connector) => connector.id === wanted) ?? usable[0] ?? connectors[0];
 }
 
 // "Add connection" and "Edit" (section 13.5.10). "Save and test connection" saves, stores the secret, and runs the test.
 // The fields stay locked during the test, so the result matches the saved values.
-export function ConnectionPanel({ connectors, connections, connection, initialConnector, onClose }: ConnectionPanelProps) {
+export function ConnectionPanel(props: ConnectionPanelProps) {
+  // A server that does not bind to 127.0.0.1 cannot use the sign-in of this computer (section 5.12.4). The default
+  // sign-in depends on it, so the panel opens when the workspace is known.
+  const workspace = useWorkspace();
+  if (workspace.isPending) return null;
+  return <PanelForm {...props} local={workspace.data?.local_path_imports ?? true} />;
+}
+
+function PanelForm({ connectors, connections, connection, initialConnector, testOnOpen, onClose, local }: ConnectionPanelProps & { local: boolean }) {
   const t = useT();
   const format = useFormat();
   const announce = useAnnounce();
@@ -64,12 +83,14 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
   const baseId = useId();
   const firstControl = useRef<HTMLInputElement>(null);
   const resultBox = useRef<HTMLDivElement>(null);
+  const testButton = useRef<HTMLButtonElement>(null);
+  const testStarted = useRef(false);
   const [saved, setSaved] = useState(connection);
   // A stored connection keeps its connector, also when this server cannot use it.
   const [connector, setConnector] = useState(() =>
     connection === undefined ? firstConnector(connectors, initialConnector) : connectors.find((item) => item.id === connection.connector),
   );
-  const [draft, setDraft] = useState(() => (connector === undefined ? undefined : draftOf(connector, connections, connection)));
+  const [draft, setDraft] = useState(() => (connector === undefined ? undefined : draftOf(connector, connections, connection, local)));
   const [shown, setShown] = useState<DraftProblems>({});
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ConnectionTest>();
@@ -77,16 +98,34 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
   const [secretRemoved, setSecretRemoved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [queriesOpen, setQueriesOpen] = useState(false);
+  // The test of "Test" in a row. It saves nothing, so there is no message under the lines.
+  const testStored = async (stored: Connection) => {
+    setTesting(true);
+    try {
+      setResult(await api.testConnection(stored.id));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setTesting(false);
+      await client.invalidateQueries({ queryKey: keys.connections });
+    }
+  };
   // The result shows under the button, which can be at the bottom of the panel.
   useEffect(() => {
-    if (outcome !== undefined) resultBox.current?.scrollIntoView({ block: 'nearest' });
-  }, [outcome]);
+    if (result !== undefined) resultBox.current?.scrollIntoView({ block: 'nearest' });
+  }, [result]);
+  // The ref keeps the test to one run when the effect runs two times in development.
+  useEffect(() => {
+    if (!testOnOpen || connection === undefined || testStarted.current) return;
+    testStarted.current = true;
+    void testStored(connection);
+  });
   if (connector === undefined || draft === undefined) return null;
   const fieldId = (name: string) => `${baseId}-${name}`;
 
   const choose = (next: Connector) => {
     setConnector(next);
-    setDraft(draftOf(next, connections));
+    setDraft(draftOf(next, connections, undefined, local));
     setShown({});
     setResult(undefined);
     setOutcome(undefined);
@@ -165,7 +204,7 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
     event.preventDefault();
     if (testing) return;
     const problems = Object.fromEntries(
-      Object.entries(problemsOf(connector, draft)).map(([name, problem]) => [name, problem === undefined ? undefined : t(problem.id)]),
+      Object.entries(problemsOf(connector, draft)).map(([name, problem]) => [name, problem === undefined ? undefined : t(problem.id, problem.values)]),
     );
     setShown(problems);
     if (Object.keys(problems).length > 0) {
@@ -181,30 +220,20 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
     <Drawer
       title={saved === undefined ? t('connections.addTitle') : t('connections.editTitle', { name: saved.name })}
       onClose={onClose}
-      initialFocus={firstControl}
+      initialFocus={testOnOpen ? testButton : firstControl}
     >
       <form className={styles.form} onSubmit={submit} noValidate>
         {/* A disabled fieldset locks every field during the test. The button stays outside it. */}
         <fieldset className={styles.lockSet} disabled={testing}>
-          <fieldset className={styles.fieldset}>
-            <legend>{t('connections.what')}</legend>
-            {connectors.map((item) => (
-              <label key={item.id} className={styles.choice}>
-                <input
-                  ref={item.id === connector.id && saved === undefined ? firstControl : undefined}
-                  type="radio"
-                  name={`${baseId}-connector`}
-                  checked={item.id === connector.id}
-                  disabled={!item.available || saved !== undefined}
-                  onChange={() => {
-                    choose(item);
-                  }}
-                />
-                <span className={styles.choiceName}>{item.name}</span>
-                <span className={cx('small-note', styles.choiceText)}>{item.available ? item.description : (item.reason ?? t('connections.needsLocal'))}</span>
-              </label>
-            ))}
-          </fieldset>
+          <ConnectorChoices
+            name={`${baseId}-connector`}
+            connectors={connectors}
+            chosen={connector}
+            locked={saved !== undefined}
+            firstControl={saved === undefined ? firstControl : undefined}
+            onChoose={choose}
+          />
+          {connector.group === 'quick_start' ? <QuickStartNote connector={connector} /> : null}
 
           <TextField
             id={fieldId('name')}
@@ -225,6 +254,8 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
                 id={fieldId(field.name)}
                 field={field}
                 draft={draft}
+                connector={connector}
+                local={local}
                 saved={saved}
                 secretRemoved={secretRemoved}
                 problem={shown[field.name]}
@@ -252,11 +283,12 @@ export function ConnectionPanel({ connectors, connections, connection, initialCo
           )}
         </fieldset>
 
+        {connector.group === 'usage' ? null : <SetupSteps key={connector.id} connector={connector} config={requestOf(connector, draft).config ?? {}} />}
         <Permissions connector={connector} />
 
         {error === null ? null : <ProblemNote error={error} />}
         <div className={styles.testRow}>
-          <button type="submit" className="button button-primary" aria-disabled={testing}>
+          <button ref={testButton} type="submit" className="button button-primary" aria-disabled={testing}>
             {t(testing ? 'connections.testing' : 'connections.saveAndTest')}
           </button>
           <div ref={resultBox} role="status" className={styles.connectionResult}>
@@ -324,20 +356,27 @@ interface ConfigFieldProps {
   id: string;
   field: ConnectorField;
   draft: ConnectionDraft;
+  connector: Connector;
+  local: boolean;
   saved: Connection | undefined;
   secretRemoved: boolean;
   problem: string | undefined;
   onChange: (patch: Partial<ConnectionDraft>) => void;
 }
 
-function ConfigField({ id, field, draft, saved, secretRemoved, problem, onChange }: ConfigFieldProps) {
+function ConfigField({ id, field, draft, connector, local, saved, secretRemoved, problem, onChange }: ConfigFieldProps) {
   const t = useT();
   const set = (value: string) => {
     onChange({ values: { ...draft.values, [field.name]: value } });
   };
+  if (field.type === 'number') {
+    return <NumberField id={id} field={field} value={draft.values[field.name] ?? ''} problem={problem} onChange={set} />;
+  }
   if (field.type === 'select') {
     const value = draft.values[field.name] ?? '';
     const options = field.options ?? [];
+    // The sign-in of this computer needs a server on 127.0.0.1 (section 5.12.4).
+    const someOff = field.name === 'auth' && options.some((option) => authOff(connector, option, local));
     return (
       <div className={styles.field}>
         <label htmlFor={id}>{field.label}</label>
@@ -352,17 +391,31 @@ function ConfigField({ id, field, draft, saved, secretRemoved, problem, onChange
           }}
         >
           {options.map((option) => (
-            <option key={option} value={option}>
+            <option key={option} value={option} disabled={field.name === 'auth' && authOff(connector, option, local)}>
               {t('connections.option', { value: option })}
             </option>
           ))}
         </select>
-        <FieldNotes id={id} help={field.help} problem={problem} />
+        <FieldNotes id={id} help={someOff ? `${field.help} ${t('connections.localAuthOff')}` : field.help} problem={problem} />
       </div>
     );
   }
   if (field.type === 'secret') {
     const fromEnv = saved?.secret_set === true && saved.secret_store === 'env';
+    if (secretKind(draft) === 'key') {
+      return (
+        <KeyField
+          id={id}
+          help={secretHelp(field, draft, saved, secretRemoved, t)}
+          value={draft.secret}
+          problem={problem}
+          disabled={fromEnv}
+          onChange={(secret) => {
+            onChange({ secret });
+          }}
+        />
+      );
+    }
     return (
       <TextField
         id={id}
@@ -388,6 +441,92 @@ function ConfigField({ id, field, draft, saved, secretRemoved, problem, onChange
       mono={field.type === 'url' || field.type === 'path'}
       onChange={set}
     />
+  );
+}
+
+// A whole number with its unit, for example "History [ 3 ] months before this month".
+function NumberField({ id, field, value, problem, onChange }: { id: string; field: ConnectorField; value: string; problem: string | undefined; onChange: (value: string) => void }) {
+  const t = useT();
+  const unit = t('connections.unit', { field: field.name });
+  return (
+    <div className={styles.field}>
+      <label htmlFor={id}>{field.label}</label>
+      <div className={styles.numberLine}>
+        <input
+          id={id}
+          className={cx('input', styles.number)}
+          type="text"
+          inputMode="numeric"
+          value={value}
+          aria-invalid={problem !== undefined}
+          aria-describedby={unit === '' ? describedBy(id, problem) : `${id}-unit ${describedBy(id, problem)}`}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+        />
+        {unit === '' ? null : (
+          <span id={`${id}-unit`} className={styles.unit}>
+            {unit}
+          </span>
+        )}
+      </div>
+      <FieldNotes id={id} help={field.help} problem={problem} />
+    </div>
+  );
+}
+
+interface KeyFieldProps {
+  id: string;
+  help: string;
+  value: string;
+  problem: string | undefined;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}
+
+// The JSON key of a Google service account. The user pastes the key or drops its file. The file stays in the browser,
+// and only its text goes to the secret store (section 13.5.10).
+function KeyField({ id, help, value, problem, disabled, onChange }: KeyFieldProps) {
+  const t = useT();
+  const [file, setFile] = useState<string>();
+  const [readError, setReadError] = useState<unknown>(null);
+  const drop = async (dropped: File | undefined) => {
+    if (dropped === undefined) return;
+    setReadError(null);
+    try {
+      onChange((await dropped.text()).trim());
+      setFile(dropped.name);
+    } catch (failure) {
+      setReadError(failure);
+    }
+  };
+  return (
+    <div
+      className={styles.field}
+      onDragOver={(event) => {
+        if (!disabled) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        if (disabled) return;
+        event.preventDefault();
+        void drop(event.dataTransfer.files[0]);
+      }}
+    >
+      <TextField
+        id={id}
+        label={t('connections.secretLabel', { kind: 'key' })}
+        help={file === undefined ? `${help} ${t('connections.keyDrop')}` : t('connections.keyRead', { file })}
+        value={value}
+        problem={problem}
+        type="password"
+        disabled={disabled}
+        onChange={(secret) => {
+          setFile(undefined);
+          onChange(secret);
+        }}
+      />
+      {readError === null ? null : <ProblemNote error={readError} />}
+    </div>
   );
 }
 
@@ -623,6 +762,73 @@ function QueryFields({ id, number, query, problem, onChange, onRemove }: QueryFi
         }}
       />
     </fieldset>
+  );
+}
+
+interface ConnectorChoicesProps {
+  name: string;
+  connectors: readonly Connector[];
+  chosen: Connector;
+  // A stored connection keeps its connector.
+  locked: boolean;
+  firstControl: Ref<HTMLInputElement> | undefined;
+  onChoose: (connector: Connector) => void;
+}
+
+// One choice for each connector. With billing connectors, the choices are in the groups "Billing data" and "Usage
+// data". A quick start ends the billing group, with the label "Quick start" (section 13.5.10).
+function ConnectorChoices({ name, connectors, chosen, locked, firstControl, onChoose }: ConnectorChoicesProps) {
+  const t = useT();
+  const choice = (item: Connector) => (
+    <label key={item.id} className={cx(styles.choice, item.group !== 'usage' && styles.billingChoice)}>
+      <input
+        ref={item.id === chosen.id ? firstControl : undefined}
+        type="radio"
+        name={name}
+        checked={item.id === chosen.id}
+        disabled={!item.available || locked}
+        onChange={() => {
+          onChoose(item);
+        }}
+      />
+      <span className={styles.choiceName}>
+        {item.name}
+        {item.group === 'quick_start' ? <span className={styles.quickStartLabel}>{t('connections.quickStart')}</span> : null}
+      </span>
+      <span className={cx('small-note', styles.choiceText)}>{item.available ? item.description : (item.reason ?? t('connections.needsLocal'))}</span>
+    </label>
+  );
+  const billing = connectors.filter((item) => item.group === 'billing' || item.group === 'quick_start');
+  if (billing.length === 0) {
+    return (
+      <fieldset className={styles.fieldset}>
+        <legend>{t('connections.what')}</legend>
+        {connectors.map(choice)}
+      </fieldset>
+    );
+  }
+  return (
+    <>
+      <fieldset className={styles.fieldset}>
+        <legend>{t('connections.group.billing')}</legend>
+        {inGroupOrder(billing).map(choice)}
+      </fieldset>
+      <fieldset className={styles.fieldset}>
+        <legend>{t('connections.group.usage')}</legend>
+        {connectors.filter((item) => !billing.includes(item)).map(choice)}
+      </fieldset>
+    </>
+  );
+}
+
+// What a quick start gives and what it costs (section 13.5.10). Only Cost Explorer bills its requests.
+function QuickStartNote({ connector }: { connector: Connector }) {
+  const t = useT();
+  return (
+    <p className={styles.quickStartNote}>
+      {t('connections.quickStartText')}
+      {connector.id === 'aws_cost_api' ? ` ${t('connections.quickStartCost')}` : ''}
+    </p>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import type { CommitRequest, ConflictChoice, ImportDetail, ValidationProblem } from '../../api/types.ts';
+import type { CommitRequest, ConflictChoice, ImportDetail, SourcePartition, ValidationProblem } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { useFormat } from '../../format/useFormat.ts';
@@ -45,27 +45,32 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
   const t = useT();
   const format = useFormat();
   const choiceName = useId();
-  const [choice, setChoice] = useState<ConflictChoice>('replace');
+  // A partition of a billing connection needs the choice, also with no changed row. "Skip" keeps the data of the
+  // connection, so it is the default. The commit always replaces a partition of a quick start, so it has no question (section 5.1.7).
+  const fromConnections = detail.partitions.filter((partition) => partition.connection_kind === 'billing_connection');
+  const [choice, setChoice] = useState<ConflictChoice>(fromConnections.length > 0 ? 'skip' : 'replace');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const validation = detail.validation;
   if (validation === undefined) return <p>{t('review.notChecked')}</p>;
 
-  const conflicts = detail.rows_conflict > 0;
-  const conflicted = detail.partitions.filter((partition) => partition.rows_conflict > 0);
-  const months = format.list(
-    [...new Set(conflicted.map((partition) => format.month(partition.billing_period_start)))],
-  );
+  const conflicts = detail.rows_conflict > 0 || fromConnections.length > 0;
+  const conflicted = detail.partitions.filter((partition) => partition.rows_conflict > 0 || partition.connection_kind === 'billing_connection');
+  const monthNames = (list: readonly SourcePartition[]) => format.list([...new Set(list.map((partition) => format.month(partition.billing_period_start)))]);
+  const months = monthNames(detail.partitions.filter((partition) => partition.rows_conflict > 0));
   const partitions = format.list(
     conflicted.map((partition) => partitionName(partition, format, t)),
   );
   // rows_ready counts new rows only. A replacement also writes the conflict and duplicate rows of the replaced partitions.
   const duplicatesInConflict = conflicted.reduce((sum, partition) => sum + partition.rows_duplicate, 0);
   const replacedDuplicates = choice === 'replace' ? duplicatesInConflict : 0;
+  // "Skip" also skips the new rows of a partition of a connection.
+  const newInConnections = fromConnections.reduce((sum, partition) => sum + partition.rows_new, 0);
   const counts = {
     replace: validation.rows_ready + detail.rows_conflict + duplicatesInConflict,
-    skip: validation.rows_ready,
+    skip: validation.rows_ready - newInConnections,
   };
+  const skippedRows = counts.replace - counts.skip;
   const rowsToImport = conflicts ? counts[choice === 'replace' ? 'replace' : 'skip'] : validation.rows_ready;
   const kind = detail.kind;
   const importLabel = (count: number) => (count === 0 ? t('review.nothingNew') : t('review.import', { count, kind }));
@@ -80,6 +85,14 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
     (problem) => problem.level !== 'error' && problem.code !== 'multiple_currencies' && problem !== differs,
   );
   const sentenceOptions = { zone: detail.source_time_zone, formatDate: format.date };
+  // Two accounts can have the same month and quick start, so the lines are unique.
+  const totalsReplaced = [
+    ...new Set(
+      detail.partitions
+        .filter((partition) => partition.connection_kind === 'quick_start')
+        .map((partition) => t('review.quickStartPartition', { month: format.monthYear(partition.billing_period_start), name: partition.connection_name ?? '' })),
+    ),
+  ];
 
   const commit = async () => {
     setBusy(true);
@@ -106,51 +119,74 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
       {conflicts ? (
         <div className={styles.conflicts}>
           <ul className={styles.problemLines}>
-            <ProblemLine
-              text={<span className={styles.legendText}>{t('review.changed', { count: detail.rows_conflict, months })}</span>}
-              rows={{
-                examples: detail.conflict_examples ?? [],
-                total: detail.rows_conflict,
-                kind: detail.kind,
-                valueLabel: 'review.costBefore',
-                changedOf: detail.id,
-              }}
-            />
+            {fromConnections.map((partition) => (
+              <ProblemLine
+                key={`${partition.provider}:${partition.billing_account_id}:${partition.billing_period_start}`}
+                text={t('review.connectionPartition', { partition: partitionName(partition, format, t), name: partition.connection_name ?? '' })}
+              />
+            ))}
+            {detail.rows_conflict === 0 ? null : (
+              <ProblemLine
+                text={<span className={styles.legendText}>{t('review.changed', { count: detail.rows_conflict, months })}</span>}
+                rows={{
+                  examples: detail.conflict_examples ?? [],
+                  total: detail.rows_conflict,
+                  kind: detail.kind,
+                  valueLabel: 'review.costBefore',
+                  changedOf: detail.id,
+                }}
+              />
+            )}
           </ul>
-          <fieldset className={styles.choices}>
-            <legend>{t('review.restateQuestion')}</legend>
-            <label className={styles.radio}>
-              <input
-                type="radio"
-                name={choiceName}
-                checked={choice === 'replace'}
-                onChange={() => {
-                  setChoice('replace');
-                }}
-              />
-              <span>
-                {t('review.replace', { partitions })}
-                <span className={cx('small-note', styles.radioHelp)}>
-                  {t('review.replaceWarning', { records: replacedRecords })} {t('review.replaceHelp')}
+          {fromConnections.length > 0 ? (
+            <ConnectionChoices
+              name={choiceName}
+              choice={choice}
+              skipped={skippedRows}
+              months={format.list([...new Set(conflicted.map((partition) => format.monthYear(partition.billing_period_start)))])}
+              monthNames={monthNames(fromConnections)}
+              replacedRecords={replacedRecords}
+              onChange={setChoice}
+            />
+          ) : (
+            <fieldset className={styles.choices}>
+              <legend>{t('review.restateQuestion')}</legend>
+              <label className={styles.radio}>
+                <input
+                  type="radio"
+                  name={choiceName}
+                  checked={choice === 'replace'}
+                  onChange={() => {
+                    setChoice('replace');
+                  }}
+                />
+                <span>
+                  {t('review.replace', { partitions })}
+                  <span className={cx('small-note', styles.radioHelp)}>
+                    {t('review.replaceWarning', { records: replacedRecords })} {t('review.replaceHelp')}
+                  </span>
                 </span>
-              </span>
-            </label>
-            <label className={styles.radio}>
-              <input
-                type="radio"
-                name={choiceName}
-                checked={choice === 'skip'}
-                onChange={() => {
-                  setChoice('skip');
-                }}
-              />
-              <span>{t('review.skip', { count: detail.rows_conflict })}</span>
-            </label>
-          </fieldset>
+              </label>
+              <label className={styles.radio}>
+                <input
+                  type="radio"
+                  name={choiceName}
+                  checked={choice === 'skip'}
+                  onChange={() => {
+                    setChoice('skip');
+                  }}
+                />
+                <span>{t('review.skip', { count: detail.rows_conflict })}</span>
+              </label>
+            </fieldset>
+          )}
         </div>
       ) : null}
 
       <ul className={styles.problemLines}>
+        {totalsReplaced.map((line) => (
+          <ProblemLine key={line} text={line} />
+        ))}
         {detail.rows_rejected > 0 ? <ProblemLine text={t('review.errors', { count: detail.rows_rejected })} /> : null}
         {/* Each reason has its own line, also when all errors have one reason. */}
         {errors.map((problem) => (
@@ -202,6 +238,56 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
         </button>
       </div>
     </div>
+  );
+}
+
+interface ConnectionChoicesProps {
+  name: string;
+  choice: ConflictChoice;
+  // The rows that "Skip" does not write.
+  skipped: number;
+  // The months of all conflict partitions, for example "September 2026", and the months of the connections: "September".
+  months: string;
+  monthNames: string;
+  replacedRecords: string;
+  onChange: (choice: ConflictChoice) => void;
+}
+
+// The question for partitions of a billing connection. "Keep" comes first, because it is the default. The commit takes
+// one choice for all conflict partitions, so this question also covers the partitions with changed rows.
+function ConnectionChoices({ name, choice, skipped, months, monthNames, replacedRecords, onChange }: ConnectionChoicesProps) {
+  const t = useT();
+  return (
+    <fieldset className={styles.choices}>
+      <legend className="sr-only">{t('review.connectionQuestion')}</legend>
+      <label className={styles.radio}>
+        <input
+          type="radio"
+          name={name}
+          checked={choice === 'skip'}
+          onChange={() => {
+            onChange('skip');
+          }}
+        />
+        <span>{t('review.keepConnection', { count: skipped })}</span>
+      </label>
+      <label className={styles.radio}>
+        <input
+          type="radio"
+          name={name}
+          checked={choice === 'replace'}
+          onChange={() => {
+            onChange('replace');
+          }}
+        />
+        <span>
+          {t('review.replaceWithFile', { months })}
+          <span className={cx('small-note', styles.radioHelp)}>
+            {t('review.replaceWarning', { records: replacedRecords })} {t('review.replaceConnectionHelp', { months: monthNames })}
+          </span>
+        </span>
+      </label>
+    </fieldset>
   );
 }
 

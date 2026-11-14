@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../../api/endpoints.ts';
 import type { Job } from '../../api/types.ts';
-import { aConnection, lastFetch, untested } from '../../test/connections.ts';
+import { aBillingConnection, aConnection, billingConnectors, lastFetch, untested } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ConnectionsSection } from './ConnectionsSection.tsx';
 
@@ -34,7 +34,7 @@ function rowOf(name: string): HTMLElement {
 test('with no connections, the section says what a connection does and links to Settings', async () => {
   vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
   renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText(/^No connections yet\. A connection fetches metrics, inventory, or allocated cost with no files\./)).toBeDefined();
+  expect(await screen.findByText(/^No connections yet\. A connection fetches billing data, metrics, inventory, or allocated cost with no files\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Add connection' }).getAttribute('href')).toBe('/settings#connections');
 });
 
@@ -151,4 +151,28 @@ test('a fetch that ended less than one minute ago says just now', async () => {
   renderWithApp(<ConnectionsSection />);
   await screen.findByRole('rowheader', { name: 'Prometheus' });
   expect(rowOf('Prometheus').textContent).toContain('Fetched just now: 40 samples');
+});
+
+test('a billing connection counts cost records, a quick start counts daily totals, and a long place is cut', async () => {
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+  vi.spyOn(api, 'connections').mockResolvedValue({
+    connections: [
+      aBillingConnection({
+        target: 's3://my-billing-exports-of-the-company/billing/ccd-focus',
+        last_fetch: lastFetch({ finished_at: '2026-11-07T09:00:00Z', rows: { billing: 1_204_332 } }),
+      }),
+      aConnection({
+        id: 'q1',
+        connector: 'aws_cost_api',
+        name: 'AWS cost totals',
+        target: 'Cost Explorer, account 111122223333',
+        last_fetch: lastFetch({ finished_at: '2026-11-07T09:00:00Z', rows: { billing: 2_340 } }),
+      }),
+    ],
+  });
+  renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText('Fetched 3 hours ago: 1,204,332 cost records')).toBeDefined();
+  expect(await screen.findByText('Fetched 3 hours ago: 2,340 daily totals')).toBeDefined();
+  const place = within(rowOf('AWS billing')).getByTitle('s3://my-billing-exports-of-the-company/billing/ccd-focus');
+  expect(place.textContent).toBe('s3://my-billing-exports-of-the-comp…');
 });

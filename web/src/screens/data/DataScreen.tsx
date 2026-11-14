@@ -20,6 +20,7 @@ import { IMPORT_STATE_LABELS, UNFINISHED, WITHOUT_RECORDS } from './importLabels
 import { cx } from '../../components/cx.ts';
 import { TableFrame } from '../../components/TableFrame.tsx';
 import { ConnectionsSection } from './ConnectionsSection.tsx';
+import { monthRanges, monthsText } from './connectionText.ts';
 
 // Data answers "What data does the tool have, and where did it come from?" (section 13.5.9).
 export function DataScreen() {
@@ -133,6 +134,13 @@ function CoverageSection() {
   );
 }
 
+// "August to October 2026: totals only, from AWS cost totals" for the months of a quick start (section 13.5.9).
+function totalsText(account: AccountCoverage, format: Formatters, t: Translate): string {
+  const months = format.list(monthRanges(account.totals_months).map((range) => monthsText(range, t, format)));
+  const name = account.totals_connection ?? '';
+  return name === '' ? t('data.totalsOnly', { months }) : t('data.totalsOnlyFrom', { months, name });
+}
+
 const SKELETON_ROWS = 3;
 
 // The shape of the coverage while it loads, so that the page does not jump from one line to the full list.
@@ -185,6 +193,12 @@ function CoverageDetails({ coverage }: { coverage: Coverage }) {
                 to: format.date(account.last_date),
               })}
               {showCurrencies ? ` · ${account.currencies.join(', ')}` : ''}
+              {account.totals_months.length > 0 ? (
+                <>
+                  <br />
+                  {totalsText(account, format, t)}
+                </>
+              ) : null}
               {account.missing_days.length > 0 ? (
                 <>
                   <br />

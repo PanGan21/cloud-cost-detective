@@ -34,7 +34,7 @@ function panel(): HTMLElement {
 test('with no connections, the section says what a connection does', async () => {
   vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
   renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText('No connections yet. A connection fetches metrics, inventory, or allocated cost with no files.')).toBeDefined();
+  expect(await screen.findByText('No connections yet. A connection fetches billing data, metrics, inventory, or allocated cost with no files.')).toBeDefined();
   expect(screen.getByRole('button', { name: 'Add connection' })).toBeDefined();
 });
 
@@ -265,13 +265,26 @@ test('a schedule from the CLI that is not on the list shows as an extra choice',
   expect(fetch.value).toBe('12');
 });
 
-test('Test runs the test of the stored connection and shows its lines in the row', async () => {
+test('Test opens the panel and runs the test of the stored connection, with no save', async () => {
   vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aConnection()] });
-  vi.spyOn(api, 'testConnection').mockResolvedValue(PASSED);
+  let answer: (test: typeof PASSED) => void = () => undefined;
+  const run = vi.spyOn(api, 'testConnection').mockReturnValue(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  const update = vi.spyOn(api, 'updateConnection');
   renderWithApp(<ConnectionsSection />);
   await userEvent.click(await screen.findByRole('button', { name: 'Test Prometheus' }));
-  const row = within(screen.getByRole('rowheader', { name: 'Prometheus' }).closest('tr') as HTMLElement);
-  expect(await row.findByText('Query 1 (CPU): 12 series.')).toBeDefined();
+  const busy = await screen.findByRole('button', { name: 'Testing…' });
+  expect(busy).toBe(document.activeElement);
+  answer(PASSED);
+  const dialog = panel();
+  expect(await within(dialog).findByText('Query 1 (CPU): 12 series.')).toBeDefined();
+  expect(within(dialog).getByRole('button', { name: 'Save and test connection' })).toBeDefined();
+  expect(within(dialog).queryByText(/^Saved and tested/)).toBeNull();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(update).not.toHaveBeenCalled();
 });
 
 test('Delete shows an undo message, and Undo restores the connection', async () => {

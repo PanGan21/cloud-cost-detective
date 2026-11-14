@@ -82,11 +82,14 @@ test('add a Prometheus connection, test it, fetch now, and see the fetch on the 
 
   await page.goto(`${base}/settings#connections`);
   const section = page.getByRole('region', { name: 'Connections' });
-  await expect(section.getByText('No connections yet. A connection fetches metrics, inventory, or allocated cost with no files.')).toBeVisible();
+  await expect(section.getByText('No connections yet. A connection fetches billing data, metrics, inventory, or allocated cost with no files.')).toBeVisible();
   await section.getByRole('button', { name: 'Add connection' }).click();
   // After the save, the title of the panel is "Edit Prometheus".
   const panel = page.getByRole('dialog');
   await expect(panel).toHaveAccessibleName('Add connection');
+  // The billing choices come first (section 13.5.10), so the user selects Prometheus.
+  await expect(panel.getByRole('radio', { name: /^AWS billing export/ })).toBeChecked();
+  await panel.getByText('Prometheus', { exact: true }).click();
   await expect(panel.getByRole('radio', { name: /^Prometheus/ })).toBeChecked();
   await panel.getByLabel('Address', { exact: true }).fill(fake.address);
   // A fetch only when the user runs it, so that "Fetch now" starts the first fetch.

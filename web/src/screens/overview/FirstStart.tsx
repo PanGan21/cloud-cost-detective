@@ -82,7 +82,9 @@ export function FirstStart({ localPathImports }: { localPathImports: boolean }) 
             {GUIDES.map((guide) => (
               <div key={guide.provider} className={styles.guide}>
                 <dt>{t(guide.provider)}</dt>
-                <dd>{t(guide.text)}</dd>
+                <dd>
+                  {t(guide.text)} {t('start.guide.fetch')} <AppLink href="/settings#connections">{t('start.guide.fetchLink')}</AppLink>
+                </dd>
               </div>
             ))}
           </dl>

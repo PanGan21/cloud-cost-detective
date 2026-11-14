@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { useConnection, useConnectionFetches, useConnectors } from '../../api/queries.ts';
-import type { Connection, FetchRun } from '../../api/types.ts';
+import type { Connection, ConnectorGroup, FetchImport, FetchRun } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
 import { useScreenTitle } from '../../components/AppShellPage.ts';
@@ -13,7 +13,18 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { usePathname } from '../../state/url.ts';
 import { useConnectionFetch } from '../../state/useConnectionFetch.ts';
-import { connectionEditHref, connectionSettingsHref, fetchDays, rowsText, scheduleText } from './connectionText.ts';
+import {
+  connectionEditHref,
+  connectionSettingsHref,
+  fetchDays,
+  fetchMonths,
+  groupOf,
+  monthDay,
+  monthRanges,
+  monthsText,
+  rowsText,
+  scheduleText,
+} from './connectionText.ts';
 import styles from './Data.module.css';
 
 const PAGE_PATH = /^\/data\/connections\/([^/]+)$/;
@@ -25,13 +36,15 @@ export function ConnectionScreen() {
   const match = PAGE_PATH.exec(usePathname());
   const id = match?.[1] === undefined ? undefined : decodeURIComponent(match[1]);
   const connection = useConnection(id);
+  // The type of the connector decides the words of the page, so the page waits for it. Thus the text does not change.
+  const connectors = useConnectors();
   useScreenTitle(connection.data?.name);
   if (connection.error instanceof ApiError && connection.error.status === 404) return <ConnectionNotFound />;
   return (
     <div className="page">
       <AppLink href="/data">{t('importDetail.back')}</AppLink>
-      {connection.data === undefined ? (
-        connection.isPending ? (
+      {connection.data === undefined || connectors.isPending ? (
+        connection.isPending || connectors.isPending ? (
           <PageSkeleton />
         ) : (
           <QueryStatus query={connection} />
@@ -60,6 +73,8 @@ function ConnectionNotFound() {
 function ConnectionView({ connection }: { connection: Connection }) {
   const t = useT();
   const fetch = useConnectionFetch(connection);
+  const connectors = useConnectors();
+  const group = groupOf(connectors.data?.connectors, connection.connector);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const fetches = useConnectionFetches(connection.id, limit);
   const rows = fetches.data?.fetches ?? [];
@@ -100,7 +115,7 @@ function ConnectionView({ connection }: { connection: Connection }) {
             {t('connection.noFetches')} <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>
           </p>
         ) : null}
-        {rows.length === 0 ? null : <FetchTable rows={rows} />}
+        {rows.length === 0 ? null : <FetchTable rows={rows} group={group} />}
         {/* A full page means that more fetches can exist. */}
         {rows.length >= limit ? (
           <div>
@@ -121,16 +136,21 @@ function ConnectionView({ connection }: { connection: Connection }) {
   );
 }
 
-// "Prometheus at 127.0.0.1:9090. Every 24 hours. Next fetch Nov 8 at 10:00."
+// "Prometheus at 127.0.0.1:9090. Every 24 hours. Next fetch Nov 8 at 10:00." A billing connection also says what it
+// watches: "AWS billing export at s3://my-billing/billing/ccd-focus. Watches July to October 2026. Every 24 hours."
 function SummaryLine({ connection }: { connection: Connection }) {
   const t = useT();
   const format = useFormat();
   const connectors = useConnectors();
   const connectorName = connectors.data?.connectors.find((item) => item.id === connection.connector)?.name ?? connection.connector;
+  const watched = connection.watched_months ?? [];
   const next = connection.next_fetch_at;
+  const values = { connector: connectorName, target: connection.target, schedule: scheduleText(connection.interval_hours, t) };
   return (
     <p className={styles.connectionLine}>
-      {t('connection.line', { connector: connectorName, target: connection.target, schedule: scheduleText(connection.interval_hours, t) })}
+      {groupOf(connectors.data?.connectors, connection.connector) === 'usage' || watched.length === 0
+        ? t('connection.line', values)
+        : t('connection.watches', { ...values, months: format.list(monthRanges(watched).map((range) => monthsText(range, t, format))) })}
       {next === undefined || connection.interval_hours === 0
         ? null
         : ` ${t('connection.nextFetch', { date: format.instantDay(next), time: format.time(next) })}`}
@@ -139,7 +159,7 @@ function SummaryLine({ connection }: { connection: Connection }) {
   );
 }
 
-function FetchTable({ rows }: { rows: readonly FetchRun[] }) {
+function FetchTable({ rows, group }: { rows: readonly FetchRun[]; group: ConnectorGroup }) {
   const t = useT();
   return (
     <TableFrame label={t('table.fetches')}>
@@ -154,7 +174,7 @@ function FetchTable({ rows }: { rows: readonly FetchRun[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <FetchRow key={row.id} row={row} />
+            <FetchRow key={row.id} row={row} group={group} />
           ))}
         </tbody>
       </table>
@@ -162,20 +182,23 @@ function FetchTable({ rows }: { rows: readonly FetchRun[] }) {
   );
 }
 
-function FetchRow({ row }: { row: FetchRun }) {
+// The period of a billing fetch is its watched months (section 13.5.9).
+function FetchRow({ row, group }: { row: FetchRun; group: ConnectorGroup }) {
   const t = useT();
   const format = useFormat();
   const period =
     row.period_from === undefined || row.period_to === undefined || row.status !== 'succeeded'
       ? '–'
-      : format.period(fetchDays(row.period_from, row.period_to));
+      : group === 'usage'
+        ? format.period(fetchDays(row.period_from, row.period_to))
+        : monthsText(fetchMonths(row.period_from, row.period_to), t, format);
   return (
     <tr>
       <th scope="row" className={styles.fileCell} tabIndex={-1} data-fetch-row="">
         {format.instant(row.started_at)}
       </th>
       <td data-label={t('connection.table.result')}>
-        <FetchRunResult row={row} />
+        <FetchRunResult row={row} quickStart={group === 'quick_start'} />
       </td>
       <td data-label={t('connection.table.period')}>{period}</td>
       <td data-label={t('connection.table.imports')}>
@@ -184,9 +207,7 @@ function FetchRow({ row }: { row: FetchRun }) {
         ) : (
           <span className={styles.importLinks}>
             {row.imports.map((item) => (
-              <AppLink key={item.id} href={`/data/imports/${encodeURIComponent(item.id)}`}>
-                {t('mapping.kind.value', { kind: item.kind })}
-              </AppLink>
+              <FetchImportLink key={item.id} item={item} />
             ))}
           </span>
         )}
@@ -195,18 +216,34 @@ function FetchRow({ row }: { row: FetchRun }) {
   );
 }
 
+// The import of a billing month names its month, for example "September 2026". The cleanup of earlier versions deletes
+// an import of a month, so it has no link (section 5.12.2).
+function FetchImportLink({ item }: { item: FetchImport }) {
+  const t = useT();
+  const format = useFormat();
+  const name = item.month === undefined ? t('mapping.kind.value', { kind: item.kind }) : format.monthYear(monthDay(item.month));
+  if (item.month !== undefined && item.state === 'deleted') {
+    return (
+      <span>
+        {name} <span className="small-note">{t('connection.replacedByFetch')}</span>
+      </span>
+    );
+  }
+  return <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`}>{name}</AppLink>;
+}
+
 const OLD_NO_NEW_DATA_NOTE = 'No new data.';
 
 // The rows of a fetch, its error with the fix, or its state while it runs. The notes and the problem lines of each
 // import follow the result (section 5.9.3).
-function FetchRunResult({ row }: { row: FetchRun }) {
+function FetchRunResult({ row, quickStart }: { row: FetchRun; quickStart: boolean }) {
   const t = useT();
   const format = useFormat();
   // Fetches of an earlier version have the note "No new data.", and the result line already shows it.
   const notes = [...row.notes.filter((note) => note !== OLD_NO_NEW_DATA_NOTE), ...row.imports.flatMap((item) => item.problems)];
   let result: string;
   if (row.status === 'failed') result = t('connection.failed', { detail: row.error?.detail ?? '' });
-  else if (row.status === 'succeeded') result = rowsText(row.rows, t, format) ?? t('connections.noNewData');
+  else if (row.status === 'succeeded') result = rowsText(row.rows, t, format, quickStart) ?? t('connections.noNewData');
   else result = t(JOB_STATUS_LABELS[row.status]);
   return (
     <span className={styles.result}>

@@ -609,3 +609,76 @@ describe('ReviewProblems, more lines', () => {
   });
 });
 
+describe('ReviewProblems with a month of a billing connection', () => {
+  // The rows of the file are new, but the month comes from a connection, so the commit needs a choice (section 5.1.7).
+  const held: SourcePartition = {
+    ...partition('2026-09-01', { fresh: 12_402, duplicate: 0, conflict: 0 }),
+    billing_account_id: '111122223333',
+    active_records: 12_380,
+    connection_name: 'AWS billing',
+    connection_kind: 'billing_connection',
+  };
+  const file: ImportDetail = {
+    ...detail,
+    rows_new: 12_402,
+    rows_duplicate: 0,
+    rows_conflict: 0,
+    partitions: [held],
+    validation: { rows_ready: 12_402, problems: [], currencies: ['USD'] },
+  };
+
+  test('names the connection and keeps its data by default', async () => {
+    const commit = vi.spyOn(api, 'commitImport');
+    renderReview(file);
+    expect(await screen.findByText('September 2026 for account 111122223333 comes from the connection AWS billing.')).toBeDefined();
+    const keep = screen.getByRole<HTMLInputElement>('radio', { name: 'Keep the data of the connection and skip these 12,402 rows' });
+    expect(keep.checked).toBe(true);
+    expect(screen.getByText('0 rows are ready to import.')).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Nothing new to import' }).disabled).toBe(true);
+    expect(screen.getByText(/The connection replaces it again when the export of September changes\./)).toBeDefined();
+    // No row of the month changed, so no line says so.
+    expect(screen.queryByText(/changed since the last import/)).toBeNull();
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  test('Replace writes the file and sends the choice', async () => {
+    const commit = vi.spyOn(api, 'commitImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.commitImport>>);
+    renderReview(file);
+    await userEvent.click(await screen.findByRole('radio', { name: /Replace September 2026 with this file/ }));
+    expect(screen.getByText('12,402 rows are ready to import.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Import 12,402 rows' }));
+    expect(commit).toHaveBeenCalledWith('imp-2', { conflict_choice: 'replace' });
+  });
+
+  test('one question covers the changed rows and the month of the connection', async () => {
+    const changed = { ...held, rows_new: 2, rows_duplicate: 12_390, rows_conflict: 10 };
+    renderReview({
+      ...detail,
+      rows_new: 7,
+      rows_duplicate: detail.rows_duplicate + 12_390,
+      rows_conflict: 28,
+      partitions: [...detail.partitions, changed],
+      validation: { rows_ready: 7, problems: [], currencies: ['USD'] },
+    });
+    expect(await screen.findByText('28 rows changed since the last import of September.')).toBeDefined();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    // Keep writes the 5 new rows of the other September partition only.
+    expect(screen.getByText('5 rows are ready to import.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Import 5 rows' })).toBeDefined();
+    // Replace writes all rows of both September partitions: 7 new, 28 changed and 11,982 + 12,390 duplicates.
+    await userEvent.click(screen.getByRole('radio', { name: /Replace September 2026 with this file/ }));
+    expect(screen.getByText('24,407 rows are ready to import.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Import 24,407 rows' })).toBeDefined();
+  });
+
+  test('replaces a month of a quick start with no question', async () => {
+    const commit = vi.spyOn(api, 'commitImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.commitImport>>);
+    const totals = { ...held, connection_name: 'AWS cost totals', connection_kind: 'quick_start' as const };
+    renderReview({ ...file, rows_new: 12_402, rows_conflict: 0, partitions: [totals], validation: { rows_ready: 12_402, problems: [], currencies: ['USD'] } });
+    expect(await screen.findByText('September 2026 replaces the totals of the quick start AWS cost totals.')).toBeDefined();
+    await userEvent.click(screen.getByRole('button', { name: 'Import 12,402 rows' }));
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
+    expect(screen.queryByText(/comes from the connection/)).toBeNull();
+    expect(commit).toHaveBeenCalledWith('imp-2', {});
+  });
+});

@@ -108,6 +108,139 @@ export const dockerConnector: Connector = {
 
 export const allConnectors = [prometheusConnector, openCostConnector, kubernetesConnector, dockerConnector];
 
+const awsAuth = {
+  name: 'auth',
+  label: 'Sign-in',
+  type: 'select' as const,
+  default: 'profile',
+  help: 'An AWS profile on this computer, or an access key in the secret store.',
+  required: true,
+  local_path: false,
+  options: ['profile', 'access_key'],
+};
+
+const awsSignIn = [
+  awsAuth,
+  { name: 'profile', label: 'Profile', type: 'text' as const, default: 'default', help: 'A profile of the shared AWS config, for example default.', required: false, local_path: false, when: { auth: ['profile'] } },
+  { name: 'access_key_id', label: 'Access key ID', type: 'text' as const, default: '', help: 'The ID of the access key, for example AKIAIOSFODNN7EXAMPLE.', required: false, local_path: false, when: { auth: ['access_key'] } },
+  { name: 'secret', label: 'Secret access key', type: 'secret' as const, help: '', required: false, local_path: false, when: { auth: ['access_key'] } },
+];
+
+const history = {
+  name: 'history_months',
+  label: 'History',
+  type: 'number' as const,
+  default: 3,
+  min: 0,
+  max: 36,
+  help: 'The first fetch reads this month and these months before it. Later fetches read them again when they change.',
+  required: false,
+  local_path: false,
+};
+
+export const awsExportConnector: Connector = {
+  id: 'aws_export',
+  name: 'AWS billing export',
+  description: 'Cost and usage files in S3',
+  group: 'billing',
+  local_auth: ['profile'],
+  permissions: ['The list of files of the export, through GET only', 'The export files, through GET only'],
+  allowed_operations: [op('ListObjectsV2'), op('GetObject')],
+  default_interval_hours: 24,
+  max_interval_hours: 168,
+  produces: ['billing'],
+  policy_file: 'aws-export.md',
+  available: true,
+  fields: [
+    { name: 'bucket', label: 'Bucket', type: 'text', default: '', help: 'The S3 bucket of the export.', required: false, local_path: false },
+    { name: 'prefix', label: 'Path prefix', type: 'text', default: '', help: 'Empty when the export has no prefix.', required: false, local_path: false },
+    { name: 'export', label: 'Export name', type: 'text', default: '', help: 'The name of the data export or of the Cost and Usage Report.', required: false, local_path: false },
+    { name: 'region', label: 'Region', type: 'text', default: 'us-east-1', help: 'The region of the bucket, for example eu-west-1.', required: true, local_path: false },
+    ...awsSignIn,
+    history,
+  ],
+};
+
+export const awsCostApiConnector: Connector = {
+  id: 'aws_cost_api',
+  name: 'AWS cost totals',
+  description: 'Daily totals from Cost Explorer, with no export',
+  group: 'quick_start',
+  local_auth: ['profile'],
+  permissions: ['Daily totals by service and account, through one POST request type'],
+  allowed_operations: [{ method: 'POST', path: 'GetCostAndUsage' }],
+  default_interval_hours: 24,
+  max_interval_hours: 168,
+  produces: ['billing'],
+  policy_file: 'aws-cost-api.md',
+  available: true,
+  fields: [
+    {
+      name: 'payer_account_id',
+      label: 'Management account',
+      type: 'text',
+      default: '',
+      help: 'The ID of the management account of your AWS organization, for example 111122223333.',
+      required: false,
+      local_path: false,
+    },
+    ...awsSignIn,
+    { ...history, max: 12, help: 'The first fetch reads this month and these months before it.' },
+  ],
+};
+
+export const bigQueryConnector: Connector = {
+  id: 'bigquery',
+  name: 'Google Cloud billing export',
+  description: 'Billing table in BigQuery',
+  group: 'billing',
+  local_auth: ['adc'],
+  permissions: ['The schema of the table, through GET only', 'Two fixed SELECT queries, through POST, each with the query limit of the connection'],
+  allowed_operations: [
+    op('/bigquery/v2/projects/<p>/datasets/<d>/tables/<t>'),
+    { method: 'POST', path: '/bigquery/v2/projects/<p>/queries' },
+    op('/bigquery/v2/projects/<p>/queries/<job ID>'),
+    { method: 'POST', path: '/token' },
+  ],
+  default_interval_hours: 24,
+  max_interval_hours: 168,
+  produces: ['billing'],
+  policy_file: 'bigquery.md',
+  available: true,
+  fields: [
+    {
+      name: 'table',
+      label: 'Table',
+      type: 'text',
+      default: '',
+      help: 'project.dataset.table, for example billing-admin.billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9.',
+      required: false,
+      local_path: false,
+    },
+    { name: 'auth', label: 'Sign-in', type: 'select', default: 'adc', help: '', required: true, local_path: false, options: ['adc', 'key'] },
+    { name: 'secret', label: 'Service account key', type: 'secret', help: '', required: false, local_path: false, when: { auth: ['key'] } },
+    { ...history, name: 'query_limit_gb', label: 'Query limit', default: 100, min: 1, max: 10_000, help: 'BigQuery stops a query that would read more. The tool reads one month with one query.', required: true },
+    { ...history, required: true },
+  ],
+};
+
+// The connectors of a server with the billing connectors of milestone M8, in the order of the server.
+export const billingConnectors = [...allConnectors, awsExportConnector, bigQueryConnector, awsCostApiConnector];
+
+export function aBillingConnection(patch: Partial<Connection> = {}): Connection {
+  return aConnection({
+    id: 'b1',
+    connector: 'aws_export',
+    name: 'AWS billing',
+    config: { bucket: 'my-billing', prefix: 'billing', export: 'ccd-focus', region: 'us-east-1', auth: 'access_key', profile: 'default', access_key_id: 'AKIAEXAMPLE', history_months: 3 },
+    target: 's3://my-billing/billing/ccd-focus',
+    watched_months: ['2026-07', '2026-08', '2026-09', '2026-10'],
+    secret_set: true,
+    secret_store: 'keychain',
+    ...patch,
+  });
+}
+
 export function aConnection(patch: Partial<Connection> = {}): Connection {
   return {
     id: 'c1',

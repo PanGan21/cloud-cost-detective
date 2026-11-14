@@ -195,6 +195,29 @@ describe('DataScreen, usability', () => {
     expect(decodeURIComponent(tag.getAttribute('href') ?? '')).toContain('filter=tag:env');
   });
 
+  test('names the months with daily totals of a quick start', async () => {
+    vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
+    vi.spyOn(api, 'imports').mockResolvedValue({ imports: [] });
+    vi.spyOn(api, 'mappings').mockResolvedValue({ profiles: [] });
+    const account = { provider: 'AWS', currencies: ['USD'], first_date: '2026-08-01', last_date: '2026-11-10', missing_days: [] };
+    vi.spyOn(api, 'coverage').mockResolvedValue({
+      ...emptyCoverage,
+      empty: false,
+      first_date: '2026-08-01',
+      data_end_date: '2026-11-10',
+      accounts: [
+        { ...account, billing_account_id: '111122223333', totals_months: ['2026-08', '2026-09', '2026-10'], totals_connection: 'AWS cost totals' },
+        { ...account, billing_account_id: '444455556666', totals_months: [] },
+        // The quick start of this account is deleted permanently.
+        { ...account, billing_account_id: '777788889999', totals_months: ['2026-07'], totals_connection: '' },
+      ],
+    });
+    renderWithApp(<DataScreen />, { path: '/data' });
+    expect(await screen.findByText(/August to October 2026: totals only, from AWS cost totals/)).toBeDefined();
+    expect(screen.getByText(/July 2026: totals only$/)).toBeDefined();
+    expect(screen.getAllByText(/totals only/)).toHaveLength(2);
+  });
+
   test('does not say there are no imports when all imports are earlier attempts', async () => {
     vi.spyOn(api, 'imports').mockResolvedValue({
       imports: [anImport('old', 'cancelled')],

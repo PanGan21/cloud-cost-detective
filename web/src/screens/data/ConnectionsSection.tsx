@@ -1,5 +1,5 @@
-import { useConnections } from '../../api/queries.ts';
-import type { Connection } from '../../api/types.ts';
+import { useConnections, useConnectors } from '../../api/queries.ts';
+import type { Connection, ConnectorGroup } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { cx } from '../../components/cx.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -8,7 +8,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { useConnectionFetch } from '../../state/useConnectionFetch.ts';
 import { useNow } from '../../state/useNow.ts';
-import { connectionHref, connectionSettingsHref, lastFetchText, nextFetchText, sortedConnections } from './connectionText.ts';
+import { connectionHref, connectionSettingsHref, groupOf, lastFetchText, nextFetchText, shortPlace, sortedConnections } from './connectionText.ts';
 import styles from './Data.module.css';
 
 // The connections with the result of their last fetch (section 13.5.9). "Import a file" stays the primary action of the
@@ -16,6 +16,7 @@ import styles from './Data.module.css';
 export function ConnectionsSection() {
   const t = useT();
   const connections = useConnections();
+  const connectors = useConnectors();
   const list = sortedConnections(connections.data?.connections ?? []);
   return (
     <section className="section" aria-labelledby="connections-heading">
@@ -43,7 +44,7 @@ export function ConnectionsSection() {
             </thead>
             <tbody>
               {list.map((connection) => (
-                <ConnectionRow key={connection.id} connection={connection} />
+                <ConnectionRow key={connection.id} connection={connection} group={groupOf(connectors.data?.connectors, connection.connector)} />
               ))}
             </tbody>
           </table>
@@ -53,9 +54,10 @@ export function ConnectionsSection() {
   );
 }
 
-function ConnectionRow({ connection }: { connection: Connection }) {
+function ConnectionRow({ connection, group }: { connection: Connection; group: ConnectorGroup }) {
   const t = useT();
   const fetch = useConnectionFetch(connection);
+  const billing = group !== 'usage';
   return (
     <tr>
       <th scope="row" className={styles.nameCell}>
@@ -63,13 +65,13 @@ function ConnectionRow({ connection }: { connection: Connection }) {
           {connection.name}
         </AppLink>
       </th>
-      <td data-label={t('connections.table.place')} className={cx('mono', styles.placeCell)}>
-        {connection.target}
+      <td data-label={t('connections.table.place')} className={cx('mono', styles.placeCell)} title={billing ? connection.target : undefined}>
+        {billing ? shortPlace(connection.target) : connection.target}
       </td>
       <td data-label={t('connections.table.lastFetch')}>
         {/* One box, so that a stacked row on a phone keeps the result and the next fetch under each other. */}
         <div>
-          <FetchResult connection={connection} fetching={fetch.fetching} message={fetch.message} />
+          <FetchResult connection={connection} quickStart={group === 'quick_start'} fetching={fetch.fetching} message={fetch.message} />
           {fetch.error === null ? null : <ProblemNote error={fetch.error} />}
         </div>
       </td>
@@ -95,7 +97,17 @@ function ConnectionRow({ connection }: { connection: Connection }) {
 
 // The last fetch, the fetch that runs now, or what the user must do first. A connection that is not ready says how to
 // make it ready, so that the schedule fetches it.
-function FetchResult({ connection, fetching, message }: { connection: Connection; fetching: boolean; message: string | undefined }) {
+function FetchResult({
+  connection,
+  quickStart,
+  fetching,
+  message,
+}: {
+  connection: Connection;
+  quickStart: boolean;
+  fetching: boolean;
+  message: string | undefined;
+}) {
   const t = useT();
   const format = useFormat();
   const now = useNow();
@@ -110,14 +122,14 @@ function FetchResult({ connection, fetching, message }: { connection: Connection
           {t(connection.tested_at === undefined ? 'connections.notTested' : 'connections.testFailed')}{' '}
           <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>.
         </span>
-        {failed === undefined ? null : <span className={cx('small-note', styles.nextFetch)}>{lastFetchText(failed, now, t, format)}</span>}
+        {failed === undefined ? null : <span className={cx('small-note', styles.nextFetch)}>{lastFetchText(failed, now, t, format, quickStart)}</span>}
       </>
     );
   }
   const next = nextFetchText(connection, now, t, format);
   return (
     <>
-      <span>{lastFetchText(connection.last_fetch, now, t, format)}</span>
+      <span>{lastFetchText(connection.last_fetch, now, t, format, quickStart)}</span>
       {next === undefined ? null : <span className={cx('small-note', styles.nextFetch)}>{next}</span>}
     </>
   );

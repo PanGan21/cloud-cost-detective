@@ -5,6 +5,7 @@
   padding: var(--space-3) var(--space-4);
   border-left: 4px solid var(--error);
   background: var(--sheet);
+  overflow-wrap: anywhere;
 }
 
 .title {
