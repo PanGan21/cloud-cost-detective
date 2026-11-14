@@ -122,6 +122,19 @@ npx playwright install chromium
 npx playwright test
 ```
 
+The billing test needs a build that talks to fake cloud services. Build it before the test, else the test skips:
+
+```sh
+make web
+go build -tags fakecloud -o bin/ccd-fakecloud ./cmd/ccd
+```
+
+The billing tests of `go test -tags e2e ./e2e/` use the same build. They read it from `bin/ccd-fakecloud` or from the path in `CCD_FAKECLOUD_BIN`. Without it, they skip. The tests of the billing connectors with the service and the fake S3 server need the same tag:
+
+```sh
+go test -tags fakecloud ./internal/connectors/...
+```
+
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): components, data model, API, and user interface.
