@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
@@ -163,17 +164,29 @@ func rebuildRollup(ctx context.Context, tx *sql.Tx, parts []PartitionKey) error 
 			tagColumns[i] = "tags[" + sqlString(keys[i]) + "]"
 		}
 	}
-	q := `INSERT INTO daily_cost
+	q := `INSERT INTO daily_cost (` + rollupColumns + `)
 		SELECT charge_date, provider, billing_account_id, sub_account_id, billing_period_start, service_category,
 			service_name, resource_id, region_id, sku_id, charge_category, charge_frequency, pricing_category,
 			cost_kind, currency, ` + strings.Join(tagColumns, ", ") + `,
-			SUM(billed_cost), SUM(effective_cost), SUM(list_cost), SUM(consumed_quantity), consumed_unit, SUM(record_count)
-		FROM cost_part WHERE ` + cond + ` GROUP BY ALL`
+			SUM(billed_cost), SUM(effective_cost), SUM(list_cost), SUM(consumed_quantity), consumed_unit, SUM(record_count),
+			` + originKindSQL + `
+		FROM cost_part LEFT JOIN (SELECT id AS origin_import, connector FROM import) ON origin_import = import_id
+		WHERE ` + cond + ` GROUP BY ALL`
 	if _, err := tx.ExecContext(ctx, q, args...); err != nil {
 		return fmt.Errorf("update daily totals: %w", err)
 	}
 	return nil
 }
+
+// rollupColumns are the columns of daily_cost in the order of the INSERT of rebuildRollup.
+const rollupColumns = `charge_date, provider, billing_account_id, sub_account_id, billing_period_start, service_category,
+	service_name, resource_id, region_id, sku_id, charge_category, charge_frequency, pricing_category, cost_kind, currency,
+	tag_1, tag_2, tag_3, tag_4, tag_5, tag_6, tag_7, tag_8,
+	billed_cost, effective_cost, list_cost, consumed_quantity, consumed_unit, record_count, origin_kind`
+
+// originKindSQL is the origin kind of a record (section 5.4.2): totals for a record of a quick-start import, else line_items.
+var originKindSQL = "CASE WHEN connector IN (" + sqlString(billing.AWSCostAPI) + ", " + sqlString(billing.AzureCostAPI) +
+	") THEN '" + string(analytics.OriginTotals) + "' ELSE '" + string(analytics.OriginLineItems) + "' END"
 
 func topTagKeys(ctx context.Context, tx *sql.Tx) ([]string, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT k FROM (

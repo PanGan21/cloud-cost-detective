@@ -210,6 +210,21 @@ func TestReimportOfSameFileIsAlreadyImported(t *testing.T) {
 	}
 }
 
+func TestReimportAfterASkipChoiceIsANewImport(t *testing.T) {
+	in, _ := newTestIngester(t)
+	ctx := context.Background()
+	importCSV(t, in, "a.csv", header+"2026-09-01,1,1,USD,Compute,aws,acct-1,usage,sku-a,1,Hrs,\n", "")
+	restated := header + "2026-09-01,2,2,USD,Compute,aws,acct-1,usage,sku-a,1,Hrs,\n"
+	skipped := importCSV(t, in, "b.csv", restated, domain.ConflictSkip)
+	got, err := in.ReceiveFiles(ctx, domain.InputUpload, "b.csv", map[string][]byte{"b.csv": []byte(restated)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.AlreadyImported || got.Import.ID == skipped.ID {
+		t.Fatalf("got %+v, want a new import after the skip choice", got)
+	}
+}
+
 func TestReceivePathReadsAFolder(t *testing.T) {
 	in, _ := newTestIngester(t)
 	dir := t.TempDir()

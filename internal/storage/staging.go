@@ -420,14 +420,34 @@ func countRows(parts []Partition) rowCounts {
 	return c
 }
 
-// compare classifies the staged rows and counts them for each partition.
+// compare classifies the staged rows and counts them for each partition. Each partition gets the holder of its
+// other active records. For a file of the user, the partitions of billing connections and quick starts follow
+// the rules of section 5.1.7.
 func compare(ctx context.Context, q queryer, importID string) ([]Partition, rowCounts, error) {
 	if err := classify(ctx, q, importID); err != nil {
 		return nil, rowCounts{}, err
 	}
+	connectionID, err := importConnection(ctx, q, importID)
+	if err != nil {
+		return nil, rowCounts{}, err
+	}
+	holders, err := stagedHolders(ctx, q, importID, connectionID)
+	if err != nil {
+		return nil, rowCounts{}, err
+	}
+	if connectionID == "" {
+		if err := markHeld(ctx, q, importID, holders); err != nil {
+			return nil, rowCounts{}, err
+		}
+	}
 	parts, err := stagedPartitions(ctx, q, importID)
 	if err != nil {
 		return nil, rowCounts{}, err
+	}
+	for i := range parts {
+		if h, ok := holders[parts[i].PartitionKey]; ok {
+			parts[i].HeldBy = &h
+		}
 	}
 	return parts, countRows(parts), nil
 }

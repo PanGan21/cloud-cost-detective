@@ -23,6 +23,14 @@ type PeriodStatus struct {
 	Partial         bool          `json:"partial" doc:"True when the period has days with no data or provisional days."`
 }
 
+// OriginKind is the origin kind of a source partition (section 5.4.2): the daily totals of a quick start, or line items.
+type OriginKind string
+
+const (
+	OriginTotals    OriginKind = "totals"
+	OriginLineItems OriginKind = "line_items"
+)
+
 // KeyKind tells what a result row stands for.
 type KeyKind string
 

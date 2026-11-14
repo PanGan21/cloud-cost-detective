@@ -91,6 +91,9 @@ const (
 	ConflictReplace ConflictChoice = "replace"
 	ConflictSkip    ConflictChoice = "skip"
 	ConflictCancel  ConflictChoice = "cancel"
+	// ConflictReplaceAll replaces each source partition that the import has rows for, also with no conflict. Only a
+	// fetch of a billing connection or a quick start uses it, so Values does not have it and the API does not accept it.
+	ConflictReplaceAll ConflictChoice = "replace_all"
 )
 
 func (ConflictChoice) Values() []ConflictChoice {

@@ -88,7 +88,7 @@ func (o *obsState) labels() (map[string]string, string) {
 	raw, err := parseTagText(text)
 	var labels map[string]string
 	if err == nil {
-		labels, _, _, err = normalizeTags(raw, nil)
+		labels, _, _, err = normalizeTags(raw, tagRules{})
 	}
 	if err != nil {
 		o.add(domain.ProblemValueInvalid, domain.FieldLabels, text, "")

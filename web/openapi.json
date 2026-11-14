@@ -4162,6 +4162,10 @@
             "$ref": "#/components/schemas/ImportKind",
             "description": "The format that the mapping reads. Empty is billing."
           },
+          "remove_tag_prefix": {
+            "description": "One more prefix that ingestion deletes from tag keys, for example user_.",
+            "type": "string"
+          },
           "source_time_zone": {
             "description": "The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\".",
             "type": "string"

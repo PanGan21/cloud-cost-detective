@@ -151,7 +151,8 @@ func FitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 	for _, c := range columns {
 		have[c] = true
 	}
-	out := domain.Mapping{Kind: m.Kind, SourceTimeZone: m.SourceTimeZone, TagAliases: m.TagAliases, DecimalSeparator: m.DecimalSeparator, Fields: []domain.FieldMapping{}}
+	out := domain.Mapping{Kind: m.Kind, SourceTimeZone: m.SourceTimeZone, TagAliases: m.TagAliases, RemoveTagPrefix: m.RemoveTagPrefix,
+		DecimalSeparator: m.DecimalSeparator, Fields: []domain.FieldMapping{}}
 	for _, f := range m.Fields {
 		ok := true
 		for _, c := range f.Columns {
@@ -200,7 +201,7 @@ func propose(profiles []storage.MappingProfile, columns []string, kind domain.Im
 
 // sameReading reports whether two fitted mappings read a file the same way.
 func sameReading(a, b domain.Mapping) bool {
-	if a.SourceTimeZone != b.SourceTimeZone || !maps.Equal(a.TagAliases, b.TagAliases) || len(a.Fields) != len(b.Fields) ||
+	if a.SourceTimeZone != b.SourceTimeZone || !maps.Equal(a.TagAliases, b.TagAliases) || a.RemoveTagPrefix != b.RemoveTagPrefix || len(a.Fields) != len(b.Fields) ||
 		commaSeparator(a) != commaSeparator(b) {
 		return false
 	}

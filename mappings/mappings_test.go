@@ -14,7 +14,7 @@ func TestBuiltInsParse(t *testing.T) {
 	}
 	// Section 5.1.4: the Google Cloud profile uses America/Los_Angeles, the others UTC (also section 5.1.8).
 	want := map[string]string{
-		"generic": "UTC", IDSample: "UTC", "aws-cur": "UTC", "google-cloud": "America/Los_Angeles",
+		"generic": "UTC", IDSample: "UTC", "aws-cur": "UTC", IDAWSCUR2: "UTC", "google-cloud": "America/Los_Angeles",
 		IDGenericMetrics: "UTC", IDGenericInventory: "UTC",
 	}
 	for _, b := range all {
@@ -43,7 +43,7 @@ func TestFormatThenParseKeepsTheProfile(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", b.ID, err, text)
 		}
 		if back.Name != b.Profile.Name || back.Mapping.Kind != b.Profile.Mapping.Kind || len(back.Mapping.Fields) != len(b.Profile.Mapping.Fields) ||
-			len(back.Mapping.TagAliases) != len(b.Profile.Mapping.TagAliases) {
+			len(back.Mapping.TagAliases) != len(b.Profile.Mapping.TagAliases) || back.Mapping.RemoveTagPrefix != b.Profile.Mapping.RemoveTagPrefix {
 			t.Fatalf("%s: got %+v", b.ID, back)
 		}
 	}

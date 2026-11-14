@@ -1,0 +1,45 @@
+# The CUR 2.0 export of AWS Data Exports, with its column names such as
+# line_item_unblended_cost (section 5.12.1 of docs/architecture.md). CUR 2.0
+# has no column with the product name, so the service is the product code.
+# The tags are the JSON column resource_tags, with the prefix user_ on user
+# tags. AWS bills in UTC.
+name: AWS CUR 2.0
+source_time_zone: UTC
+remove_tag_prefix: user_
+fields:
+  - field: ChargePeriodStart
+    columns: [line_item_usage_start_date]
+  - field: ChargePeriodEnd
+    columns: [line_item_usage_end_date]
+  - field: BilledCost
+    columns: [line_item_unblended_cost]
+  - field: ListCost
+    columns: [pricing_public_on_demand_cost]
+  - field: BillingCurrency
+    columns: [line_item_currency_code]
+  - field: ServiceName
+    columns: [line_item_product_code]
+  - field: ProviderName
+    constant: AWS
+  - field: BillingAccountId
+    columns: [bill_payer_account_id]
+  - field: SubAccountId
+    columns: [line_item_usage_account_id]
+  - field: ResourceId
+    columns: [line_item_resource_id]
+  - field: RegionId
+    columns: [product_region_code]
+  - field: SkuId
+    columns: [product_sku]
+  - field: SkuPriceId
+    columns: [line_item_usage_type]
+  - field: ConsumedQuantity
+    columns: [line_item_usage_amount]
+  - field: ConsumedUnit
+    columns: [pricing_unit]
+  - field: BillingPeriodStart
+    columns: [bill_billing_period_start_date]
+  - field: Tags
+    columns: [resource_tags]
+  - field: x_LineItemId
+    columns: [identity_line_item_id]

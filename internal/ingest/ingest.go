@@ -53,7 +53,7 @@ func (in *Ingester) ReceiveUpload(ctx context.Context, name string, body io.Read
 		return Received{}, errUnsupported(name)
 	}
 	open := func() (io.ReadCloser, error) { return io.NopCloser(body), nil }
-	return in.receive(ctx, domain.InputUpload, name, []input{{name, open}}, false, limit, nil)
+	return in.receive(ctx, domain.InputUpload, name, []input{{name, open}}, false, limit, nil, false)
 }
 
 // ReceivePath receives a local file, or all supported files of a local
@@ -78,13 +78,13 @@ func (in *Ingester) ReceivePath(ctx context.Context, p string) (Received, error)
 		if _, ok := formatOf(name); !ok {
 			return Received{}, errUnsupported(name)
 		}
-		return in.receive(ctx, domain.InputPath, name, []input{fileInput(name, p)}, false, 0, nil)
+		return in.receive(ctx, domain.InputPath, name, []input{fileInput(name, p)}, false, 0, nil, false)
 	}
 	inputs, err := folderInputs(p)
 	if err != nil {
 		return Received{}, err
 	}
-	return in.receive(ctx, domain.InputPath, name, inputs, true, 0, nil)
+	return in.receive(ctx, domain.InputPath, name, inputs, true, 0, nil, false)
 }
 
 // ReceiveFiles receives files that the tool makes itself, for example the sample data set.
@@ -99,13 +99,32 @@ func (in *Ingester) ReceiveFiles(ctx context.Context, method domain.InputMethod,
 		data := files[n]
 		inputs[i] = input{n, func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }}
 	}
-	return in.receive(ctx, method, name, inputs, len(inputs) > 1, 0, nil)
+	return in.receive(ctx, method, name, inputs, len(inputs) > 1, 0, nil, false)
 }
 
 // ReceiveFetched receives one file that a fetch of a connection wrote, with the input method connector (section 5.9.3).
 func (in *Ingester) ReceiveFetched(ctx context.Context, origin storage.ImportOrigin, p string) (Received, error) {
 	name := filepath.Base(p)
-	return in.receive(ctx, domain.InputConnector, name, []input{fileInput(name, p)}, false, 0, &origin)
+	return in.receive(ctx, domain.InputConnector, name, []input{fileInput(name, p)}, false, 0, &origin, false)
+}
+
+// ReceiveMonth receives the file or the folder of one billing month that a fetch wrote, with the input method
+// connector. name is the name of the import, for example "AWS billing, September 2026". A folder becomes one import
+// (section 5.12.2). It does not stop at the fingerprint of an earlier import, because the fetch compares the
+// fingerprint with the state of the month (section 5.12.3, step 3).
+func (in *Ingester) ReceiveMonth(ctx context.Context, origin storage.ImportOrigin, p, name string) (Received, error) {
+	info, err := os.Stat(p)
+	if err != nil {
+		return Received{}, fmt.Errorf("read the files of the fetch: %w", err)
+	}
+	if !info.IsDir() {
+		return in.receive(ctx, domain.InputConnector, name, []input{fileInput(filepath.Base(p), p)}, false, 0, &origin, true)
+	}
+	inputs, err := folderInputs(p)
+	if err != nil {
+		return Received{}, err
+	}
+	return in.receive(ctx, domain.InputConnector, name, inputs, true, 0, &origin, true)
 }
 
 // expandHome changes a leading "~" into the home folder, like a shell does.
@@ -161,7 +180,9 @@ func folderInputs(root string) ([]input, error) {
 
 // receive copies the files into the archive, calculates the fingerprint,
 // and makes a new import with a proposed mapping (section 5.1, steps 1 to 4).
-func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name string, inputs []input, folder bool, limit int64, origin *storage.ImportOrigin) (Received, error) {
+// With anyFingerprint, an earlier import with the same fingerprint does not stop it.
+func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name string, inputs []input, folder bool, limit int64,
+	origin *storage.ImportOrigin, anyFingerprint bool) (Received, error) {
 	if err := os.MkdirAll(in.store.ArchiveDir(), 0o700); err != nil {
 		return Received{}, fmt.Errorf("make the import archive: %w", err)
 	}
@@ -179,12 +200,14 @@ func (in *Ingester) receive(ctx context.Context, method domain.InputMethod, name
 		}
 	}
 	fingerprint := fingerprintOf(files, folder)
-	earlier, found, err := in.store.FindImportByFingerprint(ctx, fingerprint)
-	if err != nil {
-		return Received{}, err
-	}
-	if found {
-		return Received{Import: earlier, AlreadyImported: true}, nil
+	if !anyFingerprint {
+		earlier, found, err := in.store.FindImportByFingerprint(ctx, fingerprint)
+		if err != nil {
+			return Received{}, err
+		}
+		if found {
+			return Received{Import: earlier, AlreadyImported: true}, nil
+		}
 	}
 	id := storage.NewID()
 	dir := in.store.ImportArchiveDir(id)
@@ -505,8 +528,8 @@ func (in *Ingester) Commit(ctx context.Context, id string, choice domain.Conflic
 	if err != nil {
 		return err
 	}
-	if imp.RowsConflict > 0 && choice == "" {
-		return errChoiceNeeded(imp.RowsConflict)
+	if imp.NeedsChoice() && choice == "" {
+		return errChoiceNeeded(imp)
 	}
 	if err := in.store.StartCommit(ctx, id); err != nil {
 		return err
@@ -522,9 +545,8 @@ func (in *Ingester) Commit(ctx context.Context, id string, choice domain.Conflic
 	return errors.Join(err, in.store.EndCommit(context.WithoutCancel(ctx), id, to, note))
 }
 
-func errChoiceNeeded(conflicts int64) error {
-	return domain.Errorf(domain.KindInvalid, "Commit again with the conflict choice replace, skip, or cancel.",
-		"%d rows conflict with records in the workspace.", conflicts)
+func errChoiceNeeded(imp storage.Import) error {
+	return domain.Errorf(domain.KindInvalid, "Commit again with the conflict choice replace, skip, or cancel.", "%s", imp.ConflictDetail())
 }
 
 // CheckCommit reports why an import cannot start a commit with the choice.
@@ -545,8 +567,8 @@ func (in *Ingester) CheckCommit(ctx context.Context, id string, choice domain.Co
 	default:
 		return domain.Errorf(domain.KindConflict, "Start a new import of the file.", "The import of %s is %s, so it cannot import its rows.", name, imp.State)
 	}
-	if choice == "" && imp.RowsConflict > 0 {
-		return errChoiceNeeded(imp.RowsConflict)
+	if choice == "" && imp.NeedsChoice() {
+		return errChoiceNeeded(imp)
 	}
 	return nil
 }

@@ -31,7 +31,7 @@ type normalizer struct {
 	dates       map[domain.BillingField]dateParser
 	loc         *time.Location
 	zoneName    string
-	aliases     map[string]string
+	tagRules    tagRules
 	tagColumns  []tagColumn
 	occurrences map[[sha256.Size]byte]int
 	// decimalComma reads "5,41" as 5.41.
@@ -66,7 +66,7 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 	n := &normalizer{
 		columns: map[domain.BillingField][]int{}, constants: map[domain.BillingField]string{},
 		separators: map[domain.BillingField]string{}, dates: map[domain.BillingField]dateParser{},
-		loc: loc, zoneName: m.SourceTimeZone, aliases: normalizeAliases(m.TagAliases),
+		loc: loc, zoneName: m.SourceTimeZone, tagRules: tagRulesOf(m),
 		occurrences: map[[sha256.Size]byte]int{}, decimalComma: m.DecimalSeparator == domain.DecimalComma,
 	}
 	for _, f := range m.Fields {
@@ -435,7 +435,7 @@ func (r *rowState) tags() {
 			tags = append(tags, rawTag{tc.key, r.values[tc.index]})
 		}
 	}
-	normalized, raw, merged, err := normalizeTags(tags, r.n.aliases)
+	normalized, raw, merged, err := normalizeTags(tags, r.n.tagRules)
 	if err != nil {
 		r.add(domain.ProblemValueInvalid, domain.FieldTags, text)
 		return

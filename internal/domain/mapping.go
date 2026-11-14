@@ -25,6 +25,7 @@ type Mapping struct {
 	Fields           []FieldMapping    `json:"fields"`
 	SourceTimeZone   string            `json:"source_time_zone" doc:"The IANA time zone of the source, for example \"UTC\" or \"America/Los_Angeles\"."`
 	TagAliases       map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
+	RemoveTagPrefix  string            `json:"remove_tag_prefix,omitempty" doc:"One more prefix that ingestion deletes from tag keys, for example user_."`
 	DecimalSeparator string            `json:"decimal_separator,omitempty" enum:"point,comma" doc:"The decimal separator of the amounts. comma reads \"5,41\" as 5.41. Empty is point."`
 }
 

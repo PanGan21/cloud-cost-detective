@@ -605,8 +605,8 @@ func TestMappingProfiles(t *testing.T) {
 	s := newTestServer(t, fstest.MapFS{}, true)
 	var list MappingProfileList
 	s.json(t, http.MethodGet, "/api/v1/mappings", nil, http.StatusOK, &list)
-	// The built-in profiles: generic, sample data, Google Cloud, the AWS Cost and Usage Report, generic metrics, and generic inventory.
-	if len(list.Profiles) != 6 || !list.Profiles[0].BuiltIn || !list.Profiles[5].BuiltIn {
+	// The built-in profiles: generic, sample data, Google Cloud, the AWS Cost and Usage Report, AWS CUR 2.0, generic metrics, and generic inventory.
+	if len(list.Profiles) != 7 || !list.Profiles[0].BuiltIn || !list.Profiles[6].BuiltIn {
 		t.Fatalf("got %+v", list)
 	}
 	builtIn := list.Profiles[0]

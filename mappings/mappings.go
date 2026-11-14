@@ -40,6 +40,7 @@ type file struct {
 	SourceTimeZone   string            `yaml:"source_time_zone"`
 	Fields           []fileField       `yaml:"fields"`
 	TagAliases       map[string]string `yaml:"tag_aliases,omitempty"`
+	RemoveTagPrefix  string            `yaml:"remove_tag_prefix,omitempty"`
 	DecimalSeparator string            `yaml:"decimal_separator,omitempty"`
 }
 
@@ -58,6 +59,7 @@ func Parse(data []byte) (Profile, error) {
 		Kind:             f.Kind,
 		SourceTimeZone:   f.SourceTimeZone,
 		TagAliases:       f.TagAliases,
+		RemoveTagPrefix:  f.RemoveTagPrefix,
 		DecimalSeparator: f.DecimalSeparator,
 		Fields:           make([]domain.FieldMapping, len(f.Fields)),
 	}}
@@ -80,6 +82,7 @@ func Format(p Profile) ([]byte, error) {
 		Kind:             p.Mapping.Kind,
 		SourceTimeZone:   p.Mapping.SourceTimeZone,
 		TagAliases:       p.Mapping.TagAliases,
+		RemoveTagPrefix:  p.Mapping.RemoveTagPrefix,
 		DecimalSeparator: p.Mapping.DecimalSeparator,
 		Fields:           make([]fileField, len(p.Mapping.Fields)),
 	}
@@ -112,6 +115,9 @@ const (
 	IDGeneric          = "generic"
 	IDGenericMetrics   = "generic-metrics"
 	IDGenericInventory = "generic-inventory"
+	IDAWSCUR           = "aws-cur"
+	IDAWSCUR2          = "aws-cur-2"
+	IDGoogleCloud      = "google-cloud"
 )
 
 // BuiltIns returns the built-in profiles, sorted by ID.

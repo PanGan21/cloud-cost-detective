@@ -81,6 +81,8 @@ type Partition struct {
 	RowsConflict  int64 `json:"rows_conflict"`
 	ActiveRecords int64 `json:"active_records"`
 	Replaced      bool  `json:"replaced"`
+	// HeldBy is the import with other active records in the partition, or nil (section 5.12.2).
+	HeldBy *Holder `json:"held_by,omitempty"`
 }
 
 // Validation is the stored validation summary of an import.
@@ -291,10 +293,11 @@ func (s *Store) ListImports(ctx context.Context) ([]Import, error) {
 }
 
 // FindImportByFingerprint returns the newest import with the fingerprint that
-// is not cancelled, failed, or deleted.
+// is not cancelled, failed, or deleted. It ignores an import with the choice
+// skip, because that import left rows of the file out (section 5.1.7).
 func (s *Store) FindImportByFingerprint(ctx context.Context, fingerprint string) (Import, bool, error) {
 	imp, err := scanImport(s.db.QueryRowContext(ctx, "SELECT "+importColumns+` FROM import
-		WHERE fingerprint = ? AND state NOT IN ('cancelled', 'failed', 'deleted')
+		WHERE fingerprint = ? AND state NOT IN ('cancelled', 'failed', 'deleted') AND COALESCE(conflict_choice, '') <> 'skip'
 		ORDER BY created_at DESC LIMIT 1`, fingerprint))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Import{}, false, nil
@@ -429,13 +432,19 @@ func (s *Store) DeleteChange(ctx context.Context, id string) ([]ImportTotal, err
 		CAST(SUM(CASE WHEN r.import_id = ? THEN -effective_cost ELSE effective_cost END) AS VARCHAR)
 		FROM cost_record r
 		WHERE (r.import_id = ? AND r.superseded_by_import IS NULL)
-			OR (r.superseded_by_import = ? AND NOT EXISTS (`+laterReplaced+`))
-		GROUP BY currency, cost_kind ORDER BY currency, cost_kind`, id, id, id, id)
+			OR (r.superseded_by_import = ? AND NOT EXISTS (`+laterReplaced+`) AND NOT EXISTS (`+laterDropped+`))
+		GROUP BY currency, cost_kind ORDER BY currency, cost_kind`, id, id, id, id, id)
 }
 
 // laterReplaced finds a record of import ? that a later import replaced, in the partition of record r.
 const laterReplaced = `SELECT 1 FROM cost_record l WHERE l.import_id = ? AND l.superseded_by_import IS NOT NULL
 	AND l.provider = r.provider AND l.billing_account_id = r.billing_account_id AND l.billing_period_start = r.billing_period_start`
+
+// laterDropped finds the records of import ? in the billing period of record r when a later import replaced all of
+// them and import ? has no record in the partition of r. A deletion then moves r to that later import (moveDropped).
+const laterDropped = `SELECT 1 FROM cost_record l WHERE l.import_id = ? AND l.billing_period_start = r.billing_period_start
+	HAVING count(*) > 0 AND count(*) = count(l.superseded_by_import)
+	  AND count(*) FILTER (WHERE l.provider = r.provider AND l.billing_account_id = r.billing_account_id) = 0`
 
 func (s *Store) importTotals(ctx context.Context, id, query string, args ...any) ([]ImportTotal, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
@@ -621,6 +630,28 @@ func (s *Store) FailInterruptedImports(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// DeleteCancelledImport deletes the row and the events of a cancelled import. A month of a billing fetch with no new
+// data keeps no import (section 5.12.3, "No new data").
+func (s *Store) DeleteCancelledImport(ctx context.Context, id string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, "DELETE FROM import WHERE id = ? AND state = 'cancelled'", id)
+		if err != nil {
+			return fmt.Errorf("delete cancelled import %s: %w", id, err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("delete cancelled import %s: %w", id, err)
+		}
+		if n != 1 {
+			return fmt.Errorf("delete cancelled import %s: the import is not cancelled", id)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM import_event WHERE import_id = ?", id); err != nil {
+			return fmt.Errorf("delete the events of import %s: %w", id, err)
+		}
+		return nil
+	})
 }
 
 // CleanupStaleImports deletes the imports that stayed in the received,

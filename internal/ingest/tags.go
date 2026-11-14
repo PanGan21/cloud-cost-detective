@@ -94,14 +94,30 @@ func jsonText(v json.RawMessage) string {
 	return string(v)
 }
 
+// tagRules are the key rules of a mapping profile (section 5.1.5, rule 4): the aliases with normalized keys and
+// targets, and one more prefix that ingestion deletes from keys, in lowercase.
+type tagRules struct {
+	aliases map[string]string
+	prefix  string
+}
+
+// tagRulesOf returns the tag key rules of a mapping.
+func tagRulesOf(m domain.Mapping) tagRules {
+	r := tagRules{aliases: make(map[string]string, len(m.TagAliases)), prefix: strings.ToLower(strings.TrimSpace(m.RemoveTagPrefix))}
+	for alias, target := range m.TagAliases {
+		r.aliases[normalizeTagKey(alias, tagRules{})] = normalizeTagKey(target, tagRules{})
+	}
+	return r
+}
+
 // normalizeTags applies the rules of section 5.1.5. raw keeps the source
 // keys and values. merged is true when two source keys became one key.
-func normalizeTags(tags []rawTag, aliases map[string]string) (normalized, raw map[string]string, merged bool, err error) {
+func normalizeTags(tags []rawTag, rules tagRules) (normalized, raw map[string]string, merged bool, err error) {
 	normalized = make(map[string]string, len(tags))
 	raw = make(map[string]string, len(tags))
 	from := make(map[string]string, len(tags))
 	for _, t := range tags {
-		key := normalizeTagKey(t.key, aliases)
+		key := normalizeTagKey(t.key, rules)
 		if key == "" {
 			return nil, nil, false, errors.New("a tag has an empty key")
 		}
@@ -119,20 +135,14 @@ func normalizeTags(tags []rawTag, aliases map[string]string) (normalized, raw ma
 	return normalized, raw, merged, nil
 }
 
-// normalizeAliases returns the tag key aliases of a mapping with normalized keys and targets.
-func normalizeAliases(aliases map[string]string) map[string]string {
-	out := make(map[string]string, len(aliases))
-	for alias, target := range aliases {
-		out[normalizeTagKey(alias, nil)] = normalizeTagKey(target, nil)
-	}
-	return out
-}
-
-// normalizeTagKey trims and lowercases a key, deletes the prefix "user:", and
-// applies the normalized aliases.
-func normalizeTagKey(key string, aliases map[string]string) string {
+// normalizeTagKey trims and lowercases a key, deletes the prefix "user:" and
+// the prefix of the rules, and applies the aliases of the rules.
+func normalizeTagKey(key string, rules tagRules) string {
 	k := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(key)), "user:")
-	if target, ok := aliases[k]; ok {
+	if rules.prefix != "" {
+		k = strings.TrimPrefix(k, rules.prefix)
+	}
+	if target, ok := rules.aliases[k]; ok {
 		return target
 	}
 	return k

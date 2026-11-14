@@ -3180,6 +3180,8 @@ export interface components {
             fields: components["schemas"]["FieldMapping"][];
             /** @description The format that the mapping reads. Empty is billing. */
             kind?: components["schemas"]["ImportKind"];
+            /** @description One more prefix that ingestion deletes from tag keys, for example user_. */
+            remove_tag_prefix?: string;
             /** @description The IANA time zone of the source, for example "UTC" or "America/Los_Angeles". */
             source_time_zone: string;
             /** @description Tag key aliases, for example environment to env. */
