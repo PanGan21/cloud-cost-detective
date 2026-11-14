@@ -1,0 +1,2 @@
+ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,BillingCurrency,ServiceName,SubAccountId,ProviderName,BillingAccountId,ChargeCategory,BillingPeriodStart,x_CostKind
+2026-11-02,2026-11-03,40.00,38.00,EUR,Virtual Machines,00000000-0000-0000-0000-00000000000a,Microsoft,1234567,usage,2026-11-01,actual

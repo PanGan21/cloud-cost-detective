@@ -1,0 +1,56 @@
+{
+  "id": "subscriptions/x/providers/Microsoft.CostManagement/query/ea-actual",
+  "name": "ea-actual",
+  "type": "Microsoft.CostManagement/query",
+  "location": null,
+  "sku": null,
+  "eTag": null,
+  "properties": {
+    "nextLink": null,
+    "columns": [
+      {
+        "name": "UsageDate",
+        "type": "Number"
+      },
+      {
+        "name": "ServiceName",
+        "type": "String"
+      },
+      {
+        "name": "SubscriptionId",
+        "type": "String"
+      },
+      {
+        "name": "PreTaxCost",
+        "type": "Number"
+      },
+      {
+        "name": "Currency",
+        "type": "String"
+      }
+    ],
+    "rows": [
+      [
+        20261001,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        40.00,
+        "EUR"
+      ],
+      [
+        20261001,
+        "Bandwidth",
+        "00000000-0000-0000-0000-00000000000a",
+        2.10,
+        "EUR"
+      ],
+      [
+        20261102,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        40.00,
+        "EUR"
+      ]
+    ]
+  }
+}

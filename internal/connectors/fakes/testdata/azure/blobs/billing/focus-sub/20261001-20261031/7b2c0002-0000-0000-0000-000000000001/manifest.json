@@ -1,0 +1,37 @@
+{
+  "manifestVersion": "2024-04-01",
+  "byteCount": 392,
+  "blobCount": 1,
+  "dataRowCount": 0,
+  "exportConfig": {
+    "exportName": "focus-sub",
+    "resourceId": "/subscriptions/00000000-0000-0000-0000-000000000001/providers/Microsoft.CostManagement/exports/focus-sub",
+    "dataVersion": "1.0r2",
+    "apiVersion": "2025-03-01",
+    "type": "FocusCost",
+    "timeFrame": "MonthToDate",
+    "granularity": "Daily"
+  },
+  "deliveryConfig": {
+    "partitionData": true,
+    "dataOverwriteBehavior": "OverwritePreviousReport",
+    "fileFormat": "Csv",
+    "compressionMode": "Gzip",
+    "containerUri": "/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/billing/providers/Microsoft.Storage/storageAccounts/ccdbilling",
+    "rootFolderPath": "billing"
+  },
+  "runInfo": {
+    "executionType": "Scheduled",
+    "submittedTime": "2026-11-03T06:00:00Z",
+    "runId": "7b2c0002-0000-0000-0000-000000000001",
+    "startDate": "2026-10-01T00:00:00",
+    "endDate": "2026-10-31T00:00:00"
+  },
+  "blobs": [
+    {
+      "blobName": "billing/focus-sub/20261001-20261031/7b2c0002-0000-0000-0000-000000000001/part_0_0001.csv.gz",
+      "byteCount": 392,
+      "dataRowCount": 0
+    }
+  ]
+}

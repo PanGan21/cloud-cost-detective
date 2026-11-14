@@ -1,0 +1,98 @@
+{
+  "id": "subscriptions/x/providers/Microsoft.CostManagement/query/mca-amortized",
+  "name": "mca-amortized",
+  "type": "Microsoft.CostManagement/query",
+  "location": null,
+  "sku": null,
+  "eTag": null,
+  "properties": {
+    "nextLink": null,
+    "columns": [
+      {
+        "name": "Cost",
+        "type": "Number"
+      },
+      {
+        "name": "UsageDate",
+        "type": "Number"
+      },
+      {
+        "name": "ServiceName",
+        "type": "String"
+      },
+      {
+        "name": "SubscriptionId",
+        "type": "String"
+      },
+      {
+        "name": "Currency",
+        "type": "String"
+      }
+    ],
+    "rows": [
+      [
+        12.5,
+        20260901,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        1.25,
+        20260901,
+        "Storage",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        12.5,
+        20260902,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        9.86,
+        20260902,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000b",
+        "USD"
+      ],
+      [
+        -2.5,
+        20260915,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000b",
+        "USD"
+      ],
+      [
+        10.4,
+        20261001,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        1.5E-7,
+        20261002,
+        "Storage",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        11.2,
+        20261101,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ],
+      [
+        11.2,
+        20261113,
+        "Virtual Machines",
+        "00000000-0000-0000-0000-00000000000a",
+        "USD"
+      ]
+    ]
+  }
+}

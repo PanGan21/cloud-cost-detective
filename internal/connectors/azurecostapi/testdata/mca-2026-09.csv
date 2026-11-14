@@ -1,0 +1,7 @@
+ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,BillingCurrency,ServiceName,SubAccountId,ProviderName,BillingAccountId,ChargeCategory,BillingPeriodStart,x_CostKind
+2026-09-01,2026-09-02,1.25,1.25,USD,Storage,00000000-0000-0000-0000-00000000000a,Microsoft,AB12-CD34-EF5-GH6,usage,2026-09-01,actual
+2026-09-01,2026-09-02,12.5,12.5,USD,Virtual Machines,00000000-0000-0000-0000-00000000000a,Microsoft,AB12-CD34-EF5-GH6,usage,2026-09-01,actual
+2026-09-02,2026-09-03,12.5,12.5,USD,Virtual Machines,00000000-0000-0000-0000-00000000000a,Microsoft,AB12-CD34-EF5-GH6,usage,2026-09-01,actual
+2026-09-02,2026-09-03,300,0,USD,Reservations,00000000-0000-0000-0000-00000000000b,Microsoft,AB12-CD34-EF5-GH6,usage,2026-09-01,actual
+2026-09-02,2026-09-03,0,9.86,USD,Virtual Machines,00000000-0000-0000-0000-00000000000b,Microsoft,AB12-CD34-EF5-GH6,usage,2026-09-01,actual
+2026-09-15,2026-09-16,-2.5,-2.5,USD,Virtual Machines,00000000-0000-0000-0000-00000000000b,Microsoft,AB12-CD34-EF5-GH6,credit,2026-09-01,actual
