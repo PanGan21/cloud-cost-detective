@@ -35,7 +35,7 @@ const coverage: Coverage = {
   settle_window_days: 2,
   provisional_days: 2,
   missing_days: [],
-  accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: ['2026-07-04'], currencies: ['USD'] }],
+  accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: ['2026-07-04'], totals_months: [], currencies: ['USD'] }],
   currencies: [{ currency: 'USD', resource_id_share: '0.88', tag_shares: [{ key: 'env', share: '0.34' }] }],
   time_zones: ['UTC', 'America/Los_Angeles'],
   tag_keys: ['env'],

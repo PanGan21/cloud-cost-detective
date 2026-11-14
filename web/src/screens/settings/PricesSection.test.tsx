@@ -21,7 +21,7 @@ const price: UserPrice = {
 beforeEach(() => {
   vi.spyOn(api, 'coverage').mockResolvedValue({
     ...findingsCoverage,
-    accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-08', missing_days: [], currencies: ['USD'] }],
+    accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-08', missing_days: [], totals_months: [], currencies: ['USD'] }],
   });
   vi.spyOn(api, 'breakdown').mockResolvedValue({
     query_ref: { function: 'breakdown', params: {} },

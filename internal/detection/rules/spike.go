@@ -14,7 +14,7 @@ import (
 type spike struct{}
 
 func (spike) ID() string            { return "anomaly.spike" }
-func (spike) Version() string       { return "1.1" }
+func (spike) Version() string       { return "1.2" }
 func (spike) Kind() domain.RuleKind { return domain.RuleEvent }
 func (spike) Name() string          { return "Spikes" }
 func (spike) Description() string {
@@ -108,7 +108,7 @@ func scanDays(g group, values []domain.Decimal, l spikeLimits, sp spends,
 			continue
 		}
 		vals, c := baseline(values, d, i)
-		if len(vals) == 0 {
+		if len(vals) == 0 || g.byKind() && d.mixed(c.baseFrom, i) {
 			continue
 		}
 		c.value, c.usual = values[i], stats.Median(vals)

@@ -73,7 +73,7 @@ describe('noDataBucket', () => {
   test('marks the buckets with a missing day of the workspace, or of the accounts of a filter', () => {
     const data: Coverage = {
       ...coverage('2026-06-13', '2026-10-10', ['2026-09-03']),
-      accounts: [{ provider: 'aws', billing_account_id: 'kunde', first_date: '2026-09-01', last_date: '2026-10-10', missing_days: ['2026-09-20'], currencies: ['EUR'] }],
+      accounts: [{ provider: 'aws', billing_account_id: 'kunde', first_date: '2026-09-01', last_date: '2026-10-10', missing_days: ['2026-09-20'], totals_months: [], currencies: ['EUR'] }],
     };
     const all = noDataBucket(data, []);
     expect(all(point('2026-09-03', '2026-09-03'))).toBe(true);

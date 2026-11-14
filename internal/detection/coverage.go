@@ -23,6 +23,8 @@ type AccountCoverage struct {
 	ReferenceDate domain.Date
 	// MissingDays are the days from the first date to the data end date with no data of the account in the currency.
 	MissingDays []domain.Date
+	// TotalsDays are the days whose records come from a quick start (section 5.4.2, "Origin kind").
+	TotalsDays []domain.Date
 }
 
 // Lookback returns the days that event rules examine in the account: the
@@ -45,6 +47,7 @@ func Accounts(dates []analytics.AccountDates) []AccountCoverage {
 		a := Account{Provider: d.Provider, ID: d.BillingAccountID, Currency: d.Currency}
 		c := AccountCoverage{
 			Account: a, FirstDate: d.FirstDate, DataEndDate: d.DataEndDate, ReferenceDate: d.ReferenceDate, MissingDays: []domain.Date{},
+			TotalsDays: d.TotalsDays,
 		}
 		if c.ReferenceDate.Compare(c.FirstDate) < 0 {
 			continue

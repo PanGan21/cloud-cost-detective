@@ -434,6 +434,8 @@ type AccountCoverage struct {
 	LastDate         domain.Date       `json:"last_date"`
 	MissingDays      []domain.Date     `json:"missing_days" doc:"Dates between the first and the last date with no data for this account."`
 	Currencies       []domain.Currency `json:"currencies"`
+	TotalsMonths     []string          `json:"totals_months" doc:"The months, for example 2026-09, with daily totals of a quick start for this account (section 5.12.11)."`
+	TotalsConnection string            `json:"totals_connection,omitempty" doc:"The name of the quick start that gives the totals of totals_months. Empty when the quick start is deleted permanently."`
 }
 
 // CurrencyCoverage tells how much of the cost in one currency has resource IDs and tags.

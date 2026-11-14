@@ -162,6 +162,7 @@ describe('DataScreen, usability', () => {
           first_date: '2026-09-01',
           last_date: '2026-09-30',
           missing_days: ['2026-09-05', '2026-09-04', '2026-09-06', '2026-09-12'],
+          totals_months: [],
         },
       ],
       currencies: [
@@ -208,7 +209,7 @@ describe('DataScreen, usability', () => {
 });
 
 describe('DataScreen, loading and currencies', () => {
-  const account = { provider: 'aws', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [] };
+  const account = { provider: 'aws', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [], totals_months: [] };
   const coverage = {
     ...emptyCoverage,
     empty: false,
@@ -263,7 +264,7 @@ describe('DataScreen metrics', () => {
     first_date: '2026-09-01',
     data_end_date: '2026-09-30',
     reference_date: '2026-09-28',
-    accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [], currencies: ['USD'] }],
+    accounts: [{ provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-09-01', last_date: '2026-09-30', missing_days: [], totals_months: [], currencies: ['USD'] }],
     currencies: [{ currency: 'USD', resource_id_share: '0.88', tag_shares: [] }],
     time_zones: ['UTC'],
   };

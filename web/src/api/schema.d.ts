@@ -1688,6 +1688,10 @@ export interface components {
             /** @description Dates between the first and the last date with no data for this account. */
             missing_days: components["schemas"]["Date"][];
             provider: string;
+            /** @description The name of the quick start that gives the totals of totals_months. Empty when the quick start is deleted permanently. */
+            totals_connection?: string;
+            /** @description The months, for example 2026-09, with daily totals of a quick start for this account (section 5.12.11). */
+            totals_months: string[];
         };
         AliasCount: {
             /** Format: int64 */

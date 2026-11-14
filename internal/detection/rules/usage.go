@@ -14,7 +14,7 @@ import (
 type usageChange struct{}
 
 func (usageChange) ID() string            { return "anomaly.usage_change" }
-func (usageChange) Version() string       { return "1.1" }
+func (usageChange) Version() string       { return "1.2" }
 func (usageChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (usageChange) Name() string          { return "Usage changes" }
 func (usageChange) Description() string {

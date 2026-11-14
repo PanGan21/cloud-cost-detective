@@ -26,8 +26,8 @@ const COVERAGE: Coverage = {
   provisional_days: 2,
   missing_days: [],
   accounts: [
-    { provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: [], currencies: ['USD'] },
-    { provider: 'aws', billing_account_id: 'eu-prod', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: [], currencies: ['EUR'] },
+    { provider: 'aws', billing_account_id: 'prod-main', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: [], totals_months: [], currencies: ['USD'] },
+    { provider: 'aws', billing_account_id: 'eu-prod', first_date: '2026-06-03', last_date: '2026-10-10', missing_days: [], totals_months: [], currencies: ['EUR'] },
   ],
   currencies: [
     { currency: 'USD', resource_id_share: '0.88', tag_shares: [] },

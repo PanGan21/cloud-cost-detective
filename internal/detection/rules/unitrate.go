@@ -14,7 +14,7 @@ import (
 type unitRateChange struct{}
 
 func (unitRateChange) ID() string            { return "anomaly.unit_rate_change" }
-func (unitRateChange) Version() string       { return "1.2" }
+func (unitRateChange) Version() string       { return "1.3" }
 func (unitRateChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (unitRateChange) Name() string          { return "Unit price changes" }
 func (unitRateChange) Description() string {
@@ -133,7 +133,7 @@ func scanRates(g group, minChange, minAmount domain.Decimal) []rateCheck {
 		after, okA := rate(d, i-rateWindow+1, i)
 		c := rateCheck{baseFrom: i - rateHistory + 1, to: i - rateWindow}
 		before, okB := rate(d, c.baseFrom, c.to)
-		if !okA || !okB || before.Sign() <= 0 || !increased(after, before, minChange) {
+		if !okA || !okB || before.Sign() <= 0 || !increased(after, before, minChange) || d.mixed(c.baseFrom, i) {
 			continue
 		}
 		c.before = before

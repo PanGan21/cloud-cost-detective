@@ -14,7 +14,7 @@ import (
 type newCost struct{}
 
 func (newCost) ID() string            { return "anomaly.new_cost" }
-func (newCost) Version() string       { return "1.1" }
+func (newCost) Version() string       { return "1.2" }
 func (newCost) Kind() domain.RuleKind { return domain.RuleEvent }
 func (newCost) Name() string          { return "New costs" }
 func (newCost) Description() string {
@@ -123,6 +123,10 @@ func (newCost) isNew(rc detection.RuleContext, g group, l newCostLimits, sp spen
 	d := g.days
 	first := d.firstCost()
 	start, ok := starts[g.cov.Account]
+	if g.byKind() {
+		// The names of services and resources change with the origin kind (section 5.4.2, rule 2).
+		start = max(start, d.kindChange(first))
+	}
 	if first < 0 || !ok || !inLookback(rc, g, first) || first-start < l.history {
 		return 0, false
 	}

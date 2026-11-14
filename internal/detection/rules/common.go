@@ -150,7 +150,7 @@ func fetchKindGroups(ctx context.Context, rc detection.RuleContext, dims []domai
 		}
 		query := scope
 		query.Filters = append(slices.Clone(scope.Filters), filters...)
-		out = append(out, group{cov: cov, dims: dims, series: s, days: denseDays(s, p, missingSet(cov.MissingDays)), scope: scope, query: query})
+		out = append(out, group{cov: cov, dims: dims, series: s, days: denseDays(s, p, missingSet(cov.MissingDays), missingSet(cov.TotalsDays)), scope: scope, query: query})
 	}
 	return out, nil
 }
@@ -222,14 +222,17 @@ type days struct {
 	cost     []domain.Decimal
 	quantity []domain.Decimal
 	missing  []bool
+	// totals is true for a day whose records of the account come from a quick start (section 5.4.2, "Origin kind").
+	totals []bool
 }
 
-func denseDays(s analytics.Series, p domain.Period, missing map[domain.Date]bool) days {
+func denseDays(s analytics.Series, p domain.Period, missing, totals map[domain.Date]bool) days {
 	n := p.Days()
-	d := days{from: p.From, cost: make([]domain.Decimal, n), quantity: make([]domain.Decimal, n), missing: make([]bool, n)}
+	d := days{from: p.From, cost: make([]domain.Decimal, n), quantity: make([]domain.Decimal, n), missing: make([]bool, n), totals: make([]bool, n)}
 	for i := range n {
 		d.cost[i], d.quantity[i] = zero, zero
 		d.missing[i] = missing[p.From.AddDays(i)]
+		d.totals[i] = totals[p.From.AddDays(i)]
 	}
 	for _, day := range s.Days {
 		if p.Contains(day.Date) {
@@ -254,6 +257,38 @@ func sum(values []domain.Decimal, i, j int) domain.Decimal {
 	}
 	return total
 }
+
+// mixed reports whether the days with data from index i to index j have both origin kinds.
+func (d days) mixed(i, j int) bool {
+	seen := map[bool]bool{}
+	for k := max(i, 0); k <= j && k < len(d.totals); k++ {
+		if !d.missing[k] {
+			seen[d.totals[k]] = true
+		}
+	}
+	return len(seen) > 1
+}
+
+// kindChange returns the index of the last day up to day i whose origin kind differs from the day with data before
+// it, or 0 when the kind does not change.
+func (d days) kindChange(i int) int {
+	last, prev := 0, -1
+	for k := 0; k <= i && k < len(d.totals); k++ {
+		if d.missing[k] {
+			continue
+		}
+		if prev >= 0 && d.totals[k] != d.totals[prev] {
+			last = k
+		}
+		prev = k
+	}
+	return last
+}
+
+// byKind reports whether the rule must keep the origin kinds of the days of g apart: a group on a service, a
+// sub-account, a SKU, or a resource. The names of these dimensions can differ between the totals of a quick start
+// and the line items. The account totals of the two kinds are the same (section 5.4.2, "Origin kind").
+func (g group) byKind() bool { return len(g.dims) > len(accountDims) }
 
 func (d days) gaps(i, j int) int {
 	n := 0

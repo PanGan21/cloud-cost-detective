@@ -90,10 +90,16 @@ func coverageAccounts(c *Coverage, accounts []AccountDates) {
 	for _, a := range accounts {
 		n := len(c.Accounts)
 		if n == 0 || c.Accounts[n-1].Provider != a.Provider || c.Accounts[n-1].BillingAccountID != a.BillingAccountID {
-			c.Accounts = append(c.Accounts, AccountCoverage{Provider: a.Provider, BillingAccountID: a.BillingAccountID, Currencies: []domain.Currency{}})
+			c.Accounts = append(c.Accounts, AccountCoverage{Provider: a.Provider, BillingAccountID: a.BillingAccountID, Currencies: []domain.Currency{}, TotalsMonths: []string{}})
 			days = append(days, nil)
 		}
-		c.Accounts[len(c.Accounts)-1].Currencies = append(c.Accounts[len(c.Accounts)-1].Currencies, a.Currency)
+		last := &c.Accounts[len(c.Accounts)-1]
+		last.Currencies = append(last.Currencies, a.Currency)
+		for _, d := range a.TotalsDays {
+			if m := d.Time().Format("2006-01"); !slices.Contains(last.TotalsMonths, m) {
+				last.TotalsMonths = append(last.TotalsMonths, m)
+			}
+		}
 		days[len(days)-1] = append(days[len(days)-1], a.Days...)
 	}
 	for i := range c.Accounts {
@@ -102,6 +108,7 @@ func coverageAccounts(c *Coverage, accounts []AccountDates) {
 		d = slices.Compact(d)
 		c.Accounts[i].FirstDate, c.Accounts[i].LastDate = d[0], d[len(d)-1]
 		c.Accounts[i].MissingDays = missingDays(d, d[0], d[len(d)-1])
+		slices.Sort(c.Accounts[i].TotalsMonths)
 	}
 }
 
@@ -239,6 +246,8 @@ type AccountDates struct {
 	ReferenceDate    domain.Date
 	// Days are the days with data, sorted: the charge dates of the records. A long charge counts with its first day.
 	Days []domain.Date
+	// TotalsDays are the days with records of the origin kind totals, sorted (section 5.4.2, "Origin kind").
+	TotalsDays []domain.Date
 }
 
 // AccountDates returns the dates of each account and currency, sorted by
@@ -280,7 +289,30 @@ func (e *Engine) AccountDates(ctx context.Context) ([]AccountDates, error) {
 		a.FirstDate, a.DataEndDate = a.Days[0], a.Days[len(a.Days)-1]
 		a.ReferenceDate = referenceDate(a.DataEndDate, settle)
 	}
-	return out, nil
+	return out, e.addTotalsDays(ctx, out)
+}
+
+// addTotalsDays gives each account its days with records of a quick start.
+func (e *Engine) addTotalsDays(ctx context.Context, accounts []AccountDates) error {
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT provider, billing_account_id, currency, charge_date
+		FROM daily_cost WHERE origin_kind = ? ORDER BY ALL`, string(OriginTotals))
+	if err != nil {
+		return fmt.Errorf("read the days of the quick starts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var provider, account, currency string
+		var day time.Time
+		if err := rows.Scan(&provider, &account, &currency, &day); err != nil {
+			return fmt.Errorf("read the days of the quick starts: %w", err)
+		}
+		for i := range accounts {
+			if a := &accounts[i]; a.Provider == provider && a.BillingAccountID == account && a.Currency == domain.Currency(currency) {
+				a.TotalsDays = append(a.TotalsDays, domain.DateOf(day))
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // CurrencyOrder sorts currencies like the coverage: the main currency, the one

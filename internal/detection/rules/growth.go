@@ -15,7 +15,7 @@ import (
 type sustainedGrowth struct{}
 
 func (sustainedGrowth) ID() string            { return "anomaly.sustained_growth" }
-func (sustainedGrowth) Version() string       { return "1.1" }
+func (sustainedGrowth) Version() string       { return "1.2" }
 func (sustainedGrowth) Kind() domain.RuleKind { return domain.RuleContinuous }
 func (sustainedGrowth) Name() string          { return "Sustained growth" }
 func (sustainedGrowth) Description() string {
@@ -122,6 +122,9 @@ func fitGrowth(g group, l growthLimits) (trendFit, bool) {
 		return trendFit{}, false
 	}
 	fit := trendFit{firstIndex: d.len() - 7*n}
+	if g.byKind() && d.mixed(fit.firstIndex, d.len()-1) {
+		return trendFit{}, false
+	}
 	points := make([]stats.Point, n)
 	for k := range n {
 		from := fit.firstIndex + 7*k

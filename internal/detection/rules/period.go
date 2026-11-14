@@ -18,7 +18,7 @@ import (
 type periodChange struct{}
 
 func (periodChange) ID() string            { return "anomaly.period_change" }
-func (periodChange) Version() string       { return "1.1" }
+func (periodChange) Version() string       { return "1.2" }
 func (periodChange) Kind() domain.RuleKind { return domain.RuleEvent }
 func (periodChange) Name() string          { return "Period changes" }
 func (periodChange) Description() string {
@@ -73,6 +73,8 @@ type change struct {
 	sumA, sumB         domain.Decimal
 	avgA, avgB, impact domain.Decimal
 	gaps               int
+	// mixed is true when the days of the two periods have both origin kinds.
+	mixed bool
 }
 
 func (r periodChange) Evaluate(ctx context.Context, rc detection.RuleContext) (detection.Result, error) {
@@ -162,7 +164,9 @@ func compareGroup(g group, weekly bool, minChange, minShare domain.Decimal, sp s
 	// The daily averages use the days with data, so that a gap in the data does not look like a change.
 	gapsA, gapsB := d.gaps(d.index(c.a.From), d.index(c.a.To)), d.gaps(d.index(c.b.From), d.index(c.b.To))
 	ch.gaps = gapsA + gapsB
-	if gapsA == c.a.Days() || gapsB == c.b.Days() {
+	ch.mixed = d.mixed(d.index(c.a.From), d.index(c.b.To))
+	// Service names can differ between the totals of a quick start and line items (section 5.4.2, "Origin kind", rule 3).
+	if gapsA == c.a.Days() || gapsB == c.b.Days() || ch.mixed && g.byKind() {
 		return ch, false
 	}
 	ch.avgA = ch.sumA.Quo(domain.DecimalOf(int64(c.a.Days() - gapsA)))
@@ -178,11 +182,15 @@ func compareGroup(g group, weekly bool, minChange, minShare domain.Decimal, sp s
 }
 
 func (r periodChange) finding(ctx context.Context, rc detection.RuleContext, g group, ch change) (detection.Finding, error) {
-	top, err := rc.Analytics.Contributors(ctx, analytics.ContributorsRequest{
-		QueryOptions: options(g.query), PeriodA: ch.c.a, PeriodB: ch.c.b, Limit: 1,
-	})
-	if err != nil {
-		return detection.Finding{}, err
+	var top analytics.ContributorsResponse
+	if !ch.mixed {
+		var err error
+		top, err = rc.Analytics.Contributors(ctx, analytics.ContributorsRequest{
+			QueryOptions: options(g.query), PeriodA: ch.c.a, PeriodB: ch.c.b, Limit: 1,
+		})
+		if err != nil {
+			return detection.Finding{}, err
+		}
 	}
 	dr, err := r.draft(g, ch, top)
 	if err != nil {
