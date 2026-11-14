@@ -1,0 +1,115 @@
+{
+  "billingPeriod": {
+    "end": "2026-11-01T00:00:00.000Z",
+    "start": "2026-10-01T00:00:00.000Z"
+  },
+  "bucket": "my-billing",
+  "columns": [
+    {
+      "name": "identity_line_item_id",
+      "type": "string"
+    },
+    {
+      "name": "identity_time_interval",
+      "type": "string"
+    },
+    {
+      "name": "bill_bill_type",
+      "type": "string"
+    },
+    {
+      "name": "bill_billing_entity",
+      "type": "string"
+    },
+    {
+      "name": "bill_billing_period_end_date",
+      "type": "string"
+    },
+    {
+      "name": "bill_billing_period_start_date",
+      "type": "string"
+    },
+    {
+      "name": "bill_invoice_id",
+      "type": "string"
+    },
+    {
+      "name": "bill_payer_account_id",
+      "type": "string"
+    },
+    {
+      "name": "line_item_currency_code",
+      "type": "string"
+    },
+    {
+      "name": "line_item_line_item_description",
+      "type": "string"
+    },
+    {
+      "name": "line_item_line_item_type",
+      "type": "string"
+    },
+    {
+      "name": "line_item_operation",
+      "type": "string"
+    },
+    {
+      "name": "line_item_product_code",
+      "type": "string"
+    },
+    {
+      "name": "line_item_resource_id",
+      "type": "string"
+    },
+    {
+      "name": "line_item_unblended_cost",
+      "type": "string"
+    },
+    {
+      "name": "line_item_usage_account_id",
+      "type": "string"
+    },
+    {
+      "name": "line_item_usage_amount",
+      "type": "string"
+    },
+    {
+      "name": "line_item_usage_end_date",
+      "type": "string"
+    },
+    {
+      "name": "line_item_usage_start_date",
+      "type": "string"
+    },
+    {
+      "name": "line_item_usage_type",
+      "type": "string"
+    },
+    {
+      "name": "pricing_public_on_demand_cost",
+      "type": "string"
+    },
+    {
+      "name": "pricing_unit",
+      "type": "string"
+    },
+    {
+      "name": "product_region_code",
+      "type": "string"
+    },
+    {
+      "name": "product_sku",
+      "type": "string"
+    },
+    {
+      "name": "resource_tags",
+      "type": "string"
+    }
+  ],
+  "dataFiles": [
+    "s3://my-billing/billing/ccd-cur2/data/BILLING_PERIOD=2026-10/ccd-cur2-00001.csv.gz"
+  ],
+  "executionId": "20261102T030000Z-ccd-cur2",
+  "exportArn": "arn:aws:bcm-data-exports:us-east-1:111122223333:export/ccd-cur2-0a1b2c3d",
+  "exportName": "ccd-cur2"
+}

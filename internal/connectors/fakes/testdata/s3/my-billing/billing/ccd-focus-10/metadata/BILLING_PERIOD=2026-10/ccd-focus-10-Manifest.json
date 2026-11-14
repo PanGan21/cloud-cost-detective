@@ -1,0 +1,139 @@
+{
+  "billingPeriod": {
+    "end": "2026-11-01T00:00:00.000Z",
+    "start": "2026-10-01T00:00:00.000Z"
+  },
+  "bucket": "my-billing",
+  "columns": [
+    {
+      "name": "BilledCost",
+      "type": "decimal"
+    },
+    {
+      "name": "BillingAccountId",
+      "type": "string"
+    },
+    {
+      "name": "BillingAccountName",
+      "type": "string"
+    },
+    {
+      "name": "BillingCurrency",
+      "type": "string"
+    },
+    {
+      "name": "BillingPeriodEnd",
+      "type": "timestamp"
+    },
+    {
+      "name": "BillingPeriodStart",
+      "type": "timestamp"
+    },
+    {
+      "name": "ChargeCategory",
+      "type": "string"
+    },
+    {
+      "name": "ChargeClass",
+      "type": "string"
+    },
+    {
+      "name": "ChargeDescription",
+      "type": "string"
+    },
+    {
+      "name": "ChargeFrequency",
+      "type": "string"
+    },
+    {
+      "name": "ChargePeriodEnd",
+      "type": "timestamp"
+    },
+    {
+      "name": "ChargePeriodStart",
+      "type": "timestamp"
+    },
+    {
+      "name": "ConsumedQuantity",
+      "type": "decimal"
+    },
+    {
+      "name": "ConsumedUnit",
+      "type": "string"
+    },
+    {
+      "name": "EffectiveCost",
+      "type": "decimal"
+    },
+    {
+      "name": "InvoiceIssuerName",
+      "type": "string"
+    },
+    {
+      "name": "ListCost",
+      "type": "decimal"
+    },
+    {
+      "name": "PricingCategory",
+      "type": "string"
+    },
+    {
+      "name": "ProviderName",
+      "type": "string"
+    },
+    {
+      "name": "PublisherName",
+      "type": "string"
+    },
+    {
+      "name": "RegionId",
+      "type": "string"
+    },
+    {
+      "name": "ResourceId",
+      "type": "string"
+    },
+    {
+      "name": "ServiceCategory",
+      "type": "string"
+    },
+    {
+      "name": "ServiceName",
+      "type": "string"
+    },
+    {
+      "name": "SkuId",
+      "type": "string"
+    },
+    {
+      "name": "SkuPriceId",
+      "type": "string"
+    },
+    {
+      "name": "SubAccountId",
+      "type": "string"
+    },
+    {
+      "name": "SubAccountName",
+      "type": "string"
+    },
+    {
+      "name": "Tags",
+      "type": "map\u003cstring,string\u003e"
+    },
+    {
+      "name": "x_Operation",
+      "type": "string"
+    },
+    {
+      "name": "x_UsageType",
+      "type": "string"
+    }
+  ],
+  "dataFiles": [
+    "s3://my-billing/billing/ccd-focus-10/data/BILLING_PERIOD=2026-10/ccd-focus-10-00001.csv.gz"
+  ],
+  "executionId": "20261102T030000Z-ccd-focus-10",
+  "exportArn": "arn:aws:bcm-data-exports:us-east-1:111122223333:export/ccd-focus-10-0a1b2c3d",
+  "exportName": "ccd-focus-10"
+}

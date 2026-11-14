@@ -1,0 +1,125 @@
+{
+  "account": "111122223333",
+  "additionalArtifactKeys": [],
+  "assemblyId": "b2c3d4e5-1111-2222-3333-444455556666",
+  "billingPeriod": {
+    "end": "20261101T000000.000Z",
+    "start": "20261001T000000.000Z"
+  },
+  "bucket": "my-billing",
+  "charset": "UTF-8",
+  "columns": [
+    {
+      "category": "identity",
+      "name": "LineItemId",
+      "type": "String"
+    },
+    {
+      "category": "identity",
+      "name": "TimeInterval",
+      "type": "String"
+    },
+    {
+      "category": "bill",
+      "name": "PayerAccountId",
+      "type": "String"
+    },
+    {
+      "category": "bill",
+      "name": "BillingPeriodStartDate",
+      "type": "String"
+    },
+    {
+      "category": "bill",
+      "name": "BillingPeriodEndDate",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UsageAccountId",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "LineItemType",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UsageStartDate",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UsageEndDate",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "ProductCode",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UsageType",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "ResourceId",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UsageAmount",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "CurrencyCode",
+      "type": "String"
+    },
+    {
+      "category": "lineItem",
+      "name": "UnblendedCost",
+      "type": "String"
+    },
+    {
+      "category": "pricing",
+      "name": "publicOnDemandCost",
+      "type": "String"
+    },
+    {
+      "category": "pricing",
+      "name": "unit",
+      "type": "String"
+    },
+    {
+      "category": "product",
+      "name": "ProductName",
+      "type": "String"
+    },
+    {
+      "category": "product",
+      "name": "region",
+      "type": "String"
+    },
+    {
+      "category": "product",
+      "name": "sku",
+      "type": "String"
+    },
+    {
+      "category": "resourceTags",
+      "name": "user:Cost Center",
+      "type": "String"
+    }
+  ],
+  "compression": "ZIP",
+  "contentType": "text/csv",
+  "reportId": "f1e2d3c4b5a6",
+  "reportKeys": [
+    "billing/ccd-zip/20261001-20261101/b2c3d4e5-1111-2222-3333-444455556666/ccd-zip-1.csv.zip"
+  ],
+  "reportName": "ccd-zip"
+}

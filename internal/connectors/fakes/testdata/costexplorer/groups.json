@@ -1,0 +1,7 @@
+[
+  {"service": "Amazon Elastic Compute Cloud - Compute", "account": "111122223333", "unblended": "10.5", "amortized": "9.75"},
+  {"service": "Amazon Elastic Compute Cloud - Compute", "account": "444455556666", "unblended": "4.2", "amortized": "4.2"},
+  {"service": "Amazon Simple Storage Service", "account": "444455556666", "unblended": "1.2E-3", "amortized": "1.2E-3"},
+  {"service": "Savings Plans for AWS Compute usage", "account": "111122223333", "unblended": "-2.00", "amortized": "0", "days": [2]},
+  {"service": "Tax", "account": "111122223333", "unblended": "3.15", "amortized": "3.15", "days": [1]}
+]
