@@ -1,0 +1,215 @@
+{
+  "kind": "bigquery#table",
+  "id": "billing-admin:billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9",
+  "tableReference": {
+    "projectId": "billing-admin",
+    "datasetId": "billing_export",
+    "tableId": "gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9"
+  },
+  "schema": {
+    "fields": [
+      {
+        "name": "billing_account_id",
+        "type": "STRING"
+      },
+      {
+        "name": "service",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "id",
+            "type": "STRING"
+          },
+          {
+            "name": "description",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "sku",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "id",
+            "type": "STRING"
+          },
+          {
+            "name": "description",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "usage_start_time",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "usage_end_time",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "project",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "id",
+            "type": "STRING"
+          },
+          {
+            "name": "number",
+            "type": "STRING"
+          },
+          {
+            "name": "name",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "labels",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "key",
+            "type": "STRING"
+          },
+          {
+            "name": "value",
+            "type": "STRING"
+          }
+        ],
+        "mode": "REPEATED"
+      },
+      {
+        "name": "system_labels",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "key",
+            "type": "STRING"
+          },
+          {
+            "name": "value",
+            "type": "STRING"
+          }
+        ],
+        "mode": "REPEATED"
+      },
+      {
+        "name": "location",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "location",
+            "type": "STRING"
+          },
+          {
+            "name": "country",
+            "type": "STRING"
+          },
+          {
+            "name": "region",
+            "type": "STRING"
+          },
+          {
+            "name": "zone",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "export_time",
+        "type": "TIMESTAMP"
+      },
+      {
+        "name": "cost",
+        "type": "FLOAT"
+      },
+      {
+        "name": "currency",
+        "type": "STRING"
+      },
+      {
+        "name": "currency_conversion_rate",
+        "type": "FLOAT"
+      },
+      {
+        "name": "usage",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "amount",
+            "type": "FLOAT"
+          },
+          {
+            "name": "unit",
+            "type": "STRING"
+          },
+          {
+            "name": "amount_in_pricing_units",
+            "type": "FLOAT"
+          },
+          {
+            "name": "pricing_unit",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "credits",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "name",
+            "type": "STRING"
+          },
+          {
+            "name": "amount",
+            "type": "FLOAT"
+          },
+          {
+            "name": "full_name",
+            "type": "STRING"
+          },
+          {
+            "name": "id",
+            "type": "STRING"
+          },
+          {
+            "name": "type",
+            "type": "STRING"
+          }
+        ],
+        "mode": "REPEATED"
+      },
+      {
+        "name": "invoice",
+        "type": "RECORD",
+        "fields": [
+          {
+            "name": "month",
+            "type": "STRING"
+          },
+          {
+            "name": "publisher_type",
+            "type": "STRING"
+          }
+        ]
+      },
+      {
+        "name": "cost_type",
+        "type": "STRING"
+      },
+      {
+        "name": "cost_at_list",
+        "type": "FLOAT"
+      }
+    ]
+  },
+  "timePartitioning": {
+    "type": "DAY"
+  },
+  "location": "US",
+  "type": "TABLE"
+}

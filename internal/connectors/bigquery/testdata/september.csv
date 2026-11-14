@@ -1,0 +1,5 @@
+ChargePeriodStart,ChargePeriodEnd,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,SubAccountId,ResourceId,RegionId,SkuId,ConsumedQuantity,ConsumedUnit,ChargeCategory,BillingPeriodStart,Tags
+2026-08-31T07:00:00.000000Z,2026-08-31T08:00:00.000000Z,-0.25,USD,Compute Engine,Google Cloud,01A2B3-C4D5E6-F7A8B9,shop-prod,projects/shop-prod/zones/us-central1-a/instances/web-1,us-central1,6B8F-E63D-832B,,,credit,2026-09-01,"{""env"":""prod"",""team"":""shop""}"
+2026-08-31T07:00:00.000000Z,2026-08-31T08:00:00.000000Z,1.5,USD,Compute Engine,Google Cloud,01A2B3-C4D5E6-F7A8B9,shop-prod,projects/shop-prod/zones/us-central1-a/instances/web-1,us-central1,6B8F-E63D-832B,3600,seconds,usage,2026-09-01,"{""env"":""prod"",""team"":""shop""}"
+2026-09-10T07:00:00.000000Z,2026-09-11T07:00:00.000000Z,12.345678901,USD,Cloud Storage,Google Cloud,01A2B3-C4D5E6-F7A8B9,shop-prod,projects/_/buckets/shop-assets,us,E5F0-6A5D-7BAD,1288490188.8,byte-seconds,usage,2026-09-01,{}
+2026-09-30T07:00:00.000000Z,2026-10-01T07:00:00.000000Z,0.83,USD,Invoice,Google Cloud,01A2B3-C4D5E6-F7A8B9,,,,tax-sku,,,tax,2026-09-01,{}

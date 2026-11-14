@@ -1,0 +1,12 @@
+1. Make a BigQuery dataset for the export: bq mk --dataset --location=US billing-admin:billing_export
+   Copy: bq mk --dataset --location=US billing-admin:billing_export
+2. Open Billing in the Google Cloud console and select the billing account. Select Billing export, then BigQuery export.
+3. Under Detailed usage cost, select Edit settings. Select the project billing-admin and the dataset billing_export. Select Save.
+4. Google Cloud makes the table gcp_billing_export_resource_v1_<billing account ID>. Type its full name in Table.
+5. Give the account of the tool the role BigQuery Job User on the project: gcloud projects add-iam-policy-binding billing-admin --member=user:EMAIL --role=roles/bigquery.jobUser
+   Copy: gcloud projects add-iam-policy-binding billing-admin --member=user:EMAIL --role=roles/bigquery.jobUser
+6. Give the account the role BigQuery Data Viewer on the dataset. In BigQuery, open billing_export and select Sharing, then Permissions.
+7. Sign in on this computer: gcloud auth application-default login
+   Copy: gcloud auth application-default login
+8. With the location US or EU, the table also gets the previous month, in up to 5 days. Import older months as files.
+9. Test the connection.

@@ -1,0 +1,9 @@
+{
+  "account": "",
+  "client_id": "764086051850-test.apps.googleusercontent.com",
+  "client_secret": "test-client-secret",
+  "quota_project_id": "billing-admin",
+  "refresh_token": "test-refresh-token",
+  "type": "authorized_user",
+  "universe_domain": "googleapis.com"
+}
