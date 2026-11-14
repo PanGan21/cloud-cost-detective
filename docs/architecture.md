@@ -56,6 +56,12 @@ Each term below has one meaning in this document and in the code.
 | Connector | A read-only module that gets data from an external system, for example Prometheus. |
 | Connection | One saved configuration of a connector, for example "Prometheus at 127.0.0.1:9090" (section 5.9). |
 | Fetch | One run of a connection. It reads the external system and imports the data as source files. |
+| Billing period | The invoice month of a charge. A source partition has one billing period. |
+| Billing export | The files or the table with billing data that a cloud provider writes on a schedule. An example is a FOCUS export in an S3 bucket (section 5.12). |
+| Billing connection | A connection that reads a billing export: an AWS, Azure, or Google Cloud billing export. |
+| Manifest | A file of a billing export that lists the data files of one billing period. |
+| Watched months | The months that a billing connection reads again when their export changes: the current month and the months before it (section 5.12.2). |
+| Quick start | A connection that reads daily cost totals from the cost API of AWS or Azure, with no export. An export of the same account replaces its totals month by month (section 5.12.11). |
 | Origin | The place that metric samples come from: the file imports, or one connection. All file imports are one origin. |
 | Workload | A Kubernetes controller and its pods, for example the deployment `checkout` in the namespace `shop`. |
 | Plugin | An addition that the tool loads at run time: a mapping profile, a YAML rule, a WASM rule, or a connector program (section 5.11). |
@@ -119,7 +125,7 @@ Dashed lines show optional connections. Both optional connections are off when t
 | Report templates | `html/template` and `text/template` | `html/template` escapes text for its context. This stops unsafe text in billing data. |
 | Secrets | OS keychain through `zalando/go-keyring`, with a file fallback (section 10.1) | The database never contains API keys or tokens. |
 | Logs | `log/slog` | Structured logs from the standard library. |
-| Connector clients | `client-go` for Kubernetes. `net/http` for Prometheus, OpenCost, and Docker. | `client-go` supports all login methods of kubeconfig files. The other connectors need only a few GET requests (section 5.9.1). |
+| Connector clients | `client-go` for Kubernetes. `net/http` for Prometheus, OpenCost, and Docker. The AWS SDK for Go v2 (`config` and `service/s3`) for S3. `net/http` for Azure Blob Storage and BigQuery, with `golang.org/x/oauth2/google` for the Google sign-in. | `client-go` supports all login methods of kubeconfig files. The other M6 connectors need only a few GET requests (section 5.9.1). The AWS SDK signs requests and reads all sign-in methods of the shared AWS config. Azure and BigQuery need only a few REST calls (section 5.12.1). |
 | WASM runtime | `tetratelabs/wazero` | It runs WASM rules in a sandbox (section 5.11). It is pure Go and needs no cgo. |
 | Connector programs | `hashicorp/go-plugin` with gRPC | Terraform and Vault use the same model. A connector program can use any language. |
 | Release | GoReleaser, a Homebrew tap, and a container image | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
@@ -270,6 +276,7 @@ The tool includes these mapping profiles:
 | Sample data | The sample data set (section 7.1). | UTC |
 | Google Cloud billing export | The BigQuery billing export with flat column names, for example `usage_start_time`, `service_description`, and `label_env`. The SKU comes from `sku_id`, or from `sku_description` when the file has no `sku_id`. The profile does not read `credits_amount`, so these credits are not in the totals. | `America/Los_Angeles` |
 | AWS Cost and Usage Report | The CUR with column names such as `lineItem/UnblendedCost`. Tags come from the columns with the prefix `resourceTags/`. | UTC |
+| AWS CUR 2.0 | The CUR 2.0 export of AWS Data Exports, with column names such as `line_item_unblended_cost`. Tags come from the JSON column `resource_tags` (section 5.12.1). Milestone M8 adds it. | UTC |
 
 A built-in profile does not map a charge type column, because the provider values, for example `regular` or `DiscountedUsage`, are not the values of `ChargeCategory`.
 
@@ -308,7 +315,7 @@ Ingestion normalizes tag keys and keeps the original keys.
 1. Ingestion deletes spaces at the start and end of keys and values.
 2. Ingestion changes keys to lowercase.
 3. Ingestion deletes the AWS prefix `user:` from keys. It keeps the system prefixes of cloud providers, such as `aws:`.
-4. Ingestion applies the key aliases of the mapping profile, for example `environment` to `env`.
+4. Ingestion applies the key aliases of the mapping profile, for example `environment` to `env`. A profile can also name one more prefix that ingestion deletes from keys. An example is `remove_tag_prefix: user_` in the AWS CUR 2.0 profile.
 5. Ingestion stores an empty value as `(empty)`.
 
 The `tags` column holds the normalized tags. The `tags_raw` column holds the original tags. Tag values can change over time for one resource. By default, analytics uses the tag values of each record on its charge date. Explore has an option to use the latest tag values of each resource instead (section 5.3.2).
@@ -374,6 +381,16 @@ If an import has conflicts, the user selects one of three options:
 3. **Cancel.** The import stops and writes nothing.
 
 The UI names each partition in the question, for example "Replace September 2026 for account prod-main".
+
+**Full replacement (M8).** A fetch of a billing connection commits with the internal choice `replace_all`. The import replaces each source partition that it has rows for, also with no conflict. The API and the CLI do not accept this choice. Section 5.12.2 gives the reason.
+
+**Partitions of a billing connection (M8).** A user file can have rows in a source partition whose active records come from a billing connection. Validation counts each such partition as a conflict partition, also when no row has a conflict. Thus a month never counts two times:
+
+1. "Replace" replaces the full partition, the same as `replace_all`. The next fetch replaces it again only when the export of that month changes (section 5.12.2).
+2. "Skip" skips all rows of the partition, also the new rows. The connection keeps the partition.
+3. The default is "Skip", because the connection keeps the month up to date.
+
+**Partitions of a quick start (M8).** A partition whose active records come from a quick start (section 5.12.11) is also a conflict partition. The commit always replaces it, with each choice and with no question, because the file has the line items of the totals.
 
 **Deletion.** The user can delete an import. Storage then does these steps in one transaction:
 
@@ -719,6 +736,13 @@ If `anomaly.spike` finds nothing and has no active finding of the event, the usa
 Later, a spike finding can show the event of a usage finding that the tool stored before. The tool then deletes the usage finding if its review status is `open` and it has no review actions. The finding does not move to the Ended list, because its condition did not end. A usage finding with review actions keeps its state and its history. This is also true when the user undid the review.
 
 **SKUs with more than one unit.** `anomaly.usage_change` and `anomaly.unit_rate_change` compare quantities of one unit. A SKU with more than one consumed unit in the data has no single series, so these two rules do not examine it. The rule result gives a note that names these SKUs.
+
+**Origin kind (M8).** Each source partition has an origin kind: `totals` for the imports of a quick start (section 5.12.11), else `line_items`. The service names of the two kinds can differ. Thus these rules apply:
+
+1. A rule on a service, sub-account, or SKU uses only baseline days of the kind of the tested day. When the kinds differ, the rule skips that series for that day.
+2. `anomaly.new_cost` ignores a first date on the first day of a `line_items` month after a `totals` month.
+3. `anomaly.period_change` with two periods of different kinds compares only the account totals. It names no service as a contributor.
+4. Rules on account totals use all days, because the account totals of the two kinds are the same.
 
 **Accounts.** Each rule examines the data of each account and currency from its first date to its own reference date. A day with no data of the account and currency is a missing day. The monthly spend of a limit is the usage cost of the account in that currency. Thus new data of one account does not find, change, or end a finding of another account.
 
@@ -1409,7 +1433,7 @@ type FetchResult struct {
 }
 ```
 
-`Connection` holds the stored configuration and the secret from the secret store. `SourceFile` holds the kind, the path, and the row count. The file name is `<connector>-<fetch start>.<kind>.csv.gz`, for example `prometheus-20261107T1000Z.metrics.csv.gz`.
+`Connection` holds the stored configuration and the secret from the secret store. `SourceFile` holds the kind, the path, and the row count. Milestone M8 adds the profile, the time zone, and the billing month (section 5.12.3). The file name is `<connector>-<fetch start>.<kind>.csv.gz`, for example `prometheus-20261107T1000Z.metrics.csv.gz`.
 
 | Connector | Client | Kinds that a fetch writes |
 |---|---|---|
@@ -1448,6 +1472,7 @@ The secret belongs to the address and the sign-in type of the connection. A chan
 
 - The Kubernetes and Docker connectors are not available. This is also true when their path fields are empty and use the default paths.
 - A Prometheus or OpenCost connection with a `ca_file` is not available.
+- A billing connection or a quick start that uses the sign-in of this computer is not available. Its `auth` is `profile`, `azure_cli`, or `adc` (section 5.12.4).
 - Create, change, test, and fetch of such a connection fail with 403 and the type `local-files-off`. The schedule skips it.
 - The Data screen and Settings show "Needs a server on 127.0.0.1." for it.
 
@@ -1459,7 +1484,7 @@ A fetch runs as a job of kind `connector_fetch` (section 5.10). It has two phase
 
 1. **Period.** The connector calculates the period from `fetched_to` of the connection. A connection with no `fetched_to` starts 60 days before the end of the period. These 60 days cover the two windows of `optimize.inference_unit_cost`.
 2. **Read.** The connector reads the external system. It writes its files to a temporary folder in the workspace. This step ends the read phase.
-3. **Import.** The job waits for the write slot. Ingestion then receives each file with the input method `connector` and copies it into the archive. It applies the built-in profile of the kind: "Generic metrics", "Generic inventory", or "Generic FOCUS". The source time zone is UTC. Ingestion validates and commits each file with no question. The conflict choice is `skip`, so a fetch never replaces a record.
+3. **Import.** The job waits for the write slot. Ingestion then receives each file with the input method `connector` and copies it into the archive. It applies the built-in profile of the kind: "Generic metrics", "Generic inventory", or "Generic FOCUS". The source time zone is UTC. Ingestion validates and commits each file with no question. The conflict choice is `skip`, so a fetch of an M6 connector never replaces a record. A billing connection replaces full billing periods (section 5.12.2).
 4. **Problems.** Ingestion writes rejected rows to the rejected-rows CSV file, the same as for a user file. The fetch summary gives the error and warning lines of each import. It does not show the information lines and the lines of empty optional columns. A connector leaves some columns empty by design. The import shows all lines. If ingestion rejects all rows of a file, the fetch fails.
 5. **State.** After all imports commit, the fetch stores `fetched_to` and the state of the connector in one transaction. A fetch that fails keeps the earlier values. Then the job gives back the write slot.
 6. **Matching and analysis.** Each commit runs resource matching (section 5.1.10). Then the fetch starts an analysis run, or joins the analysis run that waits in the queue. When an analysis run already runs, a fetch that commits starts a new analysis run. The fetches of `ccd fetch` start no analysis run. The command starts one analysis run after its last fetch. Thus one `ccd fetch` of four connections gives one analysis run.
@@ -1473,7 +1498,7 @@ A fetch runs as a job of kind `connector_fetch` (section 5.10). It has two phase
 
 **Deletion of an import.** The user can delete an import of a connection on the Data screen. `fetched_to` does not change. Thus the next fetch does not read these days again. The dialog says so (section 13.5.9).
 
-**Limits.** These limits apply to all connectors:
+**Limits.** These limits apply to all connectors of milestone M6. Section 5.12.3 gives the limits of the billing connectors.
 
 - Each HTTP request has a time limit of 30 seconds. A network connection has a time limit of 10 seconds.
 - A response body has at most 100 MB. A larger body fails the fetch with the fix of the connector (see the table below).
@@ -1532,7 +1557,7 @@ A fetch request for a connection with a fetch in the queue or running returns th
 
 **Docker.** `interval_hours` of a Docker connection is 0, 1, or 2. With 0, the help says "Run ccd fetch each hour, for example from cron. A CPU sample needs a fetch at most 2 hours after the previous fetch."
 
-**Why a schedule.** Docker and the Kubernetes API give only the state at the time of a request. The rules need samples on 14 days and two inventory observations. Only repeated fetches give this history. Thus fetches on request alone would leave these rules with no data. The schedule uses the interval of section 5.12.3, so milestone M8 adds no second schedule.
+**Why a schedule.** Docker and the Kubernetes API give only the state at the time of a request. The rules need samples on 14 days and two inventory observations. Only repeated fetches give this history. Thus fetches on request alone would leave these rules with no data. The billing connections of milestone M8 use the same schedule (section 5.12.3).
 
 #### 5.9.5 Operation guard
 
@@ -1558,7 +1583,7 @@ These rules apply:
 6. A rejected request never leaves the computer. The test or the fetch fails with "The tool blocked a request that this connection does not need." and the fix "Report this problem. The tool has an error in the Prometheus connection." The fix names the type of the connection.
 7. Each rejection writes one log entry with the level `warn` and the message "operation blocked". The entry has the connector, the connection ID, the method, and the path. It never has the query string, the headers, or the body.
 
-The guard is the last control. The code of a connector also calls only read operations, and the CI test of section 10.1, item 5 searches `internal/connectors` for write calls. Milestone M8 adds a guard for the AWS SDK for Go: a middleware in the request stack.
+The guard is the last control. The code of a connector also calls only read operations, and the CI test of section 10.1, item 5 searches `internal/connectors` for write calls. Section 5.12.8 gives the guards of the billing connectors.
 
 **Guard tests.** For each connector, a test proves these points:
 
@@ -1805,7 +1830,7 @@ The project publishes the minimum read-only access for each connector in `docs/p
 | `kubernetes.md` | How to add a user to the group, and how to make a kubeconfig for that user. Why the role has no `get`, no `watch`, no `pods`, and no `secrets`. Why the kubeconfig must check the certificate of the cluster and must not use a proxy. |
 | `docker.md` | Why socket access gives full control of the host. The four GET operations. A socket proxy configuration that permits only them. |
 
-A test reads `kubernetes.yaml` and compares its rules with `AllowedOperations()` of the Kubernetes connector. The test does not include `GET /version`, because it is a URL with no resource, and a role does not need a rule for it.
+Section 5.12.10 adds the files of the billing connectors. A test reads `kubernetes.yaml` and compares its rules with `AllowedOperations()` of the Kubernetes connector. The test does not include `GET /version`, because it is a URL with no resource, and a role does not need a rule for it.
 
 A connector that needs write permission does not pass code review.
 
@@ -1918,57 +1943,750 @@ The project publishes a Go SDK for connector programs. Authors in other language
 
 ### 5.12 Automatic billing fetch (milestone M8)
 
-In milestones M1 to M7, the user exports a billing file from the cloud console and imports it. This section describes how the tool gets new billing data with no manual steps. The design keeps the read-only rule of section 10.1: the cloud provider writes the billing files, and the tool only reads them.
+In milestones M1 to M6, the user exports a billing file from the cloud console and imports it. Milestone M8 adds three billing connectors. Each one reads the billing export that a cloud provider writes on a schedule. It also adds two quick-start connectors that read daily totals from the cost APIs of AWS and Azure (section 5.12.11). The design keeps the read-only rule of section 10.1. The cloud provider writes the billing files, and the tool only reads them.
 
-#### 5.12.1 Sources
+A billing connector is a connector of section 5.9. Its connections use the common fields, the secret store, the test, the fetch, the schedule, and the guard of section 5.9. This section gives only the differences. Milestone M8 does not need the plugins of milestone M7.
 
-Each cloud provider can write billing data on a schedule. The user enables this export one time. After that, the tool reads the new data.
+#### 5.12.1 Billing connectors
 
-| Cloud provider | Native export | Location | Read access that the tool needs |
+| Connector | Name in the UI | What it reads | File formats | Client |
+|---|---|---|---|---|
+| `aws_export` | AWS billing export | An export of AWS Data Exports (FOCUS 1.0 or 1.2, or CUR 2.0), or a legacy Cost and Usage Report, in an S3 bucket | Parquet and gzip CSV. A legacy report: gzip CSV only. | AWS SDK for Go v2: the modules `config` and `service/s3` |
+| `azure_export` | Azure billing export | The Cost Management exports of the type "Cost and usage (FOCUS)" in a blob container | Parquet, gzip CSV, and CSV | `net/http` |
+| `bigquery` | Google Cloud billing export | The detailed or the standard Cloud Billing export table in BigQuery | The rows of a query | `net/http`, and `golang.org/x/oauth2/google` for the sign-in |
+
+The descriptions in the UI are "Cost and usage files that AWS writes to an S3 bucket", "FOCUS cost files that Azure writes to a storage account", and "The billing table that Google Cloud writes to BigQuery". Section 5.12.11 gives the quick-start connectors `aws_cost_api` and `azure_cost_api`.
+
+**One AWS connector.** FOCUS exports and CUR 2.0 exports of AWS Data Exports have the same bucket layout and the same manifest. A legacy report has its own layout. The connector finds the format in the manifest (section 5.12.5). Thus the user selects one type for AWS and needs no knowledge of the formats.
+
+**Clients.** The tool uses the smallest set of modules that reads each source correctly:
+
+- **AWS.** The SDK signs each request with Signature Version 4. Its `config` module reads the shared AWS config with all its sign-in methods: SSO, roles, and `credential_process`. A copy of this logic would be larger and less correct. Section 5.9.5 already names this SDK.
+- **Azure.** The connector needs two GET operations. A SAS token is a query string, and a token of the Azure CLI is a bearer header. Thus the requests need no signature. The Azure SDK (`azblob`, `azcore`, and `azidentity`) would add many modules and MSAL for the same two requests.
+- **Google Cloud.** The connector needs three REST calls. `golang.org/x/oauth2/google` makes the access token from a service account key or from the sign-in of `gcloud`. `golang.org/x/oauth2` is already in the module graph. The client library `cloud.google.com/go/bigquery` would add gRPC and the Storage Read API.
+
+**BigQuery read method.** The connector uses `jobs.query`, for these reasons:
+
+- `jobs.query` runs one SQL query. The query selects one invoice month, flattens the nested columns, and gives the columns of the generic billing format. `maximumBytesBilled` stops a query that would cost more than the limit.
+- `tabledata.list` is free and uses GET. But it reads all columns of whole table partitions. A partition holds rows of more than one invoice month. Thus the reader cannot select one month, and it gets nested rows.
+- The Storage Read API needs gRPC and a read session.
+
+A query is a POST request. The guard of section 5.12.8 permits only the two fixed query texts of the connector.
+
+**Mapping.** Each source uses one built-in profile. The connector selects it. The user does not.
+
+| Source | Built-in profile | Source time zone |
+|---|---|---|
+| AWS FOCUS export (1.0 or 1.2) | Generic FOCUS | UTC |
+| AWS CUR 2.0 export | AWS CUR 2.0 (new in M8) | UTC |
+| AWS legacy Cost and Usage Report | AWS Cost and Usage Report | UTC |
+| Azure FOCUS export | Generic FOCUS | UTC |
+| BigQuery table | Generic FOCUS. The connector writes the generic columns (section 5.12.7). | `America/Los_Angeles` (section 5.1.4) |
+
+The currency comes from the data: `BillingCurrency`, `line_item_currency_code`, `lineItem/CurrencyCode`, or `currency`. A billing connection has no currency field. Generic FOCUS reads the FOCUS values with capitals, for example `Usage-Based`, because normalization changes them (section 5.1.3).
+
+FOCUS exports have `EffectiveCost`. The CUR profiles have no effective cost, because the amortized cost of a CUR needs a calculation over many columns. Their effective cost thus equals the billed cost (section 5.1.3). For this reason, the setup helper creates a FOCUS export.
+
+**AWS CUR 2.0 profile.** The new file `mappings/aws-cur-2.yaml` reads the column names of CUR 2.0. CUR 2.0 has no column with the product name, so the service name is the product code, for example `AmazonEC2`.
+
+| Field | Column |
+|---|---|
+| `ChargePeriodStart`, `ChargePeriodEnd` | `line_item_usage_start_date`, `line_item_usage_end_date` |
+| `BilledCost` | `line_item_unblended_cost` |
+| `ListCost` | `pricing_public_on_demand_cost` |
+| `BillingCurrency` | `line_item_currency_code` |
+| `ServiceName` | `line_item_product_code` |
+| `ProviderName` | The constant `AWS` |
+| `BillingAccountId`, `SubAccountId` | `bill_payer_account_id`, `line_item_usage_account_id` |
+| `ResourceId` | `line_item_resource_id` |
+| `RegionId` | `product_region_code` |
+| `SkuId`, `SkuPriceId` | `product_sku`, `line_item_usage_type` |
+| `ConsumedQuantity`, `ConsumedUnit` | `line_item_usage_amount`, `pricing_unit` |
+| `BillingPeriodStart` | `bill_billing_period_start_date` |
+| `Tags` | `resource_tags`, a JSON object. The profile setting `remove_tag_prefix: user_` deletes the prefix of user tags (section 5.1.5). |
+| `x_LineItemId` | `identity_line_item_id` |
+
+#### 5.12.2 Billing periods
+
+A billing export holds one set of files, or one set of table rows, for each billing period. The cloud provider writes the current period again during the month. It can also write an earlier period again, for example for a refund or for the final invoice. Each billing connector reads whole billing periods only. In this section, a month is one billing period.
+
+**Watched months.** The field `history_months` (label "History", in months) is a whole number from 0 to 36. The default is 3.
+
+1. The connection watches the current month and the `history_months` months before it. The current month is the calendar month of the fetch start in UTC. Thus in November 2026, the default watches August to November 2026.
+   Until day 15 of a month, the watched months also include the month before. AWS changes the previous month for about two weeks, and Azure runs the export of the previous month again in its first days.
+2. The first fetch reads each watched month that has data.
+3. A later fetch reads a watched month again only when the export of the month changed.
+4. A month that leaves the watched months keeps its data. The connection does not read it again.
+5. A larger value makes the next fetch read the older months. A smaller value deletes no data.
+
+**Change check.** Each connector compares the export with the state of the connection:
+
+| Connector | A month changed when |
+|---|---|
+| AWS | The manifest of the month has another key or another ETag. |
+| Azure | The newest manifest of the month has another blob name or another ETag. |
+| BigQuery | The row count or the newest `export_time` of the month differs. |
+
+`connection.state` holds one item for each month that the connection imported. The item has the month, the values of the change check, the import ID, and the import fingerprint. The fetch stores the state with `fetched_to` in one transaction (section 5.9.3, step 5). A fetch that fails keeps the earlier state. Thus the next fetch reads the month again.
+
+**Import of a month.** Each changed month becomes one import:
+
+1. The AWS and Azure connectors download the data files of the month to one folder in `Dir`. Ingestion receives the folder as one import (section 5.1.1). The BigQuery connector writes one gzip CSV file.
+2. The import uses the profile and the time zone of the mapping table in section 5.12.1.
+3. The conflict choice is `replace_all` (section 5.1.7). The import replaces each source partition that it has rows for, also when no row has a conflict.
+4. Each source partition of the import must have the billing period of the month. Else the fetch cancels the import and fails with "September 2026 has charges of another billing period." The fix is "Import this month as a file." The import flow then asks before it replaces data (section 5.1.7).
+
+The files of a month are all the data of that month. A restated month can change rows, add rows, and remove rows. The choice `replace` replaces only partitions with a conflict, so a removed row would stay. `replace_all` makes the month equal to the export.
+
+**User files and connections.** A source partition is the cloud provider, the billing account, and the billing period. The export and the matching profile for a user file give the same partition for the same month:
+
+| Source | `ProviderName` | `BillingAccountId` | `BillingPeriodStart` |
 |---|---|---|---|
-| AWS | Data Exports: a FOCUS export or a Cost and Usage Report 2.0, as CSV or Parquet, refreshed daily | An S3 bucket | `s3:ListBucket` and `s3:GetObject` on the export prefix |
-| Azure | Cost Management scheduled export, with the FOCUS option | A container in a storage account | Read access to blobs in that container |
-| Google Cloud | Cloud Billing export | A BigQuery table | Read access to the dataset, and permission to run query jobs |
+| AWS FOCUS export | `AWS` | The payer account | `BillingPeriodStart` |
+| AWS CUR 2.0 and legacy CUR | `AWS` | `bill_payer_account_id` or `bill/PayerAccountId` | `bill_billing_period_start_date` or `bill/BillingPeriodStartDate` |
+| Azure FOCUS export | `Microsoft` | `BillingAccountId` | `BillingPeriodStart` |
+| BigQuery, and the Google Cloud profile | `Google Cloud` | `billing_account_id` | The invoice month |
 
-- The FOCUS export connector and the AWS Cost and Usage Report connector read the files. Each billing source is a connection of section 5.9.
-- A BigQuery reader reads the Google Cloud table. It reads only the partitions that changed since the last fetch, because each query has a cost.
-- In AWS, the export must usually be in the management account of the organization. Only an export in that account includes all linked accounts.
+Thus these rules prevent double counting:
 
-#### 5.12.2 Setup helper
+- A fetch replaces a partition also when a user file holds it. The note gives the change of the totals, for example "The fetch replaced September 2026 of the file billing-sep.csv. Totals changed by −1,204.10 USD." The change is in effective cost, for each currency.
+- A fetch never replaces a partition whose active records come from another billing connection. It cancels the import and fails with "September 2026 of account 111122223333 comes from the connection AWS CUR." The fix is "Delete one of the two connections."
+- A fetch replaces the totals of a quick start (section 5.12.11).
+- A user file with rows in a partition of a billing connection gets the question of section 5.1.7.
 
-A change to the cloud account is a write action, so the tool never creates the export itself. Instead, the command `ccd setup aws|azure|gcp` writes text files to a local folder:
+The origin rule of section 5.1.8 applies only to metric samples.
 
-1. The CLI commands, or a CloudFormation, Terraform, or Bicep file, that create the export.
-2. The minimum read-only policy or role for the tool.
-3. The source configuration for the tool.
+**Earlier versions of a month.** AWS can write the current month three times a day. Without a limit, the workspace would keep a full copy of the month for each fetch. Thus a connection keeps at most two imports of each month: the active import and the import that it replaced. After the commit of a month, storage does these steps in the same transaction:
 
-The user reviews the files and runs them with their own permissions. The setup helper calls no cloud API. The UI shows the same steps in Settings, in the "Connections" section.
+1. It finds each earlier import X of the same connection with these conditions. X has no active records. The import that superseded the records of X also has no active records.
+2. Take each partition P of X. Each record that X superseded in P gets the `superseded_by_import` of the records of X in P. Thus a later deletion still restores the correct records.
+3. It deletes the records of X. It sets X to `deleted` with the note "Replaced by a later fetch".
+4. After the transaction, it deletes the archive copy of X.
+
+This cleanup never applies to imports of user files. A deletion of the active import restores the import before it (section 5.1.7).
+
+**Deletion of a fetch import.** The state keeps the month, the same as `fetched_to` in section 5.9.3. Thus the next fetch reads the month again only when the export of the month changes. The dialog says so (section 13.5.9).
 
 #### 5.12.3 Fetch of a billing connection
 
-A billing connection uses the fetch of section 5.9.3. Its fetch imports new and changed data from each source. The UI, the CLI, and the API say "fetch of a billing connection", never "sync". `sync_state` is only the name of an internal table.
+A billing connection uses the fetch of section 5.9.3 with these differences:
 
-1. For each source, the fetch lists the files or table partitions that changed since the last fetch. The `sync_state` table stores what it read. It stores the object key or partition, the ETag or change time, the size, and the import ID.
-2. The fetch imports each new or changed file through the normal pipeline of section 5.1. Duplicate detection skips rows that are already in the workspace.
-3. Cloud providers write the files of the current month again several times. A changed file for a known billing period is a restated charge. For a billing connection, the default conflict choice is `replace` (section 5.1.7), not the `skip` of the M6 connectors. Milestone M8 adds the column `conflict_choice` to `connection`. The user can change the default to "ask", so that the import waits for a choice.
-4. The schedule of section 5.9.4 starts each fetch. The default interval of a billing connection is 6 hours. The user can change the interval in the settings. The user can also run `ccd fetch` from a scheduler such as `cron` or `launchd`.
-5. Each import is one transaction, so a failed fetch changes no data. The Data screen shows the error and how to fix it.
+1. **Period.** The fetch examines each watched month (section 5.12.2). `fetched_to` is the start time of the newest committed fetch, the same as for Kubernetes. The period of the `fetch_run` row is the watched months. It starts on the first day of the oldest month and ends on the first day of the next month.
+2. **Read.** The connector reads the changed months, the oldest month first. The job message names the month and the file, for example "Reading AWS billing export: September 2026, file 3 of 12".
+3. **Import.** Each month is one import (section 5.12.2). The job message is, for example, "Importing billing: September 2026". The fetch skips the file-level check of section 5.1.7. It compares the fingerprint with the fingerprint of the month in the state.
+4. **Rows.** The rows of the fetch count the active records that its imports wrote. A replacement writes all rows of the month, also the rows that did not change.
+5. **Analysis.** The fetch starts one analysis run after its imports, also for many months (section 5.9.3, step 6).
 
-#### 5.12.4 Quick start from cost APIs (optional)
+**Source files.** `SourceFile` (section 5.9.1) gets three fields for the billing connectors. `Profile` is the ID of a built-in profile. `TimeZone` is the source time zone. `Month` is the billing month that the import replaces in full. A file of an M6 connector leaves these fields empty. Then the rules of section 5.9.3 apply with no change. `Path` can be a folder. `Rows` is -1 when the connector does not count the rows.
 
-The cost APIs of the cloud providers give data with no export setup. Examples are the AWS Cost Explorer API and the Azure Cost Details API. A quick-start source can use them for a first view of a real account. It has these limits:
+**No new data.** In these cases, the fetch makes no import, and the UI and the CLI show "No new data.":
 
-- The AWS Cost Explorer API gives totals by group, not single billing lines, and it charges for each request.
-- Each API has its own format and rate limits, so long histories are slow.
-- Resource rules cannot use data that has no resource IDs.
+- No watched month changed.
+- A changed month has the fingerprint of the month in the state. The provider wrote the same bytes again.
+- The rows of a changed month equal the active records of its partitions. The import has no new row and no conflict, and its duplicates equal the active records.
 
-The quick start is optional. It comes after the export readers.
+In the last two cases, the fetch cancels the import and stores the new values of the change check.
 
-#### 5.12.5 Risks
+**Notes.** A fetch can give these notes:
 
-- Cloud providers change the names and options of their billing exports. Before implementation, validate each source against the current provider documentation.
-- The first export file can need as much as 24 hours to appear.
-- BigQuery queries have a small cost for each scan.
+- "The fetch replaced September 2026 of the file billing-sep.csv. Totals changed by −1,204.10 USD." The same for the totals of a quick start (section 5.12.2).
+- "September 2026 has the cost of the account 222233334444 only. If the export is in a member account, create it in the management account." AWS gives this note when all rows of a month have one sub-account that is not the billing account.
+- "AWS changed September 2026 during the fetch. The next fetch reads it." The note names the cloud provider. The month gets no import, and the state keeps its earlier values.
+- "No export files yet. AWS writes the first files up to 24 hours after you create the export." This note shows when the export has no month.
+- "The export has no data before September 2026. Import older months as files." Only the first fetch gives this note. It shows when the oldest watched months have no data.
+
+**Limits.** These limits replace the limits of section 5.9.3 for the billing connectors:
+
+- The read phase has a time limit of 60 minutes.
+- AWS and Azure: the data files of one fetch have at most 10 GB. The sizes come from the list before the download.
+- BigQuery: one fetch has at most 20,000,000 rows. The change query gives the count of each month. The credit rows add rows, so the writer also stops at this limit.
+- Before the download of a month, the fetch examines the free space on the disk of the workspace. It needs two times the size of the files: one for the download and one for the archive copy. Else the text is "The disk does not have 4.2 GB of free space for September 2026." The fix is "Make space on the disk, then fetch again."
+- The body limit of 100 MB applies to lists, manifests, and BigQuery pages. A data file goes to the disk as a stream.
+- A data file must have the size of the list. A file with another size shows that the month changed during the fetch.
+- For a data file, the time limit of 30 seconds applies to the first byte and to each pause.
+- A retry of a data file starts the file again.
+
+**Months and limits.** The rules of section 5.9.3 ("Days and limits") apply to months:
+
+1. When the next month would pass the size limit or the row limit, the fetch stops the read phase. The fetch also stops when the time limit ends during a month. It drops the files of that month.
+2. The fetch imports the months that it read. The state gets only these months.
+3. The summary has the note "The fetch continues at the next run."
+4. When the first changed month alone passes a limit, the fetch fails with the fix of the connector.
+
+| Connector | Text | Fix |
+|---|---|---|
+| AWS | "One month of the export has more than 10 GB." | "Use the Parquet format for the export. If the problem stays, report it." |
+| Azure | "One month of the export has more than 10 GB." | "Use the Parquet format for the export. If the problem stays, report it." |
+| BigQuery | "One month has more than 20,000,000 rows." | "Report this problem. The tool reads at most 20,000,000 rows in one fetch." |
+| All | "One month took more than 60 minutes." | "Fetch again when the network is faster." |
+
+**Schedule.** The default interval of a billing connection is 24 hours. The settle window hides the newest 2 days, so more fetches each day add no settled day. Each fetch examines all watched months. Thus a daily fetch gets both the daily updates and the restatements after the end of a month. A change check costs a few list requests or one small query. The interval choices of section 13.5.10 apply.
+
+**Cancel.** A cancel works as in section 5.9.3. In the read phase, the connector stops its downloads and deletes its files. The state keeps its earlier values.
+
+#### 5.12.4 Credentials
+
+Each billing connector has the field `auth`. Its default is the sign-in of this computer.
+
+| Connector | `auth` | Credential | Where the credential is | Server on `127.0.0.1` |
+|---|---|---|---|---|
+| AWS | `profile` (default) | A profile of the shared AWS config. The field `profile` names it. Its default is `default`. | `~/.aws/config` and `~/.aws/credentials`, the SSO cache in `~/.aws/sso/cache/`, or the output of a `credential_process` command | Necessary |
+| AWS | `access_key` | The field `access_key_id` and the secret access key | The secret store | Not necessary |
+| Azure | `azure_cli` (default) | The token from `az account get-access-token --resource https://storage.azure.com/ --output json` | The Azure CLI | Necessary |
+| Azure | `sas` | A SAS token for the container | The secret store | Not necessary |
+| Google Cloud | `adc` (default) | The application default credentials of `gcloud` | The file `~/.config/gcloud/application_default_credentials.json` (`%APPDATA%\gcloud\` on Windows) | Necessary |
+| Google Cloud | `key` | The JSON key of a service account | The secret store | Not necessary |
+
+These rules apply to the billing connectors and to the quick-start connectors of section 5.12.11:
+
+1. **Local only.** `profile`, `azure_cli`, and `adc` read local files or run a command with the permissions of the user. Thus they follow the rule of section 5.9.2 ("Local server only"), the same as `kubeconfig` and `ca_file`. With a server that does not bind to `127.0.0.1`, they give 403 with the type `local-files-off`. On such a server, a new connection gets `access_key`, `sas`, or `key` as its default.
+2. **No copies.** The tool reads these files at each test and each fetch. It never copies them or their credentials into the workspace. It keeps a token in memory only, for one test or one fetch.
+3. **AWS profile.** The connector names the profile each time that it loads the config. The config never uses the metadata service of an EC2 instance (section 5.12.5, "Client"). Thus the AWS environment variables for keys and `AWS_PROFILE` do not change the connection. The connector reads `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE`, the same as the AWS CLI. The region of the requests is the field `region`, not the region of the profile. With `access_key`, the connector reads no shared file.
+4. **Azure CLI.** The connector runs `az` with a fixed list of arguments and no shell. The command has a time limit of 30 seconds. The connector reads `accessToken` and `expires_on` from the output. Without `expires_on`, it reads `expiresOn`. It runs `az` again when the token expires in less than 5 minutes. It never shows the output.
+5. **Google credentials.** The connector never calls `FindDefaultCredentials`, because it can use the metadata service of a Google Cloud host. With `adc`, it reads the file of the table above, only on this computer. It ignores `GOOGLE_APPLICATION_CREDENTIALS`. It accepts only the types `authorized_user` and `service_account`, and calls `CredentialsFromJSONWithType` with that type. The guarded HTTP client of the token goes in the context with `oauth2.HTTPClient`. Other types, for example `external_account` and `impersonated_service_account`, run commands or call other services. They give the text "The Google credentials have the type external_account." with the fix "Run gcloud auth application-default login, or use a service account key."
+6. **Google token.** The token request asks for the scope `https://www.googleapis.com/auth/bigquery.readonly`. It goes only to `https://oauth2.googleapis.com/token`. A key with another `token_uri` is not valid.
+7. **Secrets.** Each connection has one secret, the same as in section 5.9.2. `PUT /connections/{id}/secret` examines the form of the secret. The secret has at most 16 KB.
+   - AWS: the secret access key. It must not be empty.
+   - Azure: the SAS token, with or without `?` at the start. It must have the parameters `sig`, `sp`, and `se`. It must have `sr=c`, or be an account SAS with `b` in `ss`.
+   - Google Cloud: a JSON key with the type `service_account`, `client_email`, `private_key`, and the `token_uri` of rule 6.
+8. **Delete of the secret.** A change of `auth` deletes the stored secret. A change of `access_key_id` (AWS), or of `account` or `container` (Azure), also deletes it. The secret belongs to these values. Thus a SAS token never goes to another storage account.
+9. **No secrets in texts.** Logs, errors, `fetch_run` rows, and the AI provider never get a secret or a token. This includes a SAS token, a signed URL, and an `Authorization` header. The error of a `net/http` request contains the full URL, and an Azure URL contains the SAS token. Thus the clients never show the text of such an error. They make their own text with the host only. The output of `az` and of `credential_process` never shows either.
+10. **Proxy.** These clients also ignore the proxy environment variables (section 10.1, item 11).
+
+#### 5.12.5 AWS billing export
+
+| Field | Default | Rules |
+|---|---|---|
+| `bucket` | Empty | The name of the S3 bucket: 3 to 63 lowercase letters, digits, dots, and hyphens. |
+| `prefix` | Empty | The S3 path prefix of the export, with no slash at the start or the end. It can be empty. |
+| `export` | Empty | The name of the data export or of the Cost and Usage Report. |
+| `region` | `us-east-1` | The region of the bucket, for example `eu-west-1`. |
+| `auth` | `profile` | `profile` or `access_key` (section 5.12.4). |
+| `profile` | `default` | The UI shows it with `profile` only. |
+| `access_key_id` | Empty | The UI shows it with `access_key` only. |
+| Secret | None | The secret access key. |
+| `history_months` | 3 | 0 to 36 (section 5.12.2). |
+
+A save accepts empty `bucket` and `export` fields. The test then fails and names the field. The export path is `<prefix>/<export>/`, or `<export>/` with an empty prefix. The `target` is the S3 address, for example "s3://my-billing/billing/ccd-focus".
+
+**Client.** The connector configures the SDK so that only its fields decide where the requests go:
+
+- The config loads with `config.WithEC2IMDSClientEnableState(imds.ClientDisabled)`. Thus the SDK never asks the metadata service of an EC2 instance for credentials.
+- The options of the S3 client set `BaseEndpoint` to nil after the config loads. Thus `endpoint_url` in the shared config, `AWS_ENDPOINT_URL`, and `AWS_ENDPOINT_URL_S3` have no effect. The transport guard also blocks each other host.
+- The options disable the dual-stack and FIPS endpoints. The region is the field `region`.
+- The options set `UsePathStyle` when the bucket name has a dot. The certificate of the virtual host does not cover such a name.
+
+**Layout.** The first request is `ListObjectsV2` on the export path with the delimiter `/`. Its common prefixes give the layout:
+
+| Common prefix | Layout |
+|---|---|
+| `metadata/` | Data Exports (FOCUS and CUR 2.0) |
+| A date range, for example `20260901-20261001/` | Legacy Cost and Usage Report |
+| `<export>/`, with an object under `<export path><export>/year=` | Legacy report in the Parquet form for Athena. The connector does not read it. |
+
+**Manifests.** The connector finds the manifest of each month in this way:
+
+- **Data Exports.** `ListObjectsV2` on `<export path>metadata/`, with pages of 1,000 keys and the continuation token. The manifest of a month is the object directly in `metadata/BILLING_PERIOD=2026-09/` whose name ends with `Manifest.json`. The month is the value of `BILLING_PERIOD`.
+- **Create-new mode.** The file versioning "Create new data export file" writes a manifest for each run. Each one is in a subfolder of the period folder. The connector does not read these manifests. When a period folder has no manifest of its own, the test fails with "The export makes new files at each update." The fix is "Edit the export and select Overwrite existing data export file."
+- **Legacy report.** The manifest of a month is `<export path>20260901-20261001/<export>-Manifest.json`. `ListObjectsV2` on the date folder with the delimiter `/` gives it. The manifests in the assembly folders, for example `20260901-20261001/<assembly ID>/`, are not used. The manifest of the date folder names the newest assembly.
+
+The list gives the key, the ETag, the size, and `LastModified` of each object. Thus the connector needs no `HeadObject`. The change check of a fetch costs one list request for Data Exports. For a legacy report, it costs one list request and one for each watched month.
+
+**Manifest fields.**
+
+- Data Exports: `dataFiles`, the `s3://` addresses of the data files, and `columns[].name`, the column names.
+- Legacy report: `reportKeys`, the keys of the data files, and `columns`. Each column has a `category` and a `name`, for example `lineItem` and `UnblendedCost`. The connector also reads `compression`: `GZIP`, `ZIP`, or `Parquet`.
+
+Each data file must be in the bucket and under the export path. Its name must end with `.csv.gz` or `.parquet`. Else the fetch fails with "The manifest of September 2026 names a file outside the export." The fix is "Report this problem."
+
+**Format.** The columns of the manifest of each month give the format:
+
+| Column in the manifest | Format | Profile |
+|---|---|---|
+| `BilledCost` | FOCUS (1.0 or 1.2) | Generic FOCUS |
+| `line_item_unblended_cost` | CUR 2.0 | AWS CUR 2.0 |
+| `lineItem/UnblendedCost` | Legacy report | AWS Cost and Usage Report |
+
+The columns that Generic FOCUS reads have the same names in FOCUS 1.0 and 1.2. FOCUS 1.2 adds columns, for example `InvoiceId` and `PricingCurrency`. The profile ignores them. A legacy report with the compression `ZIP` or `Parquet` is not valid. The Parquet form of a legacy report has one tag column for each tag key, and the profile cannot read these columns.
+
+**Read of a month.** In overwrite mode, AWS writes the new files of a month in the place of the old files. These steps make sure that the connector reads one complete version:
+
+1. `ListObjectsV2` on each folder of the data files gives their ETag, size, and `LastModified`. Each data file of the manifest must be in this list.
+2. The `LastModified` of each data file must be the same as or earlier than the `LastModified` of the manifest. Else AWS writes the month now. The connector drops the month with the note of section 5.12.3.
+3. `GetObject` reads the manifest and each data file with the header `If-Match` and the listed ETag. A 412 answer or `NoSuchKey` drops the month with the same note.
+4. Each data file goes into `<Dir>/2026-09/` with its name. The connector writes the bytes with no change and does not decompress them.
+5. After the last file, a list of the manifest key gives its current ETag. A changed ETag drops the month with the same note.
+
+The same steps apply to a legacy report that overwrites its files.
+
+**Test.**
+
+1. **Fields.** An empty `bucket` gives "Add the bucket of the export." with the fix "Type the name of the bucket." An empty `export` gives "Add the name of the export." The CLI fix is, for example, "Run ccd connections set NAME bucket BUCKET." With `access_key` and no secret, the text is "Add the secret access key." The fix is "Store the secret access key, then test again."
+2. **Sign-in.** An unknown profile gives "No AWS profile with the name dev." with the fix "Use one of these profiles: default, prod." An expired SSO sign-in gives "The AWS sign-in of the profile dev expired." with the fix "Run aws sso login --profile dev. Then test again." A failed `credential_process` gives "The credential_process command of the profile dev failed." with the fix "Run the command in a terminal to see the error."
+3. **Bucket.** `ListObjectsV2` on the export path with the delimiter `/`. Success: "Connected to the bucket my-billing in us-east-1." These answers give a failure:
+
+   | Answer | Text | Fix |
+   |---|---|---|
+   | 403 `AccessDenied` | "AWS refused the list of s3://my-billing/billing/ccd-focus/ (403)." | "Give this identity the read policy. Settings shows the policy of this connection." |
+   | 404 `NoSuchBucket` | "The bucket my-billing does not exist." | "Check the name of the bucket." |
+   | 301, or 400 `AuthorizationHeaderMalformed`, with the header `x-amz-bucket-region` | "The bucket my-billing is in eu-west-1." | "Change the region to eu-west-1." |
+   | `InvalidAccessKeyId` or `SignatureDoesNotMatch` | "AWS refused the access key." | "Check the access key ID and the secret access key." |
+
+4. **Export.** With no manifest, the warning is "No export files yet. AWS writes the first files up to 24 hours after you create the export." Thus the connection is ready, and its fetches give "No new data." until the files arrive. Else `GetObject` reads the newest manifest. Success: "Found a FOCUS export with 4 months: July 2026 to October 2026."
+5. **Format.** A legacy report with `ZIP` gives "The Cost and Usage Report uses ZIP files." The Parquet form for Athena gives "The Cost and Usage Report uses the Parquet form for Athena." Both have the fix "Create a FOCUS export. Settings shows the steps." Unknown columns give "The files are not a FOCUS export or a Cost and Usage Report." with the same fix. A CUR 2.0 export or a legacy report gives the warning "This export has no effective cost, so purchases are not spread." with the fix "Create a FOCUS export to get the effective cost."
+6. **Same export.** Another billing connection can have the same bucket and export path. The warning is then "Another connection reads the same export: AWS billing." The fix is "Delete one of the two connections."
+
+**Errors.** The texts of section 5.9.3 apply, with the host of the bucket. Examples are "Nothing answers at my-billing.s3.us-east-1.amazonaws.com." and "AWS had an error (503)." with the fix "Try again later." A 403 in a fetch gives the text and the fix of test step 3.
+
+#### 5.12.6 Azure billing export
+
+| Field | Default | Rules |
+|---|---|---|
+| `account` | Empty | The name of the storage account: 3 to 24 lowercase letters and digits. |
+| `container` | Empty | The name of the container: 3 to 63 lowercase letters, digits, and hyphens. |
+| `folder` | Empty | The directory of the export in the container, with no slash at the start or the end. It can be empty. |
+| `export` | Empty | The name of the export in Cost Management. |
+| `auth` | `azure_cli` | `azure_cli` or `sas` (section 5.12.4). |
+| Secret | None | The SAS token. |
+| `history_months` | 3 | 0 to 36 (section 5.12.2). |
+
+The folder path is empty when `folder` is empty, else `<folder>/`. The export path is `<folder path><export>/`. The host is `https://<account>.blob.core.windows.net`. The connector supports only the global Azure cloud. The `target` is the account, the container, and the export path, for example "ccdbilling/exports/billing/focus-daily". Each request has the header `x-ms-version: 2023-11-03`. With `sas`, the connector adds the SAS token to the query of each request. With `azure_cli`, it sends `Authorization: Bearer <token>`.
+
+**Layout.** An export writes each run to `<export path><YYYYMMDD-YYYYMMDD>/<run ID>/`. The run folder holds the data files and `manifest.json`.
+
+1. List Blobs on the prefix `<export path>` reads pages of up to 5,000 blobs with the marker. The connector keeps each blob of the form above whose name ends with `/manifest.json`.
+2. The date folder gives the month. Its first date must be the first day of a month. Its last date must be the last day of that month. For the current month, the last date can be earlier. The connector ignores other date folders, because they hold only part of a month.
+3. The connector reads these fields of each manifest: `exportConfig.type`, `exportConfig.resourceId`, `runInfo.submittedTime`, `deliveryConfig.fileFormat`, and `blobs` with `blobName` and `byteCount`.
+4. It keeps only the manifests with the `exportConfig.type` `FocusCost`.
+5. For each month, the newest of these manifests wins. The newest manifest has the latest `runInfo.submittedTime`. For an equal time, the latest `Last-Modified` wins.
+6. Each blob of the manifest must be under the export path, in the list, and of the listed size.
+
+**Scope.** `exportConfig.resourceId` is the ID of the export itself, for example `/providers/Microsoft.Billing/billingAccounts/1234567/providers/Microsoft.CostManagement/exports/focus-daily`. The scope of the export is this ID without the end `/providers/Microsoft.CostManagement/exports/<name>`.
+
+**Read of a month.** Get Blob reads each data file into `<Dir>/2026-09/`. After the last file, List Blobs with the manifest name as the prefix gives the current ETag. A changed ETag or a data file that Get Blob does not find (404) drops the month, with the note of section 5.12.3.
+
+**Late charges.** In a Microsoft Customer Agreement, the export of a month can have late charges with the `BillingPeriodStart` of the next month. The period check of section 5.12.2 then fails the fetch of that month with its text and fix.
+
+**Test.**
+
+1. **Fields.** An empty `account` gives "Add the storage account." An empty `container` gives "Add the container." An empty `export` gives "Add the name of the export."
+2. **Azure CLI.** No `az` command gives "The Azure CLI is not installed." with the fix "Install the Azure CLI, or use a SAS token." A failed command gives "The Azure CLI did not give a token." with the fix "Run az login. Then test again."
+3. **SAS token.** No secret gives "Add the SAS token." These problems give a failure:
+   - `sp` has other letters than `r` and `l`: "The SAS token permits more than read and list." The fix is "Make a SAS token with only the permissions Read and List."
+   - `sr` is not `c`, and the token is not an account SAS with `b` in `ss`: "The SAS token is not for a container." The fix is "Make a SAS token for the container exports."
+   - `se` is in the past: "The SAS token expired on Oct 1, 2026." The fix is "Make a new SAS token, then store it."
+
+   An `se` in the next 2 days gives the warning "The SAS token expires on Nov 16, 2026." with the fix "Make a new SAS token before that date, or use the Azure CLI sign-in."
+4. **Container.** List Blobs on the export path with `maxresults=1`. Success: "Connected to the container exports in the storage account ccdbilling." These answers give a failure:
+
+   | Answer | Text | Fix |
+   |---|---|---|
+   | 403 | "Azure refused the list of the container exports (403)." | With `azure_cli`: "Give your account the role Storage Blob Data Reader on the container. Settings shows the steps." With `sas`: "Make a SAS token for this container with the permissions Read and List." |
+   | 404 `ContainerNotFound` | "The container exports does not exist in ccdbilling." | "Check the name of the container." |
+   | The host name does not resolve | "The storage account ccdbilling does not exist." | "Check the name of the storage account." |
+
+5. **Export.** With no manifest, the warning is "No export files yet. Azure writes the first files after the first run of the export." Success: "Found a FOCUS export with 2 months: October 2026 to November 2026." Manifests of other types only give "The export focus-daily is not a FOCUS export." with the fix "Create an export with the template Cost and usage (FOCUS)."
+6. **Scope.** A scope that is not a billing account or a billing profile gives a warning. An example is "The export focus-daily has the scope of a subscription. Its months replace the months of the full billing account." The fix is "Create the export at the scope of the billing account or the billing profile."
+7. **Same export.** The warning of section 5.12.5, test step 6, for the same account, container, and export path.
+
+#### 5.12.7 Google Cloud billing export
+
+| Field | Default | Rules |
+|---|---|---|
+| `table` | Empty | The full table ID: `<project>.<dataset>.<table>`, with no backticks, for example `billing-admin.billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9`. The project must match `^[a-z][a-z0-9-]{4,28}[a-z0-9]$`. The dataset and the table must match `^[A-Za-z0-9_]{1,1024}$`. Another form gives "The table must have the form project.dataset.table." The tool does not support projects with a domain, for example `example.com:billing`. |
+| `auth` | `adc` | `adc` or `key` (section 5.12.4). |
+| Secret | None | The JSON key of the service account. |
+| `query_limit_gb` | 100 | A whole number from 1 to 10,000. The help is "BigQuery stops a query that would read more. The tool reads one month with one query." |
+| `history_months` | 3 | 0 to 36 (section 5.12.2). |
+
+The `target` is the table ID. The queries run in the project of the table, in the location of the table.
+
+**Requests.** The host is `bigquery.googleapis.com`. `<p>`, `<d>`, and `<t>` are the parts of `table`.
+
+1. `GET /bigquery/v2/projects/<p>/datasets/<d>/tables/<t>` gives the schema, the location, and `timePartitioning`. The partition column is `timePartitioning.field`. Without this field, it is `_PARTITIONTIME`.
+2. The change query gives the row count and the newest `export_time` of each invoice month. `@month_start` is the first day of the oldest watched month in UTC. A row can arrive before its invoice month starts, for example usage of the last days of the previous month. Thus the filter starts one month earlier. The filter value is a TIMESTAMP or a DATE, as the type of the partition column.
+
+   ```sql
+   SELECT invoice.month AS month, COUNT(*) AS row_count, UNIX_MICROS(MAX(export_time)) AS last_export
+   FROM `<p>.<d>.<t>`
+   WHERE <partition column> >= DATE_SUB(@month_start, INTERVAL 1 MONTH)
+   GROUP BY month
+   ```
+
+3. The month query reads one changed month. It filters on `invoice.month = @month` and on `<partition column> >= DATE_SUB(@month_start, INTERVAL 1 MONTH)`. Here `@month_start` is the first day of that month. It gives one row for each table row, and one credit row for each item of `credits` (`UNION ALL` over `UNNEST(credits)`). It ends with `ORDER BY` all output columns, so the same rows give the same file.
+4. Each query is `POST /bigquery/v2/projects/<p>/queries`. The body has only these fields:
+   - `query`, `useLegacySql` (false), `parameterMode` (`NAMED`), and `queryParameters`.
+   - `location`, `maxResults` (10000), `timeoutMs` (30000), `requestId`, and `dryRun`.
+   - `maximumBytesBilled`: `query_limit_gb` × 10^9, as text.
+
+    `requestId` is a new UUID for each query. Thus a retry of the request runs no second query.
+5. When `jobComplete` is false, or the answer has a `pageToken`, the connector sends `GET /bigquery/v2/projects/<p>/queries/<job ID>` with `location`, `pageToken`, `maxResults`, and `timeoutMs`.
+6. The test runs the month query of the current month with `dryRun: true`. A dry run is free and gives `totalBytesProcessed`.
+
+**Columns of the month query.** The connector writes the rows as a gzip CSV file in the generic billing format.
+
+| Column | Value |
+|---|---|
+| `ChargePeriodStart`, `ChargePeriodEnd` | `FORMAT_TIMESTAMP('%Y-%m-%dT%H:%M:%E6SZ', usage_start_time, 'UTC')`, and the same for `usage_end_time`. |
+| `BilledCost` | `cost`. A credit row: the `amount` of the credit. |
+| `BillingCurrency` | `currency` |
+| `ServiceName` | `service.description` |
+| `ProviderName` | `Google Cloud` |
+| `BillingAccountId` | `billing_account_id` |
+| `SubAccountId` | `project.id`. Empty for a charge with no project, for example tax. |
+| `ResourceId` | `resource.name` in the detailed export. Empty in the standard export. |
+| `RegionId` | `location.region` |
+| `SkuId` | `sku.id` |
+| `ConsumedQuantity`, `ConsumedUnit` | `usage.amount` and `usage.unit`. Empty for a credit row. |
+| `ChargeCategory` | `usage` for the `cost_type` `regular`, `tax` for `tax`, and `adjustment` for the other types. A credit row: `credit`. |
+| `BillingPeriodStart` | The first day of `invoice.month` as a plain date: `FORMAT_DATE('%Y-%m-%d', PARSE_DATE('%Y%m', invoice.month))`. |
+| `Tags` | `TO_JSON_STRING(JSON_OBJECT(ARRAY(SELECT key FROM UNNEST(labels)), ARRAY(SELECT value FROM UNNEST(labels))))` |
+
+The table stores amounts as FLOAT64. The query casts each amount to NUMERIC and then to text. Thus the text has 9 decimal places at most and no exponent. The Google Cloud profile for user files reads no credits (section 5.1.3). Thus the totals of a connection include credits, and the totals of the same file do not.
+
+**Test.**
+
+1. **Fields.** An empty `table` gives "Add the table of the billing export."
+2. **Sign-in.** With `adc` and no file, the text is "No Google sign-in on this computer." The fix is "Run gcloud auth application-default login. Then test again." With `key` and no secret, the text is "Add the service account key." A refused token gives "Google refused the sign-in." For `adc`, the fix is "Run gcloud auth application-default login again." For `key`, the fix is "Make a new key for the service account, then store it."
+3. **Table.** `tables.get`. Success: "Connected to the table billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9 in the location US." A 404 gives "The table does not exist, or this account cannot see it." A 403 gives "Google refused access to the table (403)." Both have the fix "Give this account the role BigQuery Data Viewer on the dataset."
+4. **Schema.** The table must have these columns: `billing_account_id`, `service`, `sku`, `usage_start_time`, `usage_end_time`, `project`, and `labels`. It must also have `location`, `cost`, `currency`, `usage`, `credits`, `invoice`, `cost_type`, and `export_time`. Else the text is "The table is not a Cloud Billing export." The fix is "Use the table that the billing export makes, for example gcp_billing_export_resource_v1_<ID>." A table with no `resource` column is the standard export. It gives the warning "This is the standard export. It has no resource IDs, so resource rules cannot run." The fix is "Use the detailed export."
+5. **Query.** The dry run. Success: "One month reads about 2.4 GB." A 403 gives "This account cannot run queries in the project billing-admin (403)." with the fix "Give this account the role BigQuery Job User on the project billing-admin." A size above the limit gives "One month reads about 140 GB. The query limit is 100 GB." with the fix "Increase the query limit, or use the standard export."
+6. **Same table.** The warning of section 5.12.5, test step 6, for the same table.
+
+**Errors.** In a fetch, a status 400 with the reason `bytesBilledLimitExceeded` gives "The query of September 2026 reads more than 100 GB." with the fix "Increase the query limit in Settings." A 400 with another reason, or with no reason, gives "BigQuery refused the query of September 2026 (400)." with the fix "Report this problem." An error never shows the SQL text or the error message of BigQuery, because these can contain table data.
+
+#### 5.12.8 Operation guards
+
+| Connector | Guard | Allowed operations |
+|---|---|---|
+| AWS | A middleware in the `Initialize` step of the S3 client, and an `http.RoundTripper` on its HTTP client | `ListObjectsV2` and `GetObject` on the bucket and under the export path |
+| Azure | An `http.RoundTripper` | `GET /<container>?restype=container&comp=list`, `GET /<container>/<export path><blob>` |
+| BigQuery | An `http.RoundTripper` | `GET /bigquery/v2/projects/<p>/datasets/<d>/tables/<t>`, `POST /bigquery/v2/projects/<p>/queries` with a fixed query text, `GET /bigquery/v2/projects/<p>/queries/<job ID>` |
+| BigQuery sign-in | An `http.RoundTripper` on the HTTP client of the token source | `POST /token` on `oauth2.googleapis.com` |
+
+`AllowedOperations()` of the AWS connector gives the names of the SDK operations as the path, for example `{GET, ListObjectsV2}`. The rules 1, 3, 6, and 7 of section 5.9.5 apply to each guard.
+
+**AWS.**
+
+1. The middleware goes in the `Initialize` step with `middleware.After`. It runs before the SDK signs or sends the request.
+2. It uses a type switch on `in.Parameters`. It permits only `*s3.ListObjectsV2Input` and `*s3.GetObjectInput`. It blocks each other type, also a request with an empty operation name.
+3. The `Bucket` of the input must be the field `bucket`. The `Prefix` of `ListObjectsV2` and the `Key` of `GetObject` must start with the export path. A `GetObject` must have `IfMatch`.
+4. The transport permits only GET. The host must be `<bucket>.s3.<region>.amazonaws.com`. For a bucket name with a dot, the connector sets the path style (section 5.12.5). Then the host is `s3.<region>.amazonaws.com` and the path starts with `/<bucket>/`.
+5. The SDK credential providers send their own requests to the AWS sign-in services: STS, SSO, and SSO OIDC. They use the default client of the SDK, not the guarded client. These requests only get or refresh credentials. The S3 client is the only client that reads data.
+
+**Azure.**
+
+1. The transport permits only GET on the host `<account>.blob.core.windows.net`.
+2. A request on the container path must have `restype=container` and `comp=list`. Its other parameters can be `prefix`, `marker`, and `maxresults`. With `sas`, they can also be the parameter names of the stored token, and only these names.
+3. A request on a blob path must start with `/<container>/<export path>` and must not have the parameter `comp`.
+4. A log entry never has the query, because the query holds the SAS token.
+
+**BigQuery.**
+
+1. The host is `bigquery.googleapis.com`.
+2. The body of a POST has at most 64 KB. The guard reads the JSON body. It then gives the body unchanged to the next transport.
+3. The body has only the fields of request rule 4 of section 5.12.7. Another field blocks the request.
+4. `query` must equal one of the two query texts of the connector. The connector makes these texts from the table ID only. All other values go in `queryParameters`. Thus no other SQL can pass, also no DML or DDL.
+5. `useLegacySql` must be false. `maximumBytesBilled` must be present and at most the query limit.
+6. The token transport permits only `POST /token` on `oauth2.googleapis.com`.
+
+The roles of section 5.12.10 also stop writes. BigQuery Data Viewer gives no write permission on the dataset. Thus a query cannot write, also with a defect in the guard.
+
+**Write-call scan.** Section 10.1, item 5 adds these rules:
+
+- The rule "only GET" of the M6 packages also applies to `awsexport`, `azureexport`, and `billing`.
+- In `bigquery`, the rule "only GET" applies with one exception: one `http.MethodPost` in the function `postQuery`. The string literals of the package must not contain these SQL words in capitals: `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`, `DROP`. The same applies to `ALTER`, `TRUNCATE`, `GRANT`, `REVOKE`, `CALL`, and `EXPORT`.
+- In `awsexport`, the scan fails on a method call with these name prefixes: `Put`, `Delete`, `Copy`, `Create`, `Upload`. The same applies to `Restore`, `Abort`, `Complete`, `Write`, and `Select`. An import of `github.com/aws/aws-sdk-go-v2/feature/s3/manager` also fails.
+
+#### 5.12.9 Setup helper
+
+A change to the cloud account is a write action. Thus the tool never creates the export or the access. The setup helper writes the steps and the policy texts for the fields of a connection. The user does the steps with their own permissions. The helper reads no cloud system and writes nothing in it.
+
+- **UI.** The panel of a billing connection has the section "How to create the export", closed at first. It shows the steps for the current values of the fields. A step with a command or a policy has "Copy". An empty field shows as a placeholder in capitals, for example `BUCKET`.
+- **API.** `POST /connectors/{id}/setup` takes `config` and returns `steps` and `files` (section 8.2).
+- **CLI.** `ccd connections setup NAME [--out DIR]` prints the steps (section 9). With `--out`, it writes `steps.md` and the files of the connector into the folder. It never replaces a file.
+
+The steps use the values of the fields. The examples below use the values of section 13.5.10.
+
+**AWS steps.** The file is `aws-read-policy.json` (section 5.12.10).
+
+1. "Sign in to the management account of your AWS organization. Only an export in this account has the cost of all accounts."
+2. "Open Billing and Cost Management, then Data Exports. Select Create."
+3. "Select the export type FOCUS 1.2 with AWS columns. Type the export name ccd-focus."
+4. "Select the file format Parquet and the file versioning Overwrite existing data export file."
+5. "Select the S3 bucket my-billing in us-east-1, and type the S3 path prefix billing. If the console asks to change the bucket policy, accept. AWS needs this policy to write the files."
+6. "Select Create. AWS writes the first files in up to 24 hours."
+7. "Give the identity of the tool the read policy in aws-read-policy.json. For example: aws iam put-user-policy --user-name USER --policy-name ccd-billing-read --policy-document file://aws-read-policy.json"
+8. "Test the connection."
+
+**Azure steps.**
+
+1. "Open Cost Management in the Azure portal, at the scope of your billing account. Select Exports, then Create."
+2. "Select the template Cost and usage (FOCUS) and the frequency Daily export of month-to-date costs. Type the export name focus-daily."
+3. "Select the storage account ccdbilling, the container exports, and the directory billing."
+4. "Select the format Parquet with Snappy compression, and select Overwrite data. Select Create, then Run now."
+5. "For each earlier month that you want, open the export, select Export selected dates, and select the month." Azure accepts up to 13 earlier months.
+6. With `azure_cli`: "Give your account the role Storage Blob Data Reader on the container: az role assignment create --assignee USER --role \"Storage Blob Data Reader\" --scope /subscriptions/SUBSCRIPTION/resourceGroups/GROUP/providers/Microsoft.Storage/storageAccounts/ccdbilling/blobServices/default/containers/exports"
+7. With `sas`: "Make a user delegation SAS token for the container with only Read and List: az storage container generate-sas --account-name ccdbilling --name exports --permissions rl --https-only --expiry 2026-11-21 --as-user --auth-mode login --output tsv. Then store the token as the secret. The token is valid for at most 7 days. For a longer time, use the Azure CLI sign-in." The expiry is 7 days after the current day.
+8. "Test the connection."
+
+**Google Cloud steps.**
+
+1. "Make a BigQuery dataset for the export: bq mk --dataset --location=US billing-admin:billing_export"
+2. "Open Billing in the Google Cloud console and select the billing account. Select Billing export, then BigQuery export."
+3. "Under Detailed usage cost, select Edit settings. Select the project billing-admin and the dataset billing_export. Select Save."
+4. "Google Cloud makes the table gcp_billing_export_resource_v1_<billing account ID>. Type its full name in Table."
+5. "Give the account of the tool the role BigQuery Job User on the project: gcloud projects add-iam-policy-binding billing-admin --member=user:EMAIL --role=roles/bigquery.jobUser"
+6. "Give the account the role BigQuery Data Viewer on the dataset. In BigQuery, open billing_export and select Sharing, then Permissions."
+7. With `adc`: "Sign in on this computer: gcloud auth application-default login". With `key`: "Make a key for the service account, then store it as the secret."
+8. "With the location US or EU, the table also gets the previous month, in up to 5 days. Import older months as files."
+9. "Test the connection."
+
+#### 5.12.10 Permission policies
+
+Section 5.9.11 adds these files to `docs/permissions/`:
+
+| File | Content |
+|---|---|
+| `aws-export.md` | The two S3 operations and their IAM actions. Why the policy has no `s3:PutObject`, no `s3:DeleteObject`, and no Cost Explorer action. A bucket with a customer KMS key also needs `kms:Decrypt` on that key. The steps of the setup helper. |
+| `aws-export.json` | The IAM policy below, with the placeholders `BUCKET` and `EXPORT_PATH`. |
+| `azure-export.md` | The role Storage Blob Data Reader on the container, or a user delegation SAS token with only Read and List. Why the tool does not accept the account key: the key gives write access to the full storage account. Why a SAS without `--as-user --auth-mode login` is not good. The account key signs it, so the user needs the permission to list the keys. It fails when shared key access is off. Only a new account key stops it. |
+| `bigquery.md` | The role BigQuery Data Viewer on the dataset and the role BigQuery Job User on the project. The two fixed queries and the query limit. Why the account needs no BigQuery Data Editor role. |
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListTheExport",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET",
+      "Condition": { "StringLike": { "s3:prefix": "EXPORT_PATH*" } }
+    },
+    {
+      "Sid": "ReadTheExport",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::BUCKET/EXPORT_PATH*"
+    }
+  ]
+}
+```
+
+`EXPORT_PATH` is the export path with a slash at the end, for example `billing/ccd-focus/`. The setup helper puts in the values of the connection. A test reads `aws-export.json` and compares its actions with `AllowedOperations()`. `ListObjectsV2` needs `s3:ListBucket`, and `GetObject` needs `s3:GetObject`.
+
+#### 5.12.11 Quick start from cost APIs
+
+An export gives its first files up to 24 hours after the user creates it, and it often has no earlier months. The cost APIs of AWS and Azure give daily totals at once, with no export. A quick-start connection reads these totals. It fills the months that no export and no user file has yet. An export of the same account then replaces the totals month by month.
+
+| Connector | Name in the UI | What it reads | Client |
+|---|---|---|---|
+| `aws_cost_api` | AWS cost totals | `GetCostAndUsage` of the AWS Cost Explorer API: daily totals by service and by account | AWS SDK for Go v2: the modules `config` and `service/costexplorer` |
+| `azure_cost_api` | Azure cost totals | The Cost Management Query API at a billing scope: daily totals by service and by subscription | `net/http` |
+
+The descriptions in the UI are "Quick start: daily totals from Cost Explorer, with no export" and "Quick start: daily totals from Cost Management, with no export".
+
+**Google Cloud.** A quick start for Google Cloud is not possible. Google Cloud has no API that gives spend outside the BigQuery export. The Cloud Billing API gives billing accounts, the billing state of projects, and the price catalog. The Budget API gives budgets and their limits, not the spend. Budget alerts through Pub/Sub give one month-to-date amount for each budget, from estimated data, not daily totals by service. The cost reports exist only in the console. Thus the Google Cloud billing export of section 5.12.7 is the only source of Google Cloud cost.
+
+**Words.** A quick-start connection is a connection of section 5.9. It is not a billing connection: the rules of sections 5.12.2 and 5.12.3 for billing connections apply to it only where this section says so. The UI calls it a quick start.
+
+**Data of a quick start.**
+
+A quick-start connection writes one gzip CSV file in the generic billing format for each month. The import uses the profile Generic FOCUS and the time zone UTC. The rows have no resource ID, no SKU, and no region.
+
+| Column | AWS | Azure |
+|---|---|---|
+| `ChargePeriodStart`, `ChargePeriodEnd` | The `TimePeriod` of the result: one UTC day | `UsageDate` and the next day |
+| `BilledCost` | `UnblendedCost` | The amount of the query of the type `ActualCost` |
+| `EffectiveCost` | `AmortizedCost` | The amount of the query of the type `AmortizedCost` |
+| `BillingCurrency` | The `Unit` of the metric, for example `USD` | `Currency` |
+| `ServiceName` | The group key `SERVICE` | The group key `ServiceName` |
+| `SubAccountId` | The group key `LINKED_ACCOUNT` | The group key `SubscriptionId` |
+| `ProviderName` | `AWS` | `Microsoft` |
+| `BillingAccountId` | The field `payer_account_id` | The last ID of the field `scope`: the billing profile (MCA) or the enrollment (EA) |
+| `ChargeCategory` | `tax` for the service `Tax`, `credit` for a negative amount, else `usage` | `credit` for a negative amount, else `usage` |
+| `BillingPeriodStart` | The first day of the calendar month of the day | The same |
+| `x_CostKind` | `actual` | `actual` |
+
+- The amounts are actual amounts from the bill, so the cost kind is `actual`. A new cost kind would split the totals of one account in the UI. The source partition keeps the totals and the line items apart (see "Partitions" below).
+- The connector reads each amount as text and adds nothing. It decodes JSON with `json.Decoder.UseNumber` and keeps the digits. A number with an exponent becomes a plain decimal text with `apd.Decimal`.
+- For Azure, the connector joins the rows of the two query types. The join keys are the day, the service, and the subscription. A row that one type does not have gets 0 for that amount.
+- The connector sorts the rows of a file by day, account, and service. Thus the same totals give the same bytes, and the fingerprint of section 5.12.3 finds them.
+
+**Use in the rules.** The rows have no resource ID. Thus the optimization rules and resource-level findings cannot use them, and their notes say so (section 5.4.3). The anomaly rules of section 5.4.2 use the daily rollup. The quick-start totals give the same daily account totals as the line items. Service names can differ, so service rules do not compare totals with line items. The origin kind of section 5.4.2 enforces this. Thus the user gets findings on the first day, and no false finding at the change to an export.
+
+**Partitions.**
+
+A quick start uses the source partitions of section 5.1.7: the cloud provider, the billing account, and the billing month. The `BillingAccountId` of the quick start must equal the value of the export of the same account (section 5.12.2). The test fails when it does not (see "Test" below). These rules make sure that each month has the totals or the line items, never both:
+
+1. **An export replaces the totals.** A billing connection imports a month with `replace_all` (section 5.12.2). Its import thus supersedes the totals of that partition. The note says "The fetch replaced September 2026 of the quick start AWS cost totals."
+2. **A user file replaces the totals.** Validation counts each partition of a quick start as a conflict partition. The commit replaces it with each choice, also with "Skip", and asks no question. The validation summary says "September 2026 replaces the totals of the quick start AWS cost totals."
+3. **A quick start never replaces other data.** Before its requests, the fetch examines each month that it would read. A month whose partition has an active record from another import is held. The quick start skips a held month and sends no request for it. Another import is a user file, an import of a billing connection, or an import of another quick start. The note says "The quick start skips September 2026, because the connection AWS billing has it."
+4. **The end of a quick start.** When all watched months are held, the fetch sends no request. It succeeds with "No new data." and the note "An export has all watched months. This quick start sends no requests. You can delete it." The deletion of the quick start keeps its imports, so the months that only it has stay.
+
+The import of a quick-start month uses `replace_all`, the version cleanup, and the deletion rules of section 5.12.2. A deletion of an export import makes the totals of the quick start active again.
+
+**Months and fetch.**
+
+- `history_months` is a whole number from 0 to 12. The default is 3. Cost Explorer gives 13 months before the current month. The cap of 12 is safe for both APIs.
+- The first fetch reads each watched month that is not held.
+- On the first UTC day of a month, the fetch does not read the current month. The end of a period is exclusive, so the period would be empty.
+- Each later fetch reads the current month and the month before it, if they are not held. The providers change these months until the invoice is final. The fetch does not read older months again, because each read of AWS has a cost.
+- The fetch compares the fingerprint of the file of a month with the state, as in section 5.12.3. The same totals give "No new data."
+- The default interval is 24 hours. The settle window applies, so the newest 2 days of the totals are provisional.
+- `fetched_to`, the `fetch_run` period, the rows, the analysis run, and the cancel follow section 5.12.3.
+
+**Limits and cost.**
+
+- One fetch sends at most 20 requests to the API. A page of a result counts as a request.
+- The fetch reads the oldest month first. When the limit ends during a month, the fetch drops that month and imports the months that it read. The note is "The fetch continues at the next run."
+- When the first month alone needs more than 20 requests, the fetch fails with "One month needs more than 20 requests." The fix is "Report this problem."
+- AWS bills each Cost Explorer request, about 0.01 USD. Each AWS fetch thus gives the note "The fetch sent 3 requests to Cost Explorer. AWS bills about 0.01 USD for each request." A first fetch with 3 months sends about 4 to 8 requests. A daily fetch sends about 2 to 4 requests, so a month of daily fetches costs about 1 USD.
+- Cost Explorer limits the requests of an account. The error `LimitExceededException` (400) makes the connector try again after 1 second and after 4 seconds. After the last try, the fetch fails with "Cost Explorer limits the requests now." The fix is "Fetch again in one hour."
+- The Azure Query API has no charge, but it limits the queries of each scope. A 429 answer makes the connector wait. The wait is the longest time of the headers `x-ms-ratelimit-microsoft.costmanagement-qpu-retry-after`, `x-ms-ratelimit-microsoft.costmanagement-entity-retry-after`, `x-ms-ratelimit-microsoft.costmanagement-tenant-retry-after`, and `Retry-After`. It waits at most 60 seconds and tries at most 3 times. After the last try, the fetch fails with "Azure limits the cost queries of this scope." The fix is "Fetch again in one hour."
+
+**AWS cost totals.**
+
+| Field | Default | Rules |
+|---|---|---|
+| `payer_account_id` | Empty | The ID of the management account: 12 digits. The help is "The management account of your AWS organization." |
+| `auth`, `profile`, `access_key_id`, secret | As in section 5.12.5 | As in section 5.12.5. `profile` needs a server on `127.0.0.1` (section 5.12.4). |
+| `history_months` | 3 | 0 to 12. |
+
+The `target` is "Cost Explorer, account 111122223333". The endpoint is `https://ce.us-east-1.amazonaws.com`, the only endpoint of Cost Explorer outside China.
+
+**Request.** Each request is `GetCostAndUsage` with this fixed shape. Only `TimePeriod` and `NextPageToken` change.
+
+```json
+{
+  "TimePeriod": { "Start": "2026-09-01", "End": "2026-10-01" },
+  "Granularity": "DAILY",
+  "Metrics": ["UnblendedCost", "AmortizedCost"],
+  "GroupBy": [
+    { "Type": "DIMENSION", "Key": "SERVICE" },
+    { "Type": "DIMENSION", "Key": "LINKED_ACCOUNT" }
+  ]
+}
+```
+
+- `TimePeriod` is one month. `End` is exclusive. For the current month, `End` is the current UTC day.
+- The connector reads `ResultsByTime`: for each day, the `Groups` with their `Keys` and `Metrics`. A `NextPageToken` gives the next page. A day with `Estimated: true` can still change. The settle window and the next fetch handle it.
+- The API gives the cost of all accounts only in the management account. In another account, it gives the cost of that account only.
+
+**Test.**
+
+1. **Fields.** An empty `payer_account_id` gives "Add the ID of the management account." The sign-in checks of section 5.12.5, test step 2, apply.
+2. **Request.** One request for the last full UTC day. Success: "Connected to Cost Explorer. This test request costs about 0.01 USD." A 403 gives "AWS refused the cost request (403)." with the fix "Give this identity the policy of this connection. Settings shows it." The error `DataUnavailableException` gives the warning "Cost Explorer has no data yet." with the fix "Open Cost Explorer in the console one time. AWS then needs up to 24 hours to prepare the data."
+3. **Same account.** A billing connection of the provider AWS with data of another billing account gives a failure. An example is "The export AWS billing has the account 111122223333, and this quick start has 222233334444." The fix is "Use the ID of the management account of the export."
+
+The test does not repeat the request, so each test costs one request.
+
+**Azure cost totals.**
+
+| Field | Default | Rules |
+|---|---|---|
+| `scope` | Empty | A billing scope: `/providers/Microsoft.Billing/billingAccounts/<ID>`, or the same with `/billingProfiles/<ID>` at the end. For a Microsoft Customer Agreement (MCA), the scope must be a billing profile. For an Enterprise Agreement (EA), it must be the billing account, the enrollment. An MCA billing account ID has a colon, for example `1a2b...:3c4d..._2019-05-31`. Thus an MCA billing account without a billing profile gives "For a Microsoft Customer Agreement, use the scope of a billing profile." Another form gives "The scope must be a billing account or a billing profile, for example /providers/Microsoft.Billing/billingAccounts/1234567." |
+| `auth` | `azure_cli` | `azure_cli` only. It needs a server on `127.0.0.1` (section 5.12.4). |
+| `history_months` | 3 | 0 to 12. |
+
+The `target` is the scope. The token comes from `az account get-access-token --resource https://management.azure.com/ --output json` (section 5.12.4, rule 4).
+
+**Why a billing scope only.** The partition needs the `BillingAccountId` of the FOCUS export. For an MCA, this is the billing profile ID. For an EA, it is the enrollment. A subscription scope gives neither. Its totals would thus stay next to the line items of the export and count two times.
+
+**Why only the Azure CLI.** A service principal would need a client secret and a second token service. A quick start is for a first look on this computer, so the sign-in of the Azure CLI is enough. On a server that does not bind to `127.0.0.1`, the connector is not available.
+
+**Request.** `POST https://management.azure.com<scope>/providers/Microsoft.CostManagement/query?api-version=2026-06-01`. The body has this fixed shape. Only `type`, `timePeriod`, and the aggregated column change. `type` is `ActualCost` or `AmortizedCost`, so each month needs two queries. The aggregated column is `Cost` for an MCA billing profile and `PreTaxCost` for an EA billing account.
+
+```json
+{
+  "type": "ActualCost",
+  "timeframe": "Custom",
+  "timePeriod": { "from": "2026-09-01T00:00:00Z", "to": "2026-09-30T23:59:59Z" },
+  "dataset": {
+    "granularity": "Daily",
+    "aggregation": { "totalCost": { "name": "Cost", "function": "Sum" } },
+    "grouping": [
+      { "type": "Dimension", "name": "ServiceName" },
+      { "type": "Dimension", "name": "SubscriptionId" }
+    ]
+  }
+}
+```
+
+- The answer has `properties.columns` and `properties.rows`. The connector finds each value by the name of its column, not by its place. The amount column has the name of the aggregated column. `Currency` is a separate column. The connector reads numbers as text.
+- `UsageDate` is a number such as `20260901`.
+- `properties.nextLink` gives the next page. The connector makes the next URL itself: the scope path, its own `api-version`, and only the `$skiptoken` value from `nextLink`. It sends the same body.
+
+**Test.**
+
+1. **Fields and sign-in.** An empty `scope` gives "Add the billing scope." The Azure CLI checks of section 5.12.6, test step 2, apply.
+2. **Query.** One query of the type `ActualCost` for the last full UTC day. Success: "Connected to Cost Management for the billing account 1234567." A 401 or 403 gives "Azure refused the cost query (403)." with the fix "Give your account a reader role on this billing scope. Settings shows the steps." A 429 gives the warning "Azure limits the cost queries of this scope now." with the fix "Test again in one hour."
+3. **Same account.** An Azure billing connection with data of another `BillingAccountId` gives a failure. An example is "The export Azure billing has the billing account AB12-CD34-EF5-GH6, and this quick start has 1234567." The fix is "Use the scope of the export: the billing profile for an MCA, the enrollment for an EA."
+
+**Guards.**
+
+| Connector | Guard | Allowed operations |
+|---|---|---|
+| AWS cost totals | A middleware in the `Initialize` step of the Cost Explorer client, and an `http.RoundTripper` | `GetCostAndUsage` with the fixed shape |
+| Azure cost totals | An `http.RoundTripper` | `POST <scope>/providers/Microsoft.CostManagement/query` with the fixed body |
+
+**AWS.**
+
+1. The middleware works as in section 5.12.8. Its type switch permits only `*costexplorer.GetCostAndUsageInput`. Thus it blocks the write operations of Cost Explorer, for example `CreateAnomalyMonitor` and `UpdateCostAllocationTagsStatus`.
+2. The input must have the fixed `Granularity`, `Metrics`, and `GroupBy`. It must not have `Filter`. `TimePeriod` must be inside the watched months.
+3. The transport permits only POST to the path `/` on `ce.us-east-1.amazonaws.com`. The header `X-Amz-Target` must be `AWSInsightsIndexService.GetCostAndUsage`.
+4. The credential providers follow rule 5 of the AWS guard in section 5.12.8. The client settings of section 5.12.5 ("Client") also apply.
+
+**Azure.**
+
+1. The transport permits only POST on `management.azure.com`. The path must be the scope of the connection and `/providers/Microsoft.CostManagement/query`. Thus it blocks other POST operations, for example the run of an export.
+2. The parameters must be `api-version=2026-06-01` and, on a next page, `$skiptoken`.
+3. The body has at most 16 KB. Its JSON must equal the fixed shape. `type` is `ActualCost` or `AmortizedCost`. The aggregated column is the column of the scope. `timePeriod` is inside the watched months. Another field blocks the request.
+
+**Write-call scan.** The packages are `awscostapi` and `azurecostapi`. In `awscostapi`, the scan fails on a method call with these name prefixes: `Create`, `Update`, `Delete`, `Start`, `Provide`. The same applies to `Tag` and `Untag`. In `azurecostapi`, the rule "only GET" applies with one exception: one `http.MethodPost` in the function `postQuery`.
+
+**Setup helper and permissions.**
+
+**AWS steps.** The file is `aws-cost-api-policy.json`.
+
+1. "Sign in to the management account of your AWS organization. Its Cost Explorer has the cost of all accounts."
+2. "Open Cost Explorer in the console one time. AWS then needs up to 24 hours to prepare the data."
+3. "Give the identity of the tool the policy in aws-cost-api-policy.json. For example: aws iam put-user-policy --user-name USER --policy-name ccd-cost-read --policy-document file://aws-cost-api-policy.json"
+4. "Type the ID of the management account in Payer account."
+5. "Test the connection. Each test request costs about 0.01 USD."
+
+**Azure steps.**
+
+1. "Find the ID of your billing account: az billing account list --output table. For a Microsoft Customer Agreement, also find the billing profile: az billing profile list --account-name ACCOUNT --output table"
+2. "Give your account a reader role on the billing scope. For a Microsoft Customer Agreement, use Billing profile reader on the billing profile. For an Enterprise Agreement, use Enterprise Administrator (read only)."
+3. "Sign in on this computer: az login"
+4. "Test the connection."
+
+**Policies.** `docs/permissions/` gets these files:
+
+| File | Content |
+|---|---|
+| `aws-cost-api.json` | One statement: the action `ce:GetCostAndUsage` on the resource `*`. Cost Explorer has no resource-level permission. |
+| `aws-cost-api.md` | The one operation, its cost of about 0.01 USD for each request, and the request limit. Why the policy has no other `ce:` action. |
+| `azure-cost-api.md` | The billing reader roles of the steps above. Why the tool does not use a subscription scope. Why the role Cost Management Reader does not apply: it is a role for subscriptions, not for billing scopes. |
+
+A test compares the actions of `aws-cost-api.json` with `AllowedOperations()`.
+
+#### 5.12.12 Risks
+
+- Cloud providers change the names, the layouts, and the manifests of their exports. The golden files of the fakes are in the documented shape of the current exports. Before implementation, compare each manifest field and each path form with the current provider documentation. Before the release, replace the golden manifests with manifests from real exports.
+- AWS writes the first files of an export in up to 24 hours. Azure writes them after the first run. The test gives a warning, not a failure, so the schedule fetches the files when they arrive.
+- BigQuery bills each query by the bytes that it reads. The query limit and the dry run of the test show and limit this cost.
+- A CUR has no effective cost. The setup helper thus creates a FOCUS export.
+- The service names differ between formats, for example `AmazonEC2` in CUR 2.0 and "Amazon Elastic Compute Cloud" in FOCUS. A change of the format thus splits the trend of a service.
+- CUR 2.0 changes the tag keys in `resource_tags`, for example `user_cost_center`. A legacy report keeps the original keys, for example `user:Cost Center`. A change of the format can thus change the tag keys of a month.
+- The BigQuery queries read partitions from one month before the invoice month. A row that arrives earlier would not count. Google does not document such a case.
+- The Azure CLI gives a token of its default tenant. A storage account in another tenant needs `az login --tenant <tenant>`.
+- The workspace keeps two versions of each month of a connection (section 5.12.2). The disk use of the archive is thus up to two times the size of the export.
+- A quick start and an export must use the same billing account ID for the same account. The test of the quick start fails when they do not (section 5.12.11). The form of the Azure ID comes from a golden FOCUS file. Compare it with a real export before the release.
+- The service names of the cost APIs differ from the names of the exports. The origin kind of section 5.4.2 keeps the service rules from comparing them.
+- Each Cost Explorer request costs about 0.01 USD. The request limit and the notes of each fetch limit and show this cost.
 
 ## 6. Data model
 
@@ -2001,12 +2719,12 @@ erDiagram
 
 | Table | Main columns |
 |---|---|
-| `import` | `id`, `source_name`, `fingerprint`, `kind` (billing, metrics, or inventory), `input_method` (upload, path, sample, or connector), `connection_id` (NULL for a file of the user), `connector` (NULL for a file of the user), `connection_added_at` (the `created_at` of the connection, NULL for a file of the user), `mapping_profile_id`, `source_time_zone`, `state`, `created_at`, `rows_new`, `rows_duplicate`, `rows_conflict`, `rows_rejected`, `conflict_choice`, `partitions` (JSON), `currency_set` |
+| `import` | `id`, `source_name`, `fingerprint`, `kind` (billing, metrics, or inventory), `input_method` (upload, path, sample, or connector), `connection_id` (NULL for a file of the user), `connector` (NULL for a file of the user), `connection_added_at` (the `created_at` of the connection, NULL for a file of the user), `mapping_profile_id`, `source_time_zone`, `state`, `created_at`, `rows_new`, `rows_duplicate`, `rows_conflict`, `rows_rejected`, `conflict_choice` (replace, skip, or replace_all), `partitions` (JSON), `currency_set` |
 | `import_event` | `import_id`, `at`, `from_state`, `to_state`, `note` |
 | `staged_row` | `import_id`, `source_row`, `row_key`, `row_fingerprint`, `result` (new, duplicate, conflict, or rejected), `values` (JSON), `problems` (JSON) |
 | `mapping_profile` | `id`, `name`, `version`, `built_in`, `definition` (YAML text) |
 | `cost_record` | Identity: `id`, `import_id`, `source_row`, `row_key`, `row_fingerprint`, `line_item_id`, `occurrence`, `superseded_by_import`. Account: `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`. Time: `charge_period_start`, `charge_period_end`, `charge_date`. Dimensions: `service_category`, `service_name`, `resource_id`, `resource_name`, `region_id`, `sku_id`, `sku_price_id`, `pricing_category`. Usage: `consumed_quantity`, `consumed_unit`. Charge: `charge_category`, `charge_frequency`, `charge_frequency_inferred`, `cost_kind`. Amounts: `billed_cost`, `effective_cost`, `list_cost`, `currency`. Other: `tags` (MAP), `tags_raw` (MAP), `missing_fields` (LIST). |
-| `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
+| `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `origin_kind` (totals or line_items, M8), `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
 | `staged_metric` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
 | `staged_inventory` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
 | `metric_sample` | `import_id`, `source_file`, `source_row`, `alias`, `ts`, `metric_name`, `value` (DOUBLE), `unit`, `labels` (MAP), `label_key` (the sorted labels as text, for the row key) |
@@ -2029,15 +2747,16 @@ erDiagram
 | `ai_log` | `id`, `conversation_id` (NULL for a report paragraph), `source` (ask or report), `turn`, `at`, `question`, `requests` (JSON), `responses` (JSON), `answer` (JSON), `evidence` (JSON index from each E-ID and F-ID to its query reference or finding key), `status` (answered, invalid, failed, or cancelled), `validation_result` (JSON), `prompt_version`, `duration_ms`, `endpoint`, `deleted_at` |
 | `pseudonym` | `kind`, `real_value`, `pseudonym` |
 | `plugin_state` | `name`, `type` (mapping, yaml_rule, wasm_rule, or connector_program), `version`, `sha256`, `enabled`, `enabled_at` |
-| `connection` | `id`, `connector` (prometheus, opencost, kubernetes, or docker), `name`, `config` (JSON, no secrets), `interval_hours`, `test_result` (JSON), `tested_at`, `fetched_to`, `state` (JSON), `created_at`, `updated_at`, `deleted_at` |
+| `connection` | `id`, `connector` (prometheus, opencost, kubernetes, docker, aws_export, azure_export, bigquery, aws_cost_api, or azure_cost_api), `name`, `config` (JSON, no secrets), `interval_hours`, `test_result` (JSON), `tested_at`, `fetched_to`, `state` (JSON), `created_at`, `updated_at`, `deleted_at` |
 | `fetch_run` | `id`, `connection_id`, `job_id`, `trigger` (manual, schedule, or cli), `started_at`, `finished_at`, `status` (the job status), `period_from`, `period_to`, `import_ids` (JSON), `rows` (JSON with the rows of each kind), `notes` (JSON), `error` (JSON with the title, the detail, and the fix) |
-| `sync_state` (M8) | `connection_id`, `object_key`, `etag`, `changed_at`, `size`, `import_id`, `synced_at`, `error` |
 
 The migration `0007_ai.sql` adds the AI tables and `report.ai_text`. The `pseudonym` table does not change. The `setting` table holds the AI settings under the key `ai` (section 5.8.1) and the accepted endpoints under the key `ai_consent` (section 5.8.3).
 
 The migration `0008_metrics.sql` adds these tables: `staged_metric`, `staged_inventory`, `metric_sample`, `inventory_record`, `resource_identity`, `savings_estimate`, `assumption_override`, and `user_price` (section 5.2). `metric_sample.value` is a DOUBLE, because metrics are not money. Percentiles use `quantile_disc`, so the results stay exact. The `setting` table holds the identity patterns under the key `identity_patterns` (section 5.1.10).
 
-The migration `0009_connectors.sql` adds the tables `connection` and `fetch_run`, and the columns `import.connection_id`, `import.connector`, and `import.connection_added_at`. It changes no data. The three columns stay after the permanent delete of a connection. Thus the tie order of the origin rule (section 5.1.8) and confidence point 5 of section 5.4.3 still work. `fetched_to` is the exclusive end of the newest committed period of a connection. For Kubernetes and Docker, it is the start time of the newest committed fetch. `state` holds the CPU counters of the Docker connector and is empty for the other connectors. The tool keeps all `fetch_run` rows of a connection until the permanent delete of the connection. Milestone M8 stores each billing source as a connection with the connector `focus_export`, `cur`, `bigquery`, or `cost_api`.
+The migration `0009_connectors.sql` adds the tables `connection` and `fetch_run`, and the columns `import.connection_id`, `import.connector`, and `import.connection_added_at`. It changes no data. The three columns stay after the permanent delete of a connection. Thus the tie order of the origin rule (section 5.1.8) and confidence point 5 of section 5.4.3 still work. `fetched_to` is the exclusive end of the newest committed period of a connection. For Kubernetes, Docker, and the billing connectors, it is the start time of the newest committed fetch. `state` holds the CPU counters of the Docker connector and the imported months of a billing connection (section 5.12.2). It is empty for the other connectors. The tool keeps all `fetch_run` rows of a connection until the permanent delete of the connection.
+
+The migration `0010_origin_kind.sql` adds `daily_cost.origin_kind` with the default `line_items`, and rebuilds the daily rollup. The rollup sets `totals` for the records of a quick-start import (section 5.4.2). Milestone M8 adds no other migration. A billing source is a connection with the connector `aws_export`, `azure_export`, or `bigquery`. A quick start is a connection with the connector `aws_cost_api` or `azure_cost_api`. Their months are in `connection.state`, so the tool needs no table for them. `import.conflict_choice` gets the value `replace_all` (section 5.1.7). A mapping profile gets the setting `remove_tag_prefix` in its YAML text (section 5.1.5).
 
 ## 7. Main data flows
 
@@ -2222,9 +2941,8 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | AI | `GET /ai/status`, `GET /ai/settings`, `PUT /ai/settings`, `PUT /ai/key`, `DELETE /ai/key`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/conversations/{id}`, `GET /ai/log`, `GET /ai/log/{id}`, `DELETE /ai/log`, `POST /ai/log/restore` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
 | Plugins | `GET /plugins`, `PUT /plugins/{name}` |
-| Connectors | `GET /connectors`, `GET /connectors/{id}/policy` |
+| Connectors | `GET /connectors`, `GET /connectors/{id}/policy`, `POST /connectors/{id}/setup` |
 | Connections | `GET /connections`, `POST /connections`, `GET /connections/{id}`, `PUT /connections/{id}`, `DELETE /connections/{id}`, `POST /connections/{id}/restore`, `PUT /connections/{id}/secret`, `DELETE /connections/{id}/secret`, `POST /connections/{id}/test`, `POST /connections/{id}/fetch`, `GET /connections/{id}/fetches` |
-| Setup (M8) | `GET /setup/{provider}`. The billing sources of M8 use the Connections endpoints. |
 
 The API has no endpoint that changes external systems.
 
@@ -2275,20 +2993,23 @@ The API has no endpoint that changes external systems.
 
 **Connector and connection endpoints.**
 
-- `GET /connectors` returns each connector with `id`, `name`, `description`, `permissions`, `allowed_operations`, `produces`, and `policy_file`. It also returns `fields`: each field has `name`, `label`, `type`, `default`, `help`, `required`, and `local_path`. The `type` is `text`, `url`, `path`, `select`, `list`, `queries`, or `secret`. A `select` field also has `options`. `available` is false with a `reason` for Docker on Windows. It is also false for Kubernetes and Docker when the server does not bind to `127.0.0.1` (section 5.9.2).
+- `GET /connectors` returns each connector with `id`, `name`, `description`, `permissions`, `allowed_operations`, `produces`, and `policy_file`. It also returns `fields`: each field has `name`, `label`, `type`, `default`, `help`, `required`, and `local_path`. The `type` is `text`, `url`, `path`, `select`, `list`, `queries`, `number`, or `secret`. A `select` field also has `options`. A `number` field has `min` and `max`. A field with `when` shows only for some values of another field, for example `{"auth": ["access_key"]}` for `access_key_id`. Each connector also has `group`: `billing` for the export connectors of section 5.12, else `usage`. The connectors of section 5.12.11 have `quick_start`. `local_auth` lists the values of `auth` that need a server on `127.0.0.1` (section 5.12.4). `available` is false with a `reason` for Docker on Windows. It is also false for Kubernetes and Docker when the server does not bind to `127.0.0.1` (section 5.9.2).
 - `GET /connectors/{id}/policy` returns the policy file of section 5.9.11 as text.
+- `POST /connectors/{id}/setup` takes `{"config": {...}}` and returns `steps` and `files` for a billing or quick-start connector (sections 5.12.9 and 5.12.11). Each step has `text` and an optional `copy`, the command or the policy to copy. Each file has `name` and `text`. A missing key of `config` gets its default, and an empty field becomes a placeholder in capitals. An unknown key gives 422 with the type `connection-invalid`. A connector of milestone M6 gives 404. The request reads no external system and saves nothing.
 - `POST /connections` takes `connector`, and the optional `name`, `interval_hours`, and `config`. Each missing field and each missing key of `config` gets its default. An unknown key of `config` gives 422. The answer is the saved connection. The request does not run a test.
 - `PUT /connections/{id}` replaces `name`, `interval_hours`, and `config`. A missing field keeps its value. Thus a change of only the name keeps the config and the secret. A missing key of a present `config` gets its default. An unknown key gives 422. A change of `config` clears the test result. A change of the address, or of `auth` between `basic` and `bearer`, deletes the stored secret. The answer then has `secret_removed: true` (section 5.9.2).
-- `GET /connections` and `GET /connections/{id}` return `id`, `connector`, `name`, `config`, `interval_hours`, `ready`, `tested_at`, `test_result`, `secret_set`, and `secret_store`. They also return `target`, `fetched_to`, `next_fetch_at`, and `last_fetch`. `target` is the place in plain words, for example "127.0.0.1:9090", "Context prod-eks", or "/var/run/docker.sock". For a Kubernetes connection with an empty context, the tool reads the current context of the kubeconfig. If it cannot read the kubeconfig, `target` is "Current context". `last_fetch` has the status, the times, the rows, and the error. The list does not include deleted connections. `available` is false with a `reason` for a connection that this server cannot use (section 5.9.2).
-- `PUT /connections/{id}/secret` takes `{"secret": "..."}`, and `DELETE /connections/{id}/secret` removes it. A secret from the environment gives 409. A connector with no secret gives 422.
+- `GET /connections` and `GET /connections/{id}` return `id`, `connector`, `name`, `config`, `interval_hours`, `ready`, `tested_at`, `test_result`, `secret_set`, and `secret_store`. They also return `target`, `fetched_to`, `next_fetch_at`, and `last_fetch`. `target` is the place in plain words, for example "127.0.0.1:9090", "Context prod-eks", "/var/run/docker.sock", "s3://my-billing/billing/ccd-focus", or "Cost Explorer, account 111122223333". For a Kubernetes connection with an empty context, the tool reads the current context of the kubeconfig. If it cannot read the kubeconfig, `target` is "Current context". `last_fetch` has the status, the times, the rows, and the error. The list does not include deleted connections. `available` is false with a `reason` for a connection that this server cannot use (section 5.9.2).
+- `PUT /connections/{id}/secret` takes `{"secret": "..."}`, and `DELETE /connections/{id}/secret` removes it. A secret from the environment gives 409. A connector with no secret gives 422. A billing connection examines the form of the secret (section 5.12.4, rule 7). A wrong form gives 422. The text does not repeat the secret, for example "The secret is not a SAS token." The fix is, for example, "Copy the SAS token of the container: the text after ?."
+- For a billing connection, `PUT /connections/{id}` deletes the stored secret on a change of `auth`, `access_key_id`, `account`, or `container`. The answer then has `secret_removed: true` (section 5.12.4, rule 8).
 - `POST /connections/{id}/test` runs the test and returns `ready` and `checks`. Each check has `state`, `text`, and `fix`. The status is 200 also when a check fails. The test does not wait in the job queue, because it writes no data.
 - `POST /connections/{id}/fetch` returns `202 Accepted` with a job of kind `connector_fetch`. With a fetch of the connection in the queue or running, it returns that job.
-- `GET /connections/{id}/fetches?limit=` returns the `fetch_run` rows, the newest first. The default limit is 20. Each row has the imports with their kind.
+- `GET /connections/{id}/fetches?limit=` returns the `fetch_run` rows, the newest first. The default limit is 20. Each row has the imports with their kind. The import of a billing connection also has its `month`, for example `2026-09`. An import of the cleanup of section 5.12.2 has `state: deleted`.
+- `POST /imports/{id}/commit` does not accept `replace_all` (section 5.1.7). In `GET /imports/{id}`, a partition of a billing connection has `connection_name` (section 5.1.7, "Partitions of a billing connection").
 - `DELETE /connections/{id}` marks the connection as deleted and cancels its fetch that waits or runs. `POST /connections/{id}/restore` undoes the latest delete. A name in use by a connection that is not deleted gives 409 with the type `connection-name-taken`.
 - `GET /imports` adds `connection_id` and `connection_name` to each import. An import of a fetch also has `fetch_id` and `fetch_started_at`. `GET /imports/{id}` has the same fields. The filter `connection` takes a connection ID, or `none` for the files of the user.
 - A field that is not valid gives 422 with the type `connection-invalid` and `errors` for each field (section 8.1). Each text names the field with its label and the rule, never the value. Each text has a fix. An example is "The address must not contain a user name or a password."
 - A name in use gives 409 with the type `connection-name-taken` and the fix "Use another name." Only the connections that are not deleted count. The undo of a delete gives the text "Another connection has this name." with the fix "Rename that connection, then undo the delete again." An unknown connector gives 422. An `interval_hours` of more than 2 for Docker gives 422 with the text "The interval must be 0, 1, or 2 hours for Docker."
-- A server that does not bind to `127.0.0.1` rejects a Kubernetes or Docker connection, and a non-empty `ca_file`. Create, change, test, and fetch then give 403 with the type `local-files-off` (section 5.9.2).
+- A server that does not bind to `127.0.0.1` rejects a Kubernetes or Docker connection and a non-empty `ca_file`. It also rejects a billing connection with `auth` set to `profile`, `azure_cli`, or `adc`. Create, change, test, and fetch then give 403 with the type `local-files-off` (section 5.9.2).
 - A deleted or unknown connection gives 404.
 
 ## 9. CLI
@@ -2316,11 +3037,10 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd report [--period P] [--compare P] [--status open,acknowledged,resolved] [--format html\|md\|csv\|json] [--out FILE] [--redact] [--ai] [--yes]` | Export a report. The defaults are the same as in the Reports screen. The default format is HTML. The default file is `report-<period>.<extension>` in the current folder. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. The command makes the empty file before it stores the report. If the file exists or the command cannot write it, the command stops with exit code 1 and stores no report. It never replaces a file. A period with no cost data stops with exit code 2. A `--compare` period that does not end before the period, and `--ai` with `--format csv`, are usage errors with exit code 1. |
 | `ccd ask "QUESTION" [--yes] [--conversation ID] [--json]` | Ask the AI assistant. The command prints the four answer sections and then the evidence list: E-ID, label, value, and query. Each call starts a new conversation, unless `--conversation` gives one. The line "Data used" names the periods with the dates of the UI, for example "September 2026 compared with August 2026". The amounts of the evidence have a comma between the groups of thousands. If the endpoint needs consent, a terminal shows the preview and asks "Send? [y/N]". With no terminal, the command stops with exit code 4 and the fix "Run it in a terminal or add --yes." A workspace with no cost data stops the command with exit code 2. |
 | `ccd ai [status\|test\|set KEY VALUE\|set-key\|delete-key\|log\|delete-log]` | Show or change the AI settings, test the model, and manage the API key and the AI log. `set-key` reads the key from standard input, never from an argument. `set` takes the JSON name of a setting, for example `ccd ai set model llama3.1:8b`. A list setting takes values separated by commas. `test` prints the mode and the result of each test prompt. `delete-log` deletes the AI log permanently. |
-| `ccd connections [list\|show NAME\|add TYPE [--name N]\|set NAME FIELD VALUE\|set-secret NAME\|test NAME\|delete NAME]` | Show and change connections (section 5.9). The CLI says "type" for a connector, for example `ccd connections add prometheus`. The help of `add` lists the types, and the help of `set` lists the fields of each type. `show` uses the labels of the fields, for example "Address", and prints the name of the environment variable for the secret, for example `CCD_SECRET_CONNECTION_<ID>_SECRET`. An empty path field shows the path that it uses, for example "$KUBECONFIG or ~/.kube/config". `add` saves a connection with the default fields and runs the test. `set` takes the JSON name of a field, for example `ccd connections set Prometheus url https://prom.example.com`. A list field takes values separated by commas. The field `queries` takes `@FILE`, a YAML file with the list of queries. An error in the file names the number of the query and the field. A value that the connection already has gives "No change." After a change that clears the stored test, `set` tells the user to run `ccd connections test NAME`. The interval 0 for Docker gives the help of section 5.9.4. `set-secret` reads the secret from standard input and does not show it in a terminal. An empty standard input, for example `/dev/null`, gives "Standard input has no secret." A connection with the sign-in type `none` stores the secret with a warning, because the tool does not send it. `test` prints each check with its fix. A fix names the command that fixes the problem, for example `ccd connections set-secret NAME`. `delete` deletes the connection and its secret permanently. Its imports stay. The output of `list` and `show` never contains a secret. With `--json`, `add` writes `id`, `name`, `connector`, `ready`, and `checks`, and `delete` writes `id`, `name`, and `deleted`. |
-| `ccd fetch [NAME...]` | Fetch from connections. With no name, the command fetches from each ready connection. A ready connection that the server cannot use gives a line, for example "Docker: skipped. Needs a server on 127.0.0.1." A name that occurs two times gives one fetch. The command waits for each fetch and prints its summary, for example "Prometheus: 86,400 samples from Nov 6, 10:00 to Nov 7, 09:50." A period of whole UTC days shows the days, for example "OpenCost: 12 cost records from Sep 9 to Nov 7." The notes of the fetch and the problem lines of its imports follow the summary. A failed fetch prints its error and fix. Then the command continues with the next connection. After the last fetch, the command starts one analysis run if a fetch imported data. It waits for the analysis run. A scheduler such as `cron` can run the command (section 5.9.4). Ctrl+C or SIGTERM cancels the fetch that runs, and the fetch deletes its temporary files. When the server runs and cannot cancel the fetch, the command says "The fetch of Prometheus continues on the server. Run "ccd jobs cancel ID" to stop it." Each start of the server and each command without a server deletes the temporary files of fetches that stopped with their process. With `--json`, the command writes an object with the list `fetches`, the same as `connections list` with the list `connections`. |
+| `ccd connections [list\|show NAME\|add TYPE [--name N]\|set NAME FIELD VALUE\|set-secret NAME\|test NAME\|setup NAME [--out DIR]\|delete NAME]` | Show and change connections (section 5.9). The CLI says "type" for a connector, for example `ccd connections add prometheus`. The help of `add` lists the types, and the help of `set` lists the fields of each type. `show` uses the labels of the fields, for example "Address", and prints the name of the environment variable for the secret, for example `CCD_SECRET_CONNECTION_<ID>_SECRET`. An empty path field shows the path that it uses, for example "$KUBECONFIG or ~/.kube/config". `add` saves a connection with the default fields and runs the test. `set` takes the JSON name of a field, for example `ccd connections set Prometheus url https://prom.example.com`. A list field takes values separated by commas. The field `queries` takes `@FILE`, a YAML file with the list of queries. An error in the file names the number of the query and the field. A value that the connection already has gives "No change." After a change that clears the stored test, `set` tells the user to run `ccd connections test NAME`. The interval 0 for Docker gives the help of section 5.9.4. `set-secret` reads the secret from standard input and does not show it in a terminal. An empty standard input, for example `/dev/null`, gives "Standard input has no secret." A connection with the sign-in type `none` stores the secret with a warning, because the tool does not send it. `test` prints each check with its fix. A fix names the command that fixes the problem, for example `ccd connections set-secret NAME`. `delete` deletes the connection and its secret permanently. Its imports stay. The output of `list` and `show` never contains a secret. With `--json`, `add` writes `id`, `name`, `connector`, `ready`, and `checks`, and `delete` writes `id`, `name`, and `deleted`. The billing types are `aws_export`, `azure_export`, and `bigquery` (section 5.12). The quick-start types are `aws_cost_api` and `azure_cost_api` (section 5.12.11). `test` of `aws_cost_api` first prints "This test sends one request to Cost Explorer. AWS bills about 0.01 USD for it." Their `add` saves empty required fields, and the test names them, for example "Add the bucket of the export." with the fix "Run ccd connections set NAME bucket BUCKET." `set-secret` also reads a Google key file, for example `ccd connections set-secret "Google billing" < key.json`. `setup` prints the numbered steps of the setup helper for the stored fields (section 5.12.9). With `--out DIR`, it writes `steps.md` and the files of the connector, for example `aws-read-policy.json`. It never replaces a file. A file that exists stops the command with exit code 1 and the text "The file aws-read-policy.json already exists." with the fix "Use another folder." `setup` for a type of milestone M6 gives "Prometheus has no setup steps." with exit code 1. |
+| `ccd fetch [NAME...]` | Fetch from connections. With no name, the command fetches from each ready connection. A ready connection that the server cannot use gives a line, for example "Docker: skipped. Needs a server on 127.0.0.1." A name that occurs two times gives one fetch. The command waits for each fetch and prints its summary, for example "Prometheus: 86,400 samples from Nov 6, 10:00 to Nov 7, 09:50." A period of whole UTC days shows the days, for example "OpenCost: 12 cost records from Sep 9 to Nov 7." A billing connection names the months that it imported, for example "AWS billing: 1,204,332 cost records for September and October 2026." A quick start counts daily totals, for example "AWS cost totals: 2,340 daily totals for October and November 2026." The notes of the fetch and the problem lines of its imports follow the summary. A failed fetch prints its error and fix. Then the command continues with the next connection. After the last fetch, the command starts one analysis run if a fetch imported data. It waits for the analysis run. A scheduler such as `cron` can run the command (section 5.9.4). Ctrl+C or SIGTERM cancels the fetch that runs, and the fetch deletes its temporary files. When the server runs and cannot cancel the fetch, the command says "The fetch of Prometheus continues on the server. Run "ccd jobs cancel ID" to stop it." Each start of the server and each command without a server deletes the temporary files of fetches that stopped with their process. With `--json`, the command writes an object with the list `fetches`, the same as `connections list` with the list `connections`. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
 | `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
-| `ccd setup aws\|azure\|gcp [--out DIR]` (M8) | Write the files that create a billing export and the read-only access for the tool. It changes nothing in the cloud account. |
 
 **Exit codes.** Scripts and CI pipelines can use these codes.
 
@@ -2349,8 +3069,8 @@ A condition with no currency is a usage error. A currency that no finding uses i
 1. **Access token.** The server makes a random access token at each start. It opens the browser with the token in the URL. The UI then changes the token into an `HttpOnly`, `SameSite=Strict` cookie. Each API request needs the cookie or an `Authorization: Bearer` header. The CLI reads the token from `server.json`.
 2. **Host validation.** The server rejects each request with a `Host` header other than `127.0.0.1:<port>`, `localhost:<port>`, or a host that the user configured. This stops DNS rebinding attacks from web pages.
 3. **No CORS.** The server sends no CORS headers. Other web origins cannot read API responses.
-4. **Bind address.** The server binds to `127.0.0.1` by default. If the user binds it to another address, the server shows a warning and disables imports from local paths. The warning also says that Kubernetes connections, Docker connections, and connections with a CA file do not work (item 11).
-5. **No write APIs.** The codebase has no client call that writes to an external system. The operation guard (section 5.9.5) enforces this at run time. The guard of each connector lists its methods. A CI test searches the source for write operations of cloud SDKs and fails on a match. In `internal/connectors`, the test also fails on the calls `Create`, `Update`, `UpdateStatus`, `Patch`, `Apply`, `ApplyStatus`, `Delete`, and `DeleteCollection` of each client, for example of `client-go`. The only exception is `sourcefile.Create`, which writes a local file of a fetch. In the packages of the M6 connectors, the test also fails on each HTTP method other than GET. The M8 connectors can need other methods, for example to run a BigQuery query job. Their guards list these methods.
+4. **Bind address.** The server binds to `127.0.0.1` by default. If the user binds it to another address, the server shows a warning and disables imports from local paths. The warning also says that Kubernetes connections, Docker connections, and connections with a CA file do not work (item 11). The same is true for billing connections with the sign-in of this computer.
+5. **No write APIs.** The codebase has no client call that writes to an external system. The operation guard (section 5.9.5) enforces this at run time. The guard of each connector lists its methods. A CI test searches the source for write operations of cloud SDKs and fails on a match. In `internal/connectors`, the test also fails on these calls of each client: `Create`, `Update`, `UpdateStatus`, `Patch`. The same applies to `Apply`, `ApplyStatus`, `Delete`, and `DeleteCollection`, for example of `client-go`. The only exception is `sourcefile.Create`, which writes a local file of a fetch. In the packages of the M6 connectors, the test also fails on each HTTP method other than GET. The same is true for the packages `awsexport`, `azureexport`, and `billing` of milestone M8. The packages `bigquery` and `azurecostapi` have one exception each: the POST of a query in the function `postQuery`. Their guards permit only fixed request shapes. Sections 5.12.8 and 5.12.11 give the other scan rules of milestone M8.
 6. **Secrets.** The tool reads a secret from these sources, in this order:
    1. The environment variable with the prefix `CCD_SECRET_`, for example `CCD_SECRET_AI_API_KEY`.
    2. The OS keychain. The service is `cloud-cost-detective`. The account is `<absolute workspace folder>/<secret name>`, for example `<absolute workspace folder>/ai_api_key`. Section 5.9.2 gives the names of connection secrets.
@@ -2384,17 +3104,17 @@ A condition with no currency is a usage error. A currency that no finding uses i
     2. An address that is not local must use `https`. The local rule is the rule of an AI endpoint (section 1). The fix is "Use an https address, or use kubectl port-forward or an SSH tunnel to localhost."
     3. The client checks the certificate against the system CAs and the optional CA file. The tool has no option to skip this check.
     4. The client follows no redirect.
-    5. `kubeconfig`, `socket`, and `ca_file` are local paths. The Kubernetes and Docker connectors and a non-empty `ca_file` need a server that binds to `127.0.0.1`. This is the same as for imports from local paths (item 4). This is also true for empty path fields that use the default paths. Else create, change, test, and fetch return 403 with the type `local-files-off`, and the schedule skips the connection (section 5.9.2). A kubeconfig can run a login command, so this rule also stops a remote user from running a command.
+    5. `kubeconfig`, `socket`, and `ca_file` are local paths. The Kubernetes and Docker connectors and a non-empty `ca_file` need a server that binds to `127.0.0.1`. The sign-in values `profile`, `azure_cli`, and `adc` of the billing and quick-start connectors also need it (section 5.12.4). This is the same as for imports from local paths (item 4). This is also true for empty path fields that use the default paths. Else create, change, test, and fetch return 403 with the type `local-files-off`, and the schedule skips the connection (section 5.9.2). A kubeconfig can run a login command, so this rule also stops a remote user from running a command.
     6. A path that starts with `~` starts in the home folder of the user.
     7. The secret store of item 6 holds the secrets. A change of the address, or of `auth` between `basic` and `bearer`, deletes the stored secret (section 5.9.2).
-    8. Logs, errors, and fetch rows never contain a secret or a header. They also never contain a query string, an answer body, or the output of a login command.
+    8. Logs, errors, and fetch rows never contain a secret or a header. They also never contain a query string, an answer body, or the output of a login command. This includes a SAS token, a signed URL, an access token, and the output of `az` and `credential_process` (section 5.12.4).
     9. A new connection fetches nothing until the user saves it. The tool has no connection after its installation.
     10. A kubeconfig context must check the certificate of the cluster and must not use a proxy. An `http` cluster server must be local (section 5.9.8). The tool ignores the proxy environment variables (HTTP_PROXY, HTTPS_PROXY). Known limit: the error output of a login command goes to the terminal of `ccd start`, the same as with kubectl.
 
 ### 10.2 Privacy
 
 1. The tool sends no telemetry.
-2. The built-in code makes network calls only to configured connectors and to the configured AI provider.
+2. The built-in code makes network calls only to configured connectors and to the configured AI provider. A billing connector also calls the sign-in service of its cloud provider to get a token (section 5.12.8).
 3. The AI assistant is off by default. A local AI provider keeps all data on the computer. Before data goes to a hosted endpoint, the user gives consent (section 5.8.3).
 4. The user can delete a workspace. The deletion deletes the database, the archive, the AI log, the pseudonym map, the keychain items, and `secrets.yaml`.
 5. Deletion of the AI log keeps the pseudonym map. The map never goes off the computer.
@@ -2462,7 +3182,8 @@ A condition with no currency is a usage error. A currency that no finding uses i
     - The deletion of a workspace deletes the keychain item of each connection, also of a deleted connection.
     - An error answer never repeats a value of the request. The test sends a field with a known marker text and searches the answer for it.
     - Logs and `fetch_run` rows never contain the secret, the query string, or the output of a login command.
-11. **UI tests.** Playwright tests run the sample-data flow from first start to report export. In milestone M5, they also open an optimization finding, change an assumption, and see the new estimate. Then they add a price and link the alias with no link on the Resource matching screen. In milestone M6, they add a Prometheus connection in Settings with a Node fake server, and the test passes. Then they use "Fetch now" on the Data screen. The page of the connection then shows the fetch and its import. They also open the Kubernetes requests finding of the sample and see its estimate.
+    - Milestone M8: with a server that does not bind to `127.0.0.1`, the values `profile`, `azure_cli`, and `adc` give 403. A change of `auth`, `access_key_id`, `account`, or `container` deletes the stored secret. A fake Azure server at a new account gets no SAS token. A SAS token with a known marker text never appears in logs, errors, or `fetch_run` rows. This is also true after a network error.
+11. **UI tests.** Playwright tests run the sample-data flow from first start to report export. In milestone M5, they also open an optimization finding, change an assumption, and see the new estimate. Then they add a price and link the alias with no link on the Resource matching screen. In milestone M6, they add a Prometheus connection in Settings with a Node fake server, and the test passes. Then they use "Fetch now" on the Data screen. The page of the connection then shows the fetch and its import. They also open the Kubernetes requests finding of the sample and see its estimate. In milestone M8, they add an AWS billing export with an access key. They open "How to create the export" and copy the policy. Then "Save and test connection" passes against a Node fake of S3, and "Fetch now" imports the months of the fake. The Overview then shows the cost of the export. The server of these tests comes from a build with the tag `fakecloud`. Only this build reads `CCD_FAKE_CLOUD_URL` and sends the requests of the three billing connectors to that address. A release build has no such setting.
 12. **Benchmarks.** A benchmark in CI measures the targets in section 10.5 on a generated data set of 5 million rows. A second data set has 10 million metric samples.
 13. **Connector tests.** The tests never call a real external system. Each connector has a fake in `internal/connectors/fakes`:
     - **Prometheus.** An `httptest` server that answers `query` and `query_range` from golden JSON files. It records each request. A script can give the status 401 or 400, and a 503 before a 200. It can also give a slow answer, more than 2,000 series, two series for one alias, and `NaN` values.
@@ -2483,6 +3204,39 @@ A condition with no currency is a usage error. A currency that no finding uses i
     - **End to end.** A Go end-to-end test runs `ccd connections add`, `ccd connections test`, and `ccd fetch` against each fake. A failed fetch gives exit code 5.
 
     The sample data set has Kubernetes files (section 7.1), but no connection. The fakes give each connector a full test, so a demo connection would add code and no test value.
+14. **Billing connector tests.** The tests never call a real cloud account. They set `HOME`, `AWS_CONFIG_FILE`, and `AWS_SHARED_CREDENTIALS_FILE` to test folders and clear the other cloud variables. Each billing connector has a fake in `internal/connectors/fakes`:
+    - **S3.** An `httptest` server that speaks the S3 REST API for `ListObjectsV2` and `GetObject`. The list is XML, with pages and continuation tokens. The golden folders are FOCUS 1.2 exports in CSV and Parquet, a FOCUS 1.0 export, and a CUR 2.0 export. A legacy report with assembly folders is also a golden folder. The connector uses the real SDK with the path style, static keys, and the address of the fake. Thus the tests use the real middleware and the real transport guard. The fake records the method, the path, and the operation of each request. A script can give 403, `NoSuchBucket`, a 301 with `x-amz-bucket-region`, and a 503 before a 200. It can also give a manifest that changes during the read and a missing data file. Other scripts give a ZIP report and a manifest with a file outside the export.
+    - **Azure Blob.** An `httptest` server that answers List Blobs (XML, with `NextMarker`) and Get Blob. It examines `x-ms-version` and the SAS token or the bearer token. Its golden folders have two runs for one month and an earlier month from Export selected dates. They also have a date folder with part of a month and manifests of another type. A golden FOCUS file gives the form of `BillingAccountId` for an EA and an MCA. A script can give 403, `ContainerNotFound`, and a blob that disappears during the read. A fake `az` command prints a golden token, or fails.
+    - **BigQuery.** An `httptest` server that answers `tables.get`, `jobs.query`, and `getQueryResults`. It compares each query text with the golden texts. It answers from golden JSON rows, with pages. Its first answer has `jobComplete: false`. A script can give a 403 for `jobs.create`, `bytesBilledLimitExceeded`, a 404 table, and the schema of the standard export. A fake token server answers `POST /token`. The golden credentials are a service account key with a test RSA key and an `authorized_user` file.
+
+    These tests use the fakes:
+    - **Golden files.** A fetch of each golden export gives the expected imports. Each import has the expected profile, time zone, and row counts. The totals of each account and month match. The CUR 2.0 tags lose the prefix `user_`. The BigQuery file matches a golden CSV file byte for byte, with credit rows and NUMERIC amounts.
+    - **Months.** The first fetch reads the watched months only. A second fetch with no change gives "No new data." and sends only the list requests or the change query. A changed manifest replaces the month. A restated month with fewer rows lowers the totals. The same bytes with a new ETag make no import.
+    - **Replacement.** A user file of a month, then a fetch of that month, give the totals of the export. A fetch, then a user file of that month, give the question of section 5.1.7. "Skip" keeps the totals of the export. "Replace" gives the totals of the file, and the next fetch with no change keeps them.
+    - **Versions.** Four fetches of a changing month keep two imports of the month. The deletion of the active import restores the import before it. When the first fetch replaced a user file, the deletion of both fetch imports restores the file.
+    - **Period check.** A month with charges of another billing period cancels the import and fails the fetch. The Azure fake has an MCA month with late charges of the next billing period.
+    - **Other connections.** A fetch of a month that another billing connection holds fails with the text of section 5.12.2. A replaced user file gives the note with the change of the totals.
+    - **Overwrite.** A data file newer than its manifest drops the month with the note. A 412 answer to `If-Match` and a changed manifest also drop it. A Data Exports folder with only manifests of the create-new mode fails the test. An object under `<export>/year=` gives the Athena text.
+    - **BigQuery months.** A golden row has usage in August and the invoice month September. It arrives in August. It counts in September.
+    - **Limits.** The size limit, the row limit, and the time limit stop at a whole month. The note is "The fetch continues at the next run." One month above a limit fails with the fix of the connector. Low limits in the tests replace the real limits.
+    - **Guards.** The S3 middleware blocks `PutObject`, `DeleteObject`, and `CopyObject` through the SDK client. It also blocks another bucket and a key outside the export path. The Azure guard blocks a PUT, a DELETE, `comp=metadata`, and another container. The BigQuery guard blocks another query text, a DML text, and an unknown body field. It also blocks a missing or larger `maximumBytesBilled`, `POST .../jobs`, and `tabledata.list`. The token guard blocks another host. The fakes record no blocked request.
+    - **Operations.** A full test and a full fetch send only allowed operations. The set of operations that each fake records equals `AllowedOperations()`.
+    - **Policies.** The actions of `docs/permissions/aws-export.json` match `AllowedOperations()` of the AWS connector (section 5.12.10).
+    - **Setup helper.** The steps and the policy of each connector match golden texts, with values and with placeholders.
+    - **End to end.** A Go end-to-end test runs `ccd connections add`, `set`, `set-secret`, `setup --out`, `test`, and `fetch` against each fake.
+
+    - **Quick start.** A fake Cost Explorer is an `httptest` server. It answers `GetCostAndUsage` in the JSON 1.1 protocol, with pages. It examines `X-Amz-Target`. A fake Cost Management server answers the Query API with `nextLink` pages, and can give 429 with the retry headers. These tests use them:
+      - A fetch gives the golden CSV file of each month, with joined Azure amounts and sorted rows.
+      - An export import of a month supersedes the totals. The next quick-start fetch skips the month and sends no request for it.
+      - A user file of a month replaces the totals with no question, also with "Skip".
+      - With all watched months held, a fetch sends no request and gives the note of the end.
+      - The request limit stops at a whole month. The note gives the number of Cost Explorer requests.
+      - The anomaly rules find a service spike in the totals. The optimization rules ignore the totals.
+      - An export replaces the totals of October with other service names. No service finding occurs at the change (section 5.4.2, "Origin kind").
+      - Golden Azure answers for an EA (`PreTaxCost`) and an MCA (`Cost`). A billing account ID that differs from the export fails the test.
+      - The guards block `CreateAnomalyMonitor`, a `Filter`, another `GroupBy`, the POST of an export run, and another body field.
+
+    The sample data set does not change. The golden exports of the fakes give each billing connector a full test.
 
 ### 10.5 Performance targets
 
@@ -2495,6 +3249,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
 | Import of 1 million metric samples | Less than 30 seconds |
 | Full analysis run with 10 million metric samples | Less than 20 seconds |
 | Fetch and import of 1 million metric samples from the fake Prometheus | Less than 60 seconds |
+| Fetch and import of one month with 1 million cost records from the fake S3 (Parquet) | Less than 60 seconds |
 
 The daily rollup makes these targets possible. A query that reads cost records directly has no target. The UI warns the user before such a query.
 
@@ -2535,9 +3290,11 @@ cloud-cost-detective/
 │   │   └── aitest/         # fake model server for tests
 │   ├── connectors/         # connections, fetch, schedule, and the operation guard
 │   │   ├── prometheus/     # one package for each built-in connector: also opencost/, kubernetes/, docker/
+│   │   ├── awsexport/      # billing connectors (M8): also azureexport/, bigquery/
+│   │   ├── awscostapi/     # quick-start connectors (M8): also azurecostapi/
+│   │   ├── billing/        # watched months, change state, limits, and setup steps of the billing connectors
 │   │   └── fakes/          # fake servers for connector tests
 │   ├── plugins/            # YAML rules, WASM host (wazero), connector program host (go-plugin)
-│   ├── sync/               # billing connectors and the setup helper (M8)
 │   ├── secrets/            # keychain, environment, and file stores
 │   └── sample/             # synthetic data generator and expected findings
 ├── sdk/                    # public Go SDK for WASM rules and connector programs
@@ -2564,7 +3321,7 @@ Each milestone gives a complete tool that people can use.
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules except `optimize.k8s_requests`, the savings component with user prices and assumption overrides, and measured savings. `optimize.k8s_requests` exists with the status `missing_data`, and its line names the Kubernetes and OpenCost connectors. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
 | M6: Connectors | Connections with secrets, tests, fetches, and a schedule (section 5.9). The operation guard. The Prometheus, OpenCost, Kubernetes, and Docker connectors, and the permission policies in `docs/permissions/`. The Kubernetes metric names, the origin rule of metric samples, and the rule `optimize.k8s_requests` with its savings estimate. The Kubernetes files of the sample data (section 7.1). Settings > Connections, the connections on the Data screen, `ccd connections`, and `ccd fetch`. |
 | M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
-| M8: Automatic billing fetch | Setup helper for AWS, Azure, and Google Cloud. FOCUS export and AWS Cost and Usage Report readers for S3 and Azure Storage, and a BigQuery reader. They are connections with the schedule of milestone M6, in Settings > Connections and on the Data screen (section 5.12). Optional: quick start from cost APIs. |
+| M8: Automatic billing fetch | The billing connectors of section 5.12: AWS (FOCUS, CUR 2.0, and legacy CUR in S3), Azure (FOCUS in Blob Storage), and Google Cloud (BigQuery). The quick start from the cost APIs of AWS and Azure (section 5.12.11). Watched months, full replacement of changed months, and the cleanup of earlier versions. The partitions of a billing connection in the import flow. The AWS CUR 2.0 profile. The guards, the credentials, the setup helper, and the permission policies. They are connections with the schedule of milestone M6, in Settings > Connections and on the Data screen. The origin kind of the daily rollup (migration 0010). |
 | Later | Budgets and notifications. Forecasts with ranges. Before-and-after comparisons. A Python SDK for connector programs, if users ask for it. Translations. Optional team hosting. Approval-based change workflows. |
 
 M1 to M3 make the "Initial scope" of the product description. M4 adds item 8 of that scope.
@@ -2825,7 +3582,7 @@ The first screen has one job: to show value with no setup.
 - "Try with sample data" is the primary button. It imports the sample and opens the Overview with the bridge chart animation.
 - A drop of a file anywhere on the page starts the import flow.
 - The link "Import a billing file" also accepts a local file or folder path.
-- The export help link opens short guides for each cloud provider.
+- The export help link opens short guides for each cloud provider. Each guide ends with "The tool can also fetch this bill each day. Add a billing connection or a quick start in Settings." The link opens `/settings#connections`.
 
 #### 13.5.2 Import flow
 
@@ -2910,6 +3667,15 @@ If the earlier import is not finished, the flow says where it waits instead. An 
 - The list of changed rows shows 20 rows. A download gives all changed rows as a CSV file. The file gives each amount as a number with all decimals, and the currency in a separate column.
 - The help text of "Replace" says: "The old rows stay in the workspace as replaced rows. If you delete this import later, the tool restores them."
 - The question about restated charges comes first, before the other problems. The help text of each choice is on a line under the choice.
+- **Month of a billing connection (M8).** A partition of a billing connection (section 5.1.7) uses the same question. The question names the connection, and "Skip" is the default:
+
+  ```text
+  September 2026 for account 111122223333 comes from the connection AWS billing.
+    (•) Keep the data of the connection and skip these 12,402 rows
+    ( ) Replace September 2026 with this file
+  ```
+
+  The help text of "Replace" says "The connection replaces it again when the export of September changes." The commit takes one choice for all conflict partitions. Thus one question names all of them, the partitions with changed rows and the partitions of connections.
 - An optional field can be empty in every row. Then it is one note about the file, for example "Sub-account is empty in this file." The note has no rows to show.
 - The user can keep the old data when no row is new. Then the button says "Nothing new to import" and is off. The button keeps the same width for both choices.
 - "Cancel import" is in the page header from step 2. Before step 2, nothing has started, so the header has no action. After the cancellation, the flow goes to step 1 and says "Cancelled the import. The tool wrote nothing."
@@ -3402,6 +4168,7 @@ Data answers "What data does the tool have, and where did it come from?".
 │ inventory-oct.csv  Inventory  Oct 3    Oct 3     1,920    0        –         │
 │                                                                              │
 │ Connections                                                                  │
+│ AWS billing s3://my-billing/…  Fetched 3 hours ago: No new data   Fetch now  │
 │ Prometheus  127.0.0.1:9090  Fetched 2 hours ago: 86,400 samples   Fetch now  │
 │ OpenCost    127.0.0.1:9003  Failed 1 hour ago: Nothing answers    Fetch now  │
 │                                                                              │
@@ -3422,10 +4189,11 @@ Data answers "What data does the tool have, and where did it come from?".
 - **Metrics coverage.** One line under the coverage bars gives the metrics and the inventory. An example is "Metrics: 220 resources, Sep 1 to Sep 30. Inventory: observed Oct 3." With none, the line says "No metrics or inventory yet. Optimization rules need them." with the action "Import a file". The line shows also when the workspace has no cost data. The sample dates and the observation date use only times that are not in the future. An import warns about a later time, so that time does not show here.
 - **Metrics and inventory imports.** The "Type" column names the file type of each import. The "Period" column shows the dates of the samples or of the observations. "Rows" counts the samples or the records. The detail has no source partitions and no totals. It shows the count of samples for each metric name and the number of aliases with no link.
 - **Delete of a metrics or inventory import.** The dialog is "Delete metrics-sep.csv? This deletes 84,000 metric samples. Totals do not change. Findings update after the deletion." The dialog stays, because findings change.
-- **Connections.** The section lists the connections of section 5.9, sorted by name. A row shows the name, the place, and the result of the last fetch. A failed fetch shows its text, for example "Failed 1 hour ago: Nothing answers at 127.0.0.1:9003." The time of the next fetch shows under the result, for example "Next fetch at 14:00". A connection that is not ready says "Not tested. Test it in Settings." with a link to the connection in Settings. After a failed test, the text is "The test failed. Test it in Settings." If the last fetch of a connection that is not ready failed, its text shows under this text, for example "Failed just now: Nothing answers at 127.0.0.1:9090." A connection that is not available on this server says "Needs a server on 127.0.0.1." and has no "Fetch now" (section 5.9.2). Each other row has "Fetch now". It is a text button, because "Import a file" stays the primary action of the screen. While a fetch of the connection waits or runs, the button says "Fetching", and the user cannot press it. The result then shows the message of the job, for example "Reading Prometheus: day 12 of 60". The name links to the page of the connection. The billing connections of milestone M8 show in the same list.
-- **No connections.** The section says "No connections yet. A connection fetches metrics, inventory, or allocated cost with no files." with the link "Add connection". The link opens `/settings#connections`. Settings uses the same text (section 13.5.10).
+- **Connections.** The section lists the connections of section 5.9, sorted by name. A row shows the name, the place, and the result of the last fetch. A failed fetch shows its text, for example "Failed 1 hour ago: Nothing answers at 127.0.0.1:9003." The time of the next fetch shows under the result, for example "Next fetch at 14:00". A connection that is not ready says "Not tested. Test it in Settings." with a link to the connection in Settings. After a failed test, the text is "The test failed. Test it in Settings." A connection that is not ready can have a failed last fetch. Its text then shows under this text, for example "Failed just now: Nothing answers at 127.0.0.1:9090." A connection that is not available on this server says "Needs a server on 127.0.0.1." and has no "Fetch now" (section 5.9.2). Each other row has "Fetch now". It is a text button, because "Import a file" stays the primary action of the screen. While a fetch of the connection waits or runs, the button says "Fetching", and the user cannot press it. The result then shows the message of the job, for example "Reading Prometheus: day 12 of 60". The name links to the page of the connection. The billing connections of milestone M8 show in the same list. Their place is the `target`, cut with "…" when it is too long. Their result counts cost records, for example "Fetched 3 hours ago: 1,204,332 cost records". A quick start counts daily totals, for example "Fetched 3 hours ago: 2,340 daily totals". The job message names the month, for example "Reading AWS billing export: September 2026, file 3 of 12".
+- **Totals of a quick start.** A coverage row with months from a quick start says so, for example "Aug to Oct: totals only, from AWS cost totals". The line under the bars counts the cost with no resource ID, so these months lower the resource ID share.
+- **No connections.** The section says "No connections yet. A connection fetches billing data, metrics, inventory, or allocated cost with no files." with the link "Add connection". The link opens `/settings#connections`. Settings uses the same text (section 13.5.10).
 - **Imports of connections.** The Imports table lists only the files of the user. A line under the table says "Imports of connections are on the page of each connection." Thus an hourly Docker fetch does not fill the table.
-- **Delete of a connection import.** The dialog adds "The next fetch does not read these days again." (section 5.9.3).
+- **Delete of a connection import.** The dialog adds "The next fetch does not read these days again." (section 5.9.3). For a billing connection, it adds "The next fetch reads September 2026 again only when the export of that month changes." (section 5.12.2). An import can replace an earlier import. The dialog then names the records that the deletion restores, the same as for a user file.
 - **Delete unfinished import.** An import that is not committed has "Continue import" and "Delete import" in the import list and in its detail. "Delete import" cancels the import with no dialog, because it changes no totals.
 - **Delete import.** This is the only confirmation dialog in the tool:
 
@@ -3506,7 +4274,8 @@ Data answers "What data does the tool have, and where did it come from?".
 - The table shows the 20 newest fetches. "Show more" adds the next 20.
 - **No fetches.** The page says "No fetches yet. The first fetch starts after a test passes." with the link "Test it in Settings".
 - **Unknown connection.** An address with an unknown or deleted connection shows "This connection does not exist" and a link to Data.
-- The import detail of a connection import names the connection and the fetch, for example "From the connection Prometheus, fetch of Nov 7 at 10:00". It has no mapping profile choice.
+- The import detail of a connection import names the connection and the fetch, for example "From the connection Prometheus, fetch of Nov 7 at 10:00". It has no mapping profile choice. A billing import also names its month and its profile, for example "From the connection AWS billing, fetch of Nov 14 at 10:00. September 2026, Generic FOCUS."
+- **Billing connection page.** The page of a billing connection has the same table. The name line says what it watches, for example "AWS billing export at s3://my-billing/billing/ccd-focus. Watches July to October 2026. Every 24 hours." The period of a row is the watched months. The imports of a row name their months, for example "September 2026, October 2026". The notes show under the result, for example "The fetch replaced September 2026 of the file billing-sep.csv." An import of the cleanup of section 5.12.2 shows "Replaced by a later fetch" and has no link.
 
 #### 13.5.10 Settings
 
@@ -3520,7 +4289,7 @@ Settings has one page with sections and a left list of anchors.
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2048 MB). Each number field looks like a rule limit: a text field, its unit, and its default next to it. The default has no group separators, so the user can copy it into the field. The section has its own "Save data settings". |
 | Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
 | Prices | Optional unit prices for savings estimates when the bill has no unit rate. A table shows the provider, the SKU or instance type, the region, the unit, the amount with its currency, and the note. "Add price" opens a form in a panel, with the focus in the first field. The provider and the SKU fields suggest values from the data. The currency list starts with the currencies of the workspace. The amount uses the number format setting (section 13.3.2). Thus a price with a decimal comma, such as "0,10", gets the error "Use "." before the decimals, for example 3.5." in en-US. The rows sort by provider, SKU or type, and region, with no difference between capitals and small letters. Each row has "Edit" and "Delete". A delete shows an undo message, not a dialog. The empty state says "No prices yet. Add a price when a finding says that savings are not estimated." |
-| Connections | The connections of section 5.9. A table shows the name, the type, the place, the schedule, and the test state. "Add connection" opens a panel. Each row has "Edit", "Test", and "Delete". A delete shows an undo message, not a dialog. See "Connections section" below. |
+| Connections | The connections of sections 5.9 and 5.12. A table shows the name, the type, the place, the schedule, and the test state. "Add connection" opens a panel. Each row has "Edit", "Test", and "Delete". A delete shows an undo message, not a dialog. See "Connections section" below. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
 | Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
 | Appearance | Theme: system, light, or dark. The page shows a new theme at once, with the note "Preview. Save to keep it." Number format. Language (English only in the first release). The section has its own "Save appearance settings". |
@@ -3560,7 +4329,7 @@ A key for another address shows one message, at the key field. The test line the
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- **Empty state.** The text is "No connections yet. A connection fetches metrics, inventory, or allocated cost with no files." The button is "Add connection". The Data screen uses the same text (section 13.5.9).
+- **Empty state.** The text is "No connections yet. A connection fetches billing data, metrics, inventory, or allocated cost with no files." The button is "Add connection". The Data screen uses the same text (section 13.5.9).
 - **Table.** The columns are Name, Type, Place, Schedule, and Test. Place is the `target` of the API, for example "Context prod-eks". Schedule says "Every 24 hours", "Every hour", or "Only when you run it". Test says "Passed Nov 7", "Failed Nov 7", or "Not tested".
 - **Panel.** "Add connection" opens a panel, and the focus goes to the first choice. The four choices have one line each. The panel disables a choice that is not available and shows its reason, for example "Not available on Windows." or "Needs a server on 127.0.0.1." The fields below the choice follow it. Each field has its default and a help line. "Save and test connection" is the one primary button of the panel.
 - **Help lines.** The address help names the port forward, for example "kubectl port-forward -n opencost service/opencost 9003". The kubeconfig help says "Empty: the file that kubectl uses." The context help says "Empty: the current context." The currency help says "The currency of your OpenCost configuration."
@@ -3571,6 +4340,48 @@ A key for another address shows one message, at the key field. The test line the
 - **Test in progress.** A test can take up to 60 seconds. While it runs, the button says "Testing…", and the user cannot press it. The panel locks its fields, so the test result matches the saved values.
 - **Result.** The test lines show under the button. Each line starts with the word "Passed", "Warning", or "Failed", so that color is not the only sign. A failed line shows its fix. After a passed test, the message is "Saved and tested. The first fetch starts now." With "Only when you run it", the message is "Saved and tested. Fetch it from the Data screen." A connection with fetches gives the time of the next fetch, for example "Saved and tested. Next fetch Nov 9 at 10:00." When that time is in the past, the message is "Saved and tested. The next fetch starts now."
 - **Edit and delete.** "Edit" opens the same panel with the stored values. "Test" runs the test of the stored connection and shows the lines in the row. "Delete" shows the message "Deleted Prometheus. Its imports stay." with "Undo". Until the message closes, the row keeps its place as an empty row. Thus "Undo" does not move the rows below.
+
+**Billing connections (M8).** The same panel adds the three billing connectors of section 5.12.
+
+```text
+┌ Add connection ─────────────────────────────────────────────┐
+│ Billing data                                                │
+│ (•) AWS billing export           Cost and usage files in S3 │
+│ ( ) Azure billing export         FOCUS cost files in Azure  │
+│ ( ) Google Cloud billing export  Billing table in BigQuery  │
+│ Usage data                                                  │
+│ ( ) Prometheus  ( ) OpenCost  ( ) Kubernetes  ( ) Docker    │
+│                                                             │
+│ Name         [ AWS billing                       ]          │
+│ Bucket       [ my-billing                        ]          │
+│ Path prefix  [ billing                           ]          │
+│ Export name  [ ccd-focus                         ]          │
+│ Region       [ us-east-1                         ]          │
+│ Sign-in      [ AWS profile on this computer ▾ ]             │
+│ Profile      [ default                           ]          │
+│ History      [ 3 ] months before this month                 │
+│ Fetch        [ Every 24 hours ▾ ]                           │
+│ ▸ How to create the export                                  │
+│                                                             │
+│ What the tool reads                                         │
+│ · The list of files of the export, through GET only         │
+│ · The export files, through GET only                        │
+│ The tool blocks every other request.   Show the policy      │
+│                                                             │
+│                           [ Save and test connection ]      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+- **Choices.** The panel shows the choices in two groups: "Billing data" and "Usage data". The group comes from `group` of the connector (section 8.2). With no connection, the first billing choice has the focus. The usage choices keep their one-line descriptions, as above.
+- **Fields.** The fields follow sections 5.12.5 to 5.12.7. A field with `when` shows only for its sign-in value, for example "Profile" for "AWS profile on this computer".
+- **Sign-in.** The choices are "AWS profile on this computer" and "Access key", "Azure CLI on this computer" and "SAS token", and "Google sign-in on this computer" and "Service account key". When the server does not bind to `127.0.0.1`, the choices of this computer are not available, with the reason "Needs a server on 127.0.0.1." The panel then selects the key. A key choice shows a password field with the line of the store, for example "The keychain stores the secret access key." The service account key field accepts a pasted key or a dropped JSON file. The file stays in the browser. Only its text goes to the secret store.
+- **Help lines.** Bucket: "The S3 bucket of the export." Path prefix: "Empty when the export has no prefix." Export name: "The name of the data export or of the Cost and Usage Report." Folder (Azure): "The directory of the export in the container." Export name (Azure): "The name of the export in Cost Management." Table: "project.dataset.table, for example billing-admin.billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9." History: "The first fetch reads this month and these months before it. Later fetches read them again when they change." Query limit: "BigQuery stops a query that would read more. The tool reads one month with one query."
+- **How to create the export.** The section starts closed. Open, it shows the numbered steps of section 5.12.9 for the current values. The steps change while the user types. Each command and each policy has "Copy". "Copy" changes to "Copied" for 2 seconds. The section has no button that changes the cloud account. The line under the steps says "The tool never changes your cloud account. You do these steps with your own permissions."
+- **What the tool reads.** BigQuery has the lines "The schema of the table, through GET only" and "Two fixed SELECT queries, through POST, each with a limit of 100 GB". The limit follows the field.
+- **Schedule.** The default is "Every 24 hours".
+- **Result.** The test lines follow the rules above. A warning line, for example "No export files yet.", keeps the connection ready. After the passed test, the message is "Saved and tested. The first fetch starts now."
+- **Quick start.** The group "Billing data" ends with the choices "AWS cost totals" and "Azure cost totals", each with the label "Quick start". A selected quick start shows this text above its fields: "A quick start gives daily totals by service and account, with no export. Rules that need resource IDs cannot use them. When an export of the same account delivers a month, it replaces the totals of that month." For AWS, the text adds "Cost Explorer bills about 0.01 USD for each request. A daily fetch sends about 2 to 4 requests." Azure cost totals needs a server on `127.0.0.1`, because it signs in with the Azure CLI. "How to create the export" is "How to give access" for a quick start. Its "What the tool reads" line is "Daily totals by service and account, through one POST request type".
+- **Table.** Type says "AWS billing export", "Azure billing export", "Google Cloud billing export", "AWS cost totals", or "Azure cost totals". Place is the `target`, for example "s3://my-billing/billing/ccd-focus".
 
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error.
 
@@ -3595,6 +4406,8 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 | Potential savings | A savings estimate | Savings opportunity |
 | Link | The tie of an alias to a billing resource | Mapping, join |
 | Connection | A saved configuration that reads Prometheus, OpenCost, Kubernetes, Docker, or a billing export of milestone M8 | Integration, data source, connector |
+| Billing export | The files or the table with billing data that a cloud provider writes on a schedule | Feed, report, sync |
+| Quick start | A connection that reads daily cost totals until an export replaces them | Preview, trial, demo |
 | Fetch | Read new data from a connection and import it | Sync, pull, scrape |
 | Measured savings | The change in cost measured after a resolved finding | Verified, realized |
 | Ended | The tool no longer detects the condition of a finding | Closed, fixed |
@@ -3699,8 +4512,8 @@ This table maps each capability and principle of the product description to the 
 
 | Product requirement | System design | User interface |
 |---|---|---|
-| 1. Billing data import, generic CSV, column mapping | 5.1, 5.1.1, 5.1.3 | 13.5.1, 13.5.2 |
-| Provenance and no double counting | 5.1.7, 5.2 | 13.4.2, 13.5.2 steps 1 and 3, 13.5.9 |
+| 1. Billing data import, generic CSV, column mapping | 5.1, 5.1.1, 5.1.3, 5.12, 5.12.11 | 13.5.1, 13.5.2, 13.5.10 "Billing connections" |
+| Provenance and no double counting | 5.1.7, 5.2, 5.12.2 | 13.4.2, 13.5.2 steps 1 and 3, 13.5.9 |
 | Missing fields, credits, refunds, adjustments, billing periods, currencies | 5.1.4, 5.1.6, 5.3.3, 5.3.4 | 13.3.3, 13.5.2 step 3, 13.5.3 |
 | 2. Cost exploration by provider, account, service, resource, tags, time | 5.1.5, 5.3.2, 5.3.3 | 13.5.4 |
 | Daily and monthly trends, period comparison, top contributors, explanation of changes | 5.3.2, 5.3.4, 5.3.5 | 13.5.3, 13.5.4 |
@@ -3715,8 +4528,8 @@ This table maps each capability and principle of the product description to the 
 | 6. AI-assisted investigation | 5.8 | 13.5.7 |
 | AI optional, no invented numbers | 5.8.1, 5.8.6, 10.2 | 13.5.7, 13.5.10 |
 | 7. Reports and recommendations | 5.6, 5.7 | 13.5.5, 13.5.6, 13.5.8 |
-| 8. Optional integrations, small permissions | 5.9, 10.1 item 11 | 13.5.9 "Connections" and "Connection page", 13.5.10 "Connections section" |
-| Read-only by default | Section 2 goal 5, 5.9.5, 5.9.11, 10.1 | 13.5.6 "Next steps", 13.5.10 |
+| 8. Optional integrations, small permissions | 5.9, 5.12, 10.1 item 11 | 13.5.9 "Connections" and "Connection page", 13.5.10 "Connections section" |
+| Read-only by default | Section 2 goal 5, 5.9.5, 5.9.11, 5.12.8, 5.12.9, 5.12.10, 10.1 | 13.5.6 "Next steps", 13.5.10 |
 | Privacy by design | 5.8.3, 5.8.4, 10.2, 10.6 | 13.5.1, 13.5.7 "First question", 13.5.10 |
 | Deterministic financial calculations | Section 2 goals 2 and 3, 5.3, 5.5, 10.3 | 13.5.3 answer sentence, 13.5.6 |
 | Evidence before explanations | 5.3.3 rule 5, 5.6 | 13.4.2, 13.5.6 evidence marks |
