@@ -1274,7 +1274,7 @@
             "type": "string"
           },
           "secret_removed": {
-            "description": "True in the answer of a change that deleted the stored secret, because the address or the sign-in type changed.",
+            "description": "True in the answer of a change that deleted the stored secret, because the address, the sign-in type, or a field that the secret belongs to changed.",
             "type": "boolean"
           },
           "secret_set": {
@@ -1297,6 +1297,13 @@
           "tested_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "watched_months": {
+            "description": "The watched months of a billing or quick-start connection, oldest first, for example 2026-08. The current month is the UTC month of the server time (section 5.12.2).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1436,8 +1443,19 @@
             },
             "type": "array"
           },
+          "group": {
+            "$ref": "#/components/schemas/Group",
+            "description": "billing for an export connector, quick_start for a quick start from a cost API, else usage."
+          },
           "id": {
             "type": "string"
+          },
+          "local_auth": {
+            "description": "The values of auth that use the sign-in of this computer. They need a server on 127.0.0.1.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "max_interval_hours": {
             "format": "int64",
@@ -1480,6 +1498,8 @@
           "fields",
           "default_interval_hours",
           "max_interval_hours",
+          "group",
+          "local_auth",
           "available"
         ],
         "type": "object"
@@ -1500,6 +1520,16 @@
             "description": "A path on the computer of the server. A value needs a server on 127.0.0.1.",
             "type": "boolean"
           },
+          "max": {
+            "description": "The largest value of a number field.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "min": {
+            "description": "The smallest value of a number field.",
+            "format": "int64",
+            "type": "integer"
+          },
           "name": {
             "description": "The JSON name of the field in config, for example \"url\". A secret field is not part of config: PUT /connections/{id}/secret stores it.",
             "type": "string"
@@ -1516,6 +1546,16 @@
           },
           "type": {
             "$ref": "#/components/schemas/FieldType"
+          },
+          "when": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "The field shows only for these values of other fields, for example {\"auth\": [\"access_key\"]}.",
+            "type": "object"
           }
         },
         "required": [
@@ -1575,6 +1615,39 @@
           "file",
           "text"
         ],
+        "type": "object"
+      },
+      "ConnectorSetup": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/SetupFile"
+            },
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SetupStep"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "files"
+        ],
+        "type": "object"
+      },
+      "ConnectorSetupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "additionalProperties": {},
+            "description": "The fields of the connector. A missing key gets its default. An empty field shows as a placeholder in capitals, for example BUCKET. An unknown key gives 422.",
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "Contributor": {
@@ -2420,6 +2493,10 @@
           "kind": {
             "$ref": "#/components/schemas/ImportKind"
           },
+          "month": {
+            "description": "The billing month of an import of a billing or quick-start connection, for example 2026-09.",
+            "type": "string"
+          },
           "problems": {
             "description": "The errors and warnings of the import that the user can act on, for example rejected rows. GET /imports/{id} has all lines.",
             "items": {
@@ -3101,6 +3178,23 @@
         ],
         "type": "string"
       },
+      "Group": {
+        "enum": [
+          "usage",
+          "billing",
+          "quick_start"
+        ],
+        "type": "string"
+      },
+      "HolderKind": {
+        "enum": [
+          "file",
+          "billing_connection",
+          "quick_start",
+          "connection"
+        ],
+        "type": "string"
+      },
       "IdentityPattern": {
         "additionalProperties": false,
         "properties": {
@@ -3185,8 +3279,8 @@
             "type": "array"
           },
           "conflict_choice": {
-            "$ref": "#/components/schemas/ConflictChoice",
-            "description": "The choice at commit. Set when the import had conflicts."
+            "$ref": "#/components/schemas/StoredConflictChoice",
+            "description": "The choice at commit. Set when the import had conflicts. A fetch of a billing connection or a quick start uses replace_all."
           },
           "conflict_examples": {
             "description": "Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state.",
@@ -3497,8 +3591,8 @@
             "description": "The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."
           },
           "conflict_choice": {
-            "$ref": "#/components/schemas/ConflictChoice",
-            "description": "The choice at commit. Set when the import had conflicts."
+            "$ref": "#/components/schemas/StoredConflictChoice",
+            "description": "The choice at commit. Set when the import had conflicts. A fetch of a billing connection or a quick start uses replace_all."
           },
           "connection_id": {
             "description": "The connection whose fetch made the import. Not set for a file of the user.",
@@ -6577,6 +6671,38 @@
         ],
         "type": "object"
       },
+      "SetupFile": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "type": "object"
+      },
+      "SetupStep": {
+        "additionalProperties": false,
+        "properties": {
+          "copy": {
+            "description": "The command or the policy to copy.",
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "Source": {
         "enum": [
           "observed",
@@ -6648,6 +6774,14 @@
             "$ref": "#/components/schemas/Date",
             "description": "The first day of the invoice month."
           },
+          "connection_kind": {
+            "$ref": "#/components/schemas/HolderKind",
+            "description": "billing_connection or quick_start. Set with connection_name."
+          },
+          "connection_name": {
+            "description": "The billing connection or the quick start whose active records hold this partition (section 5.1.7).",
+            "type": "string"
+          },
           "provider": {
             "type": "string"
           },
@@ -6703,6 +6837,15 @@
         "enum": [
           "potential",
           "measured"
+        ],
+        "type": "string"
+      },
+      "StoredConflictChoice": {
+        "enum": [
+          "replace",
+          "skip",
+          "cancel",
+          "replace_all"
         ],
         "type": "string"
       },
@@ -6930,6 +7073,10 @@
       "TestCheck": {
         "additionalProperties": false,
         "properties": {
+          "field": {
+            "description": "The field of config that a failed check names, or secret. The CLI gives the command that sets it.",
+            "type": "string"
+          },
           "fix": {
             "description": "How to fix a failure or a warning.",
             "type": "string"
@@ -8618,7 +8765,7 @@
         ]
       },
       "post": {
-        "description": "Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.",
+        "description": "Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files or uses the sign-in of this computer on a server that does not bind to 127.0.0.1.",
         "operationId": "create-connection",
         "requestBody": {
           "content": {
@@ -8847,7 +8994,7 @@
         ]
       },
       "put": {
-        "description": "Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.",
+        "description": "Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret. For a billing or quick-start connection, a change of auth, access_key_id, account, or container deletes it. The answer then has secret_removed true.",
         "operationId": "change-connection",
         "parameters": [
           {
@@ -9306,7 +9453,7 @@
         ]
       },
       "put": {
-        "description": "Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.",
+        "description": "Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422. A billing or quick-start connection examines the form of the secret, and a wrong form gives 422.",
         "operationId": "set-connection-secret",
         "parameters": [
           {
@@ -9583,6 +9730,90 @@
           }
         },
         "summary": "Get the permission policy of a connector",
+        "tags": [
+          "Connections"
+        ]
+      }
+    },
+    "/api/v1/connectors/{id}/setup": {
+      "post": {
+        "description": "The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.",
+        "operationId": "get-connector-setup",
+        "parameters": [
+          {
+            "description": "The connector ID, for example \"aws_export\".",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The connector ID, for example \"aws_export\".",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorSetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSetup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the setup steps of a connector",
         "tags": [
           "Connections"
         ]
@@ -10455,7 +10686,7 @@
     },
     "/api/v1/imports/{id}": {
       "delete": {
-        "description": "Starts a job that deletes the records of a committed import and makes the records that it replaced active again. It also rebuilds the daily rollup, in the same transaction.",
+        "description": "Starts a job that deletes the records of a committed import. If the import replaced records, they become active again. It also rebuilds the daily rollup, in the same transaction.",
         "operationId": "delete-import",
         "parameters": [
           {

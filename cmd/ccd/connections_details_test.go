@@ -102,7 +102,7 @@ func TestConnectionCommandsInDetail(t *testing.T) {
 		t.Fatalf("got %v: %s %s", err, out, errOut)
 	}
 	out, err = cli("connections", "show", "Prom")
-	for _, want := range []string{"Type             Prometheus", "Address          " + fake.Server.URL, "Queries          3 queries", "Secret           set, in secrets.yaml", "Sign-in          none"} {
+	for _, want := range []string{"Type             Prometheus", "Address          " + fake.Server.URL, "Queries          3 queries", "Secret           set, in secrets.yaml", "Sign-in          None"} {
 		if err != nil || !strings.Contains(out, want) {
 			t.Fatalf("got %v: %s, want %q", err, out, want)
 		}
@@ -251,5 +251,34 @@ func TestCLIFixNamesTheCommand(t *testing.T) {
 	}
 	if got := cliFix(bearer, "Try again later."); got != "Try again later." {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestStepsTextShowsTheTextToCopy(t *testing.T) {
+	setup := api.ConnectorSetup{Steps: []api.SetupStep{
+		{Text: "For an IAM user, use this command:", Copy: "aws iam put-user-policy \\\n  --user-name ccd"},
+		{Text: "Run aws s3 ls.", Copy: "aws s3 ls"},
+		{Text: "Open the console."},
+	}}
+	want := "1. For an IAM user, use this command:\n   aws iam put-user-policy \\\n     --user-name ccd\n2. Run aws s3 ls.\n3. Open the console.\n"
+	if got := stepsText(setup); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestFieldTextShowsOptionLabelsAndUnits(t *testing.T) {
+	for _, tc := range []struct {
+		field api.ConnectorField
+		value any
+		want  string
+	}{
+		{api.ConnectorField{Name: "auth", Type: connectors.FieldSelect}, "access_key", "Access key"},
+		{api.ConnectorField{Name: "history_months", Type: connectors.FieldNumber}, float64(3), "3 months"},
+		{api.ConnectorField{Name: "query_limit_gb", Type: connectors.FieldNumber}, nil, "-"},
+		{api.ConnectorField{Name: "prefix", Type: connectors.FieldText}, "key", "key"},
+	} {
+		if got := fieldText(tc.field, tc.value); got != tc.want {
+			t.Errorf("%s %v: got %q, want %q", tc.field.Name, tc.value, got, tc.want)
+		}
 	}
 }

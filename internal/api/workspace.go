@@ -58,5 +58,14 @@ func (s *server) getCoverage(ctx context.Context, _ *struct{}) (*coverageOutput,
 	if err != nil {
 		return nil, problemOf(err)
 	}
+	names, err := s.Store.TotalsConnections(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	for i := range c.Accounts {
+		if a := &c.Accounts[i]; len(a.TotalsMonths) > 0 {
+			a.TotalsConnection = names[storage.AccountKey{Provider: a.Provider, BillingAccountID: a.BillingAccountID}]
+		}
+	}
 	return &coverageOutput{Body: c}, nil
 }

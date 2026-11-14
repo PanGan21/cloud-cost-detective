@@ -60,7 +60,7 @@ func runServer(cmd *cobra.Command, host string, port int, allowHosts []string, b
 	}
 	localPaths := isLoopback(host)
 	if !localPaths {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the server binds to %s, so other computers can try to reach it. Imports from local paths are off. Kubernetes connections, Docker connections, and connections with a CA file do not work.\n", host)
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the server binds to %s, so other computers can try to reach it. Imports from local paths are off. Kubernetes connections, Docker connections, connections with a CA file, and billing connections with the sign-in of this computer do not work.\n", host)
 	}
 	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 	core, err := openCore(ctx, dir, name, localPaths, log)

@@ -58,7 +58,7 @@ func newTestServer(t *testing.T, ui fs.FS, localPaths bool) testServer {
 	assistant := ai.New(store, engine, f, queue)
 	in := ingest.New(store)
 	conns, err := connectors.New(connectors.Options{
-		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: []connectors.Connector{testConnector{}},
+		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: []connectors.Connector{testConnector{}, billingConnector{}},
 		Analyze: func(context.Context, *jobs.Run) error { return nil }, Policies: fstest.MapFS{"test.md": {Data: []byte("# Test policy")}},
 		Local: localPaths, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -301,7 +301,7 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-identity-patterns", "replace-identity-patterns", "preview-identity-pattern",
 		"query-metric-summary", "query-metric-samples", "export-metric-samples-csv", "query-inventory-records",
 		"change-assumption", "reset-assumption", "list-prices", "create-price", "update-price", "delete-price", "query-unit-cost", "query-metric-daily",
-		"list-connectors", "get-connector-policy", "list-connections", "create-connection", "get-connection", "change-connection",
+		"list-connectors", "get-connector-policy", "get-connector-setup", "list-connections", "create-connection", "get-connection", "change-connection",
 		"delete-connection", "restore-connection", "set-connection-secret", "delete-connection-secret", "test-connection",
 		"fetch-connection", "list-connection-fetches",
 	}
@@ -506,7 +506,7 @@ func TestCommitWithConflictsNeedsAChoice(t *testing.T) {
 		t.Fatalf("commit job: %+v", j)
 	}
 	s.json(t, http.MethodGet, "/api/v1/imports/"+id, nil, http.StatusOK, &detail)
-	if detail.SupersededRecords != 2 || !detail.Partitions[0].Replaced || detail.ConflictChoice != domain.ConflictReplace {
+	if detail.SupersededRecords != 2 || !detail.Partitions[0].Replaced || detail.ConflictChoice != StoredConflictChoice(domain.ConflictReplace) {
 		t.Fatalf("got %+v", detail)
 	}
 	// Only the restated row changed: the deletion restores 5.50 and removes 6.00.

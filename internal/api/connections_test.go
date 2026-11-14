@@ -50,7 +50,7 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	s := newTestServer(t, nil, true)
 	var list ConnectorList
 	s.json(t, http.MethodGet, "/api/v1/connectors", nil, http.StatusOK, &list)
-	if len(list.Connectors) != 1 || list.Connectors[0].PolicyFile != "test.md" || !list.Connectors[0].Available || len(list.Connectors[0].Fields) != 3 {
+	if len(list.Connectors) != 2 || list.Connectors[0].PolicyFile != "test.md" || !list.Connectors[0].Available || len(list.Connectors[0].Fields) != 3 {
 		t.Fatalf("got %+v", list)
 	}
 	var policy ConnectorPolicy

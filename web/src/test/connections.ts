@@ -25,6 +25,8 @@ export const prometheusConnector: Connector = {
   max_interval_hours: 168,
   produces: ['metrics'],
   policy_file: 'prometheus.md',
+  group: 'usage',
+  local_auth: [],
   available: true,
   fields: [
     { name: 'url', label: 'Address', type: 'url', default: 'http://127.0.0.1:9090', help: 'Prometheus on this computer, or a port forward.', required: true, local_path: false },
@@ -58,6 +60,8 @@ export const openCostConnector: Connector = {
   max_interval_hours: 168,
   produces: ['metrics', 'billing'],
   policy_file: 'opencost.md',
+  group: 'usage',
+  local_auth: [],
   available: true,
   fields: [
     { name: 'url', label: 'Address', type: 'url', default: 'http://127.0.0.1:9003', help: 'kubectl port-forward -n opencost service/opencost 9003', required: true, local_path: false },
@@ -76,6 +80,8 @@ export const kubernetesConnector: Connector = {
   max_interval_hours: 168,
   produces: ['inventory'],
   policy_file: 'kubernetes.yaml',
+  group: 'usage',
+  local_auth: [],
   available: false,
   reason: 'Needs a server on 127.0.0.1.',
   fields: [
@@ -94,6 +100,8 @@ export const dockerConnector: Connector = {
   max_interval_hours: 2,
   produces: ['metrics'],
   policy_file: 'docker.md',
+  group: 'usage',
+  local_auth: [],
   available: true,
   fields: [{ name: 'socket', label: 'Socket', type: 'path', default: '/var/run/docker.sock', help: 'The Unix socket of Docker.', required: false, local_path: true }],
 };

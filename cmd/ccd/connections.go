@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -33,7 +35,7 @@ import (
 func newConnectionsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "connections",
-		Short: "Show and change the connections to Prometheus, OpenCost, Kubernetes, and Docker",
+		Short: "Show and change the connections that fetch usage data and billing data",
 		Args:  cobra.NoArgs,
 		RunE:  listConnections,
 	}
@@ -42,7 +44,7 @@ func newConnectionsCommand() *cobra.Command {
 	add := &cobra.Command{
 		Use:   "add TYPE",
 		Short: "Add a connection with the default fields and test it",
-		Long:  "Add a connection with the default fields and test it.\n\nThe types are: " + types + ".",
+		Long:  "Add a connection with the default fields and test it.\n\n" + typesHelp(),
 		Args:  exactArgs(1, `Name a connection type, for example "ccd connections add prometheus". The types are: `+types+"."),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var namePtr *string
@@ -53,6 +55,17 @@ func newConnectionsCommand() *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&name, "name", "", "the name of the connection, by default the name of the type, for example Prometheus")
+	var outDir string
+	setup := &cobra.Command{
+		Use:   "setup NAME",
+		Short: "Print the steps that create the export or the access of a billing connection",
+		Long: "Print the steps that create the export or the access of a billing connection, for the stored fields. " +
+			"The tool does not change the cloud account. You do the steps with your own permissions.\n\n" +
+			"With --out, the command writes steps.md and the files of the steps, for example aws-read-policy.json, into the folder. It never replaces a file.",
+		Args: exactArgs(1, `Name a connection, for example "ccd connections setup 'AWS billing'". Run "ccd connections" to see the names.`),
+		RunE: func(cmd *cobra.Command, args []string) error { return setupConnection(cmd, args[0], outDir) },
+	}
+	setup.Flags().StringVar(&outDir, "out", "", "a folder for steps.md and the files of the steps")
 	cmd.AddCommand(&cobra.Command{
 		Use:   "list",
 		Short: "List the connections",
@@ -81,7 +94,7 @@ func newConnectionsCommand() *cobra.Command {
 		Short: "Test a connection and print each check with its fix",
 		Args:  exactArgs(1, `Name a connection, for example "ccd connections test Prometheus". Run "ccd connections" to see the names.`),
 		RunE:  testConnectionCommand,
-	}, &cobra.Command{
+	}, setup, &cobra.Command{
 		Use:   "delete NAME",
 		Short: "Delete a connection and its secret permanently",
 		Long:  "Delete a connection and its secret permanently. Its imports stay.",
@@ -118,14 +131,41 @@ func connectionTypes() []string {
 	return ids
 }
 
+// typeGroups are the groups of connection types in the help of "ccd connections add" (section 9).
+var typeGroups = []struct {
+	group connectors.Group
+	words string
+}{
+	{connectors.GroupUsage, "The usage types are"},
+	{connectors.GroupBilling, "The billing types are"},
+	{connectors.GroupQuickStart, "The quick-start types are"},
+}
+
+// typesHelp lists the connection types of each group, one line for each group.
+func typesHelp() string {
+	var lines []string
+	for _, g := range typeGroups {
+		var ids []string
+		for _, c := range builtInConnectors(slog.Default()) {
+			if connectorGroup(c.ID()) == g.group {
+				ids = append(ids, c.ID())
+			}
+		}
+		if len(ids) > 0 {
+			lines = append(lines, g.words+": "+strings.Join(ids, ", ")+".")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // setHelp is the help of "ccd connections set" with the fields of each connection type.
 func setHelp() string {
 	var b strings.Builder
 	b.WriteString(`Change one field of a connection, for example "ccd connections set Prometheus url https://prom.example.com".
 
-Each connection has the fields name and interval_hours. A list field takes values separated by commas. The field
-queries takes @FILE, a YAML file with the list of queries. "ccd connections set-secret NAME" stores the password or
-the token.
+Each connection has the fields name and interval_hours. A list field takes values separated by commas. A number
+field, for example history_months, takes a whole number. The field queries takes @FILE, a YAML file with the list of
+queries. "ccd connections set-secret NAME" stores the password, the token, or the key.
 
 The fields of each type:
 `)
@@ -149,6 +189,11 @@ func shellArg(name string) string {
 		return name
 	}
 	return "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
+}
+
+// costTestNotes are the lines that a test prints first, because AWS bills the test request (section 9).
+var costTestNotes = map[string]string{
+	"aws_cost_api": "This test sends one request to Cost Explorer. AWS bills about 0.01 USD for it.",
 }
 
 // connectionFailed gives an error the exit code of a failed test or fetch (section 9).
@@ -302,7 +347,7 @@ func showConnection(cmd *cobra.Command, args []string) error {
 			if f.Type == connectors.FieldSecret {
 				continue
 			}
-			fmt.Fprintf(t, "%s\t%s\n", f.Label, configText(f.Name, conn.Config[f.Name]))
+			fmt.Fprintf(t, "%s\t%s\n", f.Label, fieldText(f, conn.Config[f.Name]))
 		}
 		if conn.HasSecret {
 			fmt.Fprintf(t, "Secret\t%s\n", secretText(conn))
@@ -330,6 +375,27 @@ var emptyTexts = map[string]string{
 	"kubeconfig": "$KUBECONFIG or ~/.kube/config",
 	"context":    "the current context",
 	"socket":     "/var/run/docker.sock or ~/.docker/run/docker.sock",
+}
+
+// optionTexts are the labels of the values of the select fields, the same as in the UI.
+var optionTexts = map[string]string{
+	"none": "None", "basic": "Password", "bearer": "Token", "profile": "AWS profile on this computer", "access_key": "Access key",
+	"azure_cli": "Azure CLI on this computer", "sas": "SAS token", "adc": "Google sign-in on this computer", "key": "Service account key",
+}
+
+// unitTexts are the units of the number fields.
+var unitTexts = map[string]string{"history_months": "months", "query_limit_gb": "GB"}
+
+// fieldText shows a value of the config with the label of an option or the unit of a number.
+func fieldText(f api.ConnectorField, v any) string {
+	text := configText(f.Name, v)
+	if label, ok := optionTexts[text]; ok && f.Type == connectors.FieldSelect {
+		return label
+	}
+	if unit, ok := unitTexts[f.Name]; ok && text != "-" {
+		return text + " " + unit
+	}
+	return text
 }
 
 // configText shows a value of the config: a text, a list separated by commas, or the number of queries.
@@ -448,6 +514,9 @@ func testConnectionCommand(cmd *cobra.Command, args []string) error {
 
 // runTest runs the test of a connection. A connection that needs a server on 127.0.0.1 fails the test (exit code 5).
 func runTest(cmd *cobra.Command, c *client, conn api.Connection) (api.ConnectionTest, error) {
+	if note, ok := costTestNotes[conn.Connector]; ok && !flagJSON(cmd) {
+		fmt.Fprintln(cmd.OutOrStdout(), note)
+	}
 	var result api.ConnectionTest
 	if err := c.do(cmd.Context(), http.MethodPost, "/connections/"+conn.ID+"/test", nil, &result); err != nil {
 		var e *apiError
@@ -462,8 +531,20 @@ func runTest(cmd *cobra.Command, c *client, conn api.Connection) (api.Connection
 func printChecks(cmd *cobra.Command, conn api.Connection, result api.ConnectionTest) {
 	w := safeWriter{cmd.OutOrStdout()}
 	for _, check := range result.Checks {
-		fmt.Fprintln(w, strings.TrimSpace(fmt.Sprintf("%s: %s %s", checkWord[check.State], check.Text, cliFix(conn, check.Fix))))
+		fmt.Fprintln(w, strings.TrimSpace(fmt.Sprintf("%s: %s %s", checkWord[check.State], check.Text, checkFix(conn, check))))
 	}
+}
+
+// checkFix is the fix of a check in the CLI. A failed check that names a field gets the command that sets it, for
+// example "Run ccd connections set NAME bucket BUCKET."
+func checkFix(conn api.Connection, check api.TestCheck) string {
+	switch {
+	case check.State != connectors.TestFailed || check.Field == "":
+		return cliFix(conn, check.Fix)
+	case check.Field == "secret":
+		return fmt.Sprintf(`Run "ccd connections set-secret %s", then test again.`, shellArg(conn.Name))
+	}
+	return fmt.Sprintf("Run ccd connections set %s %s %s.", shellArg(conn.Name), check.Field, strings.ToUpper(check.Field))
 }
 
 // testFailed gives a test with a failed check the exit code 5.
@@ -513,7 +594,7 @@ func setConnectionField(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Fprintf(w, "Changed %s of %s.\n", field, out.Name)
 		if out.SecretRemoved {
-			fmt.Fprintf(w, "The address or the sign-in type changed, so the tool deleted the stored secret. Run \"ccd connections set-secret %s\".\n", shellArg(out.Name))
+			fmt.Fprintf(w, "The stored secret belongs to the earlier value of %s, so the tool deleted it. Run \"ccd connections set-secret %s\".\n", field, shellArg(out.Name))
 		}
 		if out.Connector == "docker" && out.IntervalHours == 0 {
 			fmt.Fprintln(w, dockerCronHint)
@@ -600,6 +681,12 @@ func fieldValue(f api.ConnectorField, value string) (any, error) {
 			}
 		}
 		return list, nil
+	case connectors.FieldNumber:
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			return nil, fmt.Errorf("%s must be a whole number, for example %v", f.Name, f.Default)
+		}
+		return n, nil
 	case connectors.FieldQueries:
 		path, ok := strings.CutPrefix(value, "@")
 		if !ok || path == "" {
@@ -681,7 +768,7 @@ func setConnectionSecret(cmd *cobra.Command, args []string) error {
 			}
 			return fmt.Errorf("%s connection has no secret", withArticle(connector.Name))
 		}
-		secret, err := readSecret(cmd, "Paste the password or the token and press Enter: ", "the secret")
+		secret, err := readConnectionSecret(cmd)
 		if err != nil {
 			return err
 		}
@@ -697,6 +784,121 @@ func setConnectionSecret(cmd *cobra.Command, args []string) error {
 		}
 		return report(cmd, out, "Stored the secret of %s %s. Run \"ccd connections test %s\" to test it.\n", out.Name, storeText(out.SecretStore), shellArg(out.Name))
 	})
+}
+
+// maxSecretInput is more than the largest secret of a connection (16 KB), so that the API refuses a larger one with its text.
+const maxSecretInput = 64 * 1024
+
+// readConnectionSecret reads the secret from the terminal, or all of standard input, because a Google key file has many lines.
+func readConnectionSecret(cmd *cobra.Command) (string, error) {
+	in := cmd.InOrStdin()
+	if f, ok := in.(*os.File); ok && isTerminal(f) {
+		return readSecret(cmd, "Paste the password or the token and press Enter: ", "the secret")
+	}
+	b, err := io.ReadAll(io.LimitReader(in, maxSecretInput))
+	if err != nil {
+		return "", fmt.Errorf("read the secret from standard input: %w", err)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// setupConnection prints the steps of the setup helper for the stored fields of a connection (section 5.12.9). With a
+// folder, it also writes steps.md and the files of the steps. It never replaces a file.
+func setupConnection(cmd *cobra.Command, name, dir string) error {
+	return withClient(cmd, func(c *client) error {
+		conn, err := findConnection(cmd, c, name)
+		if err != nil {
+			return err
+		}
+		connector, err := connectorOf(cmd, c, conn)
+		if err != nil {
+			return err
+		}
+		if connector.Group == connectors.GroupUsage {
+			return fmt.Errorf("%s has no setup steps", connector.Name)
+		}
+		var setup api.ConnectorSetup
+		if err := c.do(cmd.Context(), http.MethodPost, "/connectors/"+conn.Connector+"/setup", api.ConnectorSetupRequest{Config: conn.Config}, &setup); err != nil {
+			return err
+		}
+		if dir != "" {
+			if err := writeSetup(dir, conn.Name, setup); err != nil {
+				return err
+			}
+		}
+		if flagJSON(cmd) {
+			return printJSON(cmd, setup)
+		}
+		w := safeWriter{cmd.OutOrStdout()}
+		fmt.Fprint(w, stepsText(setup))
+		switch {
+		case dir != "":
+			fmt.Fprintf(w, "Wrote %s to %s.\n", strings.Join(setupFileNames(setup), ", "), dir)
+		case len(setup.Files) > 0:
+			fmt.Fprintf(w, "Run \"ccd connections setup %s --out DIR\" to write %s.\n", shellArg(conn.Name), strings.Join(setupFileNames(setup)[1:], ", "))
+		}
+		return nil
+	})
+}
+
+// stepsText is the numbered list of the steps. The text to copy of a step follows its line, indented, when the line
+// does not already contain it.
+func stepsText(setup api.ConnectorSetup) string {
+	var b strings.Builder
+	for i, st := range setup.Steps {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, st.Text)
+		if st.Copy != "" && !strings.Contains(st.Text, st.Copy) {
+			for _, line := range strings.Split(strings.TrimRight(st.Copy, "\n"), "\n") {
+				fmt.Fprintf(&b, "   %s\n", line)
+			}
+		}
+	}
+	return b.String()
+}
+
+// setupFileNames are steps.md and the names of the files of the steps.
+func setupFileNames(setup api.ConnectorSetup) []string {
+	names := []string{"steps.md"}
+	for _, f := range setup.Files {
+		names = append(names, f.Name)
+	}
+	return names
+}
+
+// writeSetup writes steps.md and the files of the steps into a folder. It first makes sure that no file exists, so
+// that it writes all files or none.
+func writeSetup(dir, name string, setup api.ConnectorSetup) error {
+	files := map[string]string{"steps.md": "# Setup steps of " + name + "\n\n" + stepsText(setup)}
+	for _, f := range setup.Files {
+		if f.Name != filepath.Base(f.Name) {
+			return fmt.Errorf("The setup file name %q is not valid. Report this problem", f.Name)
+		}
+		files[f.Name] = f.Text
+	}
+	for _, n := range setupFileNames(setup) {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
+			return fmt.Errorf("The file %s already exists. Use another folder", n)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("Cannot examine the folder %s. Check that you can read it: %w", dir, err)
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("Cannot make the folder %s. Check the path and the permissions: %w", dir, err)
+	}
+	for _, n := range setupFileNames(setup) {
+		f, err := os.OpenFile(filepath.Join(dir, n), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("The file %s already exists. Use another folder", n)
+		}
+		if err != nil {
+			return fmt.Errorf("Cannot write the file %s. Check the permissions of the folder: %w", n, err)
+		}
+		_, werr := f.WriteString(files[n])
+		if err := errors.Join(werr, f.Close()); err != nil {
+			return fmt.Errorf("Cannot write the file %s: %w", n, err)
+		}
+	}
+	return nil
 }
 
 // deleteResult is the result of "ccd connections delete" for --json.
@@ -926,9 +1128,16 @@ func printFetch(cmd *cobra.Command, conn api.Connection, r fetchResult, zone *ti
 	f := r.Fetch
 	if r.Error == nil {
 		counts := rowCounts(f.Rows)
-		if counts == "" {
+		if n := f.Rows[string(domain.KindBilling)]; n > 0 && connectorGroup(conn.Connector) == connectors.GroupQuickStart {
+			counts = countOf(n, "daily total")
+		}
+		months := monthsText(fetchMonths(f.Imports))
+		switch {
+		case counts == "":
 			fmt.Fprintf(out, "%s: %s\n", r.Connection, connectors.NoNewData)
-		} else {
+		case months != "":
+			fmt.Fprintf(out, "%s: %s for %s.\n", r.Connection, counts, months)
+		default:
 			line := r.Connection + ": " + counts
 			if f.PeriodFrom != nil && f.PeriodTo != nil {
 				line += periodText(*f.PeriodFrom, *f.PeriodTo, zone)
@@ -946,6 +1155,59 @@ func printFetch(cmd *cobra.Command, conn api.Connection, r fetchResult, zone *ti
 			fmt.Fprintln(out, "  "+p)
 		}
 	}
+}
+
+// connectorGroup is the group of a connection type, for example quick_start. An unknown type is in the group usage.
+func connectorGroup(id string) connectors.Group {
+	for _, c := range builtInConnectors(slog.Default()) {
+		if g := c.(connectors.Configurable).Describe().Group; c.ID() == id && g != "" {
+			return g
+		}
+	}
+	return connectors.GroupUsage
+}
+
+// fetchMonths are the months of the imports of a billing or quick-start fetch, for example "2026-09", sorted and each one time.
+func fetchMonths(imports []api.FetchImport) []string {
+	var months []string
+	for _, imp := range imports {
+		if imp.Month != "" && imp.State != domain.ImportDeleted && !slices.Contains(months, imp.Month) {
+			months = append(months, imp.Month)
+		}
+	}
+	slices.Sort(months)
+	return months
+}
+
+// monthsText names months in words, for example "September and October 2026", or "December 2025 and January 2026".
+func monthsText(months []string) string {
+	var names []string
+	sameYear := true
+	for _, m := range months {
+		t, err := time.Parse("2006-01", m)
+		if err != nil {
+			return ""
+		}
+		names = append(names, t.Format("January 2006"))
+		sameYear = sameYear && m[:4] == months[0][:4]
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	year := ""
+	if sameYear {
+		for i := range names {
+			names[i] = strings.TrimSuffix(names[i], " "+months[0][:4])
+		}
+		year = " " + months[0][:4]
+	}
+	switch len(names) {
+	case 1:
+		return names[0] + year
+	case 2:
+		return names[0] + " and " + names[1] + year
+	}
+	return strings.Join(names[:len(names)-1], ", ") + ", and " + names[len(names)-1] + year
 }
 
 // kindWords are the words of the rows of each kind, as in "ccd imports show".

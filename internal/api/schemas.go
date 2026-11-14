@@ -9,6 +9,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/savings"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 const schemaPrefix = "#/components/schemas/"
@@ -146,6 +147,9 @@ func registerSchemas(r huma.Registry) {
 		reflect.TypeFor[analytics.MetricDailyKind]():  reflect.TypeFor[enum[analytics.MetricDailyKind]](),
 		reflect.TypeFor[connectors.FieldType]():       reflect.TypeFor[enum[connectors.FieldType]](),
 		reflect.TypeFor[connectors.TestState]():       reflect.TypeFor[enum[connectors.TestState]](),
+		reflect.TypeFor[connectors.Group]():           reflect.TypeFor[enum[connectors.Group]](),
+		reflect.TypeFor[StoredConflictChoice]():       reflect.TypeFor[enum[StoredConflictChoice]](),
+		reflect.TypeFor[storage.HolderKind]():         reflect.TypeFor[enum[storage.HolderKind]](),
 		reflect.TypeFor[connectors.Trigger]():         reflect.TypeFor[enum[connectors.Trigger]](),
 		reflect.TypeFor[FetchTrigger]():               reflect.TypeFor[enum[FetchTrigger]](),
 	}

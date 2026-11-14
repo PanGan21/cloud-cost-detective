@@ -25,6 +25,9 @@ type ConnectorField struct {
 	Required  bool                 `json:"required"`
 	LocalPath bool                 `json:"local_path" doc:"A path on the computer of the server. A value needs a server on 127.0.0.1."`
 	Options   []string             `json:"options,omitempty" doc:"The values of a select field."`
+	Min       *int                 `json:"min,omitempty" doc:"The smallest value of a number field."`
+	Max       *int                 `json:"max,omitempty" doc:"The largest value of a number field."`
+	When      map[string][]string  `json:"when,omitempty" doc:"The field shows only for these values of other fields, for example {\"auth\": [\"access_key\"]}."`
 }
 
 // ConnectorOperation is one request that the guard of a connector permits (section 5.9.5).
@@ -45,6 +48,8 @@ type Connector struct {
 	Fields               []ConnectorField     `json:"fields"`
 	DefaultIntervalHours int                  `json:"default_interval_hours"`
 	MaxIntervalHours     int                  `json:"max_interval_hours"`
+	Group                connectors.Group     `json:"group" doc:"billing for an export connector, quick_start for a quick start from a cost API, else usage."`
+	LocalAuth            []string             `json:"local_auth" doc:"The values of auth that use the sign-in of this computer. They need a server on 127.0.0.1."`
 	Available            bool                 `json:"available"`
 	Reason               string               `json:"reason,omitempty" doc:"Why this server cannot use the connector, for example \"Needs a server on 127.0.0.1.\""`
 }
@@ -60,11 +65,35 @@ type ConnectorPolicy struct {
 	Text string `json:"text" doc:"The Markdown text of the file."`
 }
 
+// ConnectorSetupRequest is the body of POST /connectors/{id}/setup.
+type ConnectorSetupRequest struct {
+	Config map[string]any `json:"config,omitempty" doc:"The fields of the connector. A missing key gets its default. An empty field shows as a placeholder in capitals, for example BUCKET. An unknown key gives 422."`
+}
+
+// SetupStep is one numbered step of the setup helper.
+type SetupStep struct {
+	Text string `json:"text"`
+	Copy string `json:"copy,omitempty" doc:"The command or the policy to copy."`
+}
+
+// SetupFile is a file that the steps need, for example aws-read-policy.json.
+type SetupFile struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// ConnectorSetup is the result of the setup helper (section 5.12.9).
+type ConnectorSetup struct {
+	Steps []SetupStep `json:"steps"`
+	Files []SetupFile `json:"files"`
+}
+
 // TestCheck is one line of a test result.
 type TestCheck struct {
 	State connectors.TestState `json:"state"`
 	Text  string               `json:"text"`
 	Fix   string               `json:"fix,omitempty" doc:"How to fix a failure or a warning."`
+	Field string               `json:"field,omitempty" doc:"The field of config that a failed check names, or secret. The CLI gives the command that sets it."`
 }
 
 // ConnectionTest is the result of a test.
@@ -84,6 +113,7 @@ type FetchImport struct {
 	RowsConflict  int64              `json:"rows_conflict"`
 	RowsRejected  int64              `json:"rows_rejected"`
 	Problems      []string           `json:"problems" doc:"The errors and warnings of the import that the user can act on, for example rejected rows. GET /imports/{id} has all lines."`
+	Month         string             `json:"month,omitempty" doc:"The billing month of an import of a billing or quick-start connection, for example 2026-09."`
 }
 
 // FetchRun is one fetch of a connection.
@@ -128,7 +158,8 @@ type Connection struct {
 	Available     bool           `json:"available"`
 	Reason        string         `json:"reason,omitempty" doc:"Why this server cannot use the connection, for example \"Needs a server on 127.0.0.1.\""`
 	CreatedAt     time.Time      `json:"created_at"`
-	SecretRemoved bool           `json:"secret_removed,omitempty" doc:"True in the answer of a change that deleted the stored secret, because the address or the sign-in type changed."`
+	WatchedMonths []string       `json:"watched_months,omitempty" doc:"The watched months of a billing or quick-start connection, oldest first, for example 2026-08. The current month is the UTC month of the server time (section 5.12.2)."`
+	SecretRemoved bool           `json:"secret_removed,omitempty" doc:"True in the answer of a change that deleted the stored secret, because the address, the sign-in type, or a field that the secret belongs to changed."`
 }
 
 // ConnectionList is the connections that are not deleted, the oldest first.
@@ -162,6 +193,11 @@ type connectorPath struct {
 
 type connectionPath struct {
 	ID string `path:"id" doc:"The connection ID."`
+}
+
+type connectorSetupInput struct {
+	ID   string `path:"id" doc:"The connector ID, for example \"aws_export\"."`
+	Body ConnectorSetupRequest
 }
 
 type connectionCreateInput struct{ Body ConnectionCreate }
@@ -200,6 +236,7 @@ type fetchListInput struct {
 
 type connectorListOutput struct{ Body ConnectorList }
 type connectorPolicyOutput struct{ Body ConnectorPolicy }
+type connectorSetupOutput struct{ Body ConnectorSetup }
 type connectionListOutput struct{ Body ConnectionList }
 type connectionOutput struct{ Body Connection }
 type connectionTestOutput struct{ Body ConnectionTest }
@@ -214,13 +251,18 @@ func registerConnections(api huma.API, s *server) {
 		"Get the permission policy of a connector",
 		"The file of docs/permissions with the minimum read-only access for the connector (section 5.9.11).", []int{http.StatusNotFound}),
 		s.getConnectorPolicy)
+	huma.Register(api, operation(http.MethodPost, "/connectors/{id}/setup", "get-connector-setup", "Connections",
+		"Get the setup steps of a connector",
+		"The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.",
+		[]int{http.StatusNotFound, http.StatusUnprocessableEntity}),
+		s.getConnectorSetup)
 	huma.Register(api, operation(http.MethodGet, "/connections", "list-connections", "Connections",
 		"List connections",
 		"The connections that are not deleted, the oldest first. The answer never contains a secret.", nil),
 		s.listConnections)
 	huma.Register(api, created(operation(http.MethodPost, "/connections", "create-connection", "Connections",
 		"Add a connection",
-		"Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.",
+		"Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files or uses the sign-in of this computer on a server that does not bind to 127.0.0.1.",
 		[]int{http.StatusForbidden, http.StatusConflict, http.StatusUnprocessableEntity})),
 		s.createConnection)
 	huma.Register(api, operation(http.MethodGet, "/connections/{id}", "get-connection", "Connections",
@@ -229,7 +271,7 @@ func registerConnections(api huma.API, s *server) {
 		s.getConnection)
 	huma.Register(api, operation(http.MethodPut, "/connections/{id}", "change-connection", "Connections",
 		"Change a connection",
-		"Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.",
+		"Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret. For a billing or quick-start connection, a change of auth, access_key_id, account, or container deletes it. The answer then has secret_removed true.",
 		[]int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
 		s.changeConnection)
 	huma.Register(api, operation(http.MethodDelete, "/connections/{id}", "delete-connection", "Connections",
@@ -244,7 +286,7 @@ func registerConnections(api huma.API, s *server) {
 		s.restoreConnection)
 	huma.Register(api, operation(http.MethodPut, "/connections/{id}/secret", "set-connection-secret", "Connections",
 		"Store the secret of a connection",
-		"Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.",
+		"Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422. A billing or quick-start connection examines the form of the secret, and a wrong form gives 422.",
 		[]int{http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity}),
 		s.setConnectionSecret)
 	huma.Register(api, operation(http.MethodDelete, "/connections/{id}/secret", "delete-connection-secret", "Connections",
@@ -302,12 +344,20 @@ func (s *server) listConnectors(_ context.Context, _ *struct{}) (*connectorListO
 		}
 		fields := make([]ConnectorField, len(d.Fields))
 		for j, f := range d.Fields {
-			fields[j] = ConnectorField{Name: f.Name, Label: f.Label, Type: f.Type, Default: f.Default, Help: f.Help, Required: f.Required, LocalPath: f.LocalPath, Options: f.Options}
+			fields[j] = ConnectorField{Name: f.Name, Label: f.Label, Type: f.Type, Default: f.Default, Help: f.Help, Required: f.Required, LocalPath: f.LocalPath, Options: f.Options, When: f.When}
+			if f.Type == connectors.FieldNumber {
+				fields[j].Min, fields[j].Max = &f.Min, &f.Max
+			}
+		}
+		group := d.Group
+		if group == "" {
+			group = connectors.GroupUsage
 		}
 		out.Body.Connectors[i] = Connector{
 			ID: c.ID, Name: d.Name, Description: d.Description, Permissions: nonNil(c.Permissions), AllowedOperations: ops,
 			Produces: nonNil(c.Produces), PolicyFile: connectors.PolicyFile(c.ID), Fields: fields,
-			DefaultIntervalHours: d.DefaultIntervalHours, MaxIntervalHours: d.MaxIntervalHours, Available: c.Available, Reason: c.Reason,
+			DefaultIntervalHours: d.DefaultIntervalHours, MaxIntervalHours: d.MaxIntervalHours, Group: group, LocalAuth: nonNil(d.LocalAuth),
+			Available: c.Available, Reason: c.Reason,
 		}
 	}
 	return out, nil
@@ -326,6 +376,21 @@ func (s *server) getConnectorPolicy(_ context.Context, in *connectorPath) (*conn
 		return nil, problemOf(err)
 	}
 	return &connectorPolicyOutput{Body: ConnectorPolicy{File: connectors.PolicyFile(in.ID), Text: text}}, nil
+}
+
+func (s *server) getConnectorSetup(_ context.Context, in *connectorSetupInput) (*connectorSetupOutput, error) {
+	setup, err := s.Connections.Setup(in.ID, in.Body.Config)
+	if err != nil {
+		return nil, connectionProblem(err)
+	}
+	out := &connectorSetupOutput{Body: ConnectorSetup{Steps: make([]SetupStep, len(setup.Steps)), Files: make([]SetupFile, len(setup.Files))}}
+	for i, st := range setup.Steps {
+		out.Body.Steps[i] = SetupStep(st)
+	}
+	for i, f := range setup.Files {
+		out.Body.Files[i] = SetupFile(f)
+	}
+	return out, nil
 }
 
 func (s *server) listConnections(ctx context.Context, _ *struct{}) (*connectionListOutput, error) {
@@ -355,6 +420,7 @@ func (s *server) connectionOf(ctx context.Context, v connectors.View) (Connectio
 		ID: v.ID, Connector: v.Connector, Name: v.Name, Config: map[string]any{}, IntervalHours: v.IntervalHours, Ready: v.Ready,
 		TestedAt: v.TestedAt, HasSecret: v.HasSecret, SecretSet: v.SecretSet, SecretStore: v.SecretStore, SecretEnv: v.SecretEnv,
 		Target: v.Target, FetchedTo: v.FetchedTo, NextFetchAt: v.NextFetchAt, Available: v.Available, Reason: v.Reason, CreatedAt: v.CreatedAt,
+		WatchedMonths: v.WatchedMonths,
 	}
 	if err := json.Unmarshal(v.Config, &out.Config); err != nil {
 		return Connection{}, err
@@ -375,7 +441,7 @@ func (s *server) connectionOf(ctx context.Context, v connectors.View) (Connectio
 func checksOf(t connectors.TestResult) []TestCheck {
 	out := make([]TestCheck, len(t.Lines))
 	for i, l := range t.Lines {
-		out[i] = TestCheck{State: l.State, Text: l.Text, Fix: l.Fix}
+		out[i] = TestCheck{State: l.State, Text: l.Text, Fix: l.Fix, Field: l.Field}
 	}
 	return out
 }
@@ -406,9 +472,39 @@ func (s *server) fetchRunOf(ctx context.Context, f storage.FetchRun) (FetchRun, 
 		if imp.Validation != nil {
 			fi.Problems = fetchProblems(imp.Validation.Problems)
 		}
+		if s.billingConnector(imp.Origin) {
+			fi.Month = importMonth(imp.Partitions)
+		}
 		out.Imports = append(out.Imports, fi)
 	}
 	return out, nil
+}
+
+// billingConnector reports whether an import comes from a billing or a quick-start connection. Each of its imports has one month.
+func (s *server) billingConnector(origin *storage.ImportOrigin) bool {
+	if origin == nil {
+		return false
+	}
+	for _, c := range s.Connections.Connectors() {
+		if c.ID == origin.Connector {
+			return c.Description.Group == connectors.GroupBilling || c.Description.Group == connectors.GroupQuickStart
+		}
+	}
+	return false
+}
+
+// importMonth is the month of the billing period of the partitions, for example "2026-09". It is empty when the
+// partitions have no period or more than one.
+func importMonth(partitions []storage.Partition) string {
+	month := ""
+	for _, p := range partitions {
+		m := p.BillingPeriodStart.Time().Format("2006-01")
+		if p.BillingPeriodStart.IsZero() || month != "" && m != month {
+			return ""
+		}
+		month = m
+	}
+	return month
 }
 
 // fetchProblems are the problem lines that a fetch shows: errors and warnings. A connector leaves some optional

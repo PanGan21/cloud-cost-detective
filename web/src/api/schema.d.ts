@@ -279,7 +279,7 @@ export interface paths {
         put?: never;
         /**
          * Add a connection
-         * @description Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files on a server that does not bind to 127.0.0.1.
+         * @description Saves a connection. Each missing field and each missing key of config gets its default. The request does not run a test. 422 with the type connection-invalid names each field that is not valid. 409 with the type connection-name-taken for a name in use. 403 with the type local-files-off for a connection that reads local files or uses the sign-in of this computer on a server that does not bind to 127.0.0.1.
          */
         post: operations["create-connection"];
         delete?: never;
@@ -302,7 +302,7 @@ export interface paths {
         get: operations["get-connection"];
         /**
          * Change a connection
-         * @description Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret: the answer then has secret_removed true.
+         * @description Replaces the name, the interval, and the config. A missing field keeps its value. A change of config clears the stored test. A change of the address, or of auth between basic and bearer, deletes the stored secret. For a billing or quick-start connection, a change of auth, access_key_id, account, or container deletes it. The answer then has secret_removed true.
          */
         put: operations["change-connection"];
         post?: never;
@@ -386,7 +386,7 @@ export interface paths {
         get?: never;
         /**
          * Store the secret of a connection
-         * @description Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422.
+         * @description Stores the password or the token in the OS keychain, or in secrets.yaml when no keychain is available. It clears the stored test. A secret from the environment gives 409. A connector with no secret gives 422. A billing or quick-start connection examines the form of the secret, and a wrong form gives 422.
          */
         put: operations["set-connection-secret"];
         post?: never;
@@ -454,6 +454,26 @@ export interface paths {
         get: operations["get-connector-policy"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connectors/{id}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the setup steps of a connector
+         * @description The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.
+         */
+        post: operations["get-connector-setup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -664,7 +684,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an import
-         * @description Starts a job that deletes the records of a committed import and makes the records that it replaced active again. It also rebuilds the daily rollup, in the same transaction.
+         * @description Starts a job that deletes the records of a committed import. If the import replaced records, they become active again. It also rebuilds the daily rollup, in the same transaction.
          */
         delete: operations["delete-import"];
         options?: never;
@@ -2136,7 +2156,7 @@ export interface components {
             reason?: string;
             /** @description The environment variable that can hold the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET. */
             secret_env?: string;
-            /** @description True in the answer of a change that deleted the stored secret, because the address or the sign-in type changed. */
+            /** @description True in the answer of a change that deleted the stored secret, because the address, the sign-in type, or a field that the secret belongs to changed. */
             secret_removed?: boolean;
             secret_set: boolean;
             secret_store: components["schemas"]["KeyStore"];
@@ -2146,6 +2166,8 @@ export interface components {
             test_result?: components["schemas"]["TestCheck"][];
             /** Format: date-time */
             tested_at?: string;
+            /** @description The watched months of a billing or quick-start connection, oldest first, for example 2026-08. The current month is the UTC month of the server time (section 5.12.2). */
+            watched_months?: string[];
         };
         ConnectionChange: {
             /** @description Replaces the config. A missing config keeps the config. In a config, a missing key gets its default. An unknown key gives 422. */
@@ -2194,7 +2216,11 @@ export interface components {
             default_interval_hours: number;
             description: string;
             fields: components["schemas"]["ConnectorField"][];
+            /** @description billing for an export connector, quick_start for a quick start from a cost API, else usage. */
+            group: components["schemas"]["Group"];
             id: string;
+            /** @description The values of auth that use the sign-in of this computer. They need a server on 127.0.0.1. */
+            local_auth: string[];
             /** Format: int64 */
             max_interval_hours: number;
             name: string;
@@ -2214,12 +2240,26 @@ export interface components {
             label: string;
             /** @description A path on the computer of the server. A value needs a server on 127.0.0.1. */
             local_path: boolean;
+            /**
+             * Format: int64
+             * @description The largest value of a number field.
+             */
+            max?: number;
+            /**
+             * Format: int64
+             * @description The smallest value of a number field.
+             */
+            min?: number;
             /** @description The JSON name of the field in config, for example "url". A secret field is not part of config: PUT /connections/{id}/secret stores it. */
             name: string;
             /** @description The values of a select field. */
             options?: string[];
             required: boolean;
             type: components["schemas"]["FieldType"];
+            /** @description The field shows only for these values of other fields, for example {"auth": ["access_key"]}. */
+            when?: {
+                [key: string]: string[];
+            };
         };
         ConnectorList: {
             connectors: components["schemas"]["Connector"][];
@@ -2233,6 +2273,16 @@ export interface components {
             file: string;
             /** @description The Markdown text of the file. */
             text: string;
+        };
+        ConnectorSetup: {
+            files: components["schemas"]["SetupFile"][];
+            steps: components["schemas"]["SetupStep"][];
+        };
+        ConnectorSetupRequest: {
+            /** @description The fields of the connector. A missing key gets its default. An empty field shows as a placeholder in capitals, for example BUCKET. An unknown key gives 422. */
+            config?: {
+                [key: string]: unknown;
+            };
         };
         Contributor: {
             a: components["schemas"]["Money"];
@@ -2555,6 +2605,8 @@ export interface components {
         FetchImport: {
             id: string;
             kind: components["schemas"]["ImportKind"];
+            /** @description The billing month of an import of a billing or quick-start connection, for example 2026-09. */
+            month?: string;
             /** @description The errors and warnings of the import that the user can act on, for example rejected rows. GET /imports/{id} has all lines. */
             problems: string[];
             /** Format: int64 */
@@ -2808,6 +2860,10 @@ export interface components {
         FindingTypeFilter: "increase" | "savings";
         /** @enum {string} */
         Grain: "day" | "week" | "month";
+        /** @enum {string} */
+        Group: "usage" | "billing" | "quick_start";
+        /** @enum {string} */
+        HolderKind: "file" | "billing_connection" | "quick_start" | "connection";
         IdentityPattern: {
             /** @description The alias pattern, for example "*:9100". The * matches any text. */
             from: string;
@@ -2830,8 +2886,8 @@ export interface components {
             charge_period?: components["schemas"]["Period"];
             /** @description The columns of the source, in file order. */
             columns: components["schemas"]["SourceColumn"][];
-            /** @description The choice at commit. Set when the import had conflicts. */
-            conflict_choice?: components["schemas"]["ConflictChoice"];
+            /** @description The choice at commit. Set when the import had conflicts. A fetch of a billing connection or a quick start uses replace_all. */
+            conflict_choice?: components["schemas"]["StoredConflictChoice"];
             /** @description Up to 20 rows with the same row key as an active record but a different amount, in file order. Cost is the new amount and value is the amount of the active record. Set in the validated state. */
             conflict_examples?: components["schemas"]["ProblemExample"][];
             /** @description The connection whose fetch made the import. Not set for a file of the user. */
@@ -2944,8 +3000,8 @@ export interface components {
         ImportSummary: {
             /** @description The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation. */
             charge_period?: components["schemas"]["Period"];
-            /** @description The choice at commit. Set when the import had conflicts. */
-            conflict_choice?: components["schemas"]["ConflictChoice"];
+            /** @description The choice at commit. Set when the import had conflicts. A fetch of a billing connection or a quick start uses replace_all. */
+            conflict_choice?: components["schemas"]["StoredConflictChoice"];
             /** @description The connection whose fetch made the import. Not set for a file of the user. */
             connection_id?: string;
             /** @description The name of the connection. Not set after the permanent delete of the connection. */
@@ -4080,6 +4136,15 @@ export interface components {
              */
             upload_limit_bytes: number;
         };
+        SetupFile: {
+            name: string;
+            text: string;
+        };
+        SetupStep: {
+            /** @description The command or the policy to copy. */
+            copy?: string;
+            text: string;
+        };
         /** @enum {string} */
         Source: "observed" | "user_setting" | "default";
         SourceColumn: {
@@ -4104,6 +4169,10 @@ export interface components {
             billing_account_id: string;
             /** @description The first day of the invoice month. */
             billing_period_start: components["schemas"]["Date"];
+            /** @description billing_connection or quick_start. Set with connection_name. */
+            connection_kind?: components["schemas"]["HolderKind"];
+            /** @description The billing connection or the quick start whose active records hold this partition (section 5.1.7). */
+            connection_name?: string;
             provider: string;
             /** @description True when the commit replaced this partition. */
             replaced: boolean;
@@ -4123,6 +4192,8 @@ export interface components {
         SplitUnavailableReason: "no_quantity" | "unit_mismatch" | "credits";
         /** @enum {string} */
         Status: "potential" | "measured";
+        /** @enum {string} */
+        StoredConflictChoice: "replace" | "skip" | "cancel" | "replace_all";
         SummaryGroup: {
             cost_kind: components["schemas"]["CostKind"];
             /** @description Charges with the category credit. Usually negative. */
@@ -4202,6 +4273,8 @@ export interface components {
         /** @enum {string} */
         TagValues: "as_charged" | "latest";
         TestCheck: {
+            /** @description The field of config that a failed check names, or secret. The CLI gives the command that sets it. */
+            field?: string;
             /** @description How to fix a failure or a warning. */
             fix?: string;
             state: components["schemas"]["TestState"];
@@ -6043,6 +6116,69 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectorPolicy"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-connector-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The connector ID, for example "aws_export". */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorSetupRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorSetup"];
                 };
             };
             /** @description Not Found */

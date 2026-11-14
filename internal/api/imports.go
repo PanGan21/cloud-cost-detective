@@ -27,30 +27,30 @@ import (
 
 // ImportSummary is one import in a list.
 type ImportSummary struct {
-	ID                string                `json:"id"`
-	Kind              domain.ImportKind     `json:"kind" doc:"The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows."`
-	SourceName        string                `json:"source_name" doc:"The file or folder name."`
-	InputMethod       domain.InputMethod    `json:"input_method"`
-	State             domain.ImportState    `json:"state"`
-	CreatedAt         time.Time             `json:"created_at"`
-	Fingerprint       string                `json:"fingerprint" doc:"The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal."`
-	MappingProfileID  string                `json:"mapping_profile_id,omitempty" doc:"The saved mapping profile that the import uses, if any."`
-	SourceTimeZone    string                `json:"source_time_zone,omitempty" doc:"Set when the import has a mapping."`
-	ChargePeriod      *domain.Period        `json:"charge_period,omitempty" doc:"The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."`
-	Currencies        []domain.Currency     `json:"currencies" doc:"The currencies of the rows. Empty before validation."`
-	RowsNew           int64                 `json:"rows_new" minimum:"0"`
-	RowsDuplicate     int64                 `json:"rows_duplicate" minimum:"0"`
-	RowsConflict      int64                 `json:"rows_conflict" minimum:"0"`
-	RowsRejected      int64                 `json:"rows_rejected" minimum:"0"`
-	ConflictChoice    domain.ConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts."`
-	RecordCount       int64                 `json:"record_count" minimum:"0" doc:"Active cost records of this import. For metrics and inventory: its samples or records."`
-	SupersededRecords int64                 `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
-	RowsSkipped       int64                 `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
-	ReplacedBy        []ImportReplacement   `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
-	ConnectionID      string                `json:"connection_id,omitempty" doc:"The connection whose fetch made the import. Not set for a file of the user."`
-	ConnectionName    string                `json:"connection_name,omitempty" doc:"The name of the connection. Not set after the permanent delete of the connection."`
-	FetchID           string                `json:"fetch_id,omitempty" doc:"The fetch of the connection that made the import. Not set after the permanent delete of the connection."`
-	FetchStartedAt    *time.Time            `json:"fetch_started_at,omitempty" doc:"The start time of the fetch that made the import."`
+	ID                string               `json:"id"`
+	Kind              domain.ImportKind    `json:"kind" doc:"The type of the data: billing, metrics, or inventory (section 5.1.8). A new import gets the kind that the header row shows."`
+	SourceName        string               `json:"source_name" doc:"The file or folder name."`
+	InputMethod       domain.InputMethod   `json:"input_method"`
+	State             domain.ImportState   `json:"state"`
+	CreatedAt         time.Time            `json:"created_at"`
+	Fingerprint       string               `json:"fingerprint" doc:"The SHA-256 hash of the file, or of the sorted file hashes of a folder, in hexadecimal."`
+	MappingProfileID  string               `json:"mapping_profile_id,omitempty" doc:"The saved mapping profile that the import uses, if any."`
+	SourceTimeZone    string               `json:"source_time_zone,omitempty" doc:"Set when the import has a mapping."`
+	ChargePeriod      *domain.Period       `json:"charge_period,omitempty" doc:"The first and the last charge date of the rows. For metrics and inventory: the first and the last UTC date of the samples or the observations. Set after validation."`
+	Currencies        []domain.Currency    `json:"currencies" doc:"The currencies of the rows. Empty before validation."`
+	RowsNew           int64                `json:"rows_new" minimum:"0"`
+	RowsDuplicate     int64                `json:"rows_duplicate" minimum:"0"`
+	RowsConflict      int64                `json:"rows_conflict" minimum:"0"`
+	RowsRejected      int64                `json:"rows_rejected" minimum:"0"`
+	ConflictChoice    StoredConflictChoice `json:"conflict_choice,omitempty" doc:"The choice at commit. Set when the import had conflicts. A fetch of a billing connection or a quick start uses replace_all."`
+	RecordCount       int64                `json:"record_count" minimum:"0" doc:"Active cost records of this import. For metrics and inventory: its samples or records."`
+	SupersededRecords int64                `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
+	RowsSkipped       int64                `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
+	ReplacedBy        []ImportReplacement  `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
+	ConnectionID      string               `json:"connection_id,omitempty" doc:"The connection whose fetch made the import. Not set for a file of the user."`
+	ConnectionName    string               `json:"connection_name,omitempty" doc:"The name of the connection. Not set after the permanent delete of the connection."`
+	FetchID           string               `json:"fetch_id,omitempty" doc:"The fetch of the connection that made the import. Not set after the permanent delete of the connection."`
+	FetchStartedAt    *time.Time           `json:"fetch_started_at,omitempty" doc:"The start time of the fetch that made the import."`
 }
 
 // ImportReplacement is a later import that replaced records of an import.
@@ -146,6 +146,15 @@ type SourcePartition struct {
 	ActiveRecords      int64               `json:"active_records" minimum:"0" doc:"Active records of other imports in this partition. A replace choice supersedes them."`
 	Replaced           bool                `json:"replaced" doc:"True when the commit replaced this partition."`
 	ReplacedBy         []ImportReplacement `json:"replaced_by,omitempty" doc:"The later imports that replaced the records of this import in this partition, oldest first."`
+	ConnectionName     string              `json:"connection_name,omitempty" doc:"The billing connection or the quick start whose active records hold this partition (section 5.1.7)."`
+	ConnectionKind     storage.HolderKind  `json:"connection_kind,omitempty" doc:"billing_connection or quick_start. Set with connection_name."`
+}
+
+// StoredConflictChoice is the conflict choice of an import. It adds replace_all of a fetch to the choices of a commit request.
+type StoredConflictChoice string
+
+func (StoredConflictChoice) Values() []StoredConflictChoice {
+	return []StoredConflictChoice{"replace", "skip", "cancel", StoredConflictChoice(domain.ConflictReplaceAll)}
 }
 
 // CostTotal is a total of one currency and one cost kind.
@@ -287,7 +296,7 @@ func registerImports(api huma.API, s *server) {
 		s.cancelImport)
 	huma.Register(api, accepted(operation(http.MethodDelete, "/imports/{id}", "delete-import", "Imports",
 		"Delete an import",
-		"Starts a job that deletes the records of a committed import and makes the records that it replaced active again. It also rebuilds the daily rollup, in the same transaction.", stateErrs)),
+		"Starts a job that deletes the records of a committed import. If the import replaced records, they become active again. It also rebuilds the daily rollup, in the same transaction.", stateErrs)),
 		s.deleteImport)
 	huma.Register(api, download(operation(http.MethodGet, "/imports/{id}/rejected.csv", "download-rejected-rows", "Imports",
 		"Download rejected rows",
@@ -321,7 +330,7 @@ func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSumma
 		ID: imp.ID, Kind: imp.Kind, SourceName: imp.SourceName, InputMethod: imp.InputMethod, State: imp.State, CreatedAt: imp.CreatedAt,
 		Fingerprint: imp.Fingerprint, MappingProfileID: imp.MappingProfileID, ChargePeriod: imp.ChargePeriod,
 		Currencies: imp.Currencies, RowsNew: imp.RowsNew, RowsDuplicate: imp.RowsDuplicate, RowsConflict: imp.RowsConflict,
-		RowsRejected: imp.RowsRejected, ConflictChoice: imp.ConflictChoice, RowsSkipped: skippedRows(imp),
+		RowsRejected: imp.RowsRejected, ConflictChoice: StoredConflictChoice(imp.ConflictChoice), RowsSkipped: skippedRows(imp),
 	}
 	if imp.State != domain.ImportReceived {
 		out.SourceTimeZone = imp.SourceTimeZone
@@ -362,7 +371,8 @@ func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSumma
 
 // skippedRows counts the rows that the commit does not write. In a replaced
 // partition, the commit writes all rows. After a commit, the commit also skips
-// the conflict rows of the other partitions.
+// the conflict rows of the other partitions, and all rows of a skipped partition
+// of a billing connection.
 func skippedRows(imp storage.Import) int64 {
 	if len(imp.Partitions) == 0 {
 		return imp.RowsDuplicate
@@ -375,6 +385,9 @@ func skippedRows(imp storage.Import) int64 {
 		n += p.RowsDuplicate
 		if imp.State == domain.ImportCommitted {
 			n += p.RowsConflict
+			if imp.HeldByConnection(p) {
+				n += p.RowsNew
+			}
 		}
 	}
 	return n
@@ -420,6 +433,9 @@ func (s *server) detailOf(ctx context.Context, imp storage.Import) (ImportDetail
 			Provider: p.Provider, BillingAccountID: p.BillingAccountID, BillingPeriodStart: p.BillingPeriodStart,
 			RowsNew: p.RowsNew, RowsDuplicate: p.RowsDuplicate, RowsConflict: p.RowsConflict,
 			ActiveRecords: p.ActiveRecords, Replaced: p.Replaced,
+		}
+		if h := p.HeldBy; h != nil && (h.Kind == storage.HolderBillingConnection || h.Kind == storage.HolderQuickStart) {
+			out.Partitions[i].ConnectionName, out.Partitions[i].ConnectionKind = h.Name, h.Kind
 		}
 		for _, r := range replaced {
 			if r.Provider == p.Provider && r.BillingAccountID == p.BillingAccountID && r.BillingPeriodStart.Compare(p.BillingPeriodStart) == 0 {

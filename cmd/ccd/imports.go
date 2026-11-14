@@ -14,6 +14,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 func newSampleCommand() *cobra.Command {
@@ -198,9 +199,10 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 		return dataError(fmt.Errorf("The file has no valid rows: %s errors. Run \"ccd imports show %s\" to see the problems, then try again",
 			rowsVerb(detail.RowsRejected, detail.Kind, "has", "have"), imp.ID))
 	}
-	if detail.RowsConflict > 0 && choice == "" {
-		return dataError(fmt.Errorf("%s since an earlier import. Run the command again with --on-conflict replace, skip, or cancel",
-			rowsVerb(detail.RowsConflict, domain.KindBilling, "changed", "changed")))
+	if choice == "" {
+		if err := choiceNeeded(detail); err != nil {
+			return err
+		}
 	}
 	if err := c.do(ctx, http.MethodPost, "/imports/"+imp.ID+"/commit", api.CommitRequest{ConflictChoice: choice}, &accepted); err != nil {
 		return err
@@ -210,6 +212,40 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 	}
 	return waitAnalysis(cmd, c)
 }
+
+// choiceNeeded returns the error of an import that needs --on-conflict: it has changed rows, or a month of a billing
+// connection (section 5.1.7).
+func choiceNeeded(d api.ImportDetail) error {
+	var reasons []string
+	if d.RowsConflict > 0 {
+		reasons = append(reasons, rowsVerb(d.RowsConflict, domain.KindBilling, "changed", "changed")+" since an earlier import.")
+	}
+	for _, p := range d.Partitions {
+		if p.ConnectionKind == storage.HolderBillingConnection {
+			reasons = append(reasons, fmt.Sprintf("%s of account %s comes from the connection %s.", monthName(p.BillingPeriodStart),
+				p.BillingAccountID, p.ConnectionName))
+		}
+	}
+	if len(reasons) == 0 {
+		return nil
+	}
+	return dataError(fmt.Errorf("%s Run the command again with --on-conflict replace, skip, or cancel", strings.Join(reasons, " ")))
+}
+
+// totalsLines are the lines of the quick-start months that the import replaces, for example "September 2026 replaces
+// the totals of the quick start AWS cost totals." (section 5.12.11, "Partitions", rule 2).
+func totalsLines(d api.ImportDetail) []string {
+	var lines []string
+	for _, p := range d.Partitions {
+		line := fmt.Sprintf("%s replaces the totals of the quick start %s.", monthName(p.BillingPeriodStart), p.ConnectionName)
+		if p.ConnectionKind == storage.HolderQuickStart && !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func monthName(d domain.Date) string { return d.Time().Format("January 2006") }
 
 // mappingError gives a mapping that cannot read the file the fix of the CLI. The API tells a client to send a new mapping.
 func mappingError(err error) error {
@@ -284,8 +320,15 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail, billing bool) {
 			printObservationResult(cmd, d, billing)
 			return
 		}
-		fmt.Fprintf(out, "Imported %s: %s, %s already in the workspace, %s changed, %s rejected.\n",
-			d.SourceName, countOf(d.RowsNew, "new row"), digits(d.RowsDuplicate), digits(d.RowsConflict), digits(d.RowsRejected))
+		if d.ConflictChoice == api.StoredConflictChoice(domain.ConflictSkip) {
+			printSkipResult(out, d)
+		} else {
+			fmt.Fprintf(out, "Imported %s: %s, %s already in the workspace, %s changed, %s rejected.\n",
+				d.SourceName, countOf(d.RowsNew, "new row"), digits(d.RowsDuplicate), digits(d.RowsConflict), digits(d.RowsRejected))
+		}
+		for _, line := range totalsLines(d) {
+			fmt.Fprintln(out, line)
+		}
 		switch {
 		case d.SupersededRecords == 1:
 			fmt.Fprintln(out, "It replaced 1 earlier record. If you delete this import, the tool restores it.")
@@ -295,6 +338,19 @@ func printImportResult(cmd *cobra.Command, d api.ImportDetail, billing bool) {
 		return
 	}
 	fmt.Fprintf(out, "Import %s is %s.\n", d.ID, d.State)
+}
+
+// printSkipResult prints what an import with the choice skip wrote, and the months of billing connections that it
+// left unchanged (section 5.1.7).
+func printSkipResult(out io.Writer, d api.ImportDetail) {
+	fmt.Fprintf(out, "Imported %s: %s, %s skipped, %s rejected.\n",
+		d.SourceName, countOf(d.RecordCount, "row"), digits(d.RowsSkipped), digits(d.RowsRejected))
+	for _, p := range d.Partitions {
+		if p.ConnectionKind == storage.HolderBillingConnection && !p.Replaced {
+			fmt.Fprintf(out, "The tool kept the data of the connection %s for %s of account %s.\n",
+				p.ConnectionName, monthName(p.BillingPeriodStart), p.BillingAccountID)
+		}
+	}
 }
 
 // printObservationResult prints the result of a metrics or an inventory import (section 13.5.2, step 4).
@@ -444,6 +500,9 @@ func showImport(cmd *cobra.Command, args []string) error {
 		if d.Kind != domain.KindBilling && d.State == domain.ImportCommitted {
 			fmt.Fprintf(out, "Resources with no link: %s\n", digits(d.UnlinkedAliases))
 		}
+		for _, line := range totalsLines(d) {
+			fmt.Fprintln(out, line)
+		}
 		if d.Validation != nil && len(d.Validation.Problems) > 0 {
 			fmt.Fprintln(out, "Problems:")
 			for _, p := range d.Validation.Problems {
@@ -566,6 +625,10 @@ var exampleColumns = map[domain.ImportKind]exampleColumn{
 
 func deleteImport(cmd *cobra.Command, args []string) error {
 	return withClient(cmd, func(c *client) error {
+		var detail api.ImportDetail
+		if err := c.do(cmd.Context(), http.MethodGet, "/imports/"+args[0], nil, &detail); err != nil {
+			return missingID(err, "ccd imports")
+		}
 		var accepted api.JobAccepted
 		if err := c.do(cmd.Context(), http.MethodDelete, "/imports/"+args[0], nil, &accepted); err != nil {
 			return missingID(err, "ccd imports")
@@ -579,6 +642,10 @@ func deleteImport(cmd *cobra.Command, args []string) error {
 		}
 		if flagJSON(cmd) {
 			return printJSON(cmd, job)
+		}
+		if detail.SupersededRecords == 0 {
+			fmt.Fprintf(cmd.OutOrStdout(), "Deleted import %s.\n", args[0])
+			return nil
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Deleted import %s. Records that it replaced are active again.\n", args[0])
 		return nil
