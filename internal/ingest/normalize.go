@@ -25,10 +25,14 @@ type issue struct {
 
 // normalizer changes source rows into records with one mapping.
 type normalizer struct {
-	columns     map[domain.BillingField][]int
-	constants   map[domain.BillingField]string
-	separators  map[domain.BillingField]string
-	dates       map[domain.BillingField]dateParser
+	columns    map[domain.BillingField][]int
+	constants  map[domain.BillingField]string
+	separators map[domain.BillingField]string
+	dates      map[domain.BillingField]dateParser
+	// values are the lists of values of the mapping, for each field that has one.
+	values map[domain.BillingField]map[string]string
+	// taxService is the service name of the tax rows, or empty to keep the service name of the file.
+	taxService  string
 	loc         *time.Location
 	zoneName    string
 	tagRules    tagRules
@@ -66,6 +70,7 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 	n := &normalizer{
 		columns: map[domain.BillingField][]int{}, constants: map[domain.BillingField]string{},
 		separators: map[domain.BillingField]string{}, dates: map[domain.BillingField]dateParser{},
+		values: map[domain.BillingField]map[string]string{}, taxService: m.TaxServiceName,
 		loc: loc, zoneName: m.SourceTimeZone, tagRules: tagRulesOf(m),
 		occurrences: map[[sha256.Size]byte]int{}, decimalComma: m.DecimalSeparator == domain.DecimalComma,
 	}
@@ -79,6 +84,9 @@ func newNormalizer(m domain.Mapping, columns []string) (*normalizer, error) {
 		}
 		n.constants[f.Field] = f.Constant
 		n.separators[f.Field] = f.Separator
+		if len(f.Values) > 0 {
+			n.values[f.Field] = f.Values
+		}
 		if f.DateFormat != "" && !slices.Contains(dateFields, f.Field) {
 			return nil, invalidMapping(fmt.Errorf("field %s is not a date and cannot have a date format", f.Field))
 		}
@@ -109,20 +117,27 @@ func invalidMapping(err error) error {
 	return domain.Errorf(domain.KindInvalid, "Correct the mapping and send it again.", "The mapping cannot read this file: %v.", err)
 }
 
-// value returns the text of a field in a row: one column, joined columns, or the constant.
+// value returns the text of a field in a row: one column, joined columns, or the constant. A list of values of the
+// mapping changes the text, and a text that is not in the list is empty.
 func (n *normalizer) value(f domain.BillingField, values []string) string {
 	cols := n.columns[f]
 	if len(cols) == 0 {
 		return strings.TrimSpace(n.constants[f])
 	}
+	var v string
 	if len(cols) == 1 {
-		return strings.TrimSpace(values[cols[0]])
+		v = strings.TrimSpace(values[cols[0]])
+	} else {
+		parts := make([]string, len(cols))
+		for i, c := range cols {
+			parts[i] = strings.TrimSpace(values[c])
+		}
+		v = strings.Join(parts, n.separators[f])
 	}
-	parts := make([]string, len(cols))
-	for i, c := range cols {
-		parts[i] = strings.TrimSpace(values[c])
+	if m, ok := n.values[f]; ok {
+		return m[v]
 	}
-	return strings.Join(parts, n.separators[f])
+	return v
 }
 
 // row normalizes one source row. It returns the record, or nil if the row
@@ -194,6 +209,9 @@ func (r *rowState) normalize() {
 	c.BillingAccountID = r.text(domain.FieldBillingAccountID)
 	c.SubAccountID = r.text(domain.FieldSubAccountID)
 	c.ServiceName = r.text(domain.FieldServiceName)
+	if c.ChargeCategory == domain.ChargeCategoryTax && r.n.taxService != "" {
+		c.ServiceName = r.n.taxService
+	}
 	c.ServiceCategory = r.text(domain.FieldServiceCategory)
 	if c.ServiceCategory == "" && c.ServiceName != "" {
 		c.ServiceCategory = serviceCategoryOf(c.ServiceName)
@@ -220,8 +238,12 @@ func (r *rowState) normalize() {
 	slices.Sort(c.MissingFields)
 }
 
-// usageFields are empty on rows with no usage, so an empty value there is no warning.
-var usageFields = []domain.BillingField{domain.FieldSkuID, domain.FieldSkuPriceID, domain.FieldConsumedQuantity, domain.FieldConsumedUnit}
+// usageFields are empty on rows with no usage, so an empty value there is no warning. A tax or a credit of the whole
+// bill also has no sub-account, resource, or region, for example the tax row of a Google Cloud export.
+var usageFields = []domain.BillingField{
+	domain.FieldSkuID, domain.FieldSkuPriceID, domain.FieldConsumedQuantity, domain.FieldConsumedUnit,
+	domain.FieldSubAccountID, domain.FieldResourceID, domain.FieldRegionID,
+}
 
 // dropUsageWarnings removes the warnings about empty usage fields of a
 // credit, refund, or tax row. These rows have no usage, so the fields are

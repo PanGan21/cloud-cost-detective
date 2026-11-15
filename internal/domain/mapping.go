@@ -10,12 +10,13 @@ import (
 // FieldMapping gives the value of one billing field: one source column, two
 // or more joined columns, a constant, or for tags a column name prefix.
 type FieldMapping struct {
-	Field        BillingField `json:"field"`
-	Columns      []string     `json:"columns,omitempty" doc:"The source columns. Two or more columns are joined with the separator."`
-	Separator    string       `json:"separator,omitempty" doc:"The text between joined columns."`
-	Constant     string       `json:"constant,omitempty" doc:"One value for all rows, for example the currency when the file has no currency column."`
-	DateFormat   string       `json:"date_format,omitempty" doc:"The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601."`
-	ColumnPrefix string       `json:"column_prefix,omitempty" doc:"Only for Tags: each column whose name starts with this prefix holds one tag, for example \"label_team\" with the prefix \"label_\". Without it, columns with the prefix \"tag:\" are tags."`
+	Field        BillingField      `json:"field"`
+	Columns      []string          `json:"columns,omitempty" doc:"The source columns. Two or more columns are joined with the separator."`
+	Separator    string            `json:"separator,omitempty" doc:"The text between joined columns."`
+	Constant     string            `json:"constant,omitempty" doc:"One value for all rows, for example the currency when the file has no currency column."`
+	DateFormat   string            `json:"date_format,omitempty" doc:"The strptime format of a date field, for example \"%d/%m/%Y\". Empty reads ISO 8601."`
+	ColumnPrefix string            `json:"column_prefix,omitempty" doc:"Only for Tags: each column whose name starts with this prefix holds one tag, for example \"label_team\" with the prefix \"label_\". Without it, columns with the prefix \"tag:\" are tags."`
+	Values       map[string]string `json:"values,omitempty" doc:"Only with source columns: changes each source value into another value, for example \"Tax\" into \"tax\". A source value that is not in the list is empty."`
 }
 
 // Mapping maps the columns of a source file to the generic billing format
@@ -27,6 +28,7 @@ type Mapping struct {
 	TagAliases       map[string]string `json:"tag_aliases,omitempty" doc:"Tag key aliases, for example environment to env."`
 	RemoveTagPrefix  string            `json:"remove_tag_prefix,omitempty" doc:"One more prefix that ingestion deletes from tag keys, for example user_."`
 	DecimalSeparator string            `json:"decimal_separator,omitempty" enum:"point,comma" doc:"The decimal separator of the amounts. comma reads \"5,41\" as 5.41. Empty is point."`
+	TaxServiceName   string            `json:"tax_service_name,omitempty" doc:"The service name of each row with the charge category tax, for example \"Tax\". Empty keeps the service name of the file."`
 }
 
 // Decimal separators of a mapping. An empty separator is a point.
@@ -76,6 +78,9 @@ func (m Mapping) Validate() error {
 func (f FieldMapping) validate(kind ImportKind) error {
 	if !slices.Contains(FieldsOf(kind), f.Field) {
 		return fmt.Errorf("%q is not a field of the %s format", f.Field, kind)
+	}
+	if len(f.Values) > 0 && len(f.Columns) == 0 {
+		return fmt.Errorf("field %s has a list of values but no source column: choose the column whose values the list changes", f.Field)
 	}
 	if f.ColumnPrefix != "" {
 		if strings.TrimSpace(f.ColumnPrefix) == "" {

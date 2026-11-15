@@ -2664,6 +2664,10 @@ export interface components {
             field: components["schemas"]["BillingField"];
             /** @description The text between joined columns. */
             separator?: string;
+            /** @description Only with source columns: changes each source value into another value, for example "Tax" into "tax". A source value that is not in the list is empty. */
+            values?: {
+                [key: string]: string;
+            };
         };
         /** @enum {string} */
         FieldType: "text" | "url" | "path" | "select" | "list" | "queries" | "number" | "secret";
@@ -3248,6 +3252,8 @@ export interface components {
             tag_aliases?: {
                 [key: string]: string;
             };
+            /** @description The service name of each row with the charge category tax, for example "Tax". Empty keeps the service name of the file. */
+            tax_service_name?: string;
         };
         MappingProfile: {
             /** @description You cannot change or delete a built-in profile. */

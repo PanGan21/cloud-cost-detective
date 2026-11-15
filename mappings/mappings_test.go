@@ -132,3 +132,28 @@ func TestDecimalSeparatorSurvivesYAML(t *testing.T) {
 		t.Fatalf("got %v, want an error about the decimal separator", err)
 	}
 }
+
+func TestValuesAndTaxServiceSurviveYAML(t *testing.T) {
+	text := "name: x\nsource_time_zone: UTC\ntax_service_name: Tax\nfields:\n" +
+		"  - field: ChargePeriodStart\n    columns: [d]\n  - field: BilledCost\n    columns: [c]\n" +
+		"  - field: BillingCurrency\n    constant: EUR\n  - field: ServiceName\n    columns: [s]\n" +
+		"  - field: ChargeCategory\n    columns: [type]\n    values:\n      Tax: tax\n      Usage: usage\n"
+	p, err := Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Format(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Mapping.TaxServiceName != "Tax" || back.Mapping.Fields[4].Values["Tax"] != "tax" || len(back.Mapping.Fields[4].Values) != 2 {
+		t.Fatalf("got %+v\n%s", back.Mapping, out)
+	}
+	if _, err := Parse([]byte(strings.Replace(text, "    columns: [type]\n", "    constant: usage\n", 1))); err == nil {
+		t.Error("a list of values with a constant must fail")
+	}
+}

@@ -202,11 +202,13 @@ func TestDayThatCoversTwoDatesIsSplitNotLonger(t *testing.T) {
 
 func TestRowsWithNoUsageDoNotWarnAboutUsageFields(t *testing.T) {
 	m := testMapping("UTC")
-	extra := []string{"sku", "quantity", "unit"}
+	extra := []string{"sku", "quantity", "unit", "project", "region"}
 	m.Fields = append(m.Fields,
 		domain.FieldMapping{Field: domain.FieldSkuID, Columns: []string{"sku"}},
 		domain.FieldMapping{Field: domain.FieldConsumedQuantity, Columns: []string{"quantity"}},
-		domain.FieldMapping{Field: domain.FieldConsumedUnit, Columns: []string{"unit"}})
+		domain.FieldMapping{Field: domain.FieldConsumedUnit, Columns: []string{"unit"}},
+		domain.FieldMapping{Field: domain.FieldSubAccountID, Columns: []string{"project"}},
+		domain.FieldMapping{Field: domain.FieldRegionID, Columns: []string{"region"}})
 	columns := append(slices.Clone(testColumns), extra...)
 	n, err := newNormalizer(m, columns)
 	if err != nil {
@@ -235,8 +237,8 @@ func TestRowsWithNoUsageDoNotWarnAboutUsageFields(t *testing.T) {
 			t.Errorf("%s: got warnings for %v, want none", category, got)
 		}
 	}
-	if got := warnings("usage"); len(got) != 3 {
-		t.Errorf("usage: got warnings for %v, want SKU, quantity, and unit", got)
+	if got := warnings("usage"); len(got) != 5 {
+		t.Errorf("usage: got warnings for %v, want SKU, quantity, unit, sub-account, and region", got)
 	}
 }
 

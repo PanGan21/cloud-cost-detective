@@ -1,8 +1,14 @@
 # The AWS Cost and Usage Report (CUR) in CSV form, with its column names
 # such as lineItem/UnblendedCost. AWS bills in UTC (section 5.1.4 of
 # docs/architecture.md).
+# The line item type gives the charge category. AWS reserved capacity fees
+# are purchases, and discounts are credits. A type that is not in the list
+# gives no charge category, so ingestion infers it with a warning. Tax rows
+# get the service name Tax, as in Cost Explorer, because AWS gives them the
+# product code of the taxed service.
 name: AWS Cost and Usage Report
 source_time_zone: UTC
+tax_service_name: Tax
 fields:
   - field: ChargePeriodStart
     columns: [lineItem/UsageStartDate]
@@ -28,6 +34,28 @@ fields:
     columns: [product/region]
   - field: SkuId
     columns: [product/sku]
+  - field: ChargeCategory
+    columns: [lineItem/LineItemType]
+    values:
+      Usage: usage
+      DiscountedUsage: usage
+      SavingsPlanCoveredUsage: usage
+      SavingsPlanNegation: usage
+      FlatRateSubscription: usage
+      FlateRateSubscription: usage
+      Fee: purchase
+      RIFee: purchase
+      SavingsPlanUpfrontFee: purchase
+      SavingsPlanRecurringFee: purchase
+      Tax: tax
+      Credit: credit
+      Discount: credit
+      BundledDiscount: credit
+      EdpDiscount: credit
+      PrivateRateDiscount: credit
+      SppDiscount: credit
+      DistributorDiscount: credit
+      Refund: refund
   - field: SkuPriceId
     columns: [lineItem/UsageType]
   - field: ConsumedQuantity

@@ -32,6 +32,7 @@ type fileField struct {
 	Constant     string              `yaml:"constant,omitempty"`
 	DateFormat   string              `yaml:"date_format,omitempty"`
 	ColumnPrefix string              `yaml:"column_prefix,omitempty"`
+	Values       map[string]string   `yaml:"values,omitempty"`
 }
 
 type file struct {
@@ -42,6 +43,7 @@ type file struct {
 	TagAliases       map[string]string `yaml:"tag_aliases,omitempty"`
 	RemoveTagPrefix  string            `yaml:"remove_tag_prefix,omitempty"`
 	DecimalSeparator string            `yaml:"decimal_separator,omitempty"`
+	TaxServiceName   string            `yaml:"tax_service_name,omitempty"`
 }
 
 // Parse reads a profile in YAML form and checks it.
@@ -61,6 +63,7 @@ func Parse(data []byte) (Profile, error) {
 		TagAliases:       f.TagAliases,
 		RemoveTagPrefix:  f.RemoveTagPrefix,
 		DecimalSeparator: f.DecimalSeparator,
+		TaxServiceName:   f.TaxServiceName,
 		Fields:           make([]domain.FieldMapping, len(f.Fields)),
 	}}
 	for i, ff := range f.Fields {
@@ -84,6 +87,7 @@ func Format(p Profile) ([]byte, error) {
 		TagAliases:       p.Mapping.TagAliases,
 		RemoveTagPrefix:  p.Mapping.RemoveTagPrefix,
 		DecimalSeparator: p.Mapping.DecimalSeparator,
+		TaxServiceName:   p.Mapping.TaxServiceName,
 		Fields:           make([]fileField, len(p.Mapping.Fields)),
 	}
 	for i, ff := range p.Mapping.Fields {

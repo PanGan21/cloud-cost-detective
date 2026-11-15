@@ -2659,6 +2659,13 @@
           "separator": {
             "description": "The text between joined columns.",
             "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Only with source columns: changes each source value into another value, for example \"Tax\" into \"tax\". A source value that is not in the list is empty.",
+            "type": "object"
           }
         },
         "required": [
@@ -4283,6 +4290,10 @@
             },
             "description": "Tag key aliases, for example environment to env.",
             "type": "object"
+          },
+          "tax_service_name": {
+            "description": "The service name of each row with the charge category tax, for example \"Tax\". Empty keeps the service name of the file.",
+            "type": "string"
           }
         },
         "required": [

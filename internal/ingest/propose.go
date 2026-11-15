@@ -152,7 +152,7 @@ func FitProfile(m domain.Mapping, columns []string) (domain.Mapping, bool) {
 		have[c] = true
 	}
 	out := domain.Mapping{Kind: m.Kind, SourceTimeZone: m.SourceTimeZone, TagAliases: m.TagAliases, RemoveTagPrefix: m.RemoveTagPrefix,
-		DecimalSeparator: m.DecimalSeparator, Fields: []domain.FieldMapping{}}
+		DecimalSeparator: m.DecimalSeparator, TaxServiceName: m.TaxServiceName, Fields: []domain.FieldMapping{}}
 	for _, f := range m.Fields {
 		ok := true
 		for _, c := range f.Columns {
@@ -202,7 +202,7 @@ func propose(profiles []storage.MappingProfile, columns []string, kind domain.Im
 // sameReading reports whether two fitted mappings read a file the same way.
 func sameReading(a, b domain.Mapping) bool {
 	if a.SourceTimeZone != b.SourceTimeZone || !maps.Equal(a.TagAliases, b.TagAliases) || a.RemoveTagPrefix != b.RemoveTagPrefix || len(a.Fields) != len(b.Fields) ||
-		commaSeparator(a) != commaSeparator(b) {
+		commaSeparator(a) != commaSeparator(b) || a.TaxServiceName != b.TaxServiceName {
 		return false
 	}
 	for _, f := range a.Fields {
@@ -217,7 +217,7 @@ func commaSeparator(m domain.Mapping) bool { return m.DecimalSeparator == domain
 
 func sameField(a, b domain.FieldMapping) bool {
 	return a.Field == b.Field && slices.Equal(a.Columns, b.Columns) && a.Separator == b.Separator &&
-		a.Constant == b.Constant && a.DateFormat == b.DateFormat && a.ColumnPrefix == b.ColumnPrefix
+		a.Constant == b.Constant && a.DateFormat == b.DateFormat && a.ColumnPrefix == b.ColumnPrefix && maps.Equal(a.Values, b.Values)
 }
 
 // withHeaderFallback gives the fields that the profile maps to a column

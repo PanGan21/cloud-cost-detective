@@ -3,7 +3,9 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/PanGan21/cloud-cost-detective/mappings"
@@ -48,5 +50,61 @@ func TestCUR2ProfileReadsTheExportAndRemovesTheTagPrefix(t *testing.T) {
 	}
 	if !maps.Equal(parsed, map[string]string{"aws:createdby": "me", "cost_center": "42", "team": "web"}) {
 		t.Fatalf("got the tags %v", tags)
+	}
+}
+
+// The line item type gives the charge category, and a tax row gets the service name Tax (section 5.1.3). A type that
+// is not in the list of the profile gives no charge category, so ingestion infers it.
+func TestCURProfilesReadTheLineItemType(t *testing.T) {
+	for _, tc := range []struct {
+		profile, header, row string
+	}{
+		{mappings.IDAWSCUR2,
+			"identity_line_item_id,bill_payer_account_id,line_item_usage_start_date,line_item_product_code,line_item_line_item_type,line_item_unblended_cost,line_item_currency_code\n",
+			"id-%d,111122223333,2026-09-0%dT00:00:00Z,AmazonEC2,%s,%s,USD\n"},
+		{mappings.IDAWSCUR,
+			"identity/LineItemId,bill/PayerAccountId,lineItem/UsageStartDate,product/ProductName,lineItem/LineItemType,lineItem/UnblendedCost,lineItem/CurrencyCode\n",
+			"id-%d,111122223333,2026-09-0%dT00:00:00Z,Amazon Elastic Compute Cloud,%s,%s,USD\n"},
+	} {
+		in, store := newTestIngester(t)
+		ctx := context.Background()
+		text := tc.header
+		for i, r := range [][2]string{{"Usage", "10"}, {"Tax", "2"}, {"Credit", "-3"}, {"Refund", "-1"}, {"RIFee", "5"}, {"NewType", "-4"}} {
+			text += fmt.Sprintf(tc.row, i, i+1, r[0], r[1])
+		}
+		got, err := in.ReceiveFiles(ctx, "upload", "cur.csv", map[string][]byte{"cur.csv": []byte(text)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Import.MappingProfileID != tc.profile {
+			t.Fatalf("the proposal uses the profile %q, want %q", got.Import.MappingProfileID, tc.profile)
+		}
+		if _, err := in.SetMapping(ctx, got.Import.ID, *got.Import.Mapping, tc.profile, ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Validate(ctx, got.Import.ID, noProgress); err != nil {
+			t.Fatal(err)
+		}
+		if err := in.Commit(ctx, got.Import.ID, "", noProgress); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := store.DB().QueryContext(ctx, `SELECT charge_category || ':' || CASE WHEN service_name = 'Tax' THEN 'Tax' ELSE 'service' END
+			FROM cost_record ORDER BY charge_date`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cats []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				t.Fatal(err)
+			}
+			cats = append(cats, s)
+		}
+		_ = rows.Close()
+		want := []string{"usage:service", "tax:Tax", "credit:service", "refund:service", "purchase:service", "adjustment:service"}
+		if !slices.Equal(cats, want) {
+			t.Errorf("%s: got %v, want %v", tc.profile, cats, want)
+		}
 	}
 }

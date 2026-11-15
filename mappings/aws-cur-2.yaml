@@ -3,9 +3,15 @@
 # has no column with the product name, so the service is the product code.
 # The tags are the JSON column resource_tags, with the prefix user_ on user
 # tags. AWS bills in UTC.
+# The line item type gives the charge category. AWS reserved capacity fees
+# are purchases, and discounts are credits. A type that is not in the list
+# gives no charge category, so ingestion infers it with a warning. Tax rows
+# get the service name Tax, as in Cost Explorer, because AWS gives them the
+# product code of the taxed service.
 name: AWS CUR 2.0
 source_time_zone: UTC
 remove_tag_prefix: user_
+tax_service_name: Tax
 fields:
   - field: ChargePeriodStart
     columns: [line_item_usage_start_date]
@@ -31,6 +37,28 @@ fields:
     columns: [product_region_code]
   - field: SkuId
     columns: [product_sku]
+  - field: ChargeCategory
+    columns: [line_item_line_item_type]
+    values:
+      Usage: usage
+      DiscountedUsage: usage
+      SavingsPlanCoveredUsage: usage
+      SavingsPlanNegation: usage
+      FlatRateSubscription: usage
+      FlateRateSubscription: usage
+      Fee: purchase
+      RIFee: purchase
+      SavingsPlanUpfrontFee: purchase
+      SavingsPlanRecurringFee: purchase
+      Tax: tax
+      Credit: credit
+      Discount: credit
+      BundledDiscount: credit
+      EdpDiscount: credit
+      PrivateRateDiscount: credit
+      SppDiscount: credit
+      DistributorDiscount: credit
+      Refund: refund
   - field: SkuPriceId
     columns: [line_item_usage_type]
   - field: ConsumedQuantity
