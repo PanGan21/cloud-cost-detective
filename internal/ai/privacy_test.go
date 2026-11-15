@@ -240,6 +240,42 @@ func TestQuestionHidesConnections(t *testing.T) {
 	}
 }
 
+// TestQuestionHidesBillingTargets: the targets of the billing connections and the IDs in them do not go to the AI
+// provider with sharing off (section 5.8.3, item 7).
+func TestQuestionHidesBillingTargets(t *testing.T) {
+	w := sampleWorkspace(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	scope := "/providers/Microsoft.Billing/billingAccounts/1a2b3c4d-0000-0000-0000-000000000000:3c4d5e6f-0000-0000-0000-000000000000_2019-05-31/billingProfiles/AB12-CD34-EF5-GH6"
+	for _, c := range []storage.Connection{
+		{ID: "b1", Connector: "aws_export", Name: "AWS billing export", Config: json.RawMessage(`{"bucket":"acme-cur","prefix":"billing/aws","export":"ccd-focus"}`)},
+		{ID: "b2", Connector: "azure_export", Name: "Azure billing export", Config: json.RawMessage(`{"account":"acmebilling","container":"exports","folder":"","export":"focus-daily"}`)},
+		{ID: "b3", Connector: "bigquery", Name: "Google Cloud billing", Config: json.RawMessage(`{"table":"acme-admin.acme_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9"}`)},
+		{ID: "b4", Connector: "aws_cost_api", Name: "AWS totals", Config: json.RawMessage(`{"payer_account_id":"210987654321"}`)},
+		{ID: "b5", Connector: "azure_cost_api", Name: "Azure totals", Config: json.RawMessage(`{"scope":"` + scope + `"}`)},
+	} {
+		c.IntervalHours, c.CreatedAt, c.UpdatedAt = 24, now, now
+		if err := w.store.CreateConnection(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fake := aitest.New(t)
+	w.configure(t, fake, aitest.GuidedTest(), nil)
+	fake.Push(aitest.Text(aitest.Answer("See E1.", "E1")))
+	w.ask(t, AskRequest{Question: "Is s3://acme-cur/billing/aws/ccd-focus, ACMEBILLING/exports/focus-daily, acme_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9, " +
+		"acme-admin, 210987654321, AB12-CD34-EF5-GH6 or 3c4d5e6f-0000-0000-0000-000000000000 in " + scope + " late?"})
+	sent := allRequests(fake)
+	for _, real := range []string{"acme-cur", "billing/aws", "ccd-focus", "acmebilling", "ACMEBILLING", "exports/focus-daily", "acme-admin", "acme_export",
+		"01A2B3", "210987654321", "AB12-CD34-EF5-GH6", "1a2b3c4d-0000", "3c4d5e6f-0000", "2019-05-31"} {
+		if strings.Contains(sent, real) {
+			t.Errorf("the requests contain %s", real)
+		}
+	}
+	if !strings.Contains(sent, "connection-") {
+		t.Fatalf("the question did not get the stand-in names: %.2000s", sent)
+	}
+}
+
 // TestSharingOnSendsRealIDs checks the switches: with sharing on, the real IDs go as they are.
 func TestSharingOnSendsRealIDs(t *testing.T) {
 	w := sampleWorkspace(t)

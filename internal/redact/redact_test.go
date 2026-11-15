@@ -38,6 +38,24 @@ func TestRedactorMatchesWholeWords(t *testing.T) {
 	}
 }
 
+// The name of a BigQuery export table has the Google billing account ID with "_" in place of "-".
+func TestGoogleBillingAccountInATableName(t *testing.T) {
+	store := openStore(t)
+	r := New(storage.Identifiers{Accounts: []string{"01A2B3-C4D5E6-F7A8B9"}, ResourceNames: map[string]string{}})
+	q := "Is gcp_billing_export_resource_v1_01a2b3_c4d5e6_f7a8b9 of 01A2B3-C4D5E6-F7A8B9 or 01A2B3_C4D5E6_F7A8B9 complete?"
+	r.ScanFold(q)
+	if err := r.Assign(context.Background(), store, true); err != nil {
+		t.Fatal(err)
+	}
+	want := "Is gcp_billing_export_resource_v1_account-1 of account-2 or account-1 complete?"
+	if got := r.ReplaceFold(q); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+	if got := r.Reverse("account-1"); got != "01A2B3_C4D5E6_F7A8B9" {
+		t.Fatalf("reverse: got %q", got)
+	}
+}
+
 func TestQuestionMatchIgnoresCase(t *testing.T) {
 	store := openStore(t)
 	r := New(storage.Identifiers{Accounts: []string{"Prod-Main"}, Resources: []string{"i-0ABC"}, ResourceNames: map[string]string{}})

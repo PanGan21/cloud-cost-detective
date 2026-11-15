@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
@@ -92,8 +94,74 @@ func connectionWords(ctx context.Context, store *storage.Store) ([]string, error
 				out = append(out, u.Host, u.Hostname())
 			}
 		}
+		out = append(out, billingWords(c.Connector, config)...)
 	}
 	return out, nil
+}
+
+// billingWords returns the target of a billing connection and the parts that name an account, a bucket, a table, or
+// a path. A single folder name of a path, for example "billing", can be a plain word of a question, so it stays.
+func billingWords(connector string, config map[string]any) []string {
+	get := func(key string) string {
+		v, _ := config[key].(string)
+		return v
+	}
+	switch connector {
+	case billing.AWSExport:
+		path := joinParts(get("prefix"), get("export"))
+		return []string{get("bucket"), path, joinParts(get("bucket"), path)}
+	case billing.AzureExport:
+		path := joinParts(get("folder"), get("export"))
+		inContainer := joinParts(get("container"), path)
+		return []string{get("account"), path, inContainer, joinParts(get("account"), inContainer)}
+	case billing.BigQuery:
+		table := get("table")
+		out := []string{table}
+		if parts := strings.Split(table, "."); len(parts) == 3 {
+			out = append(out, parts[0], parts[1], parts[2], parts[1]+"."+parts[2])
+		}
+		return out
+	case billing.AWSCostAPI:
+		return []string{get("payer_account_id")}
+	case billing.AzureCostAPI:
+		return scopeWords(get("scope"))
+	}
+	return nil
+}
+
+// scopeIDs are the names of the Azure scope parts that an ID follows, in lower case.
+var scopeIDs = map[string]bool{
+	"billingaccounts": true, "billingprofiles": true, "invoicesections": true, "departments": true,
+	"enrollmentaccounts": true, "customers": true, "subscriptions": true, "resourcegroups": true, "managementgroups": true,
+}
+
+// datedID is an ID of a Microsoft Customer Agreement billing account part, for example 3c4d..._2019-05-31.
+var datedID = regexp.MustCompile(`^(.+)_[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+// scopeWords returns an Azure billing scope and each ID in it. A Microsoft Customer Agreement billing account ID has two
+// IDs with a colon between them, and a date at the end.
+func scopeWords(scope string) []string {
+	out := []string{scope, strings.TrimPrefix(scope, "/")}
+	parts := strings.Split(strings.Trim(scope, "/"), "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if !scopeIDs[strings.ToLower(parts[i])] {
+			continue
+		}
+		id := parts[i+1]
+		out = append(out, id)
+		for _, p := range strings.Split(id, ":") {
+			out = append(out, p)
+			if m := datedID.FindStringSubmatch(p); m != nil {
+				out = append(out, m[1])
+			}
+		}
+	}
+	return out
+}
+
+// joinParts joins the parts that are not empty with "/".
+func joinParts(parts ...string) string {
+	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "/")
 }
 
 // question replaces the known identifiers in the question of the user. The match ignores case.

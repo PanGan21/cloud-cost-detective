@@ -20,6 +20,8 @@ type identifier struct {
 	text string
 	kind storage.PseudonymKind
 	real string
+	// inWord is true for a text that also matches inside a word, for example a billing account ID in a table name.
+	inWord bool
 }
 
 // prefixLen is the length of the index keys of the identifiers.
@@ -59,16 +61,22 @@ func New(ids storage.Identifiers) *Redactor {
 		}
 		added[id.text] = true
 		r.index[key(id.text)] = append(r.index[key(id.text)], id)
-		folded := identifier{text: lowerASCII(id.text), kind: id.kind, real: id.real}
+		folded := identifier{text: lowerASCII(id.text), kind: id.kind, real: id.real, inWord: id.inWord}
 		r.foldIndex[key(folded.text)] = append(r.foldIndex[key(folded.text)], folded)
 	}
 	// A caller can clean a text before the match, so an ID also matches in its clean form.
 	add := func(id identifier) {
 		addText(id)
-		addText(identifier{text: Clean(id.text), kind: id.kind, real: id.real})
+		addText(identifier{text: Clean(id.text), kind: id.kind, real: id.real, inWord: id.inWord})
 	}
 	for _, a := range ids.Accounts {
 		add(identifier{text: a, kind: storage.PseudonymAccount, real: a})
+		// The name of a BigQuery billing export table has the billing account ID with "_" in place of "-", for example
+		// gcp_billing_export_v1_01A2B3_C4D5E6_F7A8B9.
+		if googleBillingAccount.MatchString(a) {
+			u := strings.ReplaceAll(a, "-", "_")
+			add(identifier{text: u, kind: storage.PseudonymAccount, real: u, inWord: true})
+		}
 	}
 	for _, res := range ids.Resources {
 		add(identifier{text: res, kind: storage.PseudonymResource, real: res})
@@ -111,16 +119,14 @@ func wordByte(c byte) bool {
 
 // match returns the longest identifier of index that starts at s[i], or false.
 func match(index map[string][]identifier, s string, i int) (identifier, bool) {
-	if i > 0 && wordByte(s[i-1]) && wordByte(s[i]) {
-		return identifier{}, false
-	}
+	start := i == 0 || !wordByte(s[i-1]) || !wordByte(s[i])
 	for n := min(prefixLen, len(s)-i); n > 0; n-- {
 		for _, id := range index[s[i:i+n]] {
 			j := i + len(id.text)
-			if !strings.HasPrefix(s[i:], id.text) {
+			if (!start && !id.inWord) || !strings.HasPrefix(s[i:], id.text) {
 				continue
 			}
-			if j == len(s) || !wordByte(s[j]) || !wordByte(s[j-1]) {
+			if id.inWord || j == len(s) || !wordByte(s[j]) || !wordByte(s[j-1]) {
 				return id, true
 			}
 		}
@@ -230,6 +236,9 @@ func (r *Redactor) replace(s string, fold bool) string {
 	b.WriteString(s[last:])
 	return b.String()
 }
+
+// googleBillingAccount is the form of a Google Cloud billing account ID, for example 01A2B3-C4D5E6-F7A8B9.
+var googleBillingAccount = regexp.MustCompile(`^[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}$`)
 
 // pseudonymText matches a text in the form of a pseudonym, at word boundaries.
 var pseudonymText = regexp.MustCompile(`\b(?:account|resource|connection)-[0-9]+\b`)
