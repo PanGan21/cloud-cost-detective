@@ -1221,3 +1221,50 @@ func TestSavingsSection(t *testing.T) {
 		t.Error("an old report got a savings section")
 	}
 }
+
+// An account with the totals of a quick start in the comparison period has one change, its total, and the report says
+// why in "What to check next" and in the top changes (section 5.4.2, "Origin kind").
+func TestChangesOfAnAccountWithTotalsOnly(t *testing.T) {
+	usd := func(s string) domain.Money { return domain.MustMoney(s, "USD") }
+	month := analytics.PeriodStatus{DayCount: 30, DaysWithData: 30}
+	s := Snapshot{
+		Period:        domain.Period{From: domain.MustDate("2026-10-01"), To: domain.MustDate("2026-10-31")},
+		ComparePeriod: domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")},
+		Coverage:      Coverage{Period: analytics.PeriodStatus{DayCount: 31, DaysWithData: 31}, ComparePeriod: month},
+		ChangesBy:     domain.DimensionService,
+		Changes: []analytics.ContributorsGroup{{
+			CostGroup: analytics.CostGroup{Currency: "USD", CostKind: domain.CostKindActual},
+			TotalA:    usd("375"), TotalB: usd("387.5"), Change: usd("12.5"),
+			Contributors: []analytics.Contributor{{
+				Dimension: domain.DimensionService, Key: analytics.DimensionKey{Kind: analytics.KeyAccount, Value: "111122223333"},
+				Status: analytics.ContributorChanged, A: usd("375"), B: usd("387.5"), Change: usd("12.5"),
+				Split: analytics.PriceVolumeSplit{Reason: analytics.SplitTotals},
+			}},
+		}},
+		ChangesTotals: []analytics.TotalsAccount{{Provider: "AWS", BillingAccountID: "111122223333", TotalsA: true, Connection: "AWS cost totals"}},
+	}
+	note := "September 2026 has totals only, from AWS cost totals. The changes show only the total of account 111122223333."
+	text := plain(string(renderMarkdown(s)))
+	for _, want := range []string{
+		"The largest change: Total of account 111122223333 costs 12.50 USD more than in September 2026.\n\n" + md(note),
+		"| Total of account 111122223333 | 375.00 USD | 387.50 USD | +12.50 USD | Not available: a period has only the totals of a quick start. |",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the Markdown report has no %q:\n%s", want, text)
+		}
+	}
+	if strings.Count(text, md(note)) != 2 {
+		t.Errorf("want the note in What to check next and in the top changes:\n%s", text)
+	}
+	html, err := render(s, domain.ReportHTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(plain(string(html)), note) != 2 {
+		t.Errorf("want the note twice in the HTML report:\n%s", html)
+	}
+	s.ChangesTotals[0].Connection, s.ChangesTotals[0].TotalsB = "", true
+	if got := TotalsNote(s.ChangesTotals[0], "September 2026", "October 2026"); got != "September 2026 and October 2026 have totals only. The changes show only the total of account 111122223333." {
+		t.Errorf("got %q", got)
+	}
+}

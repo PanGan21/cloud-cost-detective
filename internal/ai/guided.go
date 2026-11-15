@@ -166,8 +166,12 @@ func params(q string, ref domain.Date, services, billingAccounts []string, set A
 			byLower[strings.ToLower(s)] = s
 		}
 		re := regexp.MustCompile(`(?i)\b(?:` + strings.Join(quoted, "|") + `)\b`)
-		for _, m := range re.FindAllString(q, -1) {
-			if s := byLower[strings.ToLower(m)]; !slices.Contains(named, s) {
+		for _, loc := range re.FindAllStringIndex(q, -1) {
+			// A name before the word "account" names an account, for example "storage account", not the service.
+			if accountWord.MatchString(q[loc[1]:]) {
+				continue
+			}
+			if s := byLower[strings.ToLower(q[loc[0]:loc[1]])]; !slices.Contains(named, s) {
 				named = append(named, s)
 			}
 		}
@@ -200,6 +204,9 @@ func params(q string, ref domain.Date, services, billingAccounts []string, set A
 	}
 	return p
 }
+
+// accountWord matches the word "account" or "accounts" at the start of a text.
+var accountWord = regexp.MustCompile(`(?i)^\s+accounts?\b`)
 
 // monthIn returns the month that a question names, in the year that the question names.
 // Without a year, it returns the latest such month that starts on or before the reference date.

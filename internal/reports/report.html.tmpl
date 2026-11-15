@@ -116,6 +116,9 @@
 {{- if .Note}}
 <p>The bars show totals. {{.Note}}</p>
 {{- end}}
+{{- range .TotalsNotes}}
+<p class="note">{{.}}</p>
+{{- end}}
 <figure class="waterfall" aria-label="How the total changed, {{.Name}}">
 {{- range .Steps}}
 <div class="wf-row{{if eq .Class "total"}} wf-total{{end}}"><span class="wf-label">{{.Label}}</span><span class="wf-amount {{.Class}}">{{.Amount}}</span><svg class="wf-track" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true"><rect class="{{.Class}}" x="{{.X}}" y="5" width="{{.W}}" height="14"></rect>{{if .In}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.In}}" x2="{{.In}}" y1="0" y2="5"></line>{{end}}{{if .Out}}<line class="wf-join" vector-effect="non-scaling-stroke" x1="{{.Out}}" x2="{{.Out}}" y1="19" y2="24"></line>{{end}}</svg></div>

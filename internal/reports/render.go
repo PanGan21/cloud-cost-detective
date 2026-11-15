@@ -136,6 +136,9 @@ func renderMarkdown(s Snapshot) []byte {
 		if c.Note != "" {
 			line("\n%s", md("The amounts are totals. "+c.Note))
 		}
+		for _, n := range c.TotalsNotes {
+			line("\n%s", md(n))
+		}
 		line("\n| %s | Before | After | Change | Usage and price |\n|---|---:|---:|---:|---|", md(v.ChangeByLabel))
 		for _, r := range c.Rows {
 			line("| %s | %s | %s | %s | %s |", md(r.Label), md(r.Before), md(r.After), md(r.Change), md(r.Split))

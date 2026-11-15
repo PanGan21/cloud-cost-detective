@@ -51,7 +51,7 @@ func (e *Engine) Contributors(ctx context.Context, req ContributorsRequest) (Con
 	if err != nil {
 		return ContributorsResponse{}, err
 	}
-	totals, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, "")
+	totals, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, "", nil)
 	if err != nil {
 		return ContributorsResponse{}, err
 	}
@@ -59,7 +59,11 @@ func (e *Engine) Contributors(ctx context.Context, req ContributorsRequest) (Con
 	if err != nil {
 		return ContributorsResponse{}, err
 	}
-	candidates, err := e.candidates(ctx, req, dims)
+	ks, err := e.kindChanges(ctx, src, req.Scope, req.PeriodA, req.PeriodB)
+	if err != nil {
+		return ContributorsResponse{}, err
+	}
+	candidates, present, err := e.candidates(ctx, req, dims, ks)
 	if err != nil {
 		return ContributorsResponse{}, err
 	}
@@ -73,11 +77,12 @@ func (e *Engine) Contributors(ctx context.Context, req ContributorsRequest) (Con
 		}
 		groups = append(groups, cg)
 	}
-	if err := e.addSplits(ctx, req, groups, selected); err != nil {
+	if err := e.addSplits(ctx, req, groups, selected, ks); err != nil {
 		return ContributorsResponse{}, err
 	}
 	return ContributorsResponse{
 		QueryRef: ref, Measure: req.Measure, Dimension: req.Dimension, PeriodA: statusA, PeriodB: statusB, Groups: groups,
+		TotalsAccounts: present,
 	}, nil
 }
 
@@ -98,21 +103,28 @@ func (e *Engine) candidateDimensions(ctx context.Context, d domain.Dimension) ([
 	return dims, nil
 }
 
-// candidates returns the changes of each dimension value for each group.
-// Across all dimensions, a dimension with one value in a group only repeats
-// the group total, so the function omits it.
-func (e *Engine) candidates(ctx context.Context, req ContributorsRequest, dims []domain.Dimension) (map[groupKey][]candidate, error) {
+// candidates returns the changes of each dimension value for each group, and
+// the changed accounts of the scope. Across all dimensions, a dimension with
+// one value in a group only repeats the group total, so the function omits it.
+// The total of a changed account is then a change of the billing account
+// only, so the other dimensions omit it (section 5.4.2, "Origin kind", rule 3).
+func (e *Engine) candidates(ctx context.Context, req ContributorsRequest, dims []domain.Dimension, ks kindChanges) (map[groupKey][]candidate, []TotalsAccount, error) {
 	out := map[groupKey][]candidate{}
+	var all []map[groupKey][]pair
 	for order, d := range dims {
 		src, err := e.source(ctx, req.TagValues, req.Scope, d)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		pairs, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, d)
+		pairs, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, d, ks)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
+		all = append(all, pairs)
 		for g, items := range pairs {
+			if req.Dimension == "" {
+				items = slices.DeleteFunc(slices.Clone(items), func(p pair) bool { return p.key.account })
+			}
 			if req.Dimension == "" && len(items) < 2 {
 				continue
 			}
@@ -121,7 +133,7 @@ func (e *Engine) candidates(ctx context.Context, req ContributorsRequest, dims [
 			}
 		}
 	}
-	return out, nil
+	return out, ks.present(all...), nil
 }
 
 func contributorsGroup(g groupKey, total pair, all []candidate, limit int, withDimension bool) ContributorsGroup {
@@ -187,7 +199,7 @@ func boolInt(b bool) int {
 }
 
 func keyOfDimensionKey(k DimensionKey) dimKey {
-	return dimKey{value: k.Value, missing: k.Kind == KeyMissing}
+	return dimKey{value: k.Value, missing: k.Kind == KeyMissing, account: k.Kind == KeyAccount}
 }
 
 // skuStat is the cost and the quantity of one SKU of one contributor in both
@@ -209,18 +221,28 @@ type skuStat struct {
 	credits bool
 }
 
-// addSplits calculates the price and volume split of each contributor at SKU level.
-func (e *Engine) addSplits(ctx context.Context, req ContributorsRequest, groups []ContributorsGroup, selected map[domain.Dimension][]dimKey) error {
+// addSplits calculates the price and volume split of each contributor at SKU
+// level. A change that has a changed account has no split, because the SKUs
+// of the totals of a quick start and of line items differ.
+func (e *Engine) addSplits(ctx context.Context, req ContributorsRequest, groups []ContributorsGroup, selected map[domain.Dimension][]dimKey, ks kindChanges) error {
 	for d, keys := range selected {
-		stats, err := e.skuStats(ctx, req, d, keys)
-		if err != nil {
-			return err
+		keys = slices.DeleteFunc(keys, func(k dimKey) bool { return k.account })
+		var stats map[groupKey]map[dimKey][]skuStat
+		if len(keys) > 0 {
+			var err error
+			if stats, err = e.skuStats(ctx, req, d, keys, ks); err != nil {
+				return err
+			}
 		}
 		for gi := range groups {
 			g := groupKey{groups[gi].Currency, groups[gi].CostKind}
 			for ci := range groups[gi].Contributors {
 				c := &groups[gi].Contributors[ci]
-				if c.Dimension == d {
+				switch {
+				case c.Dimension != d:
+				case c.Key.Kind == KeyAccount || ks.covers(d, c.Key):
+					c.Split = PriceVolumeSplit{Available: false, Reason: SplitTotals}
+				default:
 					c.Split = split(g, stats[g][keyOfDimensionKey(c.Key)])
 				}
 			}
@@ -231,7 +253,7 @@ func (e *Engine) addSplits(ctx context.Context, req ContributorsRequest, groups 
 
 // skuStats reads the cost records, because the rollup sums quantities and
 // cannot tell when a record has no quantity.
-func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain.Dimension, keys []dimKey) (map[groupKey]map[dimKey][]skuStat, error) {
+func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain.Dimension, keys []dimKey, ks kindChanges) (map[groupKey]map[dimKey][]skuStat, error) {
 	// The parts end at the data end date, as the change does, so the sum of the parts of the split is equal to it.
 	src, err := e.untilEnd(ctx, partsSource(req.TagValues))
 	if err != nil {
@@ -261,6 +283,10 @@ func (e *Engine) skuStats(ctx context.Context, req ContributorsRequest, d domain
 	w.add("("+condA+" OR "+condB+")", append(append([]any{}, argsA...), argsB...)...)
 	keyCond, keyArgs := keyFilter(expr, keys)
 	w.add(keyCond, keyArgs...)
+	if ks.applies(d) {
+		cond, args := ks.cond()
+		w.add("NOT "+cond, args...)
+	}
 	q := "SELECT currency, cost_kind, " + expr + ", sku_id, consumed_quantity IS NULL, " + strings.Join(sel.conds, ", ") +
 		", COALESCE(bool_and(charge_category IN ('credit', 'refund')), false)" +
 		" FROM " + src.from + w.sql() + " GROUP BY currency, cost_kind, " + expr + ", sku_id, consumed_quantity IS NULL"

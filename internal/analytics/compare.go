@@ -54,11 +54,17 @@ func (e *Engine) Compare(ctx context.Context, req CompareRequest) (CompareRespon
 	if err != nil {
 		return CompareResponse{}, err
 	}
-	pairs, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, req.Dimension)
+	var ks kindChanges
+	if req.Dimension != "" {
+		if ks, err = e.kindChanges(ctx, src, req.Scope, req.PeriodA, req.PeriodB); err != nil {
+			return CompareResponse{}, err
+		}
+	}
+	pairs, err := e.pairs(ctx, src, req.Scope, req.PeriodA, req.PeriodB, req.Measure, req.Dimension, ks)
 	if err != nil {
 		return CompareResponse{}, err
 	}
-	settled, err := e.settledPairs(ctx, src, req, tl, pairs)
+	settled, err := e.settledPairs(ctx, src, req, tl, pairs, ks)
 	if err != nil {
 		return CompareResponse{}, err
 	}
@@ -86,7 +92,7 @@ func (e *Engine) Compare(ctx context.Context, req CompareRequest) (CompareRespon
 	}
 	return CompareResponse{
 		QueryRef: ref, Measure: req.Measure, Dimension: req.Dimension, PeriodA: statusA, PeriodB: statusB,
-		ReadsRecords: src.records, Groups: groups,
+		ReadsRecords: src.records, Groups: groups, TotalsAccounts: ks.present(pairs, settled.byGroup),
 	}, nil
 }
 
@@ -134,7 +140,7 @@ type settledAmounts struct {
 // settledPairs sums both periods without their provisional days. Provisional
 // days often have only part of their cost, so they would make a daily
 // average too low (section 5.3.4, rule 8). With no provisional day it reuses all.
-func (e *Engine) settledPairs(ctx context.Context, src source, req CompareRequest, tl timeline, all map[groupKey][]pair) (settledAmounts, error) {
+func (e *Engine) settledPairs(ctx context.Context, src source, req CompareRequest, tl timeline, all map[groupKey][]pair, ks kindChanges) (settledAmounts, error) {
 	pa, pb := tl.settled(req.PeriodA), tl.settled(req.PeriodB)
 	statusA, err := e.periodStatus(ctx, src, req.Scope, pa, tl)
 	if err != nil {
@@ -146,15 +152,15 @@ func (e *Engine) settledPairs(ctx context.Context, src source, req CompareReques
 	}
 	out := settledAmounts{byGroup: all, daysA: statusA.DaysWithData, daysB: statusB.DaysWithData}
 	if pa != req.PeriodA || pb != req.PeriodB {
-		if out.byGroup, err = e.pairs(ctx, src, req.Scope, pa, pb, req.Measure, req.Dimension); err != nil {
+		if out.byGroup, err = e.pairs(ctx, src, req.Scope, pa, pb, req.Measure, req.Dimension, ks); err != nil {
 			return settledAmounts{}, err
 		}
 	}
-	deltaA, err := e.recurringShares(ctx, src, req, pa)
+	deltaA, err := e.recurringShares(ctx, src, req, pa, ks)
 	if err != nil {
 		return settledAmounts{}, err
 	}
-	deltaB, err := e.recurringShares(ctx, src, req, pb)
+	deltaB, err := e.recurringShares(ctx, src, req, pb, ks)
 	if err != nil {
 		return settledAmounts{}, err
 	}
@@ -209,11 +215,11 @@ type recurringCharge struct {
 // monthly fee on the first day would count in full in a month with few days of
 // data. It would not count at all in a period that starts after that day
 // (section 5.3.4, rule 8).
-func (e *Engine) recurringShares(ctx context.Context, src source, req CompareRequest, p domain.Period) ([]recurringDelta, error) {
+func (e *Engine) recurringShares(ctx context.Context, src source, req CompareRequest, p domain.Period, ks kindChanges) ([]recurringDelta, error) {
 	if p.From.Compare(p.To) > 0 {
 		return nil, nil
 	}
-	charges, err := e.monthlyCharges(ctx, req, p)
+	charges, err := e.monthlyCharges(ctx, req, p, ks)
 	if err != nil {
 		return nil, err
 	}
@@ -247,20 +253,17 @@ func (e *Engine) recurringShares(ctx context.Context, src source, req CompareReq
 
 // monthlyCharges reads the monthly charges of one day from the first day of
 // the month of p to the end of p.
-func (e *Engine) monthlyCharges(ctx context.Context, req CompareRequest, p domain.Period) ([]recurringCharge, error) {
+func (e *Engine) monthlyCharges(ctx context.Context, req CompareRequest, p domain.Period, ks kindChanges) ([]recurringCharge, error) {
 	start := p.From.Time()
 	window := domain.Period{From: domain.NewDate(start.Year(), start.Month(), 1), To: p.To}
 	rec := partsSource(req.TagValues)
 	rec.from = "(SELECT * FROM " + rec.from + " WHERE id IN (" + monthlyChargesSQL + "))"
-	keyExpr := "NULL"
-	if req.Dimension != "" {
-		keyExpr = rec.expr(req.Dimension)
-	}
+	keyCols, keyArgs := ks.keyColumns(rec, req.Dimension)
 	var w where
 	w.scope(rec, req.Scope)
 	w.period(window)
-	rows, err := e.db.QueryContext(ctx, "SELECT currency, cost_kind, "+keyExpr+", charge_date, "+sumSQL(req.Measure, "")+
-		" FROM "+rec.from+w.sql()+" GROUP BY ALL", w.args...)
+	rows, err := e.db.QueryContext(ctx, "SELECT currency, cost_kind, "+keyCols+", charge_date, "+sumSQL(req.Measure, "")+
+		" FROM "+rec.from+w.sql()+" GROUP BY ALL", append(keyArgs, w.args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("share recurring charges: %w", err)
 	}
@@ -268,9 +271,9 @@ func (e *Engine) monthlyCharges(ctx context.Context, req CompareRequest, p domai
 	var out []recurringCharge
 	for rows.Next() {
 		var currency, kind, sum string
-		var key sql.NullString
+		var key, account sql.NullString
 		var date sql.NullTime
-		if err := rows.Scan(&currency, &kind, &key, &date, &sum); err != nil {
+		if err := rows.Scan(&currency, &kind, &key, &account, &date, &sum); err != nil {
 			return nil, fmt.Errorf("share recurring charges: %w", err)
 		}
 		amount, err := parseDecimal(sum)
@@ -278,7 +281,7 @@ func (e *Engine) monthlyCharges(ctx context.Context, req CompareRequest, p domai
 			return nil, err
 		}
 		g := groupKey{domain.Currency(currency), domain.CostKind(kind)}
-		out = append(out, recurringCharge{recurringDelta{g, keyOf(key), amount}, domain.DateOf(date.Time)})
+		out = append(out, recurringCharge{recurringDelta{g, keyOfColumns(key, account), amount}, domain.DateOf(date.Time)})
 	}
 	return out, rows.Err()
 }
@@ -413,21 +416,20 @@ func compareRows(g groupKey, items, settled []pair, n, daysA, daysB, settledDays
 }
 
 // pairs sums the measure in both periods for each group and each value of
-// the dimension. With no dimension, each group has one pair.
-func (e *Engine) pairs(ctx context.Context, src source, scope domain.Scope, pa, pb domain.Period, m domain.Measure, d domain.Dimension) (map[groupKey][]pair, error) {
+// the dimension. With no dimension, each group has one pair. The records of a
+// changed account make one pair of its total (kindChanges).
+func (e *Engine) pairs(ctx context.Context, src source, scope domain.Scope, pa, pb domain.Period, m domain.Measure, d domain.Dimension, ks kindChanges) (map[groupKey][]pair, error) {
 	condA, argsA := periodCond("charge_date", pa)
 	condB, argsB := periodCond("charge_date", pb)
-	keyExpr := "NULL"
-	if d != "" {
-		keyExpr = src.expr(d)
-	}
+	keyCols, keyArgs := ks.keyColumns(src, d)
 	var w where
 	w.scope(src, scope)
 	w.add("("+condA+" OR "+condB+")", append(append([]any{}, argsA...), argsB...)...)
-	q := "SELECT currency, cost_kind, " + keyExpr + ", " + sumSQL(m, condA) + ", " + sumSQL(m, condB) +
+	q := "SELECT currency, cost_kind, " + keyCols + ", " + sumSQL(m, condA) + ", " + sumSQL(m, condB) +
 		", count(*) FILTER (WHERE " + condA + "), count(*) FILTER (WHERE " + condB + ")" +
 		" FROM " + src.from + w.sql() + " GROUP BY ALL"
 	var args []any
+	args = append(args, keyArgs...)
 	args = append(args, argsA...)
 	args = append(args, argsB...)
 	args = append(args, argsA...)
@@ -441,12 +443,12 @@ func (e *Engine) pairs(ctx context.Context, src source, scope domain.Scope, pa, 
 	out := map[groupKey][]pair{}
 	for rows.Next() {
 		var currency, kind, sumA, sumB string
-		var key sql.NullString
+		var key, account sql.NullString
 		var countA, countB int64
-		if err := rows.Scan(&currency, &kind, &key, &sumA, &sumB, &countA, &countB); err != nil {
+		if err := rows.Scan(&currency, &kind, &key, &account, &sumA, &sumB, &countA, &countB); err != nil {
 			return nil, fmt.Errorf("compare periods: %w", err)
 		}
-		p := pair{key: keyOf(key), inA: countA > 0, inB: countB > 0}
+		p := pair{key: keyOfColumns(key, account), inA: countA > 0, inB: countB > 0}
 		if p.a, err = parseDecimal(sumA); err != nil {
 			return nil, err
 		}

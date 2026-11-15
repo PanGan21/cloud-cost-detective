@@ -210,6 +210,10 @@ func walkText(snap *Snapshot, fn func(string) string) error {
 			k.Value, k.Label = fn(k.Value), fn(k.Label)
 		}
 	}
+	for i := range snap.ChangesTotals {
+		a := &snap.ChangesTotals[i]
+		a.BillingAccountID, a.Connection = fn(a.BillingAccountID), fn(a.Connection)
+	}
 	for i := range snap.Findings {
 		if err := walkFinding(&snap.Findings[i], fn); err != nil {
 			return err

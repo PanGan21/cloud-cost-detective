@@ -356,6 +356,9 @@ func (s *Service) addAnalytics(ctx context.Context, snap *Snapshot, cov analytic
 	if sameDays {
 		snap.ChangesPeriods = []analytics.PeriodStatus{changes.PeriodA, changes.PeriodB}
 	}
+	if snap.ChangesTotals, err = s.namedTotals(ctx, changes.TotalsAccounts); err != nil {
+		return err
+	}
 	snap.Coverage = coverageOf(cov, cmp)
 	snap.Spend = spendOf(sum, cmp)
 	snap.Daily, snap.Changes = trend.Groups, changes.Groups
@@ -365,6 +368,21 @@ func (s *Service) addAnalytics(ctx context.Context, snap *Snapshot, cov analytic
 	slices.SortStableFunc(snap.Daily, func(a, b analytics.TrendGroup) int { return order(a.Currency, b.Currency) })
 	slices.SortStableFunc(snap.Changes, func(a, b analytics.ContributorsGroup) int { return order(a.Currency, b.Currency) })
 	return nil
+}
+
+// namedTotals gives each account with the totals of a quick start the name of that quick start.
+func (s *Service) namedTotals(ctx context.Context, accounts []analytics.TotalsAccount) ([]analytics.TotalsAccount, error) {
+	if len(accounts) == 0 {
+		return nil, nil
+	}
+	names, err := s.store.TotalsConnections(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range accounts {
+		accounts[i].Connection = names[storage.AccountKey{Provider: accounts[i].Provider, BillingAccountID: accounts[i].BillingAccountID}]
+	}
+	return accounts, nil
 }
 
 func coverageOf(cov analytics.Coverage, cmp analytics.CompareResponse) Coverage {

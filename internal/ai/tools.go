@@ -273,6 +273,36 @@ func (env *toolEnv) shared(d domain.Dimension) bool {
 	return !ok || env.tagShared(key)
 }
 
+// labelWords name the dimensions of a scope in an evidence label. A service has no word.
+var labelWords = map[domain.Dimension]string{
+	domain.DimensionProvider: "Provider ", domain.DimensionBillingAccount: "Account ", domain.DimensionSubAccount: "Sub-account ",
+	domain.DimensionServiceCategory: "Service category ", domain.DimensionResource: "Resource ", domain.DimensionRegion: "Region ",
+	domain.DimensionSKU: "SKU ", domain.DimensionChargeCategory: "Charge category ", domain.DimensionChargeFrequency: "Charge frequency ",
+	domain.DimensionPricingCategory: "Pricing category ",
+}
+
+// costLabel names the cost of a scope in an evidence label. With no filter it is the label for all cost, for example
+// "Total cost". With filters, it names them, for example "Storage cost" or "Storage, Region eu-west-1 net cost". The
+// value of a tag key that is not shared stays out of the label.
+func (env *toolEnv) costLabel(s domain.Scope, all string) string {
+	if len(s.Filters) == 0 {
+		return all
+	}
+	parts := make([]string, len(s.Filters))
+	for i, f := range s.Filters {
+		values := strings.Join(f.Values, ", ")
+		if key, ok := f.Dimension.TagKey(); ok {
+			if !env.tagShared(key) {
+				values = "(not shared)"
+			}
+			parts[i] = "Tag " + key + " " + values
+			continue
+		}
+		parts[i] = labelWords[f.Dimension] + values
+	}
+	return strings.Join(parts, ", ") + " " + strings.ToLower(strings.TrimPrefix(all, "Total "))
+}
+
 // scope changes the filters of the model into a scope. Stand-in names
 // change to the real values. With sharing off, an account or resource value
 // must be a known stand-in name (section 5.8.3).
@@ -354,13 +384,16 @@ func inGroup(s domain.Scope, g analytics.CostGroup) domain.Scope {
 	return s
 }
 
-// keyFilter selects the records of one result row. The "other" row excludes the values of the other rows.
+// keyFilter selects the records of one result row. The "other" row excludes the values of the other rows. The row of
+// kind account has all records of its billing account.
 func keyFilter(d domain.Dimension, k analytics.DimensionKey, others []string) domain.Filter {
 	switch k.Kind {
 	case analytics.KeyMissing:
 		return domain.Filter{Dimension: d, Missing: true}
 	case analytics.KeyOther:
 		return domain.Filter{Dimension: d, Values: others, Exclude: true, Missing: true}
+	case analytics.KeyAccount:
+		return domain.Filter{Dimension: domain.DimensionBillingAccount, Values: []string{k.Value}}
 	}
 	return domain.Filter{Dimension: d, Values: []string{k.Value}}
 }
@@ -483,7 +516,7 @@ func runSummary(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, er
 		if !r.room() {
 			continue
 		}
-		id := env.ev.add("Net cost, "+days(a.Period)+in(g.CostGroup), fmtMoney(g.Net), recordsRef(inGroup(scope, g.CostGroup), a.Period))
+		id := env.ev.add(env.costLabel(scope, "Net cost")+", "+days(a.Period)+in(g.CostGroup), fmtMoney(g.Net), recordsRef(inGroup(scope, g.CostGroup), a.Period))
 		r.add(map[string]any{
 			"id": id, "currency": g.Currency, "cost_kind": g.CostKind, "gross": fmtMoney(g.Gross), "credits": fmtMoney(g.Credits),
 			"refunds": fmtMoney(g.Refunds), "net": fmtMoney(g.Net), "records": g.RecordCount,
@@ -532,7 +565,7 @@ func runBreakdown(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, 
 	for _, g := range resp.Groups {
 		gs := inGroup(scope, g.CostGroup)
 		if totals.room() {
-			id := env.ev.add("Total cost, "+days(a.Period)+in(g.CostGroup), fmtMoney(g.Total), recordsRef(gs, a.Period))
+			id := env.ev.add(env.costLabel(scope, "Total cost")+", "+days(a.Period)+in(g.CostGroup), fmtMoney(g.Total), recordsRef(gs, a.Period))
 			totals.add(map[string]any{"id": id, "currency": g.Currency, "cost_kind": g.CostKind, "total": fmtMoney(g.Total)})
 		}
 		values := rowValues(g.Rows, func(x analytics.BreakdownRow) analytics.DimensionKey { return x.Key })
@@ -609,7 +642,7 @@ func runTrend(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, erro
 					continue
 				}
 				bucket := domain.Period{From: p.Start, To: p.End}
-				id := env.ev.add("Cost, "+days(bucket)+in(g.CostGroup), fmtMoney(p.Amount), recordsRef(inGroup(scope, g.CostGroup), bucket))
+				id := env.ev.add(env.costLabel(scope, "Cost")+", "+days(bucket)+in(g.CostGroup), fmtMoney(p.Amount), recordsRef(inGroup(scope, g.CostGroup), bucket))
 				r.add(map[string]any{
 					"id": id, "currency": g.Currency, "cost_kind": g.CostKind, "start": p.Start.String(), "end": p.End.String(),
 					"amount": fmtMoney(p.Amount), "provisional": p.Provisional,
@@ -684,7 +717,7 @@ func runCompare(ctx context.Context, env *toolEnv, raw json.RawMessage) (any, er
 	for _, g := range resp.Groups {
 		gs := inGroup(scope, g.CostGroup)
 		if totals.room() {
-			id := env.ev.add("Total cost, "+periods+in(g.CostGroup),
+			id := env.ev.add(env.costLabel(scope, "Total cost")+", "+periods+in(g.CostGroup),
 				changeValue(g.Total), compareRef(gs, a.PeriodA, a.PeriodB))
 			row := map[string]any{
 				"id": id, "currency": g.Currency, "cost_kind": g.CostKind,
@@ -755,7 +788,7 @@ func runContributors(ctx context.Context, env *toolEnv, raw json.RawMessage) (an
 	for _, g := range resp.Groups {
 		gs := inGroup(scope, g.CostGroup)
 		if totals.room() {
-			id := env.ev.add("Total cost, "+periods+in(g.CostGroup),
+			id := env.ev.add(env.costLabel(scope, "Total cost")+", "+periods+in(g.CostGroup),
 				g.TotalA.Rounded().String()+" → "+fmtMoney(g.TotalB), compareRef(gs, a.PeriodA, a.PeriodB))
 			total := map[string]any{
 				"id": id, "currency": g.Currency, "cost_kind": g.CostKind, "total_a": fmtMoney(g.TotalA), "total_b": fmtMoney(g.TotalB), "change": fmtMoney(g.Change),

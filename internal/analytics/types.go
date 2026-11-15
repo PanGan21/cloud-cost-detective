@@ -38,14 +38,16 @@ const (
 	KeyValue   KeyKind = "value"
 	KeyMissing KeyKind = "missing"
 	KeyOther   KeyKind = "other"
+	// KeyAccount is the total of an account whose two periods differ in origin kind (section 5.4.2, "Origin kind").
+	KeyAccount KeyKind = "account"
 )
 
-func (KeyKind) Values() []KeyKind { return []KeyKind{KeyValue, KeyMissing, KeyOther} }
+func (KeyKind) Values() []KeyKind { return []KeyKind{KeyValue, KeyMissing, KeyOther, KeyAccount} }
 
 // DimensionKey identifies one row of a result that groups by a dimension.
 type DimensionKey struct {
-	Kind       KeyKind `json:"kind" doc:"value: one dimension value. missing: the records with no value, for example \"(no resource ID)\". other: all values below the top N."`
-	Value      string  `json:"value,omitempty" doc:"The dimension value. Only for kind value."`
+	Kind       KeyKind `json:"kind" doc:"value: one dimension value. missing: the records with no value, for example \"(no resource ID)\". other: all values below the top N. account: all records of one billing account, because its periods differ in origin kind (see totals_accounts)."`
+	Value      string  `json:"value,omitempty" doc:"The dimension value. Only for kind value. For kind account: the billing account ID."`
 	Label      string  `json:"label,omitempty" doc:"A display name for the value, for example the resource name of a resource ID."`
 	OtherCount int     `json:"other_count,omitempty" doc:"The number of values in the row. Only for kind other."`
 }
@@ -57,6 +59,8 @@ func (k DimensionKey) Text() string {
 		return "(no value)"
 	case KeyOther:
 		return fmt.Sprintf("Other (%d values)", k.OtherCount)
+	case KeyAccount:
+		return "Total of account " + k.Value
 	}
 	if k.Label != "" && k.Label != k.Value {
 		return k.Value + " (" + k.Label + ")"
@@ -199,6 +203,19 @@ type CompareResponse struct {
 	PeriodB      PeriodStatus     `json:"period_b"`
 	ReadsRecords bool             `json:"reads_records"`
 	Groups       []CompareGroup   `json:"groups"`
+	// TotalsAccounts are the accounts whose rows became one row of kind account.
+	TotalsAccounts []TotalsAccount `json:"totals_accounts,omitempty" doc:"The accounts whose two periods differ in origin kind. Each one has one row of kind account in place of its rows of the dimension (section 5.4.2, \"Origin kind\"). Absent when no account differs."`
+}
+
+// TotalsAccount is an account with the daily totals of a quick start in one
+// period and line items in the other period. The names of the two kinds can
+// differ, so a result compares only the total of the account (section 5.4.2, "Origin kind", rule 3).
+type TotalsAccount struct {
+	Provider         string `json:"provider"`
+	BillingAccountID string `json:"billing_account_id"`
+	TotalsA          bool   `json:"totals_a" doc:"True when period A has totals of a quick start for this account."`
+	TotalsB          bool   `json:"totals_b" doc:"True when period B has totals of a quick start for this account."`
+	Connection       string `json:"connection,omitempty" doc:"The name of the quick start of the totals. Empty when the quick start is deleted permanently."`
 }
 
 // CompareGroup compares the totals and the rows of one currency and one cost kind.
@@ -260,6 +277,8 @@ type ContributorsResponse struct {
 	PeriodA   PeriodStatus        `json:"period_a"`
 	PeriodB   PeriodStatus        `json:"period_b"`
 	Groups    []ContributorsGroup `json:"groups"`
+	// TotalsAccounts are the accounts whose changes became one change of kind account.
+	TotalsAccounts []TotalsAccount `json:"totals_accounts,omitempty" doc:"The accounts whose two periods differ in origin kind. With a dimension, each one has one change of kind account. With no dimension, only the billing account can name them (section 5.4.2, \"Origin kind\"). Absent when no account differs."`
 }
 
 // ContributorsGroup has the contributors of one currency and one cost kind.
@@ -310,10 +329,11 @@ const (
 	SplitNoQuantity   SplitUnavailableReason = "no_quantity"
 	SplitUnitMismatch SplitUnavailableReason = "unit_mismatch"
 	SplitCredits      SplitUnavailableReason = "credits"
+	SplitTotals       SplitUnavailableReason = "totals"
 )
 
 func (SplitUnavailableReason) Values() []SplitUnavailableReason {
-	return []SplitUnavailableReason{SplitNoQuantity, SplitUnitMismatch, SplitCredits}
+	return []SplitUnavailableReason{SplitNoQuantity, SplitUnitMismatch, SplitCredits, SplitTotals}
 }
 
 // PriceVolumeSplit separates a change into usage and price (section 5.3.5).
@@ -321,7 +341,7 @@ func (SplitUnavailableReason) Values() []SplitUnavailableReason {
 // without_quantity equals the change.
 type PriceVolumeSplit struct {
 	Available             bool                   `json:"available"`
-	Reason                SplitUnavailableReason `json:"reason,omitempty" doc:"Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false."`
+	Reason                SplitUnavailableReason `json:"reason,omitempty" doc:"Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. totals: a change of kind account, where one period has only the totals of a quick start. Only when available is false."`
 	Volume                *domain.Money          `json:"volume,omitempty" doc:"The change from more or less usage. Only when available is true."`
 	Price                 *domain.Money          `json:"price,omitempty" doc:"The change from a different price for each unit. Only when available is true."`
 	NewOrRemoved          *domain.Money          `json:"new_or_removed,omitempty" doc:"The change from SKUs that exist in only one period. Only when available is true."`

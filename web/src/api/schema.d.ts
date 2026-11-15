@@ -2090,6 +2090,8 @@ export interface components {
             period_b: components["schemas"]["PeriodStatus"];
             query_ref: components["schemas"]["QueryRef"];
             reads_records: boolean;
+            /** @description The accounts whose two periods differ in origin kind. Each one has one row of kind account in place of its rows of the dimension (section 5.4.2, "Origin kind"). Absent when no account differs. */
+            totals_accounts?: components["schemas"]["TotalsAccount"][];
         };
         CompareRow: {
             /** @description The daily averages of the row over the settled days with data of each period, as for the group. The day counts are the same for all rows. */
@@ -2352,6 +2354,8 @@ export interface components {
             period_a: components["schemas"]["PeriodStatus"];
             period_b: components["schemas"]["PeriodStatus"];
             query_ref: components["schemas"]["QueryRef"];
+            /** @description The accounts whose two periods differ in origin kind. With a dimension, each one has one change of kind account. With no dimension, only the billing account can name them (section 5.4.2, "Origin kind"). Absent when no account differs. */
+            totals_accounts?: components["schemas"]["TotalsAccount"][];
         };
         Conversation: {
             /** Format: date-time */
@@ -2553,7 +2557,7 @@ export interface components {
          */
         Dimension: string;
         DimensionKey: {
-            /** @description value: one dimension value. missing: the records with no value, for example "(no resource ID)". other: all values below the top N. */
+            /** @description value: one dimension value. missing: the records with no value, for example "(no resource ID)". other: all values below the top N. account: all records of one billing account, because its periods differ in origin kind (see totals_accounts). */
             kind: components["schemas"]["KeyKind"];
             /** @description A display name for the value, for example the resource name of a resource ID. */
             label?: string;
@@ -2562,7 +2566,7 @@ export interface components {
              * @description The number of values in the row. Only for kind other.
              */
             other_count?: number;
-            /** @description The dimension value. Only for kind value. */
+            /** @description The dimension value. Only for kind value. For kind account: the billing account ID. */
             value?: string;
         };
         /** @enum {string} */
@@ -3144,7 +3148,7 @@ export interface components {
         /** @enum {string} */
         JobStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         /** @enum {string} */
-        KeyKind: "value" | "missing" | "other";
+        KeyKind: "value" | "missing" | "other" | "account";
         /** @enum {string} */
         KeyStore: "none" | "env" | "keychain" | "file";
         LinkChange: {
@@ -3630,7 +3634,7 @@ export interface components {
             new_or_removed?: components["schemas"]["Money"];
             /** @description The change from a different price for each unit. Only when available is true. */
             price?: components["schemas"]["Money"];
-            /** @description Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false. */
+            /** @description Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. totals: a change of kind account, where one period has only the totals of a quick start. Only when available is false. */
             reason?: components["schemas"]["SplitUnavailableReason"];
             /** @description The change from more or less usage. Only when available is true. */
             volume?: components["schemas"]["Money"];
@@ -4195,7 +4199,7 @@ export interface components {
             rows_new: number;
         };
         /** @enum {string} */
-        SplitUnavailableReason: "no_quantity" | "unit_mismatch" | "credits";
+        SplitUnavailableReason: "no_quantity" | "unit_mismatch" | "credits" | "totals";
         /** @enum {string} */
         Status: "potential" | "measured";
         /** @enum {string} */
@@ -4302,6 +4306,16 @@ export interface components {
             name: string;
             /** @description What the tool sends to the AI provider, in plain words. */
             sends: string;
+        };
+        TotalsAccount: {
+            billing_account_id: string;
+            /** @description The name of the quick start of the totals. Empty when the quick start is deleted permanently. */
+            connection?: string;
+            provider: string;
+            /** @description True when period A has totals of a quick start for this account. */
+            totals_a: boolean;
+            /** @description True when period B has totals of a quick start for this account. */
+            totals_b: boolean;
         };
         TrendGroup: {
             cost_kind: components["schemas"]["CostKind"];

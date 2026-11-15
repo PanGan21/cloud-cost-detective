@@ -305,6 +305,7 @@ export const messages = {
   'bridge.split.noQuantity': 'No usage quantity in the file.',
   'bridge.split.unitMismatch': 'The usage unit is not the same in the two periods.',
   'bridge.split.credits': 'Credits have no usage quantity.',
+  'bridge.split.totals': 'A period has only the totals of a quick start.',
   'bridge.split.withoutQuantity': 'Without usage quantity: {amount}. {reason}',
   'bridge.split.new': 'New in {period}: {amount}',
   'bridge.split.removed': 'Removed in {period}: {amount}',

@@ -6,6 +6,7 @@ const REASONS: Record<NonNullable<PriceVolumeSplit['reason']>, MessageId> = {
   no_quantity: 'bridge.split.noQuantity',
   unit_mismatch: 'bridge.split.unitMismatch',
   credits: 'bridge.split.credits',
+  totals: 'bridge.split.totals',
 };
 
 // Why a split, or a part of it, has no usage and price, in the words of the bridge and the Explore table.

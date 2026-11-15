@@ -378,6 +378,8 @@ func sortedGroups[V any](m map[groupKey]V) []groupKey {
 type dimKey struct {
 	value   string
 	missing bool
+	// account is true for the total of a changed account (kindChanges). The value is then its billing account ID.
+	account bool
 }
 
 func keyOf(v sql.NullString) dimKey { return dimKey{value: v.String, missing: !v.Valid} }
@@ -385,6 +387,9 @@ func keyOf(v sql.NullString) dimKey { return dimKey{value: v.String, missing: !v
 func (k dimKey) dimensionKey() DimensionKey {
 	if k.missing {
 		return DimensionKey{Kind: KeyMissing}
+	}
+	if k.account {
+		return DimensionKey{Kind: KeyAccount, Value: k.value}
 	}
 	return DimensionKey{Kind: KeyValue, Value: k.value}
 }

@@ -343,10 +343,36 @@ func splitText(s analytics.PriceVolumeSplit) string {
 
 // WithoutQuantityReason says why some charges have no usage and price split, in the words of the UI.
 func WithoutQuantityReason(r analytics.SplitUnavailableReason) string {
-	if r == analytics.SplitCredits {
+	switch r {
+	case analytics.SplitCredits:
 		return "credits have no usage quantity"
+	case analytics.SplitTotals:
+		return "a period has only the totals of a quick start"
 	}
 	return "no usage quantity in the file"
+}
+
+// TotalsNote says which period of an account has only the totals of a quick start, for example "September 2026 has
+// totals only, from AWS cost totals. The changes show only the total of account 111122223333." The names of the
+// totals and of line items can differ, so the changes do not compare them (section 5.4.2, "Origin kind").
+func TotalsNote(a analytics.TotalsAccount, periodA, periodB string) string {
+	var periods []string
+	if a.TotalsA {
+		periods = append(periods, periodA)
+	}
+	if a.TotalsB {
+		periods = append(periods, periodB)
+	}
+	verb := " has"
+	if len(periods) > 1 {
+		verb = " have"
+	}
+	from := ""
+	if a.Connection != "" {
+		from = ", from " + a.Connection
+	}
+	return strings.Join(periods, " and ") + verb + " totals only" + from + ". The changes show only the total of account " +
+		a.BillingAccountID + "."
 }
 
 // groupText names a currency and cost kind group, for example "USD" or "USD, estimated".

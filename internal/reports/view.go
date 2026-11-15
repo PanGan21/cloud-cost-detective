@@ -112,6 +112,8 @@ type changeView struct {
 	Rows   []changeRow
 	Zoomed bool
 	Note   string
+	// TotalsNotes name the accounts whose changes show only their total (TotalsNote).
+	TotalsNotes []string
 }
 
 // step is one row of the waterfall. X and W place the bar, and the connectors
@@ -315,6 +317,9 @@ func focusOf(s Snapshot) focusView {
 			if d := driverText(s, g, label); d != "" {
 				v.Drivers = append(v.Drivers, d)
 			}
+		}
+		if len(v.Drivers) > 0 {
+			v.Drivers = append(v.Drivers, totalsNotes(s)...)
 		}
 	}
 	for _, f := range s.Findings[:min(len(s.Findings), focusCount)] {
@@ -531,7 +536,7 @@ const zoomBelow = 0.5
 // total of the period. It also makes its table: each top change, the rest, and the two totals.
 func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 	prev, cur := PeriodText(s.ComparePeriod), PeriodText(s.Period)
-	v := changeView{Name: groupText(g.CostGroup)}
+	v := changeView{Name: groupText(g.CostGroup), TotalsNotes: totalsNotes(s)}
 	// Each amount of an estimated or allocated group has its mark (section 13.3.2).
 	money := func(m domain.Money) string { return kindText(moneyText(m), g.CostKind) }
 	changed := func(m domain.Money) string { return kindText(changeText(m), g.CostKind) }
@@ -606,6 +611,19 @@ func changeViewOf(s Snapshot, g analytics.ContributorsGroup) changeView {
 		}
 	}
 	return v
+}
+
+// totalsNotes are the notes of the accounts whose changes show only their total (TotalsNote).
+func totalsNotes(s Snapshot) []string {
+	prev, cur := PeriodText(s.ComparePeriod), PeriodText(s.Period)
+	if len(s.ChangesPeriods) == 2 {
+		prev, cur = PeriodText(s.ChangesPeriods[0].Period), PeriodText(s.ChangesPeriods[1].Period)
+	}
+	out := make([]string, len(s.ChangesTotals))
+	for i, a := range s.ChangesTotals {
+		out[i] = TotalsNote(a, prev, cur)
+	}
+	return out
 }
 
 func findingViewOf(s Snapshot, f Finding) findingView {

@@ -37,8 +37,11 @@ type Snapshot struct {
 	// ChangesPeriods holds the periods of the changes, earlier first, when they are not the whole periods. They are
 	// then the settled days of a period that is not complete and the same days of the comparison period (section 13.5.3).
 	ChangesPeriods []analytics.PeriodStatus `json:"changes_periods,omitempty"`
-	AnalysisRun    *AnalysisRun             `json:"analysis_run,omitempty"`
-	Findings       []Finding                `json:"findings"`
+	// ChangesTotals are the accounts whose changes show only their total, because one period has only the totals of
+	// a quick start (section 5.4.2, "Origin kind").
+	ChangesTotals []analytics.TotalsAccount `json:"changes_totals,omitempty"`
+	AnalysisRun   *AnalysisRun              `json:"analysis_run,omitempty"`
+	Findings      []Finding                 `json:"findings"`
 	// FindingsOutside counts the findings with the selected statuses that the report does not include, because they are outside the period.
 	FindingsOutside int `json:"findings_outside_period"`
 	// SavingsTotals are the potential savings totals of the findings of the report. A snapshot of an earlier version

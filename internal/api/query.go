@@ -8,6 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
+	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
 // Package analytics defines and fills the analytics types.
@@ -107,6 +108,9 @@ func (s *server) queryCompare(ctx context.Context, in *compareInput) (*compareOu
 	if err != nil {
 		return nil, problemOf(err)
 	}
+	if err := s.nameTotals(ctx, res.TotalsAccounts); err != nil {
+		return nil, problemOf(err)
+	}
 	return &compareOutput{Body: res}, nil
 }
 
@@ -115,7 +119,25 @@ func (s *server) queryContributors(ctx context.Context, in *contributorsInput) (
 	if err != nil {
 		return nil, problemOf(err)
 	}
+	if err := s.nameTotals(ctx, res.TotalsAccounts); err != nil {
+		return nil, problemOf(err)
+	}
 	return &contributorsOutput{Body: res}, nil
+}
+
+// nameTotals gives each account with the totals of a quick start the name of that quick start.
+func (s *server) nameTotals(ctx context.Context, accounts []analytics.TotalsAccount) error {
+	if len(accounts) == 0 {
+		return nil
+	}
+	names, err := s.Store.TotalsConnections(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range accounts {
+		accounts[i].Connection = names[storage.AccountKey{Provider: accounts[i].Provider, BillingAccountID: accounts[i].BillingAccountID}]
+	}
+	return nil
 }
 
 func (s *server) queryRecords(ctx context.Context, in *recordsInput) (*recordsOutput, error) {

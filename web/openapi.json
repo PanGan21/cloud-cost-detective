@@ -1117,6 +1117,13 @@
           },
           "reads_records": {
             "type": "boolean"
+          },
+          "totals_accounts": {
+            "description": "The accounts whose two periods differ in origin kind. Each one has one row of kind account in place of its rows of the dimension (section 5.4.2, \"Origin kind\"). Absent when no account differs.",
+            "items": {
+              "$ref": "#/components/schemas/TotalsAccount"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1827,6 +1834,13 @@
           },
           "query_ref": {
             "$ref": "#/components/schemas/QueryRef"
+          },
+          "totals_accounts": {
+            "description": "The accounts whose two periods differ in origin kind. With a dimension, each one has one change of kind account. With no dimension, only the billing account can name them (section 5.4.2, \"Origin kind\"). Absent when no account differs.",
+            "items": {
+              "$ref": "#/components/schemas/TotalsAccount"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -2369,7 +2383,7 @@
         "properties": {
           "kind": {
             "$ref": "#/components/schemas/KeyKind",
-            "description": "value: one dimension value. missing: the records with no value, for example \"(no resource ID)\". other: all values below the top N."
+            "description": "value: one dimension value. missing: the records with no value, for example \"(no resource ID)\". other: all values below the top N. account: all records of one billing account, because its periods differ in origin kind (see totals_accounts)."
           },
           "label": {
             "description": "A display name for the value, for example the resource name of a resource ID.",
@@ -2381,7 +2395,7 @@
             "type": "integer"
           },
           "value": {
-            "description": "The dimension value. Only for kind value.",
+            "description": "The dimension value. Only for kind value. For kind account: the billing account ID.",
             "type": "string"
           }
         },
@@ -3975,7 +3989,8 @@
         "enum": [
           "value",
           "missing",
-          "other"
+          "other",
+          "account"
         ],
         "type": "string"
       },
@@ -5288,7 +5303,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/SplitUnavailableReason",
-            "description": "Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. Only when available is false."
+            "description": "Why the split is not available. no_quantity: no charge has a consumed quantity. credits: the charges are credits or refunds, which have no consumed quantity. unit_mismatch: a SKU has different units in the two periods. totals: a change of kind account, where one period has only the totals of a quick start. Only when available is false."
           },
           "volume": {
             "$ref": "#/components/schemas/Money",
@@ -6840,7 +6855,8 @@
         "enum": [
           "no_quantity",
           "unit_mismatch",
-          "credits"
+          "credits",
+          "totals"
         ],
         "type": "string"
       },
@@ -7157,6 +7173,36 @@
           "name",
           "label",
           "sends"
+        ],
+        "type": "object"
+      },
+      "TotalsAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_account_id": {
+            "type": "string"
+          },
+          "connection": {
+            "description": "The name of the quick start of the totals. Empty when the quick start is deleted permanently.",
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "totals_a": {
+            "description": "True when period A has totals of a quick start for this account.",
+            "type": "boolean"
+          },
+          "totals_b": {
+            "description": "True when period B has totals of a quick start for this account.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "billing_account_id",
+          "totals_a",
+          "totals_b"
         ],
         "type": "object"
       },
