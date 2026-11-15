@@ -34,6 +34,27 @@ export function withoutQueryProblems(problems: DraftProblems, field: string): Dr
   return Object.fromEntries(Object.entries(problems).filter(([key]) => key !== field && !key.startsWith(`${field}-`)));
 }
 
+// The problems without those of the values that a change gives a new value. The user works on these fields, so their
+// old errors no longer apply.
+export function withoutChanged(problems: DraftProblems, connector: Connector, draft: ConnectionDraft, patch: Partial<ConnectionDraft>): DraftProblems {
+  const changed = new Set<string>();
+  if (patch.name !== undefined && patch.name !== draft.name) changed.add('name');
+  if (patch.intervalHours !== undefined && patch.intervalHours !== draft.intervalHours) changed.add('interval_hours');
+  for (const [name, value] of Object.entries(patch.values ?? {})) {
+    if (value !== draft.values[name]) changed.add(name);
+  }
+  for (const field of connector.fields) {
+    if (field.type === 'secret' && patch.secret !== undefined && patch.secret !== draft.secret) changed.add(field.name);
+    if (field.type !== 'queries' || patch.queries === undefined) continue;
+    patch.queries.forEach((query, index) => {
+      for (const part of QUERY_PARTS) {
+        if (query[part] !== draft.queries[index]?.[part]) changed.add(queryPartKey(field.name, index, part));
+      }
+    });
+  }
+  return Object.fromEntries(Object.entries(problems).filter(([key]) => !changed.has(key)));
+}
+
 export const METRIC_NAMES = [
   'cpu_utilization_pct',
   'memory_utilization_pct',
@@ -157,12 +178,14 @@ function listOf(text: string): string[] {
     .filter((item) => item !== '');
 }
 
-// When the schedule fetches after a passed test (section 5.9.4): one interval after the start of the last fetch.
-// Undefined for a connection with no fetch, because its first fetch starts at once.
+// When the schedule fetches after a passed test (section 5.9.4): one interval after the start of the last fetch. A
+// fetch that failed or that the user cancelled runs again after 1 hour. Undefined for a connection with no fetch,
+// because its first fetch starts at once.
 export function nextFetchAfterTest(connection: Connection): string | undefined {
   const last = connection.last_fetch;
   if (last === undefined) return undefined;
-  return new Date(new Date(last.started_at).getTime() + connection.interval_hours * HOUR_MS).toISOString();
+  const hours = last.status === 'failed' || last.status === 'cancelled' ? 1 : connection.interval_hours;
+  return new Date(new Date(last.started_at).getTime() + hours * HOUR_MS).toISOString();
 }
 
 export function requestOf(connector: Connector, draft: ConnectionDraft): ConnectionCreate {

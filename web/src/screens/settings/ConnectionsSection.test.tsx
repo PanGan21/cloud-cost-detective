@@ -324,6 +324,10 @@ test('the row of a deleted connection keeps its place while Undo shows, so Undo 
   await waitFor(() => {
     expect(screen.getByText('Prometheus', { selector: 'th' }).closest('tr')?.className).toBe('');
   });
+  // The focus goes to the restored row.
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit Prometheus' }));
+  });
 });
 
 test('a passed test after an edit of a connection with fetches gives the next fetch, not a first fetch', async () => {

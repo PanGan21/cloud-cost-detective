@@ -41,6 +41,7 @@ const detail: ImportDetail = {
   rows_rejected: 0,
   record_count: 0,
   superseded_records: 0,
+  replaced: false,
   files: [],
   columns: [],
   preview_rows: [],
@@ -628,17 +629,18 @@ describe('ReviewProblems with a month of a billing connection', () => {
   };
 
   test('names the connection and keeps its data by default', async () => {
-    const commit = vi.spyOn(api, 'commitImport');
+    const commit = vi.spyOn(api, 'commitImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.commitImport>>);
     renderReview(file);
     expect(await screen.findByText('September 2026 for account 111122223333 comes from the connection AWS billing.')).toBeDefined();
     const keep = screen.getByRole<HTMLInputElement>('radio', { name: 'Keep the data of the connection and skip these 12,402 rows' });
     expect(keep.checked).toBe(true);
     expect(screen.getByText('0 rows are ready to import.')).toBeDefined();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Nothing new to import' }).disabled).toBe(true);
     expect(screen.getByText(/The connection replaces it again when the export of September changes\./)).toBeDefined();
     // No row of the month changed, so no line says so.
     expect(screen.queryByText(/changed since the last import/)).toBeNull();
-    expect(commit).not.toHaveBeenCalled();
+    // With no new row, the commit still records the choice.
+    await userEvent.click(screen.getByRole('button', { name: 'Skip 12,402 rows' }));
+    expect(commit).toHaveBeenCalledWith('imp-2', { conflict_choice: 'skip' });
   });
 
   test('Replace writes the file and sends the choice', async () => {

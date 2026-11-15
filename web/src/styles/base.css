@@ -78,6 +78,8 @@ figure {
 
 .sr-only {
   position: absolute;
+  /* At the start of its containing block, so a text at the end of a line never makes the page wider. */
+  inset-inline-start: 0;
   width: 1px;
   height: 1px;
   padding: 0;

@@ -251,10 +251,16 @@ export function useConnectors() {
 
 const FETCH_POLL_MS = 2000;
 
-// While a fetch waits or runs, the list asks again, so the result shows when the fetch ends. A fetch that the schedule
-// starts shows after the next request of the list, for example when the window gets focus.
+// While a fetch waits or runs, the list asks again, so the result shows when the fetch ends. A ready connection with a
+// schedule and no fetch gets its first fetch at once after its test (section 5.9.4), so the list also asks until that
+// fetch shows. Another fetch that the schedule starts shows after the next request of the list, for example when the
+// window gets focus.
 function fetchRuns(list: readonly Connection[]): boolean {
-  return list.some((connection) => connection.last_fetch !== undefined && !isDoneStatus(connection.last_fetch.status));
+  return list.some(
+    (connection) =>
+      (connection.last_fetch !== undefined && !isDoneStatus(connection.last_fetch.status)) ||
+      (connection.last_fetch === undefined && connection.ready && connection.available && connection.interval_hours > 0),
+  );
 }
 
 export function useConnections() {

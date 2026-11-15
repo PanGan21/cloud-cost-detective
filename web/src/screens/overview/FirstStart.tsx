@@ -76,6 +76,10 @@ export function FirstStart({ localPathImports }: { localPathImports: boolean }) 
             {t('start.unfinished', { count: unfinished })} <AppLink href="/data">{t('start.openData')}</AppLink>
           </p>
         ) : null}
+        {/* A text link, so that the sample stays the one primary action (section 13.5.1). */}
+        <p>
+          <AppLink href="/settings#connections">{t('start.fetchDaily')}</AppLink>
+        </p>
         <details className={styles.guides}>
           <summary>{t('start.whichFile')}</summary>
           <dl>

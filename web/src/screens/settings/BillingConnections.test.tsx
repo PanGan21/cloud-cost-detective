@@ -66,6 +66,30 @@ test('an export name with other characters shows the error of the server at its 
     expect(document.activeElement).toBe(field);
   });
   expect(within(dialog).getByText("The export name can have only letters, digits, and the characters ! - _ . * ' ( ).")).toBeDefined();
+  // A change of the value removes its old error, and the help shows again.
+  await userEvent.type(field, 'x');
+  expect(within(dialog).queryByText("The export name can have only letters, digits, and the characters ! - _ . * ' ( ).")).toBeNull();
+  expect(field.getAttribute('aria-invalid')).toBe('false');
+  expect(within(dialog).getByText('The name of the data export or of the Cost and Usage Report.')).toBeDefined();
+});
+
+test('a save after a field error clears the "Not saved." message', async () => {
+  vi.spyOn(api, 'createConnection').mockResolvedValue(aBillingConnection());
+  vi.spyOn(api, 'setConnectionSecret').mockResolvedValue(aBillingConnection());
+  vi.spyOn(api, 'testConnection').mockResolvedValue({ ready: false, checks: [] });
+  const dialog = await openPanel();
+  const history = within(dialog).getByLabelText('History');
+  await userEvent.clear(history);
+  await userEvent.type(history, '99');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  expect(await screen.findByText(/^Not saved\./)).toBeDefined();
+  await userEvent.clear(history);
+  await userEvent.type(history, '3');
+  await userEvent.type(within(dialog).getByLabelText('Bucket'), 'my-billing');
+  await userEvent.type(within(dialog).getByLabelText('Export name'), 'ccd-focus');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save and test connection' }));
+  expect(await within(dialog).findByText('Saved. Fix the failed checks, then test again.')).toBeDefined();
+  expect(screen.queryByText(/^Not saved\./)).toBeNull();
 });
 
 test('a profile that the tool cannot use fails the test with its fix', async () => {
@@ -175,12 +199,60 @@ test('the steps of the setup helper follow the fields, and Copy says Copied', as
   expect(await within(dialog).findByText('Select the S3 bucket BUCKET.')).toBeDefined();
   expect(within(dialog).getByText('The tool never changes your cloud account. You do these steps with your own permissions.')).toBeDefined();
   expect(within(dialog).getByText('Give the identity of the tool the read policy in aws-read-policy.json. For an IAM user, use this command:')).toBeDefined();
-  expect(within(dialog).getByText(/^aws iam put-user-policy --user-name USER/)).toBeDefined();
+  const command = within(dialog).getByText((_, element) => element?.tagName === 'PRE' && element.textContent.startsWith('aws iam put-user-policy --user-name USER'));
+  // Each word of a command stays on one line where it fits, so a flag does not break at its hyphens.
+  expect(within(command).getByText('--policy-name').tagName).toBe('SPAN');
   await userEvent.type(within(dialog).getByLabelText('Bucket'), 'my-billing');
   expect(await within(dialog).findByText('Select the S3 bucket my-billing.')).toBeDefined();
   await userEvent.click(within(dialog).getByRole('button', { name: 'Copy aws-read-policy.json' }));
   expect(writeText).toHaveBeenCalledWith('{"Version": "2012-10-17"}');
   expect(await within(dialog).findByRole('button', { name: 'Copied' })).toBeDefined();
+});
+
+test('a value that is not valid gets a placeholder in the steps, and each field says what is wrong', async () => {
+  const invalid = [
+    { field: 'bucket', message: 'The bucket must have 3 to 63 lowercase letters, digits, dots, and hyphens.' },
+    { field: 'export', message: "The export name can have only letters, digits, and the characters ! - _ . * ' ( )." },
+  ];
+  const setup = vi.spyOn(api, 'connectorSetup').mockImplementation((_, config) =>
+    Promise.resolve(
+      config.bucket === 'My_Bucket'
+        ? { steps: [{ text: 'Select the S3 bucket BUCKET.' }], files: [], invalid }
+        : { steps: [{ text: `Select the S3 bucket ${typeof config.bucket === 'string' && config.bucket !== '' ? config.bucket : 'BUCKET'}.` }], files: [], invalid: [] },
+    ),
+  );
+  const dialog = await openPanel();
+  await userEvent.click(within(dialog).getByText('How to create the export'));
+  expect(await within(dialog).findByText('Select the S3 bucket BUCKET.')).toBeDefined();
+  await userEvent.type(within(dialog).getByLabelText('Bucket'), 'My_Bucket');
+  expect(await within(dialog).findByText('The steps show a placeholder for each value that is not valid:')).toBeDefined();
+  expect(within(dialog).getByText('The bucket must have 3 to 63 lowercase letters, digits, dots, and hyphens.', { selector: 'li' })).toBeDefined();
+  expect(within(dialog).getByText("The export name can have only letters, digits, and the characters ! - _ . * ' ( ).", { selector: 'li' })).toBeDefined();
+  expect(within(dialog).getByText('Select the S3 bucket BUCKET.')).toBeDefined();
+  // One request for each pause in the typing, not one for each key.
+  expect(setup.mock.calls.length).toBeLessThanOrEqual(3);
+  expect(within(dialog).queryByRole('alert')).toBeNull();
+});
+
+test('a new secret access key says where the secret goes', async () => {
+  const dialog = await openPanel();
+  await userEvent.selectOptions(within(dialog).getByLabelText('Sign-in'), 'Access key');
+  expect(within(dialog).getByText('The secret store of this computer keeps the secret access key.')).toBeDefined();
+  await userEvent.type(within(dialog).getByLabelText('Secret access key'), 'abc');
+  expect(within(dialog).getByText('The secret store of this computer keeps the secret access key.')).toBeDefined();
+});
+
+test('a sign-in with one choice shows as text', async () => {
+  const oneSignIn = billingConnectors.map((connector) =>
+    connector.id === 'aws_cost_api'
+      ? { ...connector, fields: connector.fields.map((field) => (field.name === 'auth' ? { ...field, options: ['profile'] } : field)) }
+      : connector,
+  );
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: oneSignIn });
+  const dialog = await openPanel();
+  await userEvent.click(within(dialog).getByRole('radio', { name: /^AWS cost totals/ }));
+  expect(within(dialog).queryByRole('combobox', { name: 'Sign-in' })).toBeNull();
+  expect(within(dialog).getByText('AWS profile on this computer')).toBeDefined();
 });
 
 test('the setup helper of another choice asks with the fields of that choice', async () => {

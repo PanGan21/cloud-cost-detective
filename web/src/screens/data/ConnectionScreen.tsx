@@ -110,9 +110,16 @@ function ConnectionView({ connection }: { connection: Connection }) {
       {fetch.error === null ? null : <ProblemNote error={fetch.error} />}
       <section className="section" aria-label={t('table.fetches')}>
         {fetches.isPending ? <FetchesSkeleton /> : <QueryStatus query={fetches} />}
+        {/* The name line of a connection that is not ready already has the link. */}
         {fetches.data !== undefined && rows.length === 0 ? (
           <p>
-            {t('connection.noFetches')} <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>
+            {t('connection.noFetches')}
+            {connection.available && !connection.ready ? null : (
+              <>
+                {' '}
+                <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>
+              </>
+            )}
           </p>
         ) : null}
         {rows.length === 0 ? null : <FetchTable rows={rows} group={group} />}
@@ -151,10 +158,18 @@ function SummaryLine({ connection }: { connection: Connection }) {
       {groupOf(connectors.data?.connectors, connection.connector) === 'usage' || watched.length === 0
         ? t('connection.line', values)
         : t('connection.watches', { ...values, months: format.list(monthRanges(watched).map((range) => monthsText(range, t, format))) })}
-      {next === undefined || connection.interval_hours === 0
+      {next === undefined || connection.interval_hours === 0 || !connection.ready
         ? null
         : ` ${t('connection.nextFetch', { date: format.instantDay(next), time: format.time(next) })}`}
       {connection.available ? null : ` ${connection.reason ?? t('connections.needsLocal')}`}
+      {/* The schedule fetches only a ready connection, so the line says how to make it ready, as the Data screen does. */}
+      {!connection.available || connection.ready ? null : (
+        <>
+          {' '}
+          {t(connection.tested_at === undefined ? 'connections.notTested' : 'connections.testFailed')}{' '}
+          <AppLink href={connectionSettingsHref(connection.id)}>{t('connections.testInSettings')}</AppLink>.
+        </>
+      )}
     </p>
   );
 }

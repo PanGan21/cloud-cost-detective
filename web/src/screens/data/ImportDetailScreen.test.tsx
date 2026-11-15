@@ -29,6 +29,7 @@ function anImport(changes: Partial<ImportDetail>): ImportDetail {
     rows_rejected: 0,
     record_count: 0,
     superseded_records: 0,
+    replaced: false,
     files: [],
     columns: [],
     preview_rows: [],
@@ -236,6 +237,41 @@ describe('ImportDetailScreen, partitions', () => {
     expect(screen.queryByRole('link', { name: 'Open in Explore' })).toBeNull();
   });
 
+  test('the delete dialog of an import with no active records says that totals do not change', async () => {
+    renderDetail(anImport({ source_name: 'aws-sep.csv', record_count: 0, charge_period: { from: '2026-09-01', to: '2026-09-05' } }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete aws-sep.csv?' });
+    expect(dialog.textContent).toContain('This import has no active records. Totals do not change.');
+  });
+
+  test('a rejected row of a fetch import names its charge month, not its row in the export file', async () => {
+    vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+    vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aBillingConnection()] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    renderDetail(
+      anImport({
+        source_name: 'AWS billing, September 2026',
+        input_method: 'connector',
+        connection_id: 'b1',
+        connection_name: 'AWS billing',
+        rows_rejected: 1,
+        partitions: [
+          { provider: 'AWS', billing_account_id: '111122223333', billing_period_start: '2026-09-01', active_records: 4, replaced: false, rows_new: 4, rows_duplicate: 0, rows_conflict: 0 },
+        ],
+        validation: {
+          rows_ready: 4,
+          currencies: ['USD'],
+          problems: [
+            { code: 'amount_invalid', level: 'error', field: 'BilledCost', message: 'The cost is not a number.', row_count: 1, examples: [{ source_row: 3812, charge_date: '2026-09-03', value: 'abc' }] },
+          ],
+        },
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Show rows' }));
+    expect(screen.getByText('A row of September 2026')).toBeDefined();
+    expect(screen.queryByText('3,812')).toBeNull();
+  });
+
   test('the delete dialog of a metrics import says that totals do not change', async () => {
     renderDetail(anImport({ kind: 'metrics', source_name: 'metrics-sep.csv', record_count: 84000 }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
@@ -304,8 +340,35 @@ describe('ImportDetailScreen, partitions', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'AWS billing, September 2026' })).toBeDefined();
     await userEvent.click(screen.getByRole('button', { name: 'Delete import' }));
     const dialog = screen.getByRole('dialog').textContent;
-    expect(dialog).toContain('The next fetch reads September 2026 again only when the export of that month changes.');
+    // The deletion leaves the month with no records, so the next fetch reads it again.
+    expect(dialog).toContain('The next fetch reads September 2026 again.');
+    expect(dialog).not.toContain('only when');
     expect(dialog).not.toContain('these days');
+  });
+
+  test('the delete dialog of a month import that replaced records says that the next fetch reads it again only after a change', async () => {
+    vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: billingConnectors });
+    vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aBillingConnection()] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    renderDetail(
+      anImport({
+        source_name: 'AWS billing, September 2026',
+        input_method: 'connector',
+        connection_id: 'b1',
+        connection_name: 'AWS billing',
+        fetch_id: 'f1',
+        fetch_started_at: '2026-11-14T10:00:00Z',
+        record_count: 1204,
+        superseded_records: 1100,
+        partitions: [
+          { provider: 'AWS', billing_account_id: '111122223333', billing_period_start: '2026-09-01', active_records: 1204, replaced: true, rows_new: 1204, rows_duplicate: 0, rows_conflict: 0 },
+        ],
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete import' }));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog').textContent).toContain('The next fetch reads September 2026 again only when the export of that month changes.');
+    });
   });
 
   test('the delete dialog of a quick-start month says when the next fetch reads the month again', async () => {

@@ -28,6 +28,8 @@ export function SetupSteps({ connector, config }: SetupStepsProps) {
   const configText = useSettled(JSON.stringify(config));
   const setup = useQuery({
     queryKey: [...keys.connectors, connector.id, 'setup', configText],
+    // A value that is not valid, for example while the user types, gets a placeholder, and the answer names the field.
+    // Thus the panel shows no error before a save.
     queryFn: () => api.connectorSetup(connector.id, JSON.parse(configText) as Record<string, unknown>),
     enabled: open,
     // The old steps stay until the new steps arrive, so the panel does not jump while the user types.
@@ -47,6 +49,16 @@ export function SetupSteps({ connector, config }: SetupStepsProps) {
           {setup.data === undefined ? <QueryStatus query={setup} /> : null}
           {setup.data === undefined ? null : (
             <>
+              {setup.data.invalid.length === 0 ? null : (
+                <div className="small-note">
+                  <p>{t('connections.setup.placeholders')}</p>
+                  <ul className={styles.invalidList}>
+                    {setup.data.invalid.map((item) => (
+                      <li key={item.field}>{item.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <ol className={styles.setupSteps}>
                 {setup.data.steps.map((step, index) => (
                   <li key={index}>
@@ -113,8 +125,8 @@ function CopyText({ text, label }: { text: string; label: string }) {
   };
   return (
     <div className={styles.copyText}>
-      <pre className={styles.policyText} tabIndex={0} aria-label={label}>
-        {text}
+      <pre className={cx(styles.policyText, styles.codeText)} tabIndex={0} aria-label={label}>
+        {text.split(/(\s+)/).map((part, index) => (part === '' || /^\s/.test(part) ? part : <span key={index} className={styles.codeWord}>{part}</span>))}
       </pre>
       <div>
         <button type="button" className={cx('button', styles.copyButton)} aria-label={copied ? undefined : label} onClick={() => void copy()}>

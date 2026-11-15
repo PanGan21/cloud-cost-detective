@@ -45,6 +45,7 @@ function anImport(id: string, state: ImportSummary['state']): ImportSummary {
     rows_rejected: 0,
     record_count: 0,
     superseded_records: 0,
+    replaced: false,
   };
 }
 
@@ -114,6 +115,7 @@ describe('DataScreen, usability', () => {
         {
           ...anImport('sep', 'committed'),
           rows_skipped: 4,
+          replaced: true,
           replaced_by: [
             {
               import_id: 'sep-restated',
@@ -133,6 +135,9 @@ describe('DataScreen, usability', () => {
     expect(restated?.querySelector('[data-label="Skipped"]')?.textContent).toBe('0');
     const original = screen.getByRole('link', { name: 'sep.csv' }).closest('tr');
     expect(original?.querySelector('[data-label="Skipped"]')?.textContent).toBe('4');
+    // All its records are replaced, so it says so, not only that it is imported.
+    expect(original?.querySelector('th')?.textContent).toContain('Replaced');
+    expect(restated?.querySelector('th')?.textContent).not.toContain('Replaced');
   });
 
   test('offers the same ways to add data as Findings and Reports when the workspace is empty', async () => {

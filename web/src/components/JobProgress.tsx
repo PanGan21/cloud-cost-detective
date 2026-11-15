@@ -33,9 +33,12 @@ export function JobLine() {
   useEffect(() => {
     const current = new Set((jobs ?? []).map((item) => item.id));
     const ended = [...seen.current].some((jobId) => !current.has(jobId));
+    // A fetch that the schedule or the CLI starts shows at once as "Fetching" on the Data screen.
+    const fetchStarted = (jobs ?? []).some((item) => item.kind === 'connector_fetch' && !seen.current.has(item.id));
     seen.current = current;
     if (ended) void refreshData();
-  }, [jobs, refreshData]);
+    else if (fetchStarted) void client.invalidateQueries({ queryKey: keys.connections });
+  }, [jobs, refreshData, client]);
 
   useEffect(() => {
     if (done) void client.invalidateQueries({ queryKey: keys.activeJobs });

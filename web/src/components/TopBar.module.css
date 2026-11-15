@@ -65,8 +65,6 @@
 
 .count {
   display: inline-block;
-  /* Fits each count up to "(99+)", so a count that loads or changes never moves the links after it. */
-  min-width: 3.9ch;
   margin-left: var(--space-1);
   font-size: 13px;
   font-weight: 400;

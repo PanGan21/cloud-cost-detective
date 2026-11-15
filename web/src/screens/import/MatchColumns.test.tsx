@@ -28,6 +28,7 @@ const detail: ImportDetail = {
   rows_rejected: 0,
   record_count: 0,
   superseded_records: 0,
+  replaced: false,
   files: [],
   columns: [
     { name: 'ChargePeriodStart', samples: ['2026-09-01'] },
@@ -79,6 +80,26 @@ describe('MatchColumns', () => {
     const fields = setMapping.mock.calls[0]?.[1].mapping.fields ?? [];
     expect(fields).toContainEqual({ field: 'ProviderName', constant: 'Unknown' });
     expect(fields).toContainEqual({ field: 'BillingAccountId', constant: 'Unknown' });
+  });
+
+  test('sends back the list of values of a field and the service name of the tax rows', async () => {
+    const values = { Usage: 'usage', Tax: 'tax' };
+    const cur: ImportDetail = {
+      ...detail,
+      columns: [...detail.columns, { name: 'LineItemType', samples: ['Usage'] }, { name: 'ItemType', samples: ['Tax'] }],
+      mapping: {
+        ...(detail.mapping as Mapping),
+        tax_service_name: 'Tax',
+        fields: [...(detail.mapping?.fields ?? []), { field: 'ChargeCategory', columns: ['LineItemType'], values }],
+      },
+    };
+    const setMapping = vi.spyOn(api, 'setMapping').mockResolvedValue(cur);
+    vi.spyOn(api, 'validateImport').mockResolvedValue({ job: { id: 'job-1' } } as Awaited<ReturnType<typeof api.validateImport>>);
+    await renderMatch(cur);
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const mapping = setMapping.mock.calls[0]?.[1].mapping;
+    expect(mapping?.tax_service_name).toBe('Tax');
+    expect(mapping?.fields).toContainEqual({ field: 'ChargeCategory', columns: ['LineItemType'], values });
   });
 
   test('asks for a provider when the user clears the preset value', async () => {

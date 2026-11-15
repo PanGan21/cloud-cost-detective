@@ -425,7 +425,10 @@ function ImportTable({ items, onDelete }: { items: ImportSummary[]; onDelete: (i
                 <AppLink href={`/data/imports/${encodeURIComponent(item.id)}`} className="mono quiet-link" data-nav-row="">
                   {item.source_name}
                 </AppLink>
-                {item.state === 'committed' ? null : <span className="small-note"> {t(IMPORT_STATE_LABELS[item.state])}</span>}
+                {/* An import whose records later imports replaced in full has no active records, so it says "Replaced". */}
+                {item.state === 'committed' && !item.replaced ? null : (
+                  <span className="small-note"> {t(item.replaced ? 'import.state.replaced' : IMPORT_STATE_LABELS[item.state])}</span>
+                )}
                 <ReplacedNote item={item} />
                 {UNFINISHED.includes(item.state) ? (
                   <span className={styles.rowActions}>

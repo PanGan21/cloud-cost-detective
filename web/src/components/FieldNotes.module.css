@@ -5,10 +5,25 @@
 
 .fieldNote > * {
   grid-area: 1 / 1;
+  /* Each note keeps its own height, so the help text gives the line count of a long error. */
+  align-self: start;
   /* A help text can have a long name with no spaces, for example a BigQuery table. */
   overflow-wrap: anywhere;
 }
 
 .hiddenNote {
   visibility: hidden;
+}
+
+/* An error longer than the help text keeps to its lines and ends with "…". The field with the focus shows all of it. */
+.clampedError {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  overflow: hidden;
+}
+
+:focus-within > .fieldNote > .clampedError {
+  display: block;
+  -webkit-line-clamp: none;
 }

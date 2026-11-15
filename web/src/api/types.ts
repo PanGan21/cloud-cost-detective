@@ -3,6 +3,7 @@ import type { components, operations } from './schema';
 type Schemas = components['schemas'];
 
 export type AiAnswer = Schemas['Answer'];
+export type TotalsAccount = Schemas['TotalsAccount'];
 export type AiAnswerResult = Schemas['AnswerResult'];
 export type AiAnswerText = Schemas['AnswerText'];
 export type AiConversation = Schemas['Conversation'];

@@ -144,6 +144,28 @@ test('a fetch that the schedule started also shows as Fetching', async () => {
   expect((await screen.findByRole('button', { name: 'Fetching from Prometheus' })).getAttribute('aria-disabled')).toBe('true');
 });
 
+test('the first fetch after a passed test shows as Fetching when it starts', async () => {
+  const list = vi
+    .spyOn(api, 'connections')
+    .mockResolvedValueOnce({ connections: [aConnection({ next_fetch_at: '2026-11-07T12:00:00Z' })] })
+    .mockResolvedValue({ connections: [aConnection({ last_fetch: lastFetch({ status: 'running', job_id: 'job-9', started_at: '2026-11-07T12:00:00Z' }) })] });
+  vi.spyOn(api, 'job').mockResolvedValue(fetchJob());
+  renderWithApp(<ConnectionsSection />);
+  // The first fetch is due, so the row says Fetching at once. The list asks again until the fetch shows.
+  expect(await screen.findByRole('button', { name: 'Fetching from Prometheus' })).toBeDefined();
+  expect(await within(rowOf('Prometheus')).findByText('Reading Prometheus: day 12 of 60', {}, { timeout: 4000 })).toBeDefined();
+  expect(list.mock.calls.length).toBeGreaterThan(1);
+});
+
+test('a fetch with no rows says No new data', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({
+    connections: [aConnection({ last_fetch: lastFetch({ status: 'succeeded', started_at: '2026-11-07T11:59:00Z', finished_at: '2026-11-07T11:59:30Z', rows: {} }) })],
+  });
+  renderWithApp(<ConnectionsSection />);
+  await screen.findByRole('rowheader', { name: 'Prometheus' });
+  expect(rowOf('Prometheus').textContent).toContain('Fetched just now: No new data');
+});
+
 test('a fetch that ended less than one minute ago says just now', async () => {
   vi.spyOn(api, 'connections').mockResolvedValue({
     connections: [aConnection({ last_fetch: lastFetch({ status: 'succeeded', started_at: '2026-11-07T11:59:00Z', finished_at: '2026-11-07T11:59:30Z', rows: { metrics: 40 } }) })],

@@ -18,10 +18,14 @@ export interface AnswerSentenceProps {
   periodB: PeriodStatus;
   names: { current: string; previous: string };
   currentIsMonth: boolean;
+  // True when the current period ends on or before the last day with data. Its missing days are then gaps, not days to come.
+  currentEnded: boolean;
   contributors: ContributorsGroup | undefined;
   records: { total: RecordsTarget; change: RecordsTarget };
   // What the list cost omits, for example "150.00 USD of costs in September have no list cost and are not in the totals."
   listNote?: string | undefined;
+  // "Service names of quick-start totals differ from the names in the bill."
+  totalsNote?: string | undefined;
 }
 
 // The shares of the largest changes in the direction of the total change.
@@ -57,7 +61,7 @@ function comparisonId(direction: Sign, dailyDirection: Sign | undefined): Messag
 }
 
 // The headline of the Overview. A fixed template fills it from analytics results. It is not AI text.
-export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth, contributors, records, listNote }: AnswerSentenceProps) {
+export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth, currentEnded, contributors, records, listNote, totalsNote }: AnswerSentenceProps) {
   const t = useT();
   const format = useFormat();
   const { total } = group;
@@ -136,7 +140,8 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
   const notes: string[] = [];
   if (periodB.days_with_data > 0 && periodB.days_with_data < periodB.day_count) {
     const values = { days: periodB.days_with_data, total: periodB.day_count };
-    notes.push(currentIsMonth ? t('answer.partialMonth', values) : t('answer.partialPeriod', values));
+    if (currentEnded) notes.push(t('answer.partialPast', { current: names.current, ...values }));
+    else notes.push(currentIsMonth ? t('answer.partialMonth', values) : t('answer.partialPeriod', values));
   }
   // The averages over the days with data omit the provisional days, which often have only part of their cost.
   const leftOut = partial && group.data_day_averages !== undefined;
@@ -146,6 +151,7 @@ export function AnswerSentence({ group, periodA, periodB, names, currentIsMonth,
   if (periodA.days_with_data > 0 && periodA.days_with_data < periodA.day_count) {
     notes.push(t('answer.partialPrevious', { previous: names.previous, days: periodA.days_with_data, total: periodA.day_count }));
   }
+  if (totalsNote !== undefined) notes.push(totalsNote);
   if (listNote !== undefined) notes.push(listNote);
 
   return (

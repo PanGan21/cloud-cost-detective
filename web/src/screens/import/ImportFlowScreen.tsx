@@ -9,9 +9,9 @@ import { jobText } from '../../components/jobText.ts';
 import { JobErrorNote, ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { ProgressBar } from '../../components/ProgressBar.tsx';
 import { useFocusAfterChange } from '../../components/useFocusAfterChange.ts';
-import { useFormat } from '../../format/useFormat.ts';
+import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import type { MessageId } from '../../i18n/messages.ts';
-import { useT } from '../../i18n/t.ts';
+import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { requestReveal } from '../../state/reveal.ts';
 import { firstValue, href, useGo, useRawSearch } from '../../state/url.ts';
@@ -433,6 +433,25 @@ function runAfter(runs: readonly AnalysisRun[], at: string | undefined): Analysi
 }
 
 // Step 4: the commit job, and the result.
+// What the commit did with the months of billing connections, for example "Kept the data of the connection AWS billing
+// for September 2026." The choice applies to all months of the file (section 13.5.2).
+function connectionMonths(detail: ImportDetail, format: Formatters, t: Translate): string[] {
+  const choice = detail.conflict_choice;
+  if (choice !== 'skip' && choice !== 'replace') return [];
+  const byName = new Map<string, string[]>();
+  for (const partition of detail.partitions) {
+    if (partition.connection_kind !== 'billing_connection') continue;
+    const name = partition.connection_name ?? '';
+    const month = format.monthYear(partition.billing_period_start);
+    const months = byName.get(name) ?? [];
+    if (!months.includes(month)) months.push(month);
+    byName.set(name, months);
+  }
+  return [...byName].map(([name, months]) =>
+    t(choice === 'skip' ? 'flow.keptConnection' : 'flow.replacedConnection', { name, months: format.list(months) }),
+  );
+}
+
 function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefined }) {
   const t = useT();
   const go = useGo();
@@ -440,6 +459,7 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   const committed = detail.state === 'committed';
   const rows = detail.record_count;
   const findings = useNewFindings(job, detail);
+  const format = useFormat();
 
   useEffect(() => {
     if (!committed) return;
@@ -450,6 +470,7 @@ function CommitStep({ detail, job }: { detail: ImportDetail; job: Job | undefine
   const result = committed ? (
     <p className={styles.ready}>
       {t('flow.imported', { count: rows, kind: detail.kind })}{' '}
+      {connectionMonths(detail, format, t).map((line) => `${line} `)}
       {findings.count !== undefined ? (
         <>
           {t('flow.newFindings', { count: findings.count })}

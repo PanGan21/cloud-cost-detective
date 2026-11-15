@@ -51,6 +51,10 @@ test('a new list of queries removes the problems of the queries only', () => {
 test('the next fetch after a test is one interval after the last fetch, and none before the first fetch', () => {
   expect(nextFetchAfterTest(aConnection())).toBeUndefined();
   expect(nextFetchAfterTest(aConnection({ interval_hours: 6, last_fetch: lastFetch({ started_at: '2026-11-07T10:00:00Z' }) }))).toBe('2026-11-07T16:00:00.000Z');
+  // A failed fetch runs again after 1 hour.
+  expect(nextFetchAfterTest(aConnection({ interval_hours: 24, last_fetch: lastFetch({ status: 'failed', started_at: '2026-11-07T10:00:00Z' }) }))).toBe(
+    '2026-11-07T11:00:00.000Z',
+  );
 });
 
 test('the user name is necessary only for a password', () => {

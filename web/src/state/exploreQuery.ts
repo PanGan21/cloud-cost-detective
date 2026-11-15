@@ -157,6 +157,8 @@ export function toScope(filters: readonly QueryFilter[], costKinds: readonly Cos
 export function filterForKey(dimension: string, key: DimensionKey): QueryFilter | undefined {
   if (key.kind === 'value' && key.value !== undefined) return { dimension, values: [key.value], missing: false };
   if (key.kind === 'missing') return { dimension, values: [], missing: true };
+  // The row of an account with totals of a quick start in one period only holds all records of that account.
+  if (key.kind === 'account' && key.value !== undefined) return { dimension: 'billing_account', values: [key.value], missing: false };
   return undefined;
 }
 

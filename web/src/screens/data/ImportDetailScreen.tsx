@@ -79,6 +79,9 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
   // A cancelled, failed, or deleted import wrote nothing that stays, so it has no counts and nothing to explore.
   const wroteNothing = WITHOUT_RECORDS.includes(detail.state);
   const kind = detail.kind;
+  // An import of a billing fetch holds one month.
+  const months = [...new Set(detail.partitions.map((partition) => partition.billing_period_start))];
+  const fetchMonth = detail.connection_id !== undefined && months.length === 1 ? months[0] : undefined;
 
   // An unfinished import has written nothing, so its deletion is a cancel and needs no confirmation.
   const discard = async () => {
@@ -131,7 +134,7 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
           ) : null}
         </div>
       </div>
-      <p>{t(IMPORT_STATE_LABELS[detail.state])}</p>
+      <p>{t(detail.replaced ? 'import.state.replaced' : IMPORT_STATE_LABELS[detail.state])}</p>
       {deleteError === null ? null : <ProblemNote error={deleteError} />}
       {deleteJobId === undefined ? null : <DeleteProgress jobId={deleteJobId} name={title} />}
 
@@ -301,7 +304,13 @@ function ImportDetailView({ detail }: { detail: ImportDetail }) {
       {detail.rows_rejected > 0 || errors.length > 0 ? (
         <section className="section">
           <h2 className="section-heading">{t('importDetail.rejected')}</h2>
-          <ProblemList importId={detail.id} kind={kind} problems={errors} rejected={detail.rows_rejected} />
+          <ProblemList
+            importId={detail.id}
+            kind={kind}
+            problems={errors}
+            rejected={detail.rows_rejected}
+            month={fetchMonth === undefined ? undefined : format.monthYear(fetchMonth)}
+          />
         </section>
       ) : null}
 
@@ -478,6 +487,9 @@ function DeleteDialog({ detail, month, onCancel, onConfirm }: DeleteDialogProps)
         {kind !== 'billing' ? (
           // Metrics and inventory have no cost, so their deletion changes no totals (section 13.5.9).
           t('delete.textNoCost', { kind, count: detail.record_count })
+        ) : detail.record_count === 0 && detail.superseded_records === 0 ? (
+          // All its rows were skipped or replaced later, so the deletion removes no cost.
+          t('delete.textNoActive')
         ) : period === undefined || totals.length === 0 ? (
           t('delete.textNoTotals', { count: detail.record_count })
         ) : detail.superseded_records > 0 ? (
@@ -513,7 +525,15 @@ function DeleteDialog({ detail, month, onCancel, onConfirm }: DeleteDialogProps)
         <p>
           {month === undefined
             ? t('delete.connectionDays')
-            : t(month.group === 'quick_start' ? 'delete.quickStartMonth' : 'delete.connectionMonth', { month: format.monthYear(month.month) })}
+            : // With no records left in the month, the state of the connection forgets the month (section 5.12.2).
+              t(
+                detail.record_count > 0 && detail.superseded_records === 0
+                  ? 'delete.monthAgain'
+                  : month.group === 'quick_start'
+                    ? 'delete.quickStartMonth'
+                    : 'delete.connectionMonth',
+                { month: format.monthYear(month.month) },
+              )}
         </p>
       )}
       <p>{t('delete.findings')}</p>

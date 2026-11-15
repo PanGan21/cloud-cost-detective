@@ -73,7 +73,13 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
   const skippedRows = counts.replace - counts.skip;
   const rowsToImport = conflicts ? counts[choice === 'replace' ? 'replace' : 'skip'] : validation.rows_ready;
   const kind = detail.kind;
-  const importLabel = (count: number) => (count === 0 ? t('review.nothingNew') : t('review.import', { count, kind }));
+  // "Keep" of a month of a connection commits also with no new row, so that the import records the choice and the
+  // file counts as imported. The button then names the rows that it skips.
+  const keepsConnection = fromConnections.length > 0;
+  const importLabel = (count: number) => {
+    if (count > 0) return t('review.import', { count, kind });
+    return keepsConnection ? t('review.skipRows', { count: skippedRows }) : t('review.nothingNew');
+  };
   const skippedDuplicates = detail.rows_duplicate - replacedDuplicates;
   const replacedRecords = format.list(
     conflicted.map((partition) => t('review.replaceRecords', { count: partition.active_records, partition: partitionName(partition, format, t) })),
@@ -233,7 +239,7 @@ export function ReviewProblems({ detail, onCommitting, onBack, onStale }: Review
         <button type="button" className="button" disabled={busy} onClick={onBack}>
           {t('common.back')}
         </button>
-        <button type="button" className="button button-primary" disabled={busy || rowsToImport === 0} onClick={() => void commit()}>
+        <button type="button" className="button button-primary" disabled={busy || (rowsToImport === 0 && !keepsConnection)} onClick={() => void commit()}>
           <SameWidth shown={importLabel(rowsToImport)} others={conflicts ? [importLabel(counts.replace), importLabel(counts.skip)] : []} />
         </button>
       </div>

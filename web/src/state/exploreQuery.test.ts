@@ -5,6 +5,7 @@ import {
   drillDown,
   droppedParts,
   exploreSearch,
+  filterForKey,
   parseExploreQuery,
   toScope,
   type ExploreQuery,
@@ -126,5 +127,11 @@ describe('the Explore query in the URL', () => {
       [2, 'sku'],
     ]);
     expect(throughUrl(resource)).toEqual(resource);
+  });
+});
+
+describe('the row of an account total', () => {
+  test('opens the records of the billing account, not of the dimension', () => {
+    expect(filterForKey('service', { kind: 'account', value: '111122223333' })).toEqual({ dimension: 'billing_account', values: ['111122223333'], missing: false });
   });
 });

@@ -74,6 +74,7 @@ async function sentence(overrides: Partial<AnswerSentenceProps>): Promise<string
     periodB: SEPTEMBER,
     names: { current: 'September', previous: 'August' },
     currentIsMonth: true,
+    currentEnded: false,
     contributors: undefined,
     records: { total: target, change: target },
     ...overrides,
@@ -230,6 +231,17 @@ describe('AnswerSentence', () => {
   test('says when the month is not complete', async () => {
     const text = await sentence({ periodB: status('2026-10-01', '2026-10-31', 31, 10) });
     expect(text).toContain('This month is not complete. It has 10 of 31 days.');
+  });
+
+  test('says how many days have data in a past month with missing days', async () => {
+    const text = await sentence({ periodB: status('2026-10-01', '2026-10-31', 31, 6), names: { current: 'October', previous: 'September' }, currentEnded: true });
+    expect(text).toContain('October has data on 6 of 31 days.');
+    expect(text).not.toContain('not complete');
+  });
+
+  test('notes that the service names of quick-start totals differ', async () => {
+    const text = await sentence({ totalsNote: 'Service names of quick-start totals differ from the names in the bill.' });
+    expect(text).toContain('Service names of quick-start totals differ from the names in the bill.');
   });
 
   test('with different day counts, says when the total is about the same but the cost each day is not', async () => {

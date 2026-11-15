@@ -97,6 +97,9 @@ export const messages = {
   'coverage.short': 'Data to {to}',
   'coverage.provisional': ', {count, plural, one {last day provisional} other {last # days provisional}}',
   'coverage.shortProvisional': ' · {count} provisional',
+  'coverage.accountTotals': '{period} has totals only, from {connection}. The changes show only the total of account {account}.',
+  'coverage.accountTotalsNoName': '{period} has totals only. The changes show only the total of account {account}.',
+  'coverage.totalsServices': 'Service names of quick-start totals differ from the names in the bill.',
 
   'job.line': '{message}, {progress} %',
   'job.more': 'and {count, plural, one {# more job} other {# more jobs}}',
@@ -159,6 +162,7 @@ export const messages = {
   'start.whichFile': 'Which file? See how to export your bill from AWS, Azure, or Google Cloud.',
   'start.unfinished': '{count, plural, one {# import is not finished.} other {# imports are not finished.}}',
   'start.openData': 'Open Data',
+  'start.fetchDaily': 'Fetch your bill each day',
   'start.guide.fetch': 'The tool can also fetch this bill each day.',
   'start.guide.fetchLink': 'Add a billing connection or a quick start in Settings.',
   'start.guide.aws.name': 'AWS',
@@ -192,6 +196,7 @@ export const messages = {
   'dimension.missing':
     '{dimension, select, provider {(no cloud provider)} billing_account {(no account)} sub_account {(no sub-account)} service_category {(no service category)} service {(no service)} resource {(no resource ID)} region {(no region)} sku {(no SKU)} tag {(no tag)} other {(no value)}}',
   'dimension.other': 'Other',
+  'dimension.accountTotal': 'Total of account {account}',
   'dimension.rest':
     '{count, plural, one {# other {dimension, select, service {service} resource {resource} billing_account {account} tag {tag value} other {value}}} other {# other {dimension, select, service {services} resource {resources} billing_account {accounts} tag {tag values} other {values}}}}',
   'value.chargeCategory':
@@ -253,6 +258,7 @@ export const messages = {
   'answer.partialMonth': 'This month is not complete. It has {days} of {total} days.',
   'answer.partialPeriod': 'This period is not complete. It has {days} of {total} days.',
   'answer.partialPrevious': '{previous} has data on {days} of {total} days.',
+  'answer.partialPast': '{current} has data on {days} of {total} days.',
   'answer.provisional': '{count, plural, one {The last day can still change.} other {The last # days can still change.}}',
   'answer.provisionalLeftOut':
     '{count, plural, one {The averages do not include the last day, which can still change.} other {The averages do not include the last # days, which can still change.}}',
@@ -579,6 +585,7 @@ export const messages = {
   'import.state.failed': 'Failed. The tool wrote nothing.',
   'import.state.cancelled': 'Cancelled. The tool wrote nothing.',
   'import.state.deleted': 'Deleted',
+  'import.state.replaced': 'Replaced',
   'import.event.received': 'Received the file.',
   'import.event.mapped': 'Matched the columns.',
   'import.event.validated': 'Checked the rows.',
@@ -643,6 +650,7 @@ export const messages = {
   'delete.title': 'Delete {name}?',
   'delete.text': 'This deletes {count} cost records from {period}. Totals for {periodName} will drop by {amounts}{endsWithPeriod, select, true {} other {.}}',
   'delete.textRestores': 'This deletes {count, plural, one {# cost record} other {# cost records}} from {period}.',
+  'delete.textNoActive': 'This import has no active records. Totals do not change.',
   'delete.textNoTotals': 'This deletes {count, plural, one {# cost record} other {# cost records}}.',
   'delete.textNoCost': '{kind, select, metrics {This deletes {count, plural, one {# metric sample} other {# metric samples}}. Totals do not change.} other {This deletes {count, plural, one {# inventory record} other {# inventory records}}. Totals do not change.}}',
   'delete.replaced': 'This import replaced {partitions}. The deletion restores the {count, number} earlier records.',
@@ -651,6 +659,7 @@ export const messages = {
   'delete.change': 'Totals will change by {amounts}{endsWithPeriod, select, true {} other {.}}',
   'delete.findings': 'Findings update after the deletion.',
   'delete.connectionDays': 'The next fetch does not read these days again.',
+  'delete.monthAgain': 'The next fetch reads {month} again.',
   'delete.connectionMonth': 'The next fetch reads {month} again only when the export of that month changes.',
   'delete.quickStartMonth': 'The next fetch reads {month} again only when it is the current month or the month before it.',
 
@@ -679,6 +688,7 @@ export const messages = {
   'problems.column.state': 'State',
   'problems.column.observedAt': 'Observed at',
   'problems.fileRow': '{file}, row {row}',
+  'problems.monthRow': 'A row of {month}',
   'problems.field.observedAt': 'observation time',
   'problems.field.retention': 'retention',
   'problems.isoTime': 'Use ISO 8601 times, for example 2026-09-01T10:00:00Z.',
@@ -741,6 +751,8 @@ export const messages = {
   'flow.openOverview': 'Open overview',
   'flow.seeFindings': 'See findings',
   'flow.matchResources': 'Match resources',
+  'flow.keptConnection': 'Kept the data of the connection {name} for {months}.',
+  'flow.replacedConnection': 'Replaced {months} of the connection {name} with this file.',
   'flow.newFindings': '{count, plural, =0 {No new findings.} one {# new finding.} other {# new findings.}}',
   'flow.findingsBack': '{count, plural, one {# finding is back.} other {# findings are back.}}',
   'flow.findingsPending': 'The analysis searches for new findings.',
@@ -894,6 +906,7 @@ export const messages = {
   'review.skip': 'Keep the old data and skip {count, plural, one {this row} other {these # rows}}',
   'review.import': '{kind, select, metrics {Import {count, plural, one {# sample} other {# samples}}} inventory {Import {count, plural, one {# record} other {# records}}} other {Import {count, plural, one {# row} other {# rows}}}}',
   'review.nothingNew': 'Nothing new to import',
+  'review.skipRows': 'Skip {count, plural, one {# row} other {# rows}}',
   'review.connectionQuestion': 'Which data should count?',
   'review.connectionPartition': '{partition} comes from the connection {name}.',
   'review.quickStartPartition': '{month} replaces the totals of the quick start {name}.',
@@ -1328,7 +1341,7 @@ export const messages = {
   'connections.fetched': 'Fetched {ago}: {rows}',
   'connections.justNow': 'just now',
   'connections.failed': 'Failed {ago}: {error}',
-  'connections.fetchedNoData': 'Fetched {ago}: no new data',
+  'connections.fetchedNoData': 'Fetched {ago}: No new data',
   'connections.cancelled': 'Cancelled {ago}.',
   'connections.noFetches': 'No fetches yet.',
   'connections.noNewData': 'No new data',
@@ -1384,6 +1397,8 @@ export const messages = {
   'connections.option':
     '{value, select, none {None} basic {Password} bearer {Token} profile {AWS profile on this computer} access_key {Access key} azure_cli {Azure CLI on this computer} sas {SAS token} adc {Google sign-in on this computer} key {Service account key} other {{value}}}',
   'connections.secretLabel': '{kind, select, token {Token} access_key {Secret access key} sas {SAS token} key {Service account key} other {Password}}',
+  'connections.secretNew':
+    'The secret store of this computer keeps the {kind, select, token {token} access_key {secret access key} sas {SAS token} key {service account key} other {password}}.',
   'connections.secretAdd':
     '{kind, select, access_key {Add the secret access key of this access key ID.} sas {Add the SAS token of this container.} key {Add the service account key.} token {Add the token for this address.} other {Add the password for this address.}}',
   'connections.keyRead': 'Read the key from {file}. Only its text goes to the secret store.',
@@ -1419,6 +1434,7 @@ export const messages = {
   'connections.unit': '{field, select, history_months {months before this month} query_limit_gb {GB} other {}}',
   'connections.setup.export': 'How to create the export',
   'connections.setup.access': 'How to give access',
+  'connections.setup.placeholders': 'The steps show a placeholder for each value that is not valid:',
   'connections.setup.never': 'The tool never changes your cloud account. You do these steps with your own permissions.',
   'connections.setup.copyStep': 'Copy the text of step {number}',
   'connections.setup.copyFile': 'Copy {file}',

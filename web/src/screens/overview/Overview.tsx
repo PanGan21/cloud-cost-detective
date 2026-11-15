@@ -21,6 +21,7 @@ import { Amount } from '../../components/Amount.tsx';
 import { MeasureSwitch } from '../../components/MeasureSwitch.tsx';
 import { MonthSelect } from '../../components/MonthSelect.tsx';
 import { listCostNote } from '../../components/listCostNote.ts';
+import { accountTotalsNote, totalsNote } from '../../components/totalsNote.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import { decimalSign } from '../../format/decimal.ts';
 import { isWholeMonth, monthsBetween, parseIsoDate } from '../../format/dates.ts';
@@ -282,6 +283,12 @@ function OverviewAnswer({ state, compare, contributors }: { state: OverviewState
       periodB={compare.period_b}
       names={state.names}
       currentIsMonth={isWholeMonth(state.period)}
+      currentEnded={state.coverage.data_end_date !== undefined && state.period.to <= state.coverage.data_end_date}
+      // The note of the accounts that show only their account total says more, so it takes the place of the general note.
+      totalsNote={
+        accountTotalsNote(compare.totals_accounts, { earlier: state.names.previous, later: state.names.current }, t) ??
+        totalsNote(state.coverage, [state.period, state.comparison], t)
+      }
       contributors={contributors === undefined ? undefined : pickGroup(contributors.groups, state.currency)}
       records={{
         total: recordsTarget(state, group.total.b, group.cost_kind, [t('records.context.total'), format.period(state.period)], [state.period], [], compare.query_ref),

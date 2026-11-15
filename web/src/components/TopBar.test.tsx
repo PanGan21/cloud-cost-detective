@@ -102,15 +102,14 @@ test('no open findings shows no count', async () => {
   expect(screen.getByRole('link', { name: 'Findings' }).textContent).not.toContain('(');
 });
 
-test('an empty workspace keeps the room of the count, so the first import does not move the links', async () => {
+test('with no open findings, Findings has no empty place after its label', async () => {
   vi.spyOn(api, 'coverage').mockReturnValue(new Promise(() => undefined));
   vi.spyOn(api, 'findings').mockResolvedValue(findingList([], 0));
   renderWithApp(<TopBar minimal={false} />);
   const findings = await screen.findByRole('link', { name: 'Findings' });
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  // The label and the empty place of the count.
-  expect(findings.children).toHaveLength(2);
-  expect(findings.textContent.trim()).toBe('Findings');
+  expect(findings.children).toHaveLength(1);
+  expect(findings.textContent).toBe('Findings');
 });
 
 test('the short coverage line keeps the provisional days', async () => {

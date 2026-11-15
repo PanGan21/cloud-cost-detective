@@ -91,7 +91,9 @@ function ExampleTable({ id, rows }: { id: string; rows: ExampleRows }) {
     (field === undefined || !columns.some((column) => column.field === field)) && rows.examples.some((example) => example.value !== undefined);
   const more = rows.total - rows.examples.length;
   const rowText = (example: ProblemExample) =>
-    example.source_file === undefined
+    rows.month !== undefined
+      ? t('problems.monthRow', { month: rows.month })
+      : example.source_file === undefined
       ? format.count(example.source_row)
       : t('problems.fileRow', { file: example.source_file, row: format.count(example.source_row) });
   const columnClass = (column: ExampleColumn, ...names: (string | undefined)[]) =>
@@ -168,7 +170,20 @@ function DownloadButton({ label, download }: { label: string; download: () => Pr
 }
 
 // The rejected rows of an import, with the reason for each kind of problem.
-export function ProblemList({ importId, kind, problems, rejected }: { importId: string; kind: ImportKind; problems: ValidationProblem[]; rejected: number }) {
+export function ProblemList({
+  importId,
+  kind,
+  problems,
+  rejected,
+  month,
+}: {
+  importId: string;
+  kind: ImportKind;
+  problems: ValidationProblem[];
+  rejected: number;
+  // The charge month of an import of a fetch.
+  month?: string | undefined;
+}) {
   const t = useT();
   const format = useFormat();
   return (
@@ -177,7 +192,7 @@ export function ProblemList({ importId, kind, problems, rejected }: { importId: 
         {problems.map((problem) => (
           <ProblemLine
             key={problemKey(problem)}
-            rows={problemRows(problem, kind)}
+            rows={{ ...problemRows(problem, kind), month }}
             text={problemSentence(problem, t, { formatDate: format.date })}
           />
         ))}

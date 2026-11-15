@@ -95,13 +95,7 @@ export function TopBar({ minimal, children }: { minimal: boolean; children?: Rea
                   <span className={styles.label} data-label={t(section.label)}>
                     {t(section.label)}
                   </span>
-                  {/* The count keeps its room also in an empty workspace, so the first import does not move the links. */}
-                  {section.href === '/findings' ? (
-                    <>
-                      {' '}
-                      <OpenCount />
-                    </>
-                  ) : null}
+                  {section.href === '/findings' ? <OpenCount /> : null}
                 </AppLink>
               ))}
               <AppLink
@@ -155,19 +149,19 @@ function AskButton() {
 // A larger count shows as "99+", so the count keeps a fixed width.
 const MAX_SHOWN_COUNT = 99;
 
-// The open count next to Findings. It keeps its space while it loads, so the links after it do not move.
+// The open count next to Findings. With no open finding, the link has no count and no empty space after it.
 function OpenCount() {
   const t = useT();
   const format = useFormat();
   const open = useFindings({ status: 'open', limit: 1 }).data?.counts.open;
+  if (open === undefined || open === 0) return null;
   return (
-    <span className={styles.count}>
-      {open === undefined || open === 0 ? null : (
-        <>
-          <span aria-hidden="true">({open > MAX_SHOWN_COUNT ? `${format.count(MAX_SHOWN_COUNT)}+` : format.count(open)})</span>
-          <span className="sr-only">{t('nav.openFindings', { count: open })}</span>
-        </>
-      )}
-    </span>
+    <>
+      {' '}
+      <span className={styles.count}>
+        <span aria-hidden="true">({open > MAX_SHOWN_COUNT ? `${format.count(MAX_SHOWN_COUNT)}+` : format.count(open)})</span>
+        <span className="sr-only">{t('nav.openFindings', { count: open })}</span>
+      </span>
+    </>
   );
 }

@@ -28,6 +28,7 @@ function earlierImport(state: ImportDetail['state'], records: number): ImportDet
     rows_rejected: 0,
     record_count: records,
     superseded_records: 0,
+    replaced: false,
     files: [],
     columns: [],
     preview_rows: [],
@@ -289,6 +290,26 @@ describe('ImportFlowScreen, usability', () => {
     renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
 
     expect(await screen.findByText('Imported 3 rows. No new findings.')).toBeDefined();
+  });
+
+  test('the result names the connection and the month that the choice kept', async () => {
+    const held = {
+      provider: 'AWS',
+      billing_account_id: '111122223333',
+      billing_period_start: '2026-09-01',
+      rows_new: 0,
+      rows_duplicate: 3,
+      rows_conflict: 1,
+      active_records: 4,
+      replaced: false,
+      connection_name: 'AWS billing export',
+      connection_kind: 'billing_connection' as const,
+    };
+    vi.spyOn(api, 'import').mockResolvedValue({ ...validated, state: 'committed', record_count: 0, conflict_choice: 'skip', partitions: [held] });
+    vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
+    vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [] });
+    renderWithApp(<ImportFlowScreen />, { path: '/import?id=imp-1' });
+    expect(await screen.findByText(/^Imported 0 rows\. Kept the data of the connection AWS billing export for September 2026\./)).toBeDefined();
   });
 
   test('a metrics import counts samples and offers to match the resources with no link', async () => {

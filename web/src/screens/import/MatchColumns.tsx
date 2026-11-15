@@ -467,6 +467,8 @@ function FieldRow({ spec, detail, missing, item, showError, onChange }: FieldRow
     else if (value.startsWith(COLUMN_PREFIX)) {
       const next: FieldMapping = { field: spec.field, columns: [value.slice(COLUMN_PREFIX.length)] };
       if (item?.date_format !== undefined) next.date_format = item.date_format;
+      // The list of values of a profile, for example the line item types of a CUR, stays with the field.
+      if (item?.values !== undefined) next.values = item.values;
       onChange(next);
     }
   };

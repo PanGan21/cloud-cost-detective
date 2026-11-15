@@ -37,6 +37,7 @@ export function ConnectionsSection() {
   // the rows below.
   const [gap, setGap] = useState<Connection>();
   const focusAfterUndo = useFocusAfterChange(deleted);
+  const focusAfterRestore = useFocusAfterChange(gap);
   const [error, setError] = useState<unknown>(null);
   const list = sortedConnections(connections.data?.connections ?? []);
   const rows = gap === undefined || list.some((item) => item.id === gap.id) ? list : sortedConnections([...list, gap]);
@@ -61,8 +62,8 @@ export function ConnectionsSection() {
     }
   };
 
+  // After "Undo", the focus goes to the restored row, which keeps its place.
   const restore = async (connection: Connection) => {
-    focusAfterUndo(() => addButton.current);
     setDeleted(undefined);
     try {
       await api.restoreConnection(connection.id);
@@ -71,6 +72,7 @@ export function ConnectionsSection() {
       setError(failure);
     } finally {
       await client.invalidateQueries({ queryKey: keys.connections });
+      focusAfterRestore(() => document.getElementById(connectionEditAnchor(connection.id)) ?? addButton.current);
       setGap(undefined);
     }
   };

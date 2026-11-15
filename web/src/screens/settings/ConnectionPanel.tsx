@@ -31,6 +31,7 @@ import {
   secretGoesAway,
   secretKind,
   serverProblems,
+  withoutChanged,
   withoutQueryProblems,
   type ConnectionDraft,
   type DraftProblems,
@@ -78,7 +79,6 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
 function PanelForm({ connectors, connections, connection, initialConnector, testOnOpen, onClose, local }: ConnectionPanelProps & { local: boolean }) {
   const t = useT();
   const format = useFormat();
-  const announce = useAnnounce();
   const client = useQueryClient();
   const baseId = useId();
   const firstControl = useRef<HTMLInputElement>(null);
@@ -95,6 +95,8 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<ConnectionTest>();
   const [outcome, setOutcome] = useState<string>();
+  // "Not saved." shows in the status box of the panel, not in the toast, which can cover the fields on a phone.
+  const [notSaved, setNotSaved] = useState<string>();
   const [secretRemoved, setSecretRemoved] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [queriesOpen, setQueriesOpen] = useState(false);
@@ -133,6 +135,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
   };
 
   const change = (patch: Partial<ConnectionDraft>) => {
+    setShown(withoutChanged(shown, connector, draft, patch));
     setDraft({ ...draft, ...patch });
   };
 
@@ -156,7 +159,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
       });
     }
     document.getElementById(fieldId(first))?.focus();
-    if (problem !== undefined) announce(t('settings.notSaved', { problem }));
+    if (problem !== undefined) setNotSaved(t('settings.notSaved', { problem }));
   };
 
   const saveAndTest = async () => {
@@ -167,6 +170,8 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
     try {
       const { connector: connectorId, ...change } = requestOf(connector, draft);
       let stored = saved === undefined ? await api.createConnection({ connector: connectorId, ...change }) : await api.updateConnection(saved.id, change);
+      // The save worked, so an earlier "Not saved." message is no longer true.
+      setNotSaved(undefined);
       setSaved(stored);
       setSecretRemoved(stored.secret_removed === true);
       const secretField = connector.fields.find((field) => field.type === 'secret');
@@ -184,7 +189,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
     } catch (failure) {
       const problems = serverProblems(failure, ['name', 'interval_hours', ...connector.fields.filter((field) => fieldShows(field, draft)).map((field) => field.name)]);
       if (problems === undefined) {
-        announce('');
+        setNotSaved(undefined);
         setError(failure);
       } else {
         // The locked fields cannot take focus, so they unlock before the focus moves to the first problem.
@@ -293,6 +298,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
           </button>
           <div ref={resultBox} role="status" className={styles.connectionResult}>
             {testing ? <p className="small-note">{t('connections.testingNote')}</p> : null}
+            {notSaved === undefined || testing ? null : <p>{notSaved}</p>}
             {result === undefined ? null : <TestLines checks={result.checks} />}
             {/* The space keeps the last line and the message apart when a screen reader reads the box. The grid ignores it. */}
             {result === undefined || outcome === undefined ? null : ' '}
@@ -377,6 +383,17 @@ function ConfigField({ id, field, draft, connector, local, saved, secretRemoved,
     const options = field.options ?? [];
     // The sign-in of this computer needs a server on 127.0.0.1 (section 5.12.4).
     const someOff = field.name === 'auth' && options.some((option) => authOff(connector, option, local));
+    // With one choice there is nothing to select, so the value shows as text.
+    const only = options.length === 1 ? options[0] : undefined;
+    if (only !== undefined) {
+      return (
+        <div className={styles.field}>
+          <p>{field.label}</p>
+          <p id={id}>{t('connections.option', { value: only })}</p>
+          <FieldNotes id={id} help={someOff ? `${field.help} ${t('connections.localAuthOff')}` : field.help} problem={problem} />
+        </div>
+      );
+    }
     return (
       <div className={styles.field}>
         <label htmlFor={id}>{field.label}</label>
@@ -530,12 +547,13 @@ function KeyField({ id, help, value, problem, disabled, onChange }: KeyFieldProp
   );
 }
 
-// Where the secret is, or that the address needs a new one (section 13.5.10).
+// Where the secret is, or that the address needs a new one (section 13.5.10). A new secret goes to the secret store.
 function secretHelp(field: ConnectorField, draft: ConnectionDraft, saved: Connection | undefined, removed: boolean, t: Translate): string {
   const kind = secretKind(draft);
-  if (draft.secret !== '') return field.help;
+  const fresh = field.help === '' ? t('connections.secretNew', { kind }) : field.help;
+  if (draft.secret !== '') return fresh;
   if (removed || secretGoesAway(saved, draft)) return t('connections.secretAdd', { kind });
-  if (saved?.secret_set !== true) return field.help;
+  if (saved?.secret_set !== true) return fresh;
   return t('connections.secretStore', { store: saved.secret_store, kind, variable: saved.secret_env ?? '' });
 }
 

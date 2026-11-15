@@ -44,6 +44,7 @@ test.each(shared.cases)('$name', async (item) => {
         periodB={status(item.day_count_b)}
         names={{ current: 'September', previous: 'August' }}
         currentIsMonth
+        currentEnded={false}
         contributors={{
           currency: item.currency,
           cost_kind: 'actual',

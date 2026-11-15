@@ -16,6 +16,9 @@ export interface ExampleRows {
   valueLabel?: MessageId | undefined;
   // Set for changed rows. The rows that the list does not show are in the changed-rows file.
   changedOf?: string | undefined;
+  // The charge month of an import of a fetch, for example "September 2026". The row number in an export file means
+  // nothing to the user, so each row names the month.
+  month?: string | undefined;
 }
 
 // Bad amounts with and without a separator hint are separate problems of the same code and field.

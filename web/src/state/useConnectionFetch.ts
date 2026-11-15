@@ -4,6 +4,7 @@ import { api } from '../api/endpoints.ts';
 import { keys } from '../api/queries.ts';
 import { isDoneStatus, isJobDone, type Connection } from '../api/types.ts';
 import { useFollowJob } from './useFollowJob.ts';
+import { useNow } from './useNow.ts';
 
 export interface ConnectionFetch {
   // True while a fetch of the connection waits or runs, also one that the schedule or the CLI started.
@@ -23,6 +24,12 @@ export function useConnectionFetch(connection: Connection): ConnectionFetch {
   const [error, setError] = useState<unknown>(null);
   const last = connection.last_fetch;
   const running = last !== undefined && !isDoneStatus(last.status);
+  // A ready connection with a schedule fetches at once after its first passed test (section 5.9.4), so that fetch
+  // waits until the list shows it.
+  const now = useNow();
+  const next = connection.next_fetch_at;
+  const firstWaits =
+    last === undefined && connection.ready && connection.available && connection.interval_hours > 0 && next !== undefined && new Date(next).getTime() <= now;
   const job = useFollowJob(running ? last.job_id : startedJob);
   const jobRuns = job !== undefined && !isJobDone(job);
   const start = async () => {
@@ -41,7 +48,7 @@ export function useConnectionFetch(connection: Connection): ConnectionFetch {
     }
   };
   return {
-    fetching: starting || jobRuns || running,
+    fetching: starting || jobRuns || running || firstWaits,
     message: jobRuns && job.message !== '' ? job.message : undefined,
     error,
     start,

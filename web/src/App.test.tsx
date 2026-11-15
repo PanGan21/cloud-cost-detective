@@ -151,6 +151,7 @@ const importDetail: ImportDetail = {
   rows_rejected: 0,
   record_count: 0,
   superseded_records: 0,
+  replaced: false,
   files: [{ name: 'billing-sep.csv', size_bytes: 1024, sha256: 'abc123', archived: true }],
   columns: [
     { name: 'usage_date', samples: ['2026-09-01', '2026-09-01', '2026-09-02'] },

@@ -41,6 +41,7 @@ export function dimensionHeading(dimension: string, t: Translate): string {
 export function keyLabel(dimension: string, key: DimensionKey, t: Translate): string {
   if (key.kind === 'missing') return t('dimension.missing', selector(dimension));
   if (key.kind === 'other') return t('dimension.other', { count: key.other_count ?? 0 });
+  if (key.kind === 'account') return t('dimension.accountTotal', { account: key.value ?? '' });
   const value = key.value ?? '';
   switch (dimension) {
     case 'charge_category':

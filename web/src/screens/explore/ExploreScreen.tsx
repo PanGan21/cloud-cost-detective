@@ -19,6 +19,7 @@ import { TrendChart } from '../../charts/TrendChart.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { listCostNote } from '../../components/listCostNote.ts';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
+import { accountTotalsNote, totalsNote } from '../../components/totalsNote.ts';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
 import { COST_KIND_LABELS, dimensionName, keyLabel } from '../../i18n/labels.ts';
 import type { MessageId } from '../../i18n/messages.ts';
@@ -207,6 +208,10 @@ function ExploreView({ coverage, query: asked, rawPeriod, dropped }: ExploreView
     period === undefined ? undefined : partialNote(period, format.period(period), coverage, t),
     comparison === null ? undefined : partialNote(comparison, format.period(comparison), coverage, t),
     days === undefined || comparable(days.a, days.b) ? undefined : notComparableNote(days.a, days.b, t),
+    period === undefined
+      ? undefined
+      : ((comparison === null ? undefined : accountTotalsNote(compare.data?.totals_accounts, { earlier: format.period(comparison), later: format.period(period) }, t)) ??
+        totalsNote(coverage, comparison === null ? [period] : [period, comparison], t)),
     listNote,
   ].filter((note) => note !== undefined);
   const stale = table.isPlaceholderData;

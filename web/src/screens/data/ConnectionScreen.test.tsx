@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import type { FetchImport } from '../../api/types.ts';
-import { aBillingConnection, aConnection, aFetch, allConnectors, billingConnectors } from '../../test/connections.ts';
+import { aBillingConnection, aConnection, aFetch, allConnectors, billingConnectors, untested } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ConnectionScreen } from './ConnectionScreen.tsx';
 
@@ -120,6 +120,22 @@ test('with no fetches, the page says when the first fetch starts and links to th
   renderWithApp(<ConnectionScreen />, { path: PATH });
   expect(await screen.findByText(/^No fetches yet\. The first fetch starts after a test passes\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Test it in Settings' }).getAttribute('href')).toBe('/settings#connection-c1');
+});
+
+test('a connection that is not ready says how to make it ready, as the Data screen does', async () => {
+  vi.spyOn(api, 'connection').mockResolvedValue(aConnection({ ready: false, tested_at: '2026-11-07T10:00:00Z', next_fetch_at: '2026-11-08T10:00:00Z' }));
+  vi.spyOn(api, 'connectionFetches').mockResolvedValue({ fetches: [] });
+  renderWithApp(<ConnectionScreen />, { path: PATH });
+  const line = await screen.findByText(/The test failed\./);
+  expect(line.textContent).toMatch(/The test failed\. Test it in Settings\.$/);
+  expect(line.textContent).not.toContain('Next fetch');
+  // The text with no fetches does not repeat the link of the name line.
+  expect(await screen.findByText('No fetches yet. The first fetch starts after a test passes.')).toBeDefined();
+  expect(screen.getAllByRole('link', { name: 'Test it in Settings' })).toHaveLength(1);
+  cleanup();
+  vi.spyOn(api, 'connection').mockResolvedValue(untested());
+  renderWithApp(<ConnectionScreen />, { path: PATH });
+  expect((await screen.findByText(/Not tested\./)).textContent).toMatch(/Not tested\. Test it in Settings\.$/);
 });
 
 test('an unknown or deleted connection says that it does not exist and links to Data', async () => {
