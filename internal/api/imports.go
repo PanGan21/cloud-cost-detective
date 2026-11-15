@@ -48,6 +48,7 @@ type ImportSummary struct {
 	SupersededRecords int64                `json:"superseded_records" minimum:"0" doc:"Earlier records that this import replaced. Deletion of this import makes them active again."`
 	RowsSkipped       int64                `json:"rows_skipped,omitempty" minimum:"0" doc:"Rows that are already in the workspace, so the commit does not write them. A replace choice writes the rows of the replaced partitions, so the commit does not skip them."`
 	ReplacedBy        []ImportReplacement  `json:"replaced_by,omitempty" doc:"The later imports that replaced records of this import, oldest first."`
+	Replaced          bool                 `json:"replaced,omitempty" doc:"True for a committed import whose records later imports replaced in full, so it has no active records. A list shows it as replaced, not as committed with 0 records."`
 	ConnectionID      string               `json:"connection_id,omitempty" doc:"The connection whose fetch made the import. Not set for a file of the user."`
 	ConnectionName    string               `json:"connection_name,omitempty" doc:"The name of the connection. Not set after the permanent delete of the connection."`
 	FetchID           string               `json:"fetch_id,omitempty" doc:"The fetch of the connection that made the import. Not set after the permanent delete of the connection."`
@@ -367,6 +368,7 @@ func (s *server) summaryOf(ctx context.Context, imp storage.Import) (ImportSumma
 	for _, r := range replacements {
 		out.ReplacedBy = append(out.ReplacedBy, ImportReplacement(r))
 	}
+	out.Replaced = out.RecordCount == 0 && len(out.ReplacedBy) > 0
 	return out, nil
 }
 
@@ -611,7 +613,7 @@ func (s *server) importSample(ctx context.Context, _ *struct{}) (*jobAcceptedOut
 }
 
 type listImportsInput struct {
-	Connection string `query:"connection" doc:"Only the imports of this connection ID, or none for the files of the user."`
+	Connection string `query:"connection" doc:"Only the imports of this connection ID, or none for the files of the user. Without it, the list leaves out the cancelled imports of fetches. The fetches of a connection list them."`
 }
 
 func (s *server) listImports(ctx context.Context, in *listImportsInput) (*importListOutput, error) {
@@ -621,7 +623,7 @@ func (s *server) listImports(ctx context.Context, in *listImportsInput) (*import
 	}
 	out := &importListOutput{Body: ImportList{Imports: []ImportSummary{}}}
 	for _, imp := range imports {
-		if !connectionMatch(imp, in.Connection) {
+		if !connectionMatch(imp, in.Connection) || in.Connection == "" && cancelledFetch(imp) {
 			continue
 		}
 		summary, err := s.summaryOf(ctx, imp)
@@ -631,6 +633,12 @@ func (s *server) listImports(ctx context.Context, in *listImportsInput) (*import
 		out.Body.Imports = append(out.Body.Imports, summary)
 	}
 	return out, nil
+}
+
+// cancelledFetch reports whether a fetch cancelled the import, for example because another connection holds the month. Such an
+// import has no data, so the list of all imports leaves it out.
+func cancelledFetch(imp storage.Import) bool {
+	return imp.Origin != nil && imp.State == domain.ImportCancelled
 }
 
 // connectionMatch applies the filter connection of GET /imports: empty for all imports, none for the files of the user.

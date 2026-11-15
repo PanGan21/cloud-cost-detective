@@ -84,8 +84,15 @@ type SetupFile struct {
 
 // ConnectorSetup is the result of the setup helper (section 5.12.9).
 type ConnectorSetup struct {
-	Steps []SetupStep `json:"steps"`
-	Files []SetupFile `json:"files"`
+	Steps   []SetupStep  `json:"steps"`
+	Files   []SetupFile  `json:"files"`
+	Invalid []SetupField `json:"invalid" doc:"The fields of config whose values are not valid, for example while the user types. The steps show their placeholders."`
+}
+
+// SetupField is a field of config whose value is not valid. The message names the rule, never the value.
+type SetupField struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
 }
 
 // TestCheck is one line of a test result.
@@ -94,6 +101,7 @@ type TestCheck struct {
 	Text  string               `json:"text"`
 	Fix   string               `json:"fix,omitempty" doc:"How to fix a failure or a warning."`
 	Field string               `json:"field,omitempty" doc:"The field of config that a failed check names, or secret. The CLI gives the command that sets it."`
+	Value string               `json:"value,omitempty" doc:"The value of field that the fix names, for example the account of the export."`
 }
 
 // ConnectionTest is the result of a test.
@@ -253,7 +261,7 @@ func registerConnections(api huma.API, s *server) {
 		s.getConnectorPolicy)
 	huma.Register(api, operation(http.MethodPost, "/connectors/{id}/setup", "get-connector-setup", "Connections",
 		"Get the setup steps of a connector",
-		"The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.",
+		"The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. A field with a value that is not valid gets its placeholder, and invalid names it. 422 with the type connection-invalid for an unknown key or a value of the wrong type.",
 		[]int{http.StatusNotFound, http.StatusUnprocessableEntity}),
 		s.getConnectorSetup)
 	huma.Register(api, operation(http.MethodGet, "/connections", "list-connections", "Connections",
@@ -383,7 +391,10 @@ func (s *server) getConnectorSetup(_ context.Context, in *connectorSetupInput) (
 	if err != nil {
 		return nil, connectionProblem(err)
 	}
-	out := &connectorSetupOutput{Body: ConnectorSetup{Steps: make([]SetupStep, len(setup.Steps)), Files: make([]SetupFile, len(setup.Files))}}
+	out := &connectorSetupOutput{Body: ConnectorSetup{Steps: make([]SetupStep, len(setup.Steps)), Files: make([]SetupFile, len(setup.Files)), Invalid: []SetupField{}}}
+	for _, f := range setup.Invalid {
+		out.Body.Invalid = append(out.Body.Invalid, SetupField{Field: f.Field, Message: f.Text})
+	}
 	for i, st := range setup.Steps {
 		out.Body.Steps[i] = SetupStep(st)
 	}
@@ -441,7 +452,7 @@ func (s *server) connectionOf(ctx context.Context, v connectors.View) (Connectio
 func checksOf(t connectors.TestResult) []TestCheck {
 	out := make([]TestCheck, len(t.Lines))
 	for i, l := range t.Lines {
-		out[i] = TestCheck{State: l.State, Text: l.Text, Fix: l.Fix, Field: l.Field}
+		out[i] = TestCheck{State: l.State, Text: l.Text, Fix: l.Fix, Field: l.Field, Value: l.Value}
 	}
 	return out
 }

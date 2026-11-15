@@ -188,6 +188,20 @@ func TestBillingConnectionWithTheCLI(t *testing.T) {
 	if out := ok("fetch", "AWS billing"); !strings.Contains(out, "No new data.") {
 		t.Fatalf("second fetch:\n%s", out)
 	}
+
+	// The deletion of the only import of the month leaves the month empty, so the next fetch reads it again.
+	var id string
+	for _, line := range strings.Split(ok("imports", "list", "--connection", "AWS billing"), "\n") {
+		if strings.Contains(line, "AWS billing, "+monthName(t, month)) {
+			id = strings.Fields(line)[0]
+		}
+	}
+	if out := ok("imports", "delete", id); !strings.HasSuffix(out, "The next fetch reads "+monthName(t, month)+" again.\n") {
+		t.Fatalf("delete:\n%s", out)
+	}
+	if out := ok("fetch", "AWS billing"); strings.Contains(out, "No new data.") {
+		t.Fatalf("fetch after the deletion:\n%s", out)
+	}
 }
 
 func monthName(t *testing.T, month string) string {

@@ -1633,6 +1633,13 @@
             },
             "type": "array"
           },
+          "invalid": {
+            "description": "The fields of config whose values are not valid, for example while the user types. The steps show their placeholders.",
+            "items": {
+              "$ref": "#/components/schemas/SetupField"
+            },
+            "type": "array"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/SetupStep"
@@ -1642,7 +1649,8 @@
         },
         "required": [
           "steps",
-          "files"
+          "files",
+          "invalid"
         ],
         "type": "object"
       },
@@ -3411,6 +3419,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "replaced": {
+            "description": "True for a committed import whose records later imports replaced in full, so it has no active records. A list shows it as replaced, not as committed with 0 records.",
+            "type": "boolean"
+          },
           "replaced_by": {
             "description": "The later imports that replaced records of this import, oldest first.",
             "items": {
@@ -3666,6 +3678,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "replaced": {
+            "description": "True for a committed import whose records later imports replaced in full, so it has no active records. A list shows it as replaced, not as committed with 0 records.",
+            "type": "boolean"
           },
           "replaced_by": {
             "description": "The later imports that replaced records of this import, oldest first.",
@@ -6697,6 +6713,22 @@
         ],
         "type": "object"
       },
+      "SetupField": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "type": "object"
+      },
       "SetupFile": {
         "additionalProperties": false,
         "properties": {
@@ -7112,6 +7144,10 @@
             "$ref": "#/components/schemas/TestState"
           },
           "text": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The value of field that the fix names, for example the account of the export.",
             "type": "string"
           }
         },
@@ -9794,7 +9830,7 @@
     },
     "/api/v1/connectors/{id}/setup": {
       "post": {
-        "description": "The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.",
+        "description": "The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. A field with a value that is not valid gets its placeholder, and invalid names it. 422 with the type connection-invalid for an unknown key or a value of the wrong type.",
         "operationId": "get-connector-setup",
         "parameters": [
           {
@@ -10470,12 +10506,12 @@
         "operationId": "list-imports",
         "parameters": [
           {
-            "description": "Only the imports of this connection ID, or none for the files of the user.",
+            "description": "Only the imports of this connection ID, or none for the files of the user. Without it, the list leaves out the cancelled imports of fetches. The fetches of a connection list them.",
             "explode": false,
             "in": "query",
             "name": "connection",
             "schema": {
-              "description": "Only the imports of this connection ID, or none for the files of the user.",
+              "description": "Only the imports of this connection ID, or none for the files of the user. Without it, the list leaves out the cancelled imports of fetches. The fetches of a connection list them.",
               "type": "string"
             }
           }

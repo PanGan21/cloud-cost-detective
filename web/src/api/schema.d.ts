@@ -471,7 +471,7 @@ export interface paths {
         put?: never;
         /**
          * Get the setup steps of a connector
-         * @description The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. 422 with the type connection-invalid for a config that is not valid.
+         * @description The steps and the files that create the export or the access of a billing or quick-start connector, for the values of config (section 5.12.9). The request reads no external system and saves nothing. 404 for a connector with no setup steps. A field with a value that is not valid gets its placeholder, and invalid names it. 422 with the type connection-invalid for an unknown key or a value of the wrong type.
          */
         post: operations["get-connector-setup"];
         delete?: never;
@@ -2278,6 +2278,8 @@ export interface components {
         };
         ConnectorSetup: {
             files: components["schemas"]["SetupFile"][];
+            /** @description The fields of config whose values are not valid, for example while the user types. The steps show their placeholders. */
+            invalid: components["schemas"]["SetupField"][];
             steps: components["schemas"]["SetupStep"][];
         };
         ConnectorSetupRequest: {
@@ -2940,6 +2942,8 @@ export interface components {
              * @description Active cost records of this import. For metrics and inventory: its samples or records.
              */
             record_count: number;
+            /** @description True for a committed import whose records later imports replaced in full, so it has no active records. A list shows it as replaced, not as committed with 0 records. */
+            replaced?: boolean;
             /** @description The later imports that replaced records of this import, oldest first. */
             replaced_by?: components["schemas"]["ImportReplacement"][];
             /** Format: int64 */
@@ -3038,6 +3042,8 @@ export interface components {
              * @description Active cost records of this import. For metrics and inventory: its samples or records.
              */
             record_count: number;
+            /** @description True for a committed import whose records later imports replaced in full, so it has no active records. A list shows it as replaced, not as committed with 0 records. */
+            replaced?: boolean;
             /** @description The later imports that replaced records of this import, oldest first. */
             replaced_by?: components["schemas"]["ImportReplacement"][];
             /** Format: int64 */
@@ -4146,6 +4152,10 @@ export interface components {
              */
             upload_limit_bytes: number;
         };
+        SetupField: {
+            field: string;
+            message: string;
+        };
         SetupFile: {
             name: string;
             text: string;
@@ -4289,6 +4299,8 @@ export interface components {
             fix?: string;
             state: components["schemas"]["TestState"];
             text: string;
+            /** @description The value of field that the fix names, for example the account of the export. */
+            value?: string;
         };
         /** @enum {string} */
         TestState: "passed" | "warning" | "failed";
@@ -6656,7 +6668,7 @@ export interface operations {
     "list-imports": {
         parameters: {
             query?: {
-                /** @description Only the imports of this connection ID, or none for the files of the user. */
+                /** @description Only the imports of this connection ID, or none for the files of the user. Without it, the list leaves out the cancelled imports of fetches. The fetches of a connection list them. */
                 connection?: string;
             };
             header?: never;

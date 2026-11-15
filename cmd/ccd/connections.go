@@ -25,6 +25,11 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/awscostapi"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/awsexport"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/azurecostapi"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/azureexport"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/bigquery"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/httpclient"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/kubernetes"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -80,13 +85,16 @@ func newConnectionsCommand() *cobra.Command {
 		Use:   "set NAME FIELD VALUE",
 		Short: "Change one field of a connection",
 		Long:  setHelp(),
-		Args:  exactArgs(3, `Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`),
-		RunE:  setConnectionField,
+		// The command parses its flags itself, so that a negative value such as -5 is a value, not a flag.
+		DisableFlagParsing: true,
+		RunE:               setConnectionField,
 	}, &cobra.Command{
 		Use:   "set-secret NAME",
-		Short: "Store the password or the token of a connection, from standard input",
-		Long: "Store the password or the token of a connection. The command reads it from standard input, for example " +
-			"\"ccd connections set-secret Prometheus < token.txt\". In a terminal, it asks for the secret and does not show it.",
+		Short: "Store the secret of a connection, from standard input",
+		Long: "Store the secret of a connection: the password or the token, the secret access key, the SAS token, or the JSON key " +
+			"file of a service account. The command reads it from standard input, for example " +
+			"\"ccd connections set-secret Prometheus < token.txt\" or \"ccd connections set-secret 'Google billing' < key.json\". " +
+			"In a terminal, it asks for the secret and does not show it.",
 		Args: exactArgs(1, `Name a connection, for example "ccd connections set-secret Prometheus < token.txt".`),
 		RunE: setConnectionSecret,
 	}, &cobra.Command{
@@ -117,7 +125,8 @@ A scheduler such as cron can run the command, for example each hour:
 
   0 * * * * ccd fetch
 
-Exit code 5 means that a fetch failed or that Ctrl+C stopped it.`,
+Exit code 5 means that a connection could not fetch: a fetch failed, the command skipped a connection, or Ctrl+C
+stopped a fetch.`,
 		RunE: fetchConnections,
 	}
 }
@@ -191,11 +200,6 @@ func shellArg(name string) string {
 	return "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
 }
 
-// costTestNotes are the lines that a test prints first, because AWS bills the test request (section 9).
-var costTestNotes = map[string]string{
-	"aws_cost_api": "This test sends one request to Cost Explorer. AWS bills about 0.01 USD for it.",
-}
-
 // connectionFailed gives an error the exit code of a failed test or fetch (section 9).
 func connectionFailed(err error) error { return &exitError{code: exitConnection, err: err} }
 
@@ -214,6 +218,10 @@ func usernameFix(err error, name string) error {
 func valueError(err error) error {
 	var e *apiError
 	if errors.As(err, &e) && (e.problem.Type == connectors.ProblemInvalid || e.problem.Type == connectors.ProblemLocalFilesOff) {
+		// The CLI has no list to select from, so the fix says "Use".
+		if rest, ok := strings.CutPrefix(e.problem.Fix, "Select one of these "); ok {
+			e.problem.Fix = "Use one of these " + rest
+		}
 		return &exitError{code: exitUsage, err: err}
 	}
 	return err
@@ -221,6 +229,31 @@ func valueError(err error) error {
 
 // cliFix changes a fix of a test or a fetch into the command that fixes the problem.
 func cliFix(conn api.Connection, fix string) string {
+	name := shellArg(conn.Name)
+	if region, ok := strings.CutPrefix(fix, awsexport.FixRegion); ok {
+		return fmt.Sprintf("Run ccd connections set %s region %s.", name, strings.TrimSuffix(region, "."))
+	}
+	switch fix {
+	case awsexport.FixReadPolicy:
+		return fmt.Sprintf("Give this identity the read policy. Run ccd connections setup %s to see the policy.", name)
+	case awscostapi.FixPolicy:
+		return fmt.Sprintf("Give this identity the policy of this connection. Run ccd connections setup %s to see the policy.", name)
+	case awsexport.FixFOCUS:
+		return fmt.Sprintf("Create a FOCUS export. Run ccd connections setup %s to see the steps.", name)
+	case azureexport.FixRole:
+		return fmt.Sprintf("Give your account the role Storage Blob Data Reader on the container. Run ccd connections setup %s to see the steps.", name)
+	case azurecostapi.FixRole:
+		return fmt.Sprintf("Give your account a reader role on this billing scope. Run ccd connections setup %s to see the steps.", name)
+	case azureexport.FixOnlyToken:
+		return fmt.Sprintf("Run ccd connections set-secret %s with only the SAS token from the Azure portal on standard input.", name)
+	case bigquery.FixQueryLimit:
+		return fmt.Sprintf("Run ccd connections set %s query_limit_gb N with a larger limit N.", name)
+	case bigquery.FixDryRunLimit:
+		return fmt.Sprintf("Run ccd connections set %s query_limit_gb N with a larger limit N, or use the standard export.", name)
+	}
+	if check, ok := fieldOfFix(conn, fix); ok {
+		return checkFix(conn, check)
+	}
 	secret := fix == httpclient.FixAddSecret || fix == httpclient.FixStorePassword || fix == httpclient.FixStoreToken
 	switch {
 	case secret && conn.Config["auth"] == "none":
@@ -246,7 +279,7 @@ func listConnections(cmd *cobra.Command, _ []string) error {
 		}
 		out := cmd.OutOrStdout()
 		if len(list.Connections) == 0 {
-			fmt.Fprintln(out, `No connections yet. Add one, for example "ccd connections add prometheus".`)
+			fmt.Fprintln(out, noConnections)
 			return nil
 		}
 		zone, err := reportingZone(cmd.Context(), c)
@@ -256,10 +289,27 @@ func listConnections(cmd *cobra.Command, _ []string) error {
 		t := newTable(safeWriter{out})
 		fmt.Fprintln(t, "NAME\tTYPE\tTARGET\tREADY\tLAST FETCH\tNEXT FETCH")
 		for _, conn := range list.Connections {
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", conn.Name, conn.Connector, conn.Target, readyText(conn), lastFetchText(conn, zone), nextFetchText(conn, zone))
+			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", conn.Name, conn.Connector, shortTarget(conn.Target), readyText(conn), lastFetchText(conn, zone), nextFetchText(conn, zone))
 		}
 		return t.Flush()
 	})
+}
+
+// noConnections is the text of a workspace with no connection. It names a usage type and a billing type.
+const noConnections = `No connections yet. Add one, for example "ccd connections add prometheus" or "ccd connections add aws_export".`
+
+// maxTarget is the width of the column TARGET. "ccd connections show" gives the full target.
+const maxTarget = 48
+
+// shortTarget shortens a long target, for example an Azure billing scope, with "…" in the middle, so that both
+// ends stay visible.
+func shortTarget(target string) string {
+	r := []rune(target)
+	if len(r) <= maxTarget {
+		return target
+	}
+	half := (maxTarget - 1) / 2
+	return string(r[:half]) + "…" + string(r[len(r)-(maxTarget-1-half):])
 }
 
 func readyText(conn api.Connection) string {
@@ -305,7 +355,7 @@ func findConnection(cmd *cobra.Command, c *client, name string) (api.Connection,
 			return conn, nil
 		}
 	}
-	return api.Connection{}, fmt.Errorf(`No connection has the name %q. Run "ccd connections" to see the names`, name)
+	return api.Connection{}, dataError(fmt.Errorf(`No connection has the name %q. Run "ccd connections" to see the names`, name))
 }
 
 // connectorOf returns the connection type of a connection, with its name and its fields.
@@ -344,7 +394,7 @@ func showConnection(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(t, "Type\t%s\n", connector.Name)
 		fmt.Fprintf(t, "Target\t%s\n", conn.Target)
 		for _, f := range connector.Fields {
-			if f.Type == connectors.FieldSecret {
+			if f.Type == connectors.FieldSecret || !shown(f, conn.Config) {
 				continue
 			}
 			fmt.Fprintf(t, "%s\t%s\n", f.Label, fieldText(f, conn.Config[f.Name]))
@@ -368,6 +418,18 @@ func showConnection(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	})
+}
+
+// shown reports whether a field applies to the config. A field with when shows only for some values of other fields,
+// for example the profile only with the sign-in of an AWS profile.
+func shown(f api.ConnectorField, config map[string]any) bool {
+	for name, values := range f.When {
+		v, _ := config[name].(string)
+		if !slices.Contains(values, v) {
+			return false
+		}
+	}
+	return true
 }
 
 // emptyTexts say what an empty field uses.
@@ -514,9 +576,6 @@ func testConnectionCommand(cmd *cobra.Command, args []string) error {
 
 // runTest runs the test of a connection. A connection that needs a server on 127.0.0.1 fails the test (exit code 5).
 func runTest(cmd *cobra.Command, c *client, conn api.Connection) (api.ConnectionTest, error) {
-	if note, ok := costTestNotes[conn.Connector]; ok && !flagJSON(cmd) {
-		fmt.Fprintln(cmd.OutOrStdout(), note)
-	}
 	var result api.ConnectionTest
 	if err := c.do(cmd.Context(), http.MethodPost, "/connections/"+conn.ID+"/test", nil, &result); err != nil {
 		var e *apiError
@@ -536,15 +595,58 @@ func printChecks(cmd *cobra.Command, conn api.Connection, result api.ConnectionT
 }
 
 // checkFix is the fix of a check in the CLI. A failed check that names a field gets the command that sets it, for
-// example "Run ccd connections set NAME bucket BUCKET."
+// example "Run ccd connections set NAME bucket BUCKET." A fix that says more than where to type the value stays
+// before the command, for example "Make a new SAS token, then store it."
 func checkFix(conn api.Connection, check api.TestCheck) string {
-	switch {
-	case check.State != connectors.TestFailed || check.Field == "":
+	// The fix of a SAS token with other parameters says what to give, so it has its own command.
+	if check.State != connectors.TestFailed || check.Field == "" || check.Fix == azureexport.FixOnlyToken {
 		return cliFix(conn, check.Fix)
-	case check.Field == "secret":
-		return fmt.Sprintf(`Run "ccd connections set-secret %s", then test again.`, shellArg(conn.Name))
 	}
-	return fmt.Sprintf("Run ccd connections set %s %s %s.", shellArg(conn.Name), check.Field, strings.ToUpper(check.Field))
+	command := fieldCommand(conn, check.Field, check.Value)
+	if uiFix(check.Fix) {
+		return command
+	}
+	return check.Fix + " " + command
+}
+
+// uiFix reports whether a fix only says where to type or store the value in the UI, for example "Type the name of the bucket."
+func uiFix(fix string) bool {
+	return fix == "" || strings.HasPrefix(fix, "Type ") || strings.HasPrefix(fix, "Store ") || strings.HasPrefix(fix, "Paste ")
+}
+
+// placeholders are the values in the commands of fields with a form, for example PROJECT.DATASET.TABLE.
+var placeholders = map[string]string{"table": "PROJECT.DATASET.TABLE", "payer_account_id": "ACCOUNT_ID"}
+
+// secretFiles are the example files of the secrets that are files.
+var secretFiles = map[string]string{"bigquery": "key.json"}
+
+// fieldCommand is the command that sets a field or the secret, for example "Run ccd connections set NAME bucket BUCKET."
+func fieldCommand(conn api.Connection, field, value string) string {
+	name := shellArg(conn.Name)
+	if field == "secret" {
+		if file, ok := secretFiles[conn.Connector]; ok {
+			return fmt.Sprintf("Run ccd connections set-secret %s < %s, then test again.", name, file)
+		}
+		return fmt.Sprintf(`Run "ccd connections set-secret %s", then test again.`, name)
+	}
+	if value == "" {
+		value = placeholders[field]
+	}
+	if value == "" {
+		value = strings.ToUpper(field)
+	}
+	return fmt.Sprintf("Run ccd connections set %s %s %s.", name, field, value)
+}
+
+// fieldOfFix finds the failed check of the stored test with this fix, so that a fetch that fails on an empty field
+// gives the command that sets it.
+func fieldOfFix(conn api.Connection, fix string) (api.TestCheck, bool) {
+	for _, c := range conn.TestResult {
+		if fix != "" && c.State == connectors.TestFailed && c.Field != "" && c.Fix == fix {
+			return c, true
+		}
+	}
+	return api.TestCheck{}, false
 }
 
 // testFailed gives a test with a failed check the exit code 5.
@@ -566,7 +668,11 @@ const dockerCronHint = "Run ccd fetch each hour, for example from cron. A CPU sa
 
 // setConnectionField changes one field. name and interval_hours are common fields. A list field takes values
 // separated by commas, and the field queries takes @FILE with a YAML list.
-func setConnectionField(cmd *cobra.Command, args []string) error {
+func setConnectionField(cmd *cobra.Command, raw []string) error {
+	args, err := setArgs(cmd, raw)
+	if err != nil || args == nil {
+		return err
+	}
 	name, field, value := args[0], args[1], args[2]
 	return withClient(cmd, func(c *client) error {
 		conn, err := findConnection(cmd, c, name)
@@ -594,7 +700,11 @@ func setConnectionField(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Fprintf(w, "Changed %s of %s.\n", field, out.Name)
 		if out.SecretRemoved {
-			fmt.Fprintf(w, "The stored secret belongs to the earlier value of %s, so the tool deleted it. Run \"ccd connections set-secret %s\".\n", field, shellArg(out.Name))
+			fmt.Fprintf(w, "The stored secret belongs to the earlier value of %s, so the tool deleted it.", field)
+			if needsSecret(cmd, c, out) {
+				fmt.Fprintf(w, " Run \"ccd connections set-secret %s\".", shellArg(out.Name))
+			}
+			fmt.Fprintln(w)
 		}
 		if out.Connector == "docker" && out.IntervalHours == 0 {
 			fmt.Fprintln(w, dockerCronHint)
@@ -604,6 +714,47 @@ func setConnectionField(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	})
+}
+
+// needsSecret reports whether the connection uses a secret with its sign-in, for example not with the AWS profile.
+func needsSecret(cmd *cobra.Command, c *client, conn api.Connection) bool {
+	connector, err := connectorOf(cmd, c, conn)
+	if err != nil {
+		return true
+	}
+	i := slices.IndexFunc(connector.Fields, func(f api.ConnectorField) bool { return f.Type == connectors.FieldSecret })
+	return i >= 0 && shown(connector.Fields[i], conn.Config)
+}
+
+// setArgs parses the flags of "ccd connections set" and returns its three arguments. A negative number, for example
+// -5, is an argument, so that the field gives its range. args is nil after --help.
+func setArgs(cmd *cobra.Command, raw []string) ([]string, error) {
+	const mark = "\x00"
+	in := make([]string, len(raw))
+	for i, a := range raw {
+		in[i] = a
+		if _, err := strconv.ParseFloat(a, 64); err == nil && strings.HasPrefix(a, "-") {
+			in[i] = mark + a
+		}
+	}
+	// ParseFlags does nothing while DisableFlagParsing is true.
+	cmd.DisableFlagParsing = false
+	err := cmd.ParseFlags(in)
+	cmd.DisableFlagParsing = true
+	if err != nil {
+		return nil, err
+	}
+	if help, _ := cmd.Flags().GetBool("help"); help {
+		return nil, cmd.Help()
+	}
+	args := cmd.Flags().Args()
+	if len(args) != 3 {
+		return nil, errors.New(`Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`)
+	}
+	for i, a := range args {
+		args[i] = strings.TrimPrefix(a, mark)
+	}
+	return args, nil
 }
 
 // connectionChange makes the body that sets one field. same is true when the field already has the value.
@@ -684,7 +835,7 @@ func fieldValue(f api.ConnectorField, value string) (any, error) {
 	case connectors.FieldNumber:
 		n, err := strconv.Atoi(value)
 		if err != nil {
-			return nil, fmt.Errorf("%s must be a whole number, for example %v", f.Name, f.Default)
+			return nil, fmt.Errorf("The %s must be a whole number, for example %v", strings.ToLower(f.Label), f.Default)
 		}
 		return n, nil
 	case connectors.FieldQueries:
@@ -777,13 +928,30 @@ func setConnectionSecret(cmd *cobra.Command, args []string) error {
 		}
 		var out api.Connection
 		if err := c.do(cmd.Context(), http.MethodPut, "/connections/"+conn.ID+"/secret", api.ConnectionSecret{Secret: secret}, &out); err != nil {
-			return valueError(err)
+			return valueError(secretFix(err, conn))
 		}
 		if out.Config["auth"] == "none" {
 			fmt.Fprintf(safeWriter{cmd.ErrOrStderr()}, "Warning: %s uses no sign-in, so the tool does not send this secret. Set auth to basic or bearer, for example \"ccd connections set %s auth bearer\".\n", out.Name, shellArg(out.Name))
 		}
 		return report(cmd, out, "Stored the secret of %s %s. Run \"ccd connections test %s\" to test it.\n", out.Name, storeText(out.SecretStore), shellArg(out.Name))
 	})
+}
+
+// secretFix changes a fix that says "Paste" into the command, because the CLI reads the secret from standard input.
+func secretFix(err error, conn api.Connection) error {
+	var e *apiError
+	if errors.As(err, &e) && e.problem.Fix == azureexport.FixOnlyToken {
+		e.problem.Fix = cliFix(conn, e.problem.Fix)
+		return err
+	}
+	if errors.As(err, &e) && strings.HasPrefix(e.problem.Fix, "Paste ") {
+		file, ok := secretFiles[conn.Connector]
+		if !ok {
+			file = "secret.txt"
+		}
+		e.problem.Fix = fmt.Sprintf("Give the full secret on standard input, for example \"ccd connections set-secret %s < %s\".", shellArg(conn.Name), file)
+	}
+	return err
 }
 
 // maxSecretInput is more than the largest secret of a connection (16 KB), so that the API refuses a larger one with its text.
@@ -793,7 +961,7 @@ const maxSecretInput = 64 * 1024
 func readConnectionSecret(cmd *cobra.Command) (string, error) {
 	in := cmd.InOrStdin()
 	if f, ok := in.(*os.File); ok && isTerminal(f) {
-		return readSecret(cmd, "Paste the password or the token and press Enter: ", "the secret")
+		return readSecret(cmd, "Type the secret and press Enter: ", "the secret")
 	}
 	b, err := io.ReadAll(io.LimitReader(in, maxSecretInput))
 	if err != nil {
@@ -856,6 +1024,22 @@ func stepsText(setup api.ConnectorSetup) string {
 	return b.String()
 }
 
+// stepsMarkdown is the numbered list of the steps for steps.md. The text to copy of a step is a fenced code block.
+func stepsMarkdown(setup api.ConnectorSetup) string {
+	var b strings.Builder
+	for i, st := range setup.Steps {
+		fmt.Fprintf(&b, "%d. %s\n", i+1, st.Text)
+		if st.Copy != "" {
+			fmt.Fprintf(&b, "\n   ```\n")
+			for _, line := range strings.Split(strings.TrimRight(st.Copy, "\n"), "\n") {
+				fmt.Fprintf(&b, "   %s\n", line)
+			}
+			fmt.Fprintf(&b, "   ```\n\n")
+		}
+	}
+	return b.String()
+}
+
 // setupFileNames are steps.md and the names of the files of the steps.
 func setupFileNames(setup api.ConnectorSetup) []string {
 	names := []string{"steps.md"}
@@ -868,12 +1052,15 @@ func setupFileNames(setup api.ConnectorSetup) []string {
 // writeSetup writes steps.md and the files of the steps into a folder. It first makes sure that no file exists, so
 // that it writes all files or none.
 func writeSetup(dir, name string, setup api.ConnectorSetup) error {
-	files := map[string]string{"steps.md": "# Setup steps of " + name + "\n\n" + stepsText(setup)}
+	files := map[string]string{"steps.md": "# Setup steps of " + name + "\n\n" + stepsMarkdown(setup)}
 	for _, f := range setup.Files {
 		if f.Name != filepath.Base(f.Name) {
 			return fmt.Errorf("The setup file name %q is not valid. Report this problem", f.Name)
 		}
 		files[f.Name] = f.Text
+	}
+	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+		return errors.New("The path is a file. Use a folder")
 	}
 	for _, n := range setupFileNames(setup) {
 		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
@@ -917,7 +1104,11 @@ func deleteConnection(cmd *cobra.Command, args []string) error {
 		if err := c.do(cmd.Context(), http.MethodDelete, "/connections/"+conn.ID+"?permanent=true", nil, nil); err != nil {
 			return err
 		}
-		return report(cmd, deleteResult{ID: conn.ID, Name: conn.Name, Deleted: true}, "Deleted the connection %s and its secret. Its imports stay.\n", conn.Name)
+		what := conn.Name
+		if conn.SecretSet && conn.SecretStore != secrets.StoreEnv {
+			what += " and its secret"
+		}
+		return report(cmd, deleteResult{ID: conn.ID, Name: conn.Name, Deleted: true}, "Deleted the connection %s. Its imports stay.\n", what)
 	})
 }
 
@@ -964,20 +1155,25 @@ func fetchAll(cmd *cobra.Command, c *client, args []string) error {
 	out := safeWriter{cmd.OutOrStdout()}
 	results := make([]fetchResult, 0, len(targets)+len(skipped))
 	for _, conn := range skipped {
-		results = append(results, fetchResult{Connection: conn.Name, Skipped: conn.Reason})
+		reason := skipReason(conn)
+		results = append(results, fetchResult{Connection: conn.Name, Skipped: reason})
 		if !flagJSON(cmd) {
-			fmt.Fprintf(out, "%s: skipped. %s\n", conn.Name, conn.Reason)
+			fmt.Fprintf(out, "%s: skipped. %s\n", conn.Name, reason)
 		}
 	}
 	if len(targets) == 0 {
-		text := `No connection is ready. Run "ccd connections test NAME" to see what to fix.`
-		switch {
-		case len(list.Connections) == 0:
-			text = `No connections yet. Add one, for example "ccd connections add prometheus".`
-		case len(skipped) > 0:
-			text = "No connection can fetch on this server."
+		if len(list.Connections) == 0 {
+			return report(cmd, fetchOutput{Fetches: results}, "%s\n", noConnections)
 		}
-		return report(cmd, fetchOutput{Fetches: results}, "%s\n", text)
+		if flagJSON(cmd) {
+			if err := printJSON(cmd, fetchOutput{Fetches: results}); err != nil {
+				return err
+			}
+		}
+		if slices.ContainsFunc(skipped, func(conn api.Connection) bool { return !conn.Ready }) {
+			return connectionFailed(errors.New("No connection is ready"))
+		}
+		return connectionFailed(errors.New("No connection can fetch on this server"))
 	}
 	zone, err := reportingZone(cmd.Context(), c)
 	if err != nil {
@@ -987,6 +1183,10 @@ func fetchAll(cmd *cobra.Command, c *client, args []string) error {
 	for _, conn := range targets {
 		r, err := fetchOne(cmd, c, conn)
 		if err != nil {
+			// A fetch that ended before Ctrl+C has a result.
+			if (r.Fetch != nil || r.Error != nil) && !flagJSON(cmd) {
+				printFetch(cmd, conn, r, zone)
+			}
 			return err
 		}
 		results = append(results, r)
@@ -1010,10 +1210,24 @@ func fetchAll(cmd *cobra.Command, c *client, args []string) error {
 			return err
 		}
 	}
-	if failed > 0 {
+	switch {
+	case failed > 0 && len(skipped) == 0:
 		return connectionFailed(fmt.Errorf("%d of %d fetches failed", failed, len(targets)))
+	case failed+len(skipped) > 0:
+		return connectionFailed(fmt.Errorf("%d of %d connections could not fetch", failed+len(skipped), len(targets)+len(skipped)))
 	}
 	return nil
+}
+
+// skipReason says why "ccd fetch" with no name skips a connection, with the command that fixes it.
+func skipReason(conn api.Connection) string {
+	switch {
+	case conn.Ready:
+		return conn.Reason
+	case conn.TestedAt == nil:
+		return fmt.Sprintf("Not tested. Run ccd connections test %s.", shellArg(conn.Name))
+	}
+	return fmt.Sprintf("The last test failed. Run ccd connections test %s.", shellArg(conn.Name))
 }
 
 // analyzeAndWait starts an analysis run, or joins the run that waits, and waits for it. A workspace with no cost data
@@ -1032,14 +1246,14 @@ func analyzeAndWait(cmd *cobra.Command, c *client) error {
 }
 
 // fetchTargets returns the named connections, each one time, or with no name each ready connection. skipped are the
-// ready connections that this server cannot use, for example a Docker connection on a server that does not bind to 127.0.0.1.
+// other connections: not ready, or ready but this server cannot use them, for example a Docker connection on a server
+// that does not bind to 127.0.0.1.
 func fetchTargets(all []api.Connection, names []string) (targets, skipped []api.Connection, err error) {
 	if len(names) == 0 {
 		for _, conn := range all {
-			switch {
-			case conn.Ready && conn.Available:
+			if conn.Ready && conn.Available {
 				targets = append(targets, conn)
-			case conn.Ready:
+			} else {
 				skipped = append(skipped, conn)
 			}
 		}
@@ -1048,7 +1262,7 @@ func fetchTargets(all []api.Connection, names []string) (targets, skipped []api.
 	for _, name := range names {
 		i := slices.IndexFunc(all, func(conn api.Connection) bool { return strings.EqualFold(conn.Name, name) || conn.ID == name })
 		if i < 0 {
-			return nil, nil, fmt.Errorf(`No connection has the name %q. Run "ccd connections" to see the names`, name)
+			return nil, nil, dataError(fmt.Errorf(`No connection has the name %q. Run "ccd connections" to see the names`, name))
 		}
 		if !slices.ContainsFunc(targets, func(conn api.Connection) bool { return conn.ID == all[i].ID }) {
 			targets = append(targets, all[i])
@@ -1071,14 +1285,20 @@ func fetchOne(cmd *cobra.Command, c *client, conn api.Connection) (fetchResult, 
 	}
 	job, err := c.wait(cmd, accepted.Job)
 	if cmd.Context().Err() != nil {
-		return r, cancelFetch(c, conn, accepted.Job.ID)
+		return cancelFetch(c, conn, accepted.Job.ID)
 	}
 	if job.Status != domain.JobFailed && err != nil {
 		return r, err
 	}
+	return fetchResultOf(cmd.Context(), c, conn, job)
+}
+
+// fetchResultOf reads the result of an ended fetch job.
+func fetchResultOf(ctx context.Context, c *client, conn api.Connection, job api.Job) (fetchResult, error) {
+	r := fetchResult{Connection: conn.Name}
 	if job.FetchRunID != "" {
 		var list api.FetchList
-		if err := c.do(cmd.Context(), http.MethodGet, "/connections/"+conn.ID+"/fetches?limit=500", nil, &list); err != nil {
+		if err := c.do(ctx, http.MethodGet, "/connections/"+conn.ID+"/fetches?limit=500", nil, &list); err != nil {
 			return r, err
 		}
 		if i := slices.IndexFunc(list.Fetches, func(f api.FetchRun) bool { return f.ID == job.FetchRunID }); i >= 0 {
@@ -1095,19 +1315,29 @@ func fetchOne(cmd *cobra.Command, c *client, conn api.Connection) (fetchResult, 
 }
 
 // cancelFetch cancels the fetch job after Ctrl+C or SIGTERM. Without a server, the end of the command also stops the
-// job queue, and the fetch deletes its files.
-func cancelFetch(c *client, conn api.Connection, jobID string) error {
+// job queue, and the fetch deletes its files. A fetch that ended before the stop gives its result with the error, so
+// that the command prints the result line.
+func cancelFetch(c *client, conn api.Connection, jobID string) (fetchResult, error) {
+	r := fetchResult{Connection: conn.Name}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := c.do(ctx, http.MethodPost, "/jobs/"+jobID+"/cancel", nil, nil)
 	var e *apiError
 	switch {
 	case errors.As(err, &e) && e.problem.Status == http.StatusConflict:
-		return connectionFailed(fmt.Errorf("Stopped the command. The fetch of %s ended before the stop", conn.Name))
+		stopped := connectionFailed(fmt.Errorf("Stopped the command. The fetch of %s ended before the stop", conn.Name))
+		var job api.Job
+		if err := c.do(ctx, http.MethodGet, "/jobs/"+jobID, nil, &job); err != nil || !job.Status.Done() {
+			return r, stopped
+		}
+		if done, err := fetchResultOf(ctx, c, conn, job); err == nil {
+			r = done
+		}
+		return r, stopped
 	case err != nil && c.host != directHost:
-		return connectionFailed(fmt.Errorf(`The fetch of %s continues on the server. Run "ccd jobs cancel %s" to stop it`, conn.Name, jobID))
+		return r, connectionFailed(fmt.Errorf(`The fetch of %s continues on the server. Run "ccd jobs cancel %s" to stop it`, conn.Name, jobID))
 	}
-	return connectionFailed(fmt.Errorf("Cancelled the fetch of %s. The fetch writes no data", conn.Name))
+	return r, connectionFailed(fmt.Errorf("Cancelled the fetch of %s. The fetch writes no data", conn.Name))
 }
 
 // printFetch prints the summary of a fetch, for example
@@ -1145,14 +1375,16 @@ func printFetch(cmd *cobra.Command, conn api.Connection, r fetchResult, zone *ti
 			fmt.Fprintln(out, line+".")
 		}
 	}
-	for _, n := range f.Notes {
-		if n != connectors.NoNewData {
-			fmt.Fprintln(out, "  "+n)
-		}
-	}
+	// Two imports of a fetch can give the same line, so each line prints one time.
+	lines := slices.Clone(f.Notes)
 	for _, imp := range f.Imports {
-		for _, p := range imp.Problems {
-			fmt.Fprintln(out, "  "+p)
+		lines = append(lines, imp.Problems...)
+	}
+	var printed []string
+	for _, l := range lines {
+		if l != connectors.NoNewData && !slices.Contains(printed, l) {
+			printed = append(printed, l)
+			fmt.Fprintln(out, "  "+l)
 		}
 	}
 }

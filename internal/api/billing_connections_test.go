@@ -98,7 +98,12 @@ func TestSetupHelperOverHTTP(t *testing.T) {
 		t.Fatalf("got %+v", setup)
 	}
 	s.json(t, http.MethodPost, "/api/v1/connectors/fake_billing/setup", map[string]any{"config": map[string]any{"bucket": "my-billing"}}, http.StatusOK, &setup)
-	if setup.Steps[0].Text != "Select the bucket my-billing." {
+	if setup.Steps[0].Text != "Select the bucket my-billing." || setup.Invalid == nil || len(setup.Invalid) != 0 {
+		t.Fatalf("got %+v", setup)
+	}
+	// A value that is not valid gets its placeholder, so the user gets steps while they type. The answer names the field.
+	s.json(t, http.MethodPost, "/api/v1/connectors/fake_billing/setup", map[string]any{"config": map[string]any{"bucket": "my-billing", "history_months": 99}}, http.StatusOK, &setup)
+	if setup.Steps[0].Text != "Select the bucket my-billing." || len(setup.Invalid) != 1 || setup.Invalid[0].Field != "history_months" || strings.Contains(setup.Invalid[0].Message, "99") {
 		t.Fatalf("got %+v", setup)
 	}
 	const marker = "MARKER-55"

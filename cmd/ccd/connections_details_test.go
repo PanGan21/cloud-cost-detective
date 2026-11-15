@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/fakes"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/httpclient"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/kubernetes"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 )
 
@@ -174,8 +176,15 @@ func TestFetchTargets(t *testing.T) {
 		{ID: "3", Name: "Kubernetes"},
 	}
 	targets, skipped, err := fetchTargets(all, nil)
-	if err != nil || len(targets) != 1 || targets[0].ID != "1" || len(skipped) != 1 || skipped[0].ID != "2" {
+	if err != nil || len(targets) != 1 || targets[0].ID != "1" || len(skipped) != 2 || skipped[0].ID != "2" || skipped[1].ID != "3" {
 		t.Fatalf("got %v %v %v", targets, skipped, err)
+	}
+	if got := skipReason(skipped[1]); got != "Not tested. Run ccd connections test Kubernetes." {
+		t.Fatalf("got %q", got)
+	}
+	tested := time.Now()
+	if got := skipReason(api.Connection{Name: "AWS billing", TestedAt: &tested}); got != "The last test failed. Run ccd connections test 'AWS billing'." {
+		t.Fatalf("got %q", got)
 	}
 	targets, _, err = fetchTargets(all, []string{"docker", "Docker", "2"})
 	if err != nil || len(targets) != 1 {
@@ -280,5 +289,31 @@ func TestFieldTextShowsOptionLabelsAndUnits(t *testing.T) {
 		if got := fieldText(tc.field, tc.value); got != tc.want {
 			t.Errorf("%s %v: got %q, want %q", tc.field.Name, tc.value, got, tc.want)
 		}
+	}
+}
+
+// A fetch that ended before Ctrl+C gives its result with the error, so that the command prints its result line.
+func TestStopAfterTheEndOfTheFetchGivesTheResult(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case api.Prefix + "/jobs/j1/cancel":
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(api.Problem{Status: http.StatusConflict, Detail: "The job has ended."})
+		case api.Prefix + "/jobs/j1":
+			_ = json.NewEncoder(w).Encode(api.Job{ID: "j1", Status: domain.JobSucceeded, FetchRunID: "f1"})
+		case api.Prefix + "/connections/c1/fetches":
+			_ = json.NewEncoder(w).Encode(api.FetchList{Fetches: []api.FetchRun{{ID: "f1", Notes: []string{"No new data."}}}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c := &client{base: "http://" + directHost, host: directHost, http: &http.Client{Transport: handlerTransport{handler}}}
+	r, err := cancelFetch(c, api.Connection{ID: "c1", Name: "Prometheus"}, "j1")
+	if exitCode(err) != exitConnection || err.Error() != "Stopped the command. The fetch of Prometheus ended before the stop" {
+		t.Fatalf("got %v", err)
+	}
+	if r.Connection != "Prometheus" || r.Fetch == nil || r.Fetch.ID != "f1" || r.Error != nil {
+		t.Fatalf("got %+v", r)
 	}
 }

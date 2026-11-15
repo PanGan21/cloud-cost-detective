@@ -164,6 +164,7 @@ test('the steps of the setup helper follow the fields, and Copy says Copied', as
         },
       ],
       files: [{ name: 'aws-read-policy.json', text: '{"Version": "2012-10-17"}' }],
+      invalid: [],
     }),
   );
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -183,7 +184,7 @@ test('the steps of the setup helper follow the fields, and Copy says Copied', as
 });
 
 test('the setup helper of another choice asks with the fields of that choice', async () => {
-  const setup = vi.spyOn(api, 'connectorSetup').mockResolvedValue({ steps: [{ text: 'Open Cost Explorer.' }], files: [] });
+  const setup = vi.spyOn(api, 'connectorSetup').mockResolvedValue({ steps: [{ text: 'Open Cost Explorer.' }], files: [], invalid: [] });
   const dialog = await openPanel();
   await userEvent.click(within(dialog).getByText('How to create the export'));
   await waitFor(() => {

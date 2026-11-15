@@ -114,6 +114,9 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 			}
 		}
 	}
+	for _, n := range totalsNotes(res.Contributors.TotalsAccounts, changesA, changesB) {
+		fmt.Fprintln(out, n)
+	}
 	if !comparable && len(res.Contributors.Groups) > 0 {
 		fmt.Fprintln(out, "No usage and price split: the periods have data on different shares of their days.")
 	}
@@ -122,6 +125,15 @@ func compare(cmd *cobra.Command, c *client, a, b domain.Period, ref domain.Date,
 		fmt.Fprintf(out, "The earlier period has data on %d of %d days.\n", pa.DaysWithData, pa.DayCount)
 	}
 	return nil
+}
+
+// totalsNotes name the accounts whose changes show only their total, as in the report (section 5.3.3, rule 8).
+func totalsNotes(accounts []analytics.TotalsAccount, a, b domain.Period) []string {
+	out := make([]string, len(accounts))
+	for i, t := range accounts {
+		out[i] = reports.TotalsNote(t, reports.PeriodText(a), reports.PeriodText(b))
+	}
+	return out
 }
 
 // changeRatio shows the relative change in parentheses. Without an earlier amount there is no ratio, and a cost is new.

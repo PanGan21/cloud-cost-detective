@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
@@ -410,17 +413,22 @@ func rowsVerb(n int64, kind domain.ImportKind, singular, plural string) string {
 }
 
 func newImportsCommand() *cobra.Command {
+	var connection string
+	run := func(cmd *cobra.Command, _ []string) error { return listImports(cmd, connection) }
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List imports, newest first",
 		Args:  cobra.NoArgs,
-		RunE:  listImports,
+		RunE:  run,
 	}
 	cmd := &cobra.Command{
 		Use:   "imports",
 		Short: "List, show, or delete imports",
 		Args:  cobra.NoArgs,
-		RunE:  listImports,
+		RunE:  run,
+	}
+	for _, c := range []*cobra.Command{cmd, list} {
+		c.Flags().StringVar(&connection, "connection", "", "list only the imports of this connection")
 	}
 	cmd.AddCommand(list, &cobra.Command{
 		Use:   "show ID",
@@ -436,18 +444,35 @@ func newImportsCommand() *cobra.Command {
 	return cmd
 }
 
-func listImports(cmd *cobra.Command, _ []string) error {
+// listImports lists the imports, or with a connection name only the imports of that connection.
+func listImports(cmd *cobra.Command, connection string) error {
 	return withClient(cmd, func(c *client) error {
+		path := "/imports"
+		if connection != "" {
+			conn, err := findConnection(cmd, c, connection)
+			if err != nil {
+				return err
+			}
+			path, connection = path+"?connection="+url.QueryEscape(conn.ID), conn.Name
+		}
 		var list api.ImportList
-		if err := c.do(cmd.Context(), http.MethodGet, "/imports", nil, &list); err != nil {
+		if err := c.do(cmd.Context(), http.MethodGet, path, nil, &list); err != nil {
 			return err
 		}
 		if flagJSON(cmd) {
 			return printJSON(cmd, list)
 		}
-		if len(list.Imports) == 0 {
+		switch {
+		case len(list.Imports) == 0 && connection != "":
+			fmt.Fprintf(cmd.OutOrStdout(), "The connection %s has no imports yet. Run \"ccd fetch %s\".\n", connection, shellArg(connection))
+			return nil
+		case len(list.Imports) == 0:
 			fmt.Fprintln(cmd.OutOrStdout(), "No imports yet. Run \"ccd sample\" or \"ccd import PATH\".")
 			return nil
+		}
+		zone, err := reportingZone(cmd.Context(), c)
+		if err != nil {
+			return err
 		}
 		t := newTable(cmd.OutOrStdout())
 		fmt.Fprintln(t, "ID\tFILE\tIMPORTED\tSTATE\tPERIOD\tRECORDS\tREJECTED")
@@ -456,11 +481,19 @@ func listImports(cmd *cobra.Command, _ []string) error {
 			if i.ChargePeriod != nil {
 				period = i.ChargePeriod.From.String() + " to " + i.ChargePeriod.To.String()
 			}
-			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%d\t%d\n", i.ID, i.SourceName, i.CreatedAt.Format("2006-01-02 15:04"),
-				i.State, period, i.RecordCount, i.RowsRejected)
+			fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%d\t%d\n", i.ID, i.SourceName, localTime(i.CreatedAt, zone),
+				listState(i), period, i.RecordCount, i.RowsRejected)
 		}
 		return t.Flush()
 	})
+}
+
+// listState is the state of an import in the list. An import whose records later imports replaced in full is "replaced".
+func listState(i api.ImportSummary) string {
+	if i.Replaced {
+		return "replaced"
+	}
+	return string(i.State)
 }
 
 func showImport(cmd *cobra.Command, args []string) error {
@@ -473,7 +506,17 @@ func showImport(cmd *cobra.Command, args []string) error {
 			return printJSON(cmd, d)
 		}
 		out := cmd.OutOrStdout()
-		fmt.Fprintf(out, "Import %s: %s\nFile type: %s\nState: %s\nFingerprint: %s\nTime zone: %s\n", d.ID, d.SourceName, d.Kind, d.State, d.Fingerprint, d.SourceTimeZone)
+		fmt.Fprintf(out, "Import %s: %s\nFile type: %s\nState: %s\n", d.ID, d.SourceName, d.Kind, stateText(d))
+		if d.ConnectionID != "" {
+			zone, err := reportingZone(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			for _, line := range originLines(d, zone) {
+				fmt.Fprintln(out, line)
+			}
+		}
+		fmt.Fprintf(out, "Fingerprint: %s\nTime zone: %s\n", d.Fingerprint, d.SourceTimeZone)
 		word := rowWord(d.Kind)
 		if d.Kind == domain.KindBilling {
 			fmt.Fprintf(out, "Rows: %s new, %s already in the workspace, %s changed, %s rejected\n",
@@ -505,18 +548,85 @@ func showImport(cmd *cobra.Command, args []string) error {
 		}
 		if d.Validation != nil && len(d.Validation.Problems) > 0 {
 			fmt.Fprintln(out, "Problems:")
+			// The fetch writes the files of the import, so a row number does not help the user. The rows name their month.
+			month := ""
+			if m, ok := importMonth(d); ok && d.ConnectionID != "" {
+				month = monthName(m)
+			}
 			for _, p := range d.Validation.Problems {
-				if err := printProblem(out, d.Kind, p); err != nil {
+				if err := printProblem(out, d.Kind, p, month); err != nil {
 					return err
 				}
 			}
 		}
+		if len(d.Partitions) > 0 {
+			fmt.Fprintln(out, "Partitions:")
+		}
 		for _, p := range d.Partitions {
-			fmt.Fprintf(out, "Partition %s %s %s: %s new, %s duplicate, %s changed, replaced: %t\n", p.Provider, p.BillingAccountID,
-				p.BillingPeriodStart, digits(p.RowsNew), digits(p.RowsDuplicate), digits(p.RowsConflict), p.Replaced)
+			fmt.Fprintf(out, "  %s: %s new, %s already in the workspace, %s changed\n", partitionText(p),
+				digits(p.RowsNew), digits(p.RowsDuplicate), digits(p.RowsConflict))
 		}
 		return nil
 	})
+}
+
+// userDeleteNote is the note of the event of a deletion by the user (storage.DeleteImport).
+const userDeleteNote = "user deleted the import"
+
+// stateText is the state of an import. A deleted import also says why, for example "deleted. Replaced by a later fetch.".
+func stateText(d api.ImportDetail) string {
+	if d.State != domain.ImportDeleted {
+		return string(d.State)
+	}
+	for _, e := range slices.Backward(d.Events) {
+		switch {
+		case e.ToState != domain.ImportDeleted:
+			continue
+		case e.Note == userDeleteNote || e.Note == "":
+			return "deleted. You deleted it."
+		}
+		return "deleted. " + strings.TrimSuffix(e.Note, ".") + "."
+	}
+	return string(d.State)
+}
+
+// originLines name the connection, the fetch time, and the month of an import of a fetch.
+func originLines(d api.ImportDetail, zone *time.Location) []string {
+	name := d.ConnectionName
+	if name == "" {
+		name = "a deleted connection"
+	}
+	lines := []string{"Connection: " + name}
+	if d.FetchStartedAt != nil {
+		lines = append(lines, "Fetch: "+localTime(*d.FetchStartedAt, zone))
+	}
+	if m, ok := importMonth(d); ok {
+		lines = append(lines, "Month: "+monthName(m))
+	}
+	return lines
+}
+
+// importMonth is the billing month of an import whose partitions all have the same month.
+func importMonth(d api.ImportDetail) (domain.Date, bool) {
+	if len(d.Partitions) == 0 {
+		return domain.Date{}, false
+	}
+	m := d.Partitions[0].BillingPeriodStart
+	for _, p := range d.Partitions[1:] {
+		if p.BillingPeriodStart != m {
+			return domain.Date{}, false
+		}
+	}
+	return m, true
+}
+
+// partitionText names a source partition in words, for example "AWS, account 111122223333, September 2026, replaced".
+func partitionText(p api.SourcePartition) string {
+	text := fmt.Sprintf("%s, account %s, %s", p.Provider, p.BillingAccountID, monthName(p.BillingPeriodStart))
+	if p.Replaced {
+		text += ", replaced"
+	}
+	return text
 }
 
 // fullLines are the problems whose message already counts the rows, so the line is the message.
@@ -547,14 +657,15 @@ func problemText(kind domain.ImportKind, p api.ValidationProblem) string {
 	return fmt.Sprintf("%s a note. %s", rowsVerb(p.RowCount, kind, "has", "have"), p.Message)
 }
 
-// printProblem prints one problem and its first example rows, with the columns of the kind (section 13.5.9).
-func printProblem(out io.Writer, kind domain.ImportKind, p api.ValidationProblem) error {
+// printProblem prints one problem and its first example rows, with the columns of the kind (section 13.5.9). With a
+// month, each row says "a row of September 2026" in place of its file and row number.
+func printProblem(out io.Writer, kind domain.ImportKind, p api.ValidationProblem, month string) error {
 	fmt.Fprintf(out, "  %s\n", problemText(kind, p))
 	if len(p.Examples) == 0 {
 		return nil
 	}
 	shown := p.Examples[:min(len(p.Examples), maxShownExamples)]
-	folder := slices.ContainsFunc(shown, func(e api.ProblemExample) bool { return e.SourceFile != "" })
+	folder := month == "" && slices.ContainsFunc(shown, func(e api.ProblemExample) bool { return e.SourceFile != "" })
 	columns := exampleColumns[kind]
 	extra := !slices.Contains(columns.fields, p.Field) && slices.ContainsFunc(shown, func(e api.ProblemExample) bool { return e.Value != "" })
 	t := newTable(out)
@@ -572,7 +683,11 @@ func printProblem(out io.Writer, kind domain.ImportKind, p api.ValidationProblem
 		if folder {
 			line += e.SourceFile + "\t"
 		}
-		line += digits(e.SourceRow)
+		if month != "" {
+			line += "a row of " + month
+		} else {
+			line += digits(e.SourceRow)
+		}
 		for _, v := range columns.values(e) {
 			if v == "" {
 				v = "-"
@@ -643,11 +758,41 @@ func deleteImport(cmd *cobra.Command, args []string) error {
 		if flagJSON(cmd) {
 			return printJSON(cmd, job)
 		}
+		out := cmd.OutOrStdout()
 		if detail.SupersededRecords == 0 {
-			fmt.Fprintf(cmd.OutOrStdout(), "Deleted import %s.\n", args[0])
+			fmt.Fprintf(out, "Deleted import %s.\n", args[0])
+		} else {
+			fmt.Fprintf(out, "Deleted import %s. Records that it replaced are active again.\n", args[0])
+		}
+		// The server names the months that the deletion left with no records, also for a file of the user.
+		if job.Summary != "" {
+			fmt.Fprintln(out, job.Summary)
 			return nil
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "Deleted import %s. Records that it replaced are active again.\n", args[0])
+		if detail.ConnectionID == "" {
+			return nil
+		}
+		var list api.ConnectionList
+		if err := c.do(cmd.Context(), http.MethodGet, "/connections", nil, &list); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(list.Connections, func(conn api.Connection) bool { return conn.ID == detail.ConnectionID })
+		if i >= 0 {
+			fmt.Fprintln(out, nextFetchNote(detail, connectorGroup(list.Connections[i].Connector)))
+		}
 		return nil
 	})
+}
+
+// nextFetchNote says what the next fetch reads after the deletion of an import of a connection that left records in
+// the month, the same as the dialog of the Data screen (section 13.5.9).
+func nextFetchNote(d api.ImportDetail, group connectors.Group) string {
+	m, ok := importMonth(d)
+	switch {
+	case group == connectors.GroupUsage || !ok:
+		return "The next fetch does not read these days again."
+	case group == connectors.GroupQuickStart:
+		return fmt.Sprintf("The next fetch reads %s again only when it is the current month or the month before it.", monthName(m))
+	}
+	return fmt.Sprintf("The next fetch reads %s again only when the export of that month changes.", monthName(m))
 }
