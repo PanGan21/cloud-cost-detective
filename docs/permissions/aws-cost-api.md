@@ -40,5 +40,5 @@ The setup helper gives these steps. Settings shows them under "How to give acces
    aws iam put-user-policy --user-name USER --policy-name ccd-cost-read --policy-document file://aws-cost-api-policy.json
    ```
 
-4. Type the ID of the management account in Management account.
+4. Set Management account (payer_account_id) to the ID of the management account.
 5. Test the connection. Each test request costs about 0.01 USD.

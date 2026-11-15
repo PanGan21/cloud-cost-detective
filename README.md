@@ -135,6 +135,8 @@ The billing tests of `go test -tags e2e ./e2e/` use the same build. They read it
 go test -tags fakecloud ./internal/connectors/...
 ```
 
+The fakecloud build sends the requests of the billing connectors to the fake cloud. It does not change the AWS sign-in. A role profile or an AWS IAM Identity Center (SSO) profile thus sends requests to the real AWS sign-in services: STS, SSO, and SSO OIDC. For this reason, the tests use only access keys or profiles with static keys.
+
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): components, data model, API, and user interface.
