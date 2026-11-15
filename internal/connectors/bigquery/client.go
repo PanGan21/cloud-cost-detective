@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync"
 
 	"golang.org/x/oauth2"
 
@@ -30,11 +31,12 @@ const (
 
 // client sends the requests of one test or one fetch through the guards.
 type client struct {
-	http  *http.Client
-	guard *guard
-	token oauth2.TokenSource
-	ref   TableRef
-	auth  string
+	http     *http.Client
+	guard    *guard
+	token    oauth2.TokenSource
+	tokenErr *lastError
+	ref      TableRef
+	auth     string
 }
 
 // baseTransport is the network transport. It ignores the proxy environment variables (section 10.1, item 11).
@@ -51,15 +53,15 @@ func baseTransport() http.RoundTripper {
 // token transport, so that a blocked request gives one log entry, no new try, and no token request.
 func (c *Connector) newClient(ctx context.Context, conn connectors.Connection, cfg Config, ref TableRef) (*client, error) {
 	ops := c.AllowedOperations()
-	tokenGuard := newGuard(c.retry(), tokenHost, ops, ref, 0, c.log, conn.ID)
-	src, err := tokenSource(ctx, cfg, conn.Secret, &http.Client{Transport: tokenGuard, CheckRedirect: noRedirect})
+	tokenErr := &lastError{next: newGuard(c.retry(), tokenHost, ops, ref, 0, c.log, conn.ID)}
+	src, err := tokenSource(ctx, cfg, conn.Secret, &http.Client{Transport: tokenErr, CheckRedirect: noRedirect})
 	if err != nil {
 		return nil, err
 	}
 	g := newGuard(&oauth2.Transport{Source: src, Base: c.retry()}, bigQueryHost, ops, ref, cfg.limitBytes(), c.log, conn.ID)
 	return &client{
 		http:  &http.Client{Transport: g, CheckRedirect: noRedirect},
-		guard: g, token: src, ref: ref, auth: cfg.Auth,
+		guard: g, token: src, tokenErr: tokenErr, ref: ref, auth: cfg.Auth,
 	}, nil
 }
 
@@ -91,6 +93,9 @@ func (r rewind) RoundTrip(req *http.Request) (*http.Response, error) {
 // signIn gets the first token. The test and the fetch call it first, so that a refused sign-in has its own text.
 func (cl *client) signIn(ctx context.Context) error {
 	if _, err := cl.token.Token(); err != nil {
+		if terr := cl.tokenErr.get(); terr != nil {
+			err = terr
+		}
 		var u *url.Error
 		var re *oauth2.RetrieveError
 		if ctx.Err() == nil && !errors.As(err, &u) && !errors.As(err, &re) && !errors.Is(err, connectors.ErrBlocked) {
@@ -99,6 +104,31 @@ func (cl *client) signIn(ctx context.Context) error {
 		return cl.failure(ctx, err)
 	}
 	return nil
+}
+
+// lastError keeps the last transport error of the token requests. The oauth2 library formats this error with %v,
+// so the error of Token no longer shows a network failure.
+type lastError struct {
+	next http.RoundTripper
+	mu   sync.Mutex
+	err  error
+}
+
+func (l *lastError) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := l.next.RoundTrip(req)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.err = nil
+	if err != nil {
+		l.err = &url.Error{Op: req.Method, URL: "https://" + req.URL.Host, Err: err}
+	}
+	return res, err
+}
+
+func (l *lastError) get() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.err
 }
 
 // statusError is a BigQuery answer with a status that is not 2xx. reason is the first reason of the error body.
@@ -218,7 +248,7 @@ func (cl *client) send(ctx context.Context, req *http.Request, v any) error {
 	case code == http.StatusUnauthorized:
 		return cl.refused()
 	case code >= 500 || code == http.StatusTooManyRequests:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "BigQuery had an error (%d).", code)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "BigQuery had an error (%d).", code))
 	}
 	var e struct {
 		Error struct {
@@ -249,7 +279,7 @@ func (cl *client) failure(ctx context.Context, err error) error {
 		return connectors.BlockedError(name)
 	case errors.As(err, &re):
 		if re.Response != nil && (re.Response.StatusCode >= 500 || re.Response.StatusCode == http.StatusTooManyRequests) {
-			return domain.Errorf(domain.KindUpstream, "Try again later.", "Google had an error (%d).", re.Response.StatusCode)
+			return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "Google had an error (%d).", re.Response.StatusCode))
 		}
 		return cl.refused()
 	}
@@ -260,11 +290,11 @@ func (cl *client) failure(ctx context.Context, err error) error {
 	case errors.Is(err, retry.ErrTooLarge):
 		return domain.Errorf(domain.KindUpstream, "Report this problem.", "%s sent more than 100 MB in one answer.", host)
 	case retry.CertificateError(err):
-		return domain.Errorf(domain.KindUpstream, "Check the network. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", host)
+		return domain.Errorf(domain.KindUpstream, "Check the network of this computer. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", host)
 	case errors.Is(err, retry.ErrTimeout):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host))
 	}
-	return domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host)
+	return connectors.Transient(domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host))
 }
 
 // requestHost is the host of the innermost request of err: the token host when the token request failed.

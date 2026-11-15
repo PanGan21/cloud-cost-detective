@@ -446,11 +446,16 @@ func TestTest(t *testing.T) {
 		{"table refused", func(f *fakes.BigQuery) { f.SetTableStatus(403) }, nil, []connectors.TestLine{
 			{State: connectors.TestFailed, Text: "Google refused access to the table (403).", Fix: "Give this account the role BigQuery Data Viewer on the dataset."}}},
 		{"empty table", nil, map[string]any{"table": ""}, []connectors.TestLine{
-			{State: connectors.TestFailed, Text: "Add the table of the billing export.", Fix: "Type the full ID of the table: project.dataset.table."}}},
+			{State: connectors.TestFailed, Text: "Add the table of the billing export.", Fix: "Type the full ID of the table: project.dataset.table.", Field: "table"}}},
+		{"invalid table and no key", nil, map[string]any{"table": "billing_export.costs", "auth": AuthKey}, []connectors.TestLine{
+			{State: connectors.TestFailed, Text: "The table must have the form project.dataset.table.", Fix: tableFormError().Fix, Field: "table"},
+			{State: connectors.TestFailed, Text: "Add the service account key.", Fix: "Store the service account key, then test again.", Field: "secret"}}},
+		{"no key", nil, map[string]any{"auth": AuthKey}, []connectors.TestLine{
+			{State: connectors.TestFailed, Text: "Add the service account key.", Fix: "Store the service account key, then test again.", Field: "secret"}}},
 		{"refused sign-in", func(f *fakes.BigQuery) { f.SetTokenStatus(400) }, nil, []connectors.TestLine{
 			{State: connectors.TestFailed, Text: "Google refused the sign-in.", Fix: "Run gcloud auth application-default login again."}}},
 		{"token server error", func(f *fakes.BigQuery) { f.SetTokenStatus(500) }, nil, []connectors.TestLine{
-			{State: connectors.TestFailed, Text: "Google had an error (500).", Fix: "Try again later."}}},
+			{State: connectors.TestFailed, Text: "Google had an error (500).", Fix: "Try again later.", Transient: true}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fake, conn2, _, _ := setUp(t)

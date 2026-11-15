@@ -70,6 +70,12 @@ func TestCheckOfTheFields(t *testing.T) {
 		{map[string]any{"prefix": "billing/"}, "prefix"},
 		{map[string]any{"prefix": "a//b"}, "prefix"},
 		{map[string]any{"prefix": "a/../b"}, "prefix"},
+		{map[string]any{"prefix": ".."}, "prefix"},
+		{map[string]any{"prefix": "../evil"}, "prefix"},
+		{map[string]any{"prefix": "./x"}, "prefix"},
+		{map[string]any{"prefix": "x/."}, "prefix"},
+		{map[string]any{"prefix": "%2E%2E"}, "prefix"},
+		{map[string]any{"prefix": "a b"}, "prefix"},
 		{map[string]any{"export": "a/b"}, "export"},
 		{map[string]any{"export": `a"b`}, "export"},
 		{map[string]any{"export": `a\b`}, "export"},
@@ -95,6 +101,9 @@ func TestCheckOfTheFields(t *testing.T) {
 	}
 	if errs := c.Check(json.RawMessage(`{"export": "ccd_focus-1.0!*'()"}`)); len(errs) != 0 {
 		t.Fatalf("an export name with all the AWS characters: %+v", errs)
+	}
+	if errs := c.Check(json.RawMessage(`{"prefix": "a.b/..c/ccd_focus-1.0!*'()"}`)); len(errs) != 0 {
+		t.Fatalf("a prefix with all the AWS characters: %+v", errs)
 	}
 	b, _ := json.Marshal(map[string]any{"bucket": "my.billing", "prefix": "billing/aws", "export": "ccd-focus"})
 	if errs := c.Check(b); len(errs) != 0 {

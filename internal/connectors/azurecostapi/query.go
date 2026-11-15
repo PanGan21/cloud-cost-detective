@@ -282,6 +282,8 @@ func (c *client) final(ctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case errors.As(err, &d) && connectors.IsTransient(err):
+		return connectors.Transient(d)
 	case errors.As(err, &d):
 		return d
 	case errors.As(err, &s):
@@ -291,21 +293,21 @@ func (c *client) final(ctx context.Context, err error) error {
 	case errors.Is(err, retry.ErrTooLarge):
 		return domain.Errorf(domain.KindUpstream, "Report this problem.", "Azure sent more than 100 MB in one answer.")
 	case errors.Is(err, retry.ErrTimeout):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host))
 	case retry.CertificateError(err):
-		return domain.Errorf(domain.KindUpstream, "Check the network of this computer.", "The certificate of %s is not trusted.", c.base.Hostname())
+		return domain.Errorf(domain.KindUpstream, "Check the network of this computer. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", c.base.Hostname())
 	}
-	return domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host)
+	return connectors.Transient(domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host))
 }
 
 func statusFailure(code int) error {
 	switch {
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return domain.Errorf(domain.KindUpstream, "Give your account a reader role on this billing scope. Settings shows the steps.", "Azure refused the cost query (%d).", code)
+		return domain.Errorf(domain.KindUpstream, FixRole, "Azure refused the cost query (%d).", code)
 	case code == http.StatusTooManyRequests:
-		return errThrottled
+		return connectors.Transient(errThrottled)
 	case code >= 500:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "Azure had an error (%d).", code)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "Azure had an error (%d).", code))
 	}
 	return domain.Errorf(domain.KindUpstream, "Report this problem.", "Azure rejected the cost query (%d).", code)
 }
@@ -314,7 +316,7 @@ func statusFailure(code int) error {
 func cliError(err error) error {
 	switch {
 	case errors.Is(err, azurecli.ErrNotInstalled):
-		return domain.Errorf(domain.KindUpstream, "Install the Azure CLI. Then test again.", "The Azure CLI is not installed.")
+		return domain.Errorf(domain.KindUpstream, "Add the folder of az to PATH in the cron job. Then test again.", "The tool cannot find the az command in PATH.")
 	case errors.Is(err, azurecli.ErrNoToken):
 		return domain.Errorf(domain.KindUpstream, "Run az login. Then test again.", "The Azure CLI did not give a token.")
 	}
@@ -376,3 +378,6 @@ func str(v any) string {
 	s, _ := v.(string)
 	return s
 }
+
+// FixRole is the fix of a refused cost query. The CLI changes it into a command (section 9).
+const FixRole = "Give your account a reader role on this billing scope. Select Show the policy, then give the role of your agreement."

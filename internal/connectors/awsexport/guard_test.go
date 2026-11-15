@@ -148,6 +148,7 @@ func TestTransportGuard(t *testing.T) {
 	s := &store{bucket: "my-billing", path: "billing/ccd-focus/", host: "my-billing.s3.us-east-1.amazonaws.com"}
 	virtual := &transportGuard{store: s}
 	dotted := &transportGuard{store: &store{bucket: "my.billing", path: s.path, host: "s3.us-east-1.amazonaws.com"}, pathStyle: true}
+	dotdot := &transportGuard{store: &store{bucket: "my.billing", path: "../evil/ccd-focus/", host: "s3.us-east-1.amazonaws.com"}, pathStyle: true}
 	list := "?list-type=2&prefix=billing%2Fccd-focus%2F&delimiter=%2F"
 	cases := []struct {
 		guard  *transportGuard
@@ -173,6 +174,14 @@ func TestTransportGuard(t *testing.T) {
 		{virtual, http.MethodGet, "https://my-billing.s3.us-east-1.amazonaws.com/billing%2Fccd-focus%2Fa.csv.gz", false},
 		{dotted, http.MethodGet, "https://s3.us-east-1.amazonaws.com/other/billing/ccd-focus/a.csv.gz", false},
 		{dotted, http.MethodGet, "https://s3.us-east-1.amazonaws.com/my.billingx/billing/ccd-focus/a.csv.gz", false},
+		{virtual, http.MethodGet, "https://my-billing.s3.us-east-1.amazonaws.com/billing/ccd-focus/%2E%2E/a.csv.gz", false},
+		{virtual, http.MethodGet, "https://my-billing.s3.us-east-1.amazonaws.com/billing/ccd-focus/./a.csv.gz", false},
+		{virtual, http.MethodGet, "https://my-billing.s3.us-east-1.amazonaws.com//billing/ccd-focus/a.csv.gz", false},
+		{dotted, http.MethodGet, "https://s3.us-east-1.amazonaws.com/my.billing/billing/ccd-focus/../../evil/a.csv.gz", false},
+		{dotted, http.MethodGet, "https://s3.us-east-1.amazonaws.com/my.billing/" + list, false},
+		// A prefix with .. that a save from an older version kept: the request would leave the bucket.
+		{dotdot, http.MethodGet, "https://s3.us-east-1.amazonaws.com/my.billing/../evil/ccd-focus/a.csv.gz", false},
+		{dotdot, http.MethodGet, "https://s3.us-east-1.amazonaws.com/my.billing/%2E%2E/evil/ccd-focus/a.csv.gz", false},
 	}
 	for _, tc := range cases {
 		u, err := url.Parse(tc.url)

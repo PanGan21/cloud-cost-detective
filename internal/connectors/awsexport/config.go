@@ -3,7 +3,6 @@ package awsexport
 import (
 	"bytes"
 	"encoding/json"
-	"path"
 	"regexp"
 	"strings"
 
@@ -32,6 +31,8 @@ var (
 	bucketName = regexp.MustCompile(`^[a-z0-9.-]{3,63}$`)
 	// exportName is the character set of AWS for the name of a data export and of a Cost and Usage Report.
 	exportName = regexp.MustCompile(`^[0-9A-Za-z!_.*'()-]{1,256}$`)
+	// prefixName is the same character set with slashes between the parts.
+	prefixName = regexp.MustCompile(`^[0-9A-Za-z!_.*'()-]+(/[0-9A-Za-z!_.*'()-]+)*$`)
 	regionName = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
 )
 
@@ -80,16 +81,29 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 	if cfg.Bucket != "" && !bucketName.MatchString(cfg.Bucket) {
 		errs = append(errs, connectors.FieldError{Field: "bucket", Text: "The bucket must have 3 to 63 lowercase letters, digits, dots, and hyphens.", Fix: "Type the name of the bucket, for example my-billing."})
 	}
-	if cfg.Prefix != "" && (strings.HasPrefix(cfg.Prefix, "/") || strings.HasSuffix(cfg.Prefix, "/") || path.Clean(cfg.Prefix) != cfg.Prefix) {
-		errs = append(errs, connectors.FieldError{Field: "prefix", Text: "The path prefix must not start or end with a slash, and must not contain //, ., or .. parts.", Fix: "Type the S3 path prefix of the export, for example billing."})
+	if cfg.Prefix != "" && !validPrefix(cfg.Prefix) {
+		errs = append(errs, connectors.FieldError{Field: "prefix", Text: "The path prefix can have only letters, digits, slashes, and the characters ! - _ . * ' ( ). It must not start or end with a slash. No part between slashes can be empty, . (a dot), or .. (two dots).", Fix: "Type the S3 path prefix of the export, for example billing."})
 	}
 	if cfg.Export != "" && (!exportName.MatchString(cfg.Export) || cfg.Export == "." || cfg.Export == "..") {
-		errs = append(errs, connectors.FieldError{Field: "export", Text: "The export name can have only letters, digits, and the characters ! - _ . * ' ( ).", Fix: "Type only the name of the export, for example ccd-focus."})
+		errs = append(errs, connectors.FieldError{Field: "export", Text: "The export name can have only letters, digits, and the characters ! - _ . * ' ( ). It must not be . (a dot) or .. (two dots).", Fix: "Type only the name of the export, for example ccd-focus."})
 	}
 	if !regionName.MatchString(cfg.Region) {
 		errs = append(errs, connectors.FieldError{Field: "region", Text: "The region must be an AWS region, for example eu-west-1.", Fix: "Type the region of the bucket."})
 	}
 	return append(errs, awsauth.CheckFields(cfg.signIn(""))...)
+}
+
+// validPrefix reports whether the prefix has the character set of an export name and no . or .. part.
+func validPrefix(prefix string) bool {
+	if len(prefix) > 256 || !prefixName.MatchString(prefix) {
+		return false
+	}
+	for _, part := range strings.Split(prefix, "/") {
+		if part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // CheckSecret examines the form of the secret access key (section 5.12.4, rule 7).

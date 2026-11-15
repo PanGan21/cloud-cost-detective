@@ -78,9 +78,10 @@ func (*Connector) Describe() connectors.Description {
 		LocalAuth:            []string{AuthAzureCLI},
 		Fields: []connectors.Field{
 			{Name: "scope", Label: "Billing scope", Type: connectors.FieldText, Default: "",
-				Help: "The billing profile for a Microsoft Customer Agreement, or the billing account for an Enterprise Agreement."},
-			{Name: "auth", Label: "Sign-in", Type: connectors.FieldSelect, Default: d.Auth, Required: true, Options: []string{AuthAzureCLI}},
-			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths, Required: true,
+				Help: "The billing profile for a Microsoft Customer Agreement, or the billing account for an Enterprise Agreement, for example /providers/Microsoft.Billing/billingAccounts/1234567."},
+			{Name: "auth", Label: "Sign-in", Type: connectors.FieldSelect, Default: d.Auth, Required: true, Options: []string{AuthAzureCLI},
+				Help: "The Azure CLI sign-in of this computer."},
+			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths,
 				Min: 0, Max: billing.MaxQuickStartMonths,
 				Help: "The first fetch reads this month and these months before it."},
 		},
@@ -108,13 +109,21 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 	return errs
 }
 
-// Target is the scope.
+// Target is a short place in plain words, for example "Cost Management, billing profile AB12-CD34-EF5-GH6". The UI
+// cuts a long target at the end, and the end of a scope has the ID. The config keeps the full scope.
 func (*Connector) Target(config json.RawMessage) string {
 	cfg, err := ParseConfig(config)
 	if err != nil {
 		return ""
 	}
-	return cfg.Scope
+	s, e := parseScope(cfg.Scope)
+	switch {
+	case cfg.Scope == "" || e != nil:
+		return "Cost Management"
+	case s.profile:
+		return "Cost Management, billing profile " + s.account
+	}
+	return "Cost Management, billing account " + s.account
 }
 
 // ParseConfig reads the stored fields. A missing key gets its default.

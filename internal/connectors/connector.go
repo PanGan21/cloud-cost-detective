@@ -101,6 +101,11 @@ type TestLine struct {
 	// Field is the field of the config that a failed check names, for example "bucket", or "secret" for the secret.
 	// The CLI then gives the command that sets it as the fix (section 9). Empty for other checks.
 	Field string
+	// Value is the value of Field that the fix names, for example the account of the export. The CLI then puts it in
+	// the command. Empty when the fix names no value.
+	Value string
+	// Transient is true for a failure that can pass at the next try, for example a 5xx answer (section 5.9.2).
+	Transient bool
 }
 
 // TestResult has one line for each check.

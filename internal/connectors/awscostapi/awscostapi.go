@@ -129,6 +129,9 @@ func (*Connector) Target(config json.RawMessage) string {
 	if err != nil {
 		return ""
 	}
+	if cfg.PayerAccountID == "" {
+		return "Cost Explorer"
+	}
 	return "Cost Explorer, account " + cfg.PayerAccountID
 }
 

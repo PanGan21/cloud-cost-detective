@@ -42,6 +42,8 @@ type fakeBilling struct {
 	period string
 	// ignoreHolder makes a quick start read held months, like a read before another import took the month.
 	ignoreHolder bool
+	// notes are the notes of each fetch.
+	notes []string
 }
 
 func newFakeBilling(id, account string) *fakeBilling {
@@ -84,7 +86,7 @@ func (f *fakeBilling) Fetch(ctx context.Context, _ Connection, req FetchRequest)
 		return FetchResult{}, err
 	}
 	watched := billing.WatchedMonths(req.To, billing.DefaultHistoryMonths)
-	res := FetchResult{From: watched[0]}
+	res := FetchResult{From: watched[0], Notes: slices.Clone(f.notes)}
 	for _, m := range watched {
 		data, ok := f.months[billing.MonthKey(m)]
 		if !ok {
@@ -335,7 +337,7 @@ func TestBillingFetchKeepsTwoVersionsOfAMonth(t *testing.T) {
 		if len(f.ImportIDs) != 1 {
 			t.Fatalf("fetch %d: %+v", i, f)
 		}
-		if i == 0 && (len(f.Notes) != 1 || f.Notes[0] != "The fetch replaced September 2026 of the file billing-sep-2.csv. Totals changed by 7.00 USD.") {
+		if i == 0 && (len(f.Notes) != 1 || f.Notes[0] != "The fetch replaced September 2026 of the file billing-sep-2.csv. Totals changed by +7.00 USD.") {
 			t.Fatalf("notes: %q", f.Notes)
 		}
 		imports = append(imports, f.ImportIDs[0])
@@ -364,13 +366,13 @@ func TestBillingFetchKeepsTwoVersionsOfAMonth(t *testing.T) {
 		t.Fatalf("September: %s", got)
 	}
 	// The deletion of the active import restores the import before it, and then the file.
-	if err := e.s.opts.Ingest.Delete(ctx, imports[3], func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, imports[3], func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, sep); got != "30.00" {
 		t.Fatalf("after the first deletion: %s", got)
 	}
-	if err := e.s.opts.Ingest.Delete(ctx, imports[2], func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, imports[2], func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, sep); got != "3.00" {
@@ -506,7 +508,7 @@ func TestQuickStartTotals(t *testing.T) {
 		t.Fatalf("origin kinds: %q %v", origin, err)
 	}
 	// A deletion of the export import makes the totals active again.
-	if err := e.s.opts.Ingest.Delete(ctx, e.lastImport(t, export), func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, e.lastImport(t, export), func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, oct); got != "200.00" {
@@ -574,7 +576,7 @@ func TestBillingFetchReplacesTheMonthsOfADeletedConnection(t *testing.T) {
 		e.export.set(sep, "s2", "10", "5")
 		second := e.connect(t, billing.AWSExport, "AWS billing")
 		f := e.mustFetch(t, second)
-		want := "The fetch replaced September 2026 of the file AWS CUR, September 2026. Totals changed by 5.00 USD."
+		want := "The fetch replaced September 2026 of the file AWS CUR, September 2026. Totals changed by +5.00 USD."
 		if len(f.ImportIDs) != 1 || !slices.Equal(f.Notes, []string{want}) {
 			t.Fatalf("purge %t: got %+v, notes %q", purge, f, f.Notes)
 		}
@@ -601,7 +603,7 @@ func TestBillingFetchReplacesAUserFileWithTheSameRows(t *testing.T) {
 	if len(f.ImportIDs) != 1 || !slices.Equal(f.Notes, []string{"The fetch replaced September 2026 of the file billing-sep.csv. Totals changed by 0.00 USD."}) {
 		t.Fatalf("got %+v, notes %q", f, f.Notes)
 	}
-	if err := e.s.opts.Ingest.Delete(ctx, file.ID, func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, file.ID, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, sep); got != "10.00" {
@@ -654,7 +656,7 @@ func TestBillingFetchReplacesARemovedAccount(t *testing.T) {
 	if got := change(imports[1]); got != "" {
 		t.Fatalf("the deletion of a replaced fetch changes the totals by %s", got)
 	}
-	if err := e.s.opts.Ingest.Delete(ctx, imports[2], func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, imports[2], func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, sep); got != "none" {
@@ -663,7 +665,7 @@ func TestBillingFetchReplacesARemovedAccount(t *testing.T) {
 	if got := change(imports[1]); got != "-5.00" {
 		t.Fatalf("the deletion of the active fetch changes the totals by %s", got)
 	}
-	if err := e.s.opts.Ingest.Delete(ctx, imports[1], func(int, string) {}); err != nil {
+	if _, err := e.s.opts.Ingest.Delete(ctx, imports[1], func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, sep); got != "7.00" {
@@ -716,5 +718,144 @@ func TestTheViewHasTheWatchedMonths(t *testing.T) {
 	months, err := watchedMonths(json.RawMessage(`{"history_months": 0}`), time.Date(2026, 11, 3, 8, 0, 0, 0, time.UTC))
 	if err != nil || !slices.Equal(months, []string{"2026-10", "2026-11"}) {
 		t.Fatalf("until day 15: got %q, %v", months, err)
+	}
+}
+
+func TestDeletionOfAnEmptyMonthMakesTheNextFetchReadIt(t *testing.T) {
+	e := newBillingEnv(t)
+	ctx := context.Background()
+	e.export.set(sep, "s1", "10")
+	e.export.set(oct, "o1", "30")
+	id := e.connect(t, billing.AWSExport, "AWS billing")
+	f := e.mustFetch(t, id)
+	if len(f.ImportIDs) != 2 {
+		t.Fatalf("first fetch: %+v", f)
+	}
+	// September becomes empty, so the state forgets it. October keeps its state.
+	if _, err := e.s.opts.Ingest.Delete(ctx, f.ImportIDs[0], func(int, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	st := e.state(t, id)
+	if _, ok := st.Get(sep); ok {
+		t.Fatalf("the state keeps the empty month: %+v", st)
+	}
+	if _, ok := st.Get(oct); !ok {
+		t.Fatalf("the state lost October: %+v", st)
+	}
+	if f := e.mustFetch(t, id); len(f.ImportIDs) != 1 {
+		t.Fatalf("the next fetch did not read September again: %+v", f)
+	}
+	if got := e.total(t, sep); got != "10.00" {
+		t.Fatalf("September: %s", got)
+	}
+}
+
+func TestDeletionThatRestoresAFileKeepsTheMonth(t *testing.T) {
+	e := newBillingEnv(t)
+	ctx := context.Background()
+	file := e.userFile(t, "billing-sep.csv", sep, "", "1", "2")
+	id := e.connect(t, billing.AWSExport, "AWS billing")
+	e.export.set(sep, "s1", "10")
+	f := e.mustFetch(t, id)
+	if len(f.ImportIDs) != 1 {
+		t.Fatalf("fetch: %+v", f)
+	}
+	months, err := e.s.opts.Ingest.Delete(ctx, f.ImportIDs[0], func(int, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.state(t, id).Get(sep); !ok || len(months) != 0 {
+		t.Fatalf("the state forgot a month that the file still has: %v", months)
+	}
+	if f := e.mustFetch(t, id); len(f.ImportIDs) != 0 {
+		t.Fatalf("the fetch read an unchanged month: %+v", f)
+	}
+	// The deletion of the file that held the month leaves the month empty, so the next fetch reads it again.
+	months, err = e.s.opts.Ingest.Delete(ctx, file.ID, func(int, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.state(t, id).Get(sep); ok || !slices.EqualFunc(months, []time.Time{sep}, time.Time.Equal) {
+		t.Fatalf("the state keeps the empty month, or the deletion names other months: %v", months)
+	}
+	if f := e.mustFetch(t, id); len(f.ImportIDs) != 1 {
+		t.Fatalf("the next fetch did not read September again: %+v", f)
+	}
+}
+
+// TestDeletionsAfterAReplacedFileClearTheMonth: fetch v1, a user file replaces v1, fetch v2 replaces the file, and the
+// version cleanup deletes v1. Both orders of the deletion of v2 and of the file leave the month empty. The state then
+// forgets the month, so the next fetch reads it again.
+func TestDeletionsAfterAReplacedFileClearTheMonth(t *testing.T) {
+	for _, order := range []string{"fetch first", "file first"} {
+		t.Run(order, func(t *testing.T) {
+			e := newBillingEnv(t)
+			ctx := context.Background()
+			id := e.connect(t, billing.AWSExport, "AWS billing")
+			e.export.set(sep, "s1", "10")
+			v1 := e.mustFetch(t, id).ImportIDs[0]
+			file := e.userFile(t, "billing-sep.csv", sep, domain.ConflictReplace, "1", "2")
+			e.export.set(sep, "s2", "20")
+			f := e.mustFetch(t, id)
+			if len(f.ImportIDs) != 1 {
+				t.Fatalf("second fetch: %+v", f)
+			}
+			v2 := f.ImportIDs[0]
+			if imp, err := e.store.GetImport(ctx, v1); err != nil || imp.State != domain.ImportDeleted {
+				t.Fatalf("the cleanup kept v1: %+v, %v", imp, err)
+			}
+			first, second := v2, file.ID
+			if order == "file first" {
+				first, second = file.ID, v2
+			}
+			if _, err := e.s.opts.Ingest.Delete(ctx, first, func(int, string) {}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := e.state(t, id).Get(sep); !ok {
+				t.Fatal("the state forgot a month that still has records")
+			}
+			if _, err := e.s.opts.Ingest.Delete(ctx, second, func(int, string) {}); err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := e.state(t, id).Get(sep); ok {
+				t.Fatal("the state keeps the empty month")
+			}
+			if f := e.mustFetch(t, id); len(f.ImportIDs) != 1 {
+				t.Fatalf("the next fetch did not read September again: %+v", f)
+			}
+			if got := e.total(t, sep); got != "20.00" {
+				t.Fatalf("September: %s", got)
+			}
+		})
+	}
+}
+
+func TestNoDataBeforeNoteOnlyWithoutOtherImports(t *testing.T) {
+	aug := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	note := billing.NoDataBeforeNote(oct)
+	for _, held := range []bool{false, true} {
+		e := newBillingEnv(t)
+		if held {
+			e.quick.set(aug, "q1", "100")
+			e.quick.set(sep, "q2", "200")
+			e.mustFetch(t, e.connect(t, billing.AWSCostAPI, "AWS cost totals"))
+		}
+		e.export.set(oct, "o1", "30")
+		e.export.notes = []string{note}
+		f := e.mustFetch(t, e.connect(t, billing.AWSExport, "AWS billing"))
+		if got := slices.Contains(f.Notes, note); got == held {
+			t.Errorf("held %v: notes %q", held, f.Notes)
+		}
+	}
+}
+
+func TestFailedFetchKeepsNoNotes(t *testing.T) {
+	e := newBillingEnv(t)
+	e.export.set(sep, "s1", "10")
+	e.export.period = "2026-10-01"
+	e.export.notes = []string{billing.NoDataBeforeNote(sep)}
+	f := e.fetch(t, e.connect(t, billing.AWSExport, "AWS billing"))
+	if f.Status != domain.JobFailed || len(f.Notes) != 0 {
+		t.Fatalf("got %+v", f)
 	}
 }

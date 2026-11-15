@@ -189,18 +189,19 @@ type monthFiles struct {
 }
 
 // Errors of the format checks (section 5.12.5, test step 5).
-const fixFOCUS = "Create a FOCUS export. Settings shows the steps."
+// FixFOCUS is the fix of an export that the tool cannot read. The CLI changes it into a command (section 9).
+const FixFOCUS = "Create a FOCUS export. Select How to create the export, then do the steps."
 
 func errZIP() error {
-	return domain.Errorf(domain.KindInvalid, fixFOCUS, "The Cost and Usage Report uses ZIP files.")
+	return domain.Errorf(domain.KindInvalid, FixFOCUS, "The Cost and Usage Report uses ZIP files.")
 }
 
 func errAthena() error {
-	return domain.Errorf(domain.KindInvalid, fixFOCUS, "The Cost and Usage Report uses the Parquet form for Athena.")
+	return domain.Errorf(domain.KindInvalid, FixFOCUS, "The Cost and Usage Report uses the Parquet form for Athena.")
 }
 
 func errUnknownFormat() error {
-	return domain.Errorf(domain.KindInvalid, fixFOCUS, "The files are not a FOCUS export or a Cost and Usage Report.")
+	return domain.Errorf(domain.KindInvalid, FixFOCUS, "The files are not a FOCUS export or a Cost and Usage Report.")
 }
 
 func errCreateNew() error {

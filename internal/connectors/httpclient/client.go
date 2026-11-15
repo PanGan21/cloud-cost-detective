@@ -137,6 +137,11 @@ type StatusError struct {
 func (e *StatusError) Error() string { return e.err.Error() }
 func (e *StatusError) Unwrap() error { return e.err }
 
+// Transient reports a 5xx or 429 answer, which can pass at the next try.
+func (e *StatusError) Transient() bool {
+	return e.Code >= 500 || e.Code == http.StatusTooManyRequests
+}
+
 // Status returns the status of the answer that caused err, or 0.
 func Status(err error) int {
 	var s *StatusError
@@ -181,7 +186,7 @@ func (c *Client) failure(ctx context.Context, err error) error {
 	case retry.CertificateError(err):
 		return domain.Errorf(domain.KindUpstream, "Add the CA file of the server.", "The certificate of %s is not trusted.", c.opts.Address.Hostname())
 	case errors.Is(err, retry.ErrTimeout):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host))
 	}
 	return domain.Errorf(domain.KindUpstream, "Start the server, or start kubectl port-forward to it. Then test again.", "Nothing answers at %s.", host)
 }

@@ -29,11 +29,12 @@ type fake struct {
 	id        string
 	localOnly bool
 	// block makes Fetch wait until its context ends, or until release closes.
-	block   chan struct{}
-	started chan struct{}
-	mu      sync.Mutex
-	fetches []FetchRequest
-	testErr error
+	block    chan struct{}
+	started  chan struct{}
+	mu       sync.Mutex
+	fetches  []FetchRequest
+	testErr  error
+	fetchErr error
 }
 
 func newFake() *fake { return &fake{id: "fake"} }
@@ -93,6 +94,9 @@ func (f *fake) Fetch(ctx context.Context, _ Connection, req FetchRequest) (Fetch
 	f.mu.Lock()
 	f.fetches = append(f.fetches, req)
 	f.mu.Unlock()
+	if f.fetchErr != nil {
+		return FetchResult{}, f.fetchErr
+	}
 	if f.started != nil {
 		f.started <- struct{}{}
 	}
@@ -250,6 +254,8 @@ func TestCreateGivesDefaultsAndChecksFields(t *testing.T) {
 		{Input{Connector: "fake", Config: map[string]any{"url": "http://127.0.0.1:9999/a%2Fb"}}, "The address must not contain %2F in its path."},
 		{Input{Connector: "fake", Config: map[string]any{"auth": marker}}, "The sign-in must be one of: none, basic, bearer."},
 		{Input{Connector: "fake", Config: map[string]any{"label_keys": []any{"a", "b", "c"}}}, "label_keys must have at most 2 keys."},
+		// A field error and an error of the check of the connector show together (section 8.1).
+		{Input{Connector: "fake", Config: map[string]any{"auth": marker, "label_keys": []any{"a", "b", "c"}}}, "The sign-in must be one of: none, basic, bearer. label_keys must have at most 2 keys."},
 		{Input{Connector: "fake", IntervalHours: ptr(169)}, "The interval must be a whole number of hours from 0 to 168."},
 	}
 	for _, c := range cases {

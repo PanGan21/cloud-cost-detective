@@ -128,7 +128,7 @@ func TestPrometheusGivesTheSampleFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := slices.IndexFunc(imports, func(imp storage.Import) bool { return imp.SourceName == sample.MetricsFile })
-	if err := w.in.Delete(ctx, imports[i].ID, func(int, string) {}); err != nil {
+	if _, err := w.in.Delete(ctx, imports[i].ID, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	fake := fakes.NewPrometheus(t)

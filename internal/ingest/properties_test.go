@@ -169,7 +169,7 @@ func TestPropertyImportThenDeleteRestoresTotals(t *testing.T) {
 		restated = append(restated, genRows(t, "added")...)
 		choice := rapid.SampledFrom([]domain.ConflictChoice{domain.ConflictReplace, domain.ConflictSkip}).Draw(t, "choice")
 		id := propImport(t, in, "restated.csv", csvText(propColumns, restated), choice)
-		if err := in.Delete(context.Background(), id, noProgress); err != nil {
+		if _, err := in.Delete(context.Background(), id, noProgress); err != nil {
 			t.Fatal(err)
 		}
 		if after := totals(t, store); !maps.Equal(before, after) {
@@ -194,10 +194,10 @@ func TestPropertyDeleteOfAReplacedImportKeepsTheLaterImport(t *testing.T) {
 		third.amount = row.amount + "9"
 		thirdID := propImport(t, in, "c.csv", csvText(propColumns, []billingRow{third}), domain.ConflictReplace)
 		// Deletion of the first import must not restore its records.
-		if err := in.Delete(context.Background(), first, noProgress); err != nil {
+		if _, err := in.Delete(context.Background(), first, noProgress); err != nil {
 			t.Fatal(err)
 		}
-		if err := in.Delete(context.Background(), thirdID, noProgress); err != nil {
+		if _, err := in.Delete(context.Background(), thirdID, noProgress); err != nil {
 			t.Fatal(err)
 		}
 		if got := totals(t, store); !maps.Equal(afterSecond, got) {

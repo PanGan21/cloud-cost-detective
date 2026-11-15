@@ -1,7 +1,9 @@
 package billing
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -126,4 +128,46 @@ func TestReadingMessages(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	Progress(nil)("a nil function shows nothing")
+}
+
+func TestMonthsText(t *testing.T) {
+	m := func(y int, mo time.Month) time.Time { return time.Date(y, mo, 1, 0, 0, 0, 0, time.UTC) }
+	cases := []struct {
+		months []time.Time
+		want   string
+	}{
+		{nil, ""},
+		{[]time.Time{m(2026, 9)}, "September 2026"},
+		{[]time.Time{m(2026, 8), m(2026, 9)}, "August and September 2026"},
+		{[]time.Time{m(2026, 7), m(2026, 8), m(2026, 9)}, "July, August, and September 2026"},
+		{[]time.Time{m(2025, 12), m(2026, 1)}, "December 2025 and January 2026"},
+	}
+	for _, c := range cases {
+		if got := MonthsText(c.months); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}
+
+func TestOwnMonthsNeedAnImport(t *testing.T) {
+	now := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	aug, sep, oct, nov := month(2026, 8), month(2026, 9), month(2026, 10), month(2026, 11)
+	var s State
+	for _, m := range []time.Time{aug, sep, oct, nov} {
+		s.SetCheck(m, map[string]string{})
+	}
+	// August had no data, so it has no import. September has an import that another import also holds.
+	s.SetImport(sep, "imp-sep", "fp")
+	s.SetImport(oct, "imp-oct", "fp")
+	held := func(_ context.Context, m time.Time) (bool, error) { return m.Equal(sep), nil }
+	own, err := OwnMonths(context.Background(), now, 3, s, []time.Time{nov}, held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(own, []time.Time{oct}) {
+		t.Fatalf("own %v", own)
+	}
+	if got := EndNote(nil); got != AllHeldNote {
+		t.Fatalf("note %q", got)
+	}
 }

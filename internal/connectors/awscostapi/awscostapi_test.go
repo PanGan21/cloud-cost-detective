@@ -108,6 +108,19 @@ func wantError(t *testing.T, err error, text, fix string) {
 	}
 }
 
+// A watched month with no totals gives a note, so that "No new data" has a reason.
+func TestFetchNotesAMonthWithNoTotals(t *testing.T) {
+	c, ce, _ := setup(t)
+	ce.SetGroups(nil)
+	res, err := fetch(t, c, nil, time.Time{}, noHolder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Files) != 0 || !slices.Contains(res.Notes, "Cost Explorer has no totals for August 2026.") {
+		t.Fatalf("files %+v, notes %q", res.Files, res.Notes)
+	}
+}
+
 func TestFetchWritesTheGoldenFiles(t *testing.T) {
 	c, ce, logs := setup(t)
 	res, err := fetch(t, c, nil, time.Time{}, noHolder)
@@ -234,16 +247,64 @@ func TestHeldMonths(t *testing.T) {
 	all := func(context.Context, string, string, time.Time) (string, error) {
 		return "the connection AWS billing", nil
 	}
+	empty := res.State
+	read := imported(t, res.State)
 	res, err = fetch(t, c, nil, time.Time{}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 0 || res.Notes[len(res.Notes)-1] != "An export has all watched months. This quick start sends no requests. You can delete it." {
+	if len(res.Files) != 0 || res.Notes[len(res.Notes)-1] != "Other imports have all watched months. This quick start sends no requests. You can delete it." {
 		t.Fatalf("result %+v", res)
 	}
 	if n := len(ce.Requests()); n != 0 {
 		t.Fatalf("the fetch sent %d requests", n)
 	}
+
+	// Other imports hold the months that a later fetch reads, but only the quick start has August.
+	recent := func(_ context.Context, _, _ string, m time.Time) (string, error) {
+		if m.Equal(month(time.August)) {
+			return "", nil
+		}
+		return "the file billing.csv", nil
+	}
+	res, err = fetch(t, c, read, time.Time{}, recent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Other imports have the months that this quick start reads now, so it sends no requests. It keeps the totals of August 2026."
+	if len(res.Files) != 0 || res.Notes[len(res.Notes)-1] != want || len(ce.Requests()) != 0 {
+		t.Fatalf("result %+v", res)
+	}
+
+	// A month that the quick start read with no data has no import, so the quick start does not keep its totals.
+	res, err = fetch(t, c, empty, time.Time{}, recent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Notes[len(res.Notes)-1] != billing.AllHeldNote {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+// imported gives each month of a state an import, as the fetch of the connection does for each month file.
+func imported(t *testing.T, raw json.RawMessage) json.RawMessage {
+	t.Helper()
+	state, err := billing.DecodeState(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range state.Months {
+		m, err := time.Parse("2006-01", it.Month)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.SetImport(m, "imp-"+it.Month, "fp")
+	}
+	out, err := state.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func TestRequestLimitStopsAtAWholeMonth(t *testing.T) {
@@ -298,7 +359,11 @@ func TestLimitExceededTriesAgain(t *testing.T) {
 	c.maxRequests = maxRequests
 	ce.FailNext(limit, limit, limit)
 	_, err = fetch(t, c, nil, time.Time{}, noHolder)
-	wantError(t, err, "Cost Explorer limits the requests now.", "Fetch again in one hour.")
+	// AWS bills the tries of a failed fetch too, so the error gives their cost.
+	wantError(t, err, "Cost Explorer limits the requests now. The fetch sent 3 requests to Cost Explorer. AWS bills about 0.01 USD for each request.", "Fetch again in one hour.")
+	if !connectors.IsTransient(err) {
+		t.Fatal("the limit is not transient")
+	}
 }
 
 func TestTest(t *testing.T) {
@@ -309,11 +374,11 @@ func TestTest(t *testing.T) {
 	}{
 		{"passed", nil, connectors.TestLine{State: connectors.TestPassed, Text: "Connected to Cost Explorer. This test request costs about 0.01 USD."}},
 		{"403", &fakes.CostExplorerFailure{Status: 403, Type: "AccessDeniedException"},
-			connectors.TestLine{State: connectors.TestFailed, Text: "AWS refused the cost request (403).", Fix: "Give this identity the policy of this connection. Settings shows it."}},
+			connectors.TestLine{State: connectors.TestFailed, Text: "AWS refused the cost request (403).", Fix: "Give this identity the policy of this connection. Select Show the policy, then apply it."}},
 		{"no data", &fakes.CostExplorerFailure{Status: 400, Type: "DataUnavailableException"},
 			connectors.TestLine{State: connectors.TestWarning, Text: "Cost Explorer has no data yet.", Fix: "Open Cost Explorer in the console one time. AWS then needs up to 24 hours to prepare the data."}},
 		{"limit", &fakes.CostExplorerFailure{Status: 400, Type: "LimitExceededException"},
-			connectors.TestLine{State: connectors.TestFailed, Text: "Cost Explorer limits the requests now.", Fix: "Fetch again in one hour."}},
+			connectors.TestLine{State: connectors.TestFailed, Text: "Cost Explorer limits the requests now.", Fix: "Fetch again in one hour.", Transient: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -536,6 +601,38 @@ func TestTransportGuard(t *testing.T) {
 	}
 }
 
+// A try that gets no response does not reach AWS, so the cost note does not count it. The limit counts it.
+func TestTransportGuardCountsOnlyAnswers(t *testing.T) {
+	fail := true
+	g := &transportGuard{host: host, limit: 3, log: slog.New(slog.DiscardHandler), next: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		if fail {
+			return nil, errors.New("dial tcp: lookup ce.us-east-1.amazonaws.com: no such host")
+		}
+		return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})}
+	u, _ := url.Parse("https://ce.us-east-1.amazonaws.com/")
+	try := func() error {
+		_, err := g.RoundTrip(&http.Request{Method: http.MethodPost, URL: u, Header: http.Header{"X-Amz-Target": {target}}})
+		return err
+	}
+	if try() == nil {
+		t.Fatal("want the error of the transport")
+	}
+	fail = false
+	if err := try(); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(); err != nil {
+		t.Fatal(err)
+	}
+	if err := try(); !errors.Is(err, errRequestLimit) {
+		t.Fatalf("want the request limit, got %v", err)
+	}
+	if g.requests != 2 || g.tries != 3 {
+		t.Fatalf("requests %d, tries %d", g.requests, g.tries)
+	}
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -596,7 +693,7 @@ func TestPolicyAndSetup(t *testing.T) {
 		{Text: "Sign in to the management account of your AWS organization. Its Cost Explorer has the cost of all accounts."},
 		{Text: "Open Cost Explorer in the console one time. AWS then needs up to 24 hours to prepare the data."},
 		{Text: "Give the identity of the tool the policy in aws-cost-api-policy.json. For an IAM user, use this command:", Copy: command},
-		{Text: "Type the ID of the management account in Management account."},
+		{Text: "Set Management account (payer_account_id) to the ID of the management account."},
 		{Text: "Test the connection. Each test request costs about 0.01 USD."},
 	}
 	s := New(slog.New(slog.DiscardHandler)).Setup(nil, now)
@@ -630,7 +727,7 @@ func TestTestFailsForAnExportOfAnotherAccount(t *testing.T) {
 		{"export with no data", connectors.Other{Connector: billing.AWSExport, Name: "AWS billing"}, []connectors.TestLine{connected}},
 		{"other account", connectors.Other{Connector: billing.AWSExport, Name: "AWS billing", Accounts: []string{"222233334444"}}, []connectors.TestLine{connected, {
 			State: connectors.TestFailed, Text: "The export AWS billing has the account 222233334444, and this quick start has 111122223333.",
-			Fix: "Use the ID of the management account of the export.", Field: "payer_account_id",
+			Fix: "Use 222233334444, the account of the export AWS billing.", Field: "payer_account_id", Value: "222233334444",
 		}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

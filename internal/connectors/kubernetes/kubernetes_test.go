@@ -227,7 +227,7 @@ func TestForbiddenType(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := res.Lines[len(res.Lines)-1]
-	want := connectors.TestLine{State: connectors.TestFailed, Text: "Persistent volumes: no access (403).", Fix: "Give this user the read role of the policy. Settings shows the policy of this connection."}
+	want := connectors.TestLine{State: connectors.TestFailed, Text: "Persistent volumes: no access (403).", Fix: "Give this user the read role of the policy. Select Show the policy, then apply it."}
 	if last != want || res.Ready() {
 		t.Errorf("got %+v, want %+v", res.Lines, want)
 	}

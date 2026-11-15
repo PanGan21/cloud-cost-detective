@@ -57,7 +57,14 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 	}
 	res.Notes = append(res.Notes, notes...)
 	if len(free) == 0 {
-		res.Notes = append(res.Notes, billing.AllHeldNote)
+		own, err := billing.OwnMonths(ctx, start, cfg.HistoryMonths, state, months, func(ctx context.Context, m time.Time) (bool, error) {
+			free, _, err := c.free(ctx, req, cfg.PayerAccountID, []time.Time{m})
+			return len(free) == 0, err
+		})
+		if err != nil {
+			return connectors.FetchResult{}, err
+		}
+		res.Notes = append(res.Notes, billing.EndNote(own))
 		return done(res, state)
 	}
 	cl, err := c.open(ctx, conn, cfg, free[0], today, c.waits)
@@ -75,10 +82,12 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 		}
 		if err != nil {
 			removeAll(res.Files)
-			return connectors.FetchResult{}, err
+			return connectors.FetchResult{}, withCost(err, cl.guard.requests)
 		}
 		if file.Path != "" {
 			res.Files = append(res.Files, file)
+		} else {
+			res.Notes = append(res.Notes, "Cost Explorer has no totals for "+billing.MonthName(m)+".")
 		}
 		state.SetCheck(m, map[string]string{})
 	}
@@ -99,6 +108,19 @@ func costNote(requests int) string {
 		word = "request"
 	}
 	return fmt.Sprintf("The fetch sent %d %s to Cost Explorer. AWS bills about 0.01 USD for each request.", requests, word)
+}
+
+// withCost adds the cost of the sent requests to the error of a failed fetch, because AWS bills them also then.
+func withCost(err error, requests int) error {
+	e, ok := domain.AsError(err)
+	if !ok || requests == 0 {
+		return err
+	}
+	out := &domain.Error{Kind: e.Kind, Type: e.Type, Fix: e.Fix, Detail: e.Detail + " " + costNote(requests)}
+	if connectors.IsTransient(err) {
+		return connectors.Transient(out)
+	}
+	return out
 }
 
 // free returns the months that no other import holds, and the notes of the held months (section 5.12.11, rule 3).

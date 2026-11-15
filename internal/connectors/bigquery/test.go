@@ -101,10 +101,10 @@ func (c *Connector) Test(ctx context.Context, conn connectors.Connection) (conne
 	if err != nil {
 		return fail(err)
 	}
-	ref, err := cfg.tableRef()
-	if err != nil {
-		return fail(err)
+	if lines := fieldLines(cfg, conn.Secret); len(lines) > 0 {
+		return connectors.TestResult{Lines: lines}, nil
 	}
+	ref, _ := ParseTable(cfg.Table)
 	cl, err := c.newClient(ctx, conn, cfg, ref)
 	if err != nil {
 		return fail(err)
@@ -173,7 +173,7 @@ func (cl *client) dryRun(ctx context.Context, t table, cfg Config, month time.Ti
 		return connectors.TestLine{
 			State: connectors.TestFailed,
 			Text:  fmt.Sprintf("One month reads %s. The query limit is %d GB.", size(n), cfg.QueryLimitGB),
-			Fix:   "Increase the query limit, or use the standard export.",
+			Fix:   FixDryRunLimit,
 		}, nil
 	}
 	return connectors.TestLine{State: connectors.TestPassed, Text: fmt.Sprintf("One month reads %s.", size(n))}, nil
@@ -191,10 +191,22 @@ func size(n int64) string {
 	return fmt.Sprintf("about %.1f GB", gb)
 }
 
+// fieldLines returns the failed lines of the fields that the test needs (section 5.12.7, test step 1).
+func fieldLines(cfg Config, secret string) []connectors.TestLine {
+	var lines []connectors.TestLine
+	if l := tableLine(cfg); l != nil {
+		lines = append(lines, *l)
+	}
+	if cfg.Auth == AuthKey && secret == "" {
+		lines = append(lines, connectors.TestLine{State: connectors.TestFailed, Text: errNoKey.Detail, Fix: errNoKey.Fix, Field: "secret"})
+	}
+	return lines
+}
+
 // errorLine is the failed test line of an error.
 func errorLine(err error) connectors.TestLine {
 	if e, ok := domain.AsError(err); ok {
-		return connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix}
+		return connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix, Transient: connectors.IsTransient(err)}
 	}
 	return connectors.TestLine{State: connectors.TestFailed, Text: "The test had an error.", Fix: "Report this problem."}
 }

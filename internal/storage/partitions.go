@@ -3,8 +3,11 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
@@ -292,4 +295,118 @@ func (s *Store) removeArchives(ids []string) error {
 		}
 	}
 	return nil
+}
+
+// forgetEmptyMonths removes a month from the state of a billing or quick-start connection when a deletion leaves the
+// partitions of the month with no active records. The month must come from an import of that connection that has
+// one of these partitions. Thus the next fetch reads the month again (section 5.12.2, "Deletion of a fetch import").
+// It runs after the deletion of the records of the deleted import. It returns the months that it removed, sorted.
+func forgetEmptyMonths(ctx context.Context, tx *sql.Tx, affected []PartitionKey) ([]time.Time, error) {
+	var empty []PartitionKey
+	for _, key := range affected {
+		cond, args := partitionFilter("", []PartitionKey{key})
+		var active bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM cost_record WHERE superseded_by_import IS NULL AND "+cond+")",
+			args...).Scan(&active); err != nil {
+			return nil, fmt.Errorf("find empty months: %w", err)
+		}
+		if !active {
+			empty = append(empty, key)
+		}
+	}
+	if len(empty) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT id, connector, CAST(state AS VARCHAR) FROM connection WHERE state IS NOT NULL")
+	if err != nil {
+		return nil, fmt.Errorf("read the connection states: %w", err)
+	}
+	type connState struct{ id, connector, state string }
+	var list []connState
+	for rows.Next() {
+		var c connState
+		if err := rows.Scan(&c.id, &c.connector, &c.state); err != nil {
+			_ = rows.Close()
+			return nil, fmt.Errorf("read the connection states: %w", err)
+		}
+		list = append(list, c)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("read the connection states: %w", err)
+	}
+	var forgotten []time.Time
+	for _, c := range list {
+		if !billing.IsSource(c.connector) && !billing.IsQuickStart(c.connector) {
+			continue
+		}
+		months, err := forgetMonths(ctx, tx, c.id, c.state, empty)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range months {
+			if !slices.ContainsFunc(forgotten, m.Equal) {
+				forgotten = append(forgotten, m)
+			}
+		}
+	}
+	slices.SortFunc(forgotten, time.Time.Compare)
+	return forgotten, nil
+}
+
+// forgetMonths removes from a stored state each month whose import has one of the empty partitions. It returns the
+// removed months.
+func forgetMonths(ctx context.Context, tx *sql.Tx, id, raw string, empty []PartitionKey) ([]time.Time, error) {
+	state, err := billing.DecodeState(json.RawMessage(raw))
+	if err != nil {
+		return nil, err
+	}
+	var kept []billing.Item
+	var gone []time.Time
+	for _, it := range state.Months {
+		emptied, err := monthEmptied(ctx, tx, it, empty)
+		if err != nil {
+			return nil, err
+		}
+		if !emptied {
+			kept = append(kept, it)
+			continue
+		}
+		m, err := time.Parse("2006-01", it.Month)
+		if err != nil {
+			return nil, fmt.Errorf("read the month %s of connection %s: %w", it.Month, id, err)
+		}
+		gone = append(gone, m)
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	state.Months = kept
+	b, err := state.Encode()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE connection SET state = CAST(? AS JSON) WHERE id = ?", string(b), id); err != nil {
+		return nil, fmt.Errorf("save the state of connection %s: %w", id, err)
+	}
+	return gone, nil
+}
+
+// monthEmptied reports whether the import of a state item has a partition of the item month among the empty partitions.
+func monthEmptied(ctx context.Context, tx *sql.Tx, it billing.Item, empty []PartitionKey) (bool, error) {
+	if it.ImportID == "" {
+		return false, nil
+	}
+	imp, err := getImport(ctx, tx, it.ImportID)
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, p := range imp.Partitions {
+		if billing.MonthKey(p.BillingPeriodStart.Time()) == it.Month && slices.Contains(empty, p.PartitionKey) {
+			return true, nil
+		}
+	}
+	return false, nil
 }

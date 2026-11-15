@@ -81,12 +81,12 @@ func (*Connector) Describe() connectors.Description {
 			{Name: "table", Label: "Table", Type: connectors.FieldText, Default: "",
 				Help: "project.dataset.table, for example billing-admin.billing_export.gcp_billing_export_resource_v1_01A2B3_C4D5E6_F7A8B9."},
 			{Name: "auth", Label: "Sign-in", Type: connectors.FieldSelect, Default: d.Auth, Required: true, SecretBound: true,
-				Options: []string{AuthADC, AuthKey}},
+				Options: []string{AuthADC, AuthKey}, Help: "The gcloud sign-in of this computer, or a service account key in the secret store."},
 			{Name: "secret", Label: "Service account key", Type: connectors.FieldSecret, When: map[string][]string{"auth": {AuthKey}}},
 			{Name: "query_limit_gb", Label: "Query limit", Type: connectors.FieldNumber, Default: d.QueryLimitGB, Required: true,
 				Min: 1, Max: maxQueryLimitGB,
 				Help: "BigQuery stops a query that would read more. The tool reads one month with one query."},
-			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths, Required: true,
+			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths,
 				Min: 0, Max: billing.MaxHistoryMonths,
 				Help: "The first fetch reads this month and these months before it. Later fetches read them again when they change."},
 		},
@@ -115,17 +115,26 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 	return errs
 }
 
-// tableRef is the table of a config for the test and the fetch, with the error of test step 1.
+// tableRef is the table of a config for the fetch, with the error of test step 1.
 func (c Config) tableRef() (TableRef, error) {
-	if c.Table == "" {
-		return TableRef{}, domain.Errorf(domain.KindInvalid, "Type the full ID of the table: project.dataset.table.", "Add the table of the billing export.")
+	if l := tableLine(c); l != nil {
+		return TableRef{}, domain.Errorf(domain.KindInvalid, l.Fix, "%s", l.Text)
 	}
-	ref, ok := ParseTable(c.Table)
-	if !ok {
-		e := tableFormError()
-		return TableRef{}, domain.Errorf(domain.KindInvalid, e.Fix, "%s", e.Text)
-	}
+	ref, _ := ParseTable(c.Table)
 	return ref, nil
+}
+
+// tableLine is the failed line of an empty or invalid table, or nil (section 5.12.7, test step 1).
+func tableLine(c Config) *connectors.TestLine {
+	if c.Table == "" {
+		return &connectors.TestLine{State: connectors.TestFailed, Text: "Add the table of the billing export.",
+			Fix: "Type the full ID of the table: project.dataset.table.", Field: "table"}
+	}
+	if _, ok := ParseTable(c.Table); !ok {
+		e := tableFormError()
+		return &connectors.TestLine{State: connectors.TestFailed, Text: e.Text, Fix: e.Fix, Field: "table"}
+	}
+	return nil
 }
 
 func tableFormError() connectors.FieldError {
@@ -135,13 +144,29 @@ func tableFormError() connectors.FieldError {
 	}
 }
 
-// Target is the table ID.
+// exportTable is the name of a table of the Cloud Billing export: the detailed export has "resource_".
+var exportTable = regexp.MustCompile(`^gcp_billing_export_(resource_)?v1_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})_([0-9A-Fa-f]{6})$`)
+
+// Target is a short place in plain words. The part that tells two tables apart comes first, because the UI cuts a long
+// target at the end. Examples: "BigQuery, billing account 01A2B3-C4D5E6-F7A8B9, detailed export" and
+// "BigQuery table costs in billing-admin.billing_export". The config keeps the full table ID.
 func (*Connector) Target(config json.RawMessage) string {
 	cfg, err := ParseConfig(config)
-	if err != nil {
+	if err != nil || cfg.Table == "" {
 		return ""
 	}
-	return cfg.Table
+	ref, ok := ParseTable(cfg.Table)
+	if !ok {
+		return cfg.Table
+	}
+	if m := exportTable.FindStringSubmatch(ref.Table); m != nil {
+		kind := "standard export"
+		if m[1] != "" {
+			kind = "detailed export"
+		}
+		return "BigQuery, billing account " + m[2] + "-" + m[3] + "-" + m[4] + ", " + kind
+	}
+	return "BigQuery table " + ref.Table + " in " + ref.Project + "." + ref.Dataset
 }
 
 // ParseConfig reads the stored fields. A missing key gets its default.

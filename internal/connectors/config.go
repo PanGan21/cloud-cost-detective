@@ -34,6 +34,8 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 		}
 		if e := checkField(f, v); e != nil {
 			errs = append(errs, *e)
+			// The default lets the check of the connector examine the other fields, so the user sees all problems at once (section 8.1).
+			out[f.Name] = f.Default
 			continue
 		}
 		if s, ok := v.(string); ok && f.Capitals {
@@ -51,14 +53,16 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 			break
 		}
 	}
-	if len(errs) > 0 {
-		return nil, errs
-	}
 	b, err := json.Marshal(out)
 	if err != nil {
 		return nil, []FieldError{{Text: "The settings are not valid.", Fix: "Correct the settings, then try again."}}
 	}
-	if errs := cfg.Check(b); len(errs) > 0 {
+	for _, e := range cfg.Check(b) {
+		if len(errs) == 0 || e.Field != "" && !slices.ContainsFunc(errs, func(x FieldError) bool { return x.Field == e.Field }) {
+			errs = append(errs, e)
+		}
+	}
+	if len(errs) > 0 {
 		return nil, errs
 	}
 	return b, nil
@@ -108,7 +112,7 @@ func checkField(f Field, v any) *FieldError {
 		}
 	case FieldNumber:
 		if n, ok := wholeNumber(v); !ok || n < f.Min || n > f.Max {
-			return fail(fmt.Sprintf("must be a whole number from %d to %d.", f.Min, f.Max), fmt.Sprintf("Type a whole number from %d to %d.", f.Min, f.Max))
+			return fail(fmt.Sprintf("must be a whole number from %d to %d.", f.Min, f.Max), fmt.Sprintf("Use the default %v, or another whole number in this range.", f.Default))
 		}
 	}
 	return nil

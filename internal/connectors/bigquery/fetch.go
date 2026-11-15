@@ -239,7 +239,7 @@ func queryError(err error, cfg Config, ref TableRef, what string) error {
 	}
 	switch {
 	case s.code == http.StatusBadRequest && s.reason == "bytesBilledLimitExceeded":
-		return domain.Errorf(domain.KindUpstream, "Increase the query limit in Settings.", "The query of %s reads more than %d GB.", what, cfg.QueryLimitGB)
+		return domain.Errorf(domain.KindUpstream, FixQueryLimit, "The query of %s reads more than %d GB.", what, cfg.QueryLimitGB)
 	case s.code == http.StatusForbidden:
 		return domain.Errorf(domain.KindUpstream, fmt.Sprintf("Give this account the role BigQuery Job User on the project %s.", ref.Project),
 			"This account cannot run queries in the project %s (403).", ref.Project)
@@ -253,3 +253,9 @@ func removeFiles(files []connectors.SourceFile) {
 		_ = os.RemoveAll(filepath.Dir(f.Path))
 	}
 }
+
+// Fixes of the query limit. The CLI changes them into a command (section 9).
+const (
+	FixQueryLimit  = "Increase the query limit in Settings."
+	FixDryRunLimit = "Increase the query limit, or use the standard export."
+)

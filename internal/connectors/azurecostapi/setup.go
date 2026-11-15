@@ -14,9 +14,10 @@ func (*Connector) Setup(json.RawMessage, time.Time) connectors.Setup {
 		profiles = "az billing profile list --account-name ACCOUNT --output table"
 	)
 	return connectors.Setup{Steps: []connectors.SetupStep{
-		{Text: "Find the ID of your billing account: " + accounts + ". For a Microsoft Customer Agreement, also find the billing profile: " + profiles, Copy: accounts},
+		{Text: "Find the ID of your billing account with this command:", Copy: accounts},
+		{Text: "For a Microsoft Customer Agreement, also find the ID of the billing profile with this command:", Copy: profiles},
 		{Text: "Give your account a reader role on the billing scope. For a Microsoft Customer Agreement, use Billing profile reader on the billing profile. For an Enterprise Agreement, use Enterprise Administrator (read only)."},
-		{Text: "Sign in on this computer: az login", Copy: "az login"},
+		{Text: "Sign in on this computer with this command:", Copy: "az login"},
 		{Text: "Test the connection."},
 	}}
 }

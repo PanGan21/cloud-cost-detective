@@ -56,7 +56,14 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 		free = append(free, m)
 	}
 	if len(free) == 0 {
-		res.Notes = append(res.Notes, billing.AllHeldNote)
+		own, err := billing.OwnMonths(ctx, start, cfg.HistoryMonths, state, months, func(ctx context.Context, m time.Time) (bool, error) {
+			holder, err := holderOf(ctx, req, s.account, m)
+			return holder != "", err
+		})
+		if err != nil {
+			return connectors.FetchResult{}, err
+		}
+		res.Notes = append(res.Notes, billing.EndNote(own))
 		return c.done(res, state)
 	}
 	res.Notes = append(res.Notes, held...)
@@ -80,6 +87,8 @@ func (c *Connector) Fetch(ctx context.Context, conn connectors.Connection, req c
 		}
 		if file.Path != "" {
 			res.Files = append(res.Files, file)
+		} else {
+			res.Notes = append(res.Notes, "Cost Management has no totals for "+billing.MonthName(m)+".")
 		}
 		state.SetCheck(m, map[string]string{})
 	}

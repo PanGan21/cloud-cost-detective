@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,9 +19,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
 	"github.com/aws/aws-sdk-go-v2/credentials/ssocreds"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/feature/ec2/imds"
+	"github.com/aws/aws-sdk-go-v2/service/sso"
+	"github.com/aws/aws-sdk-go-v2/service/ssooidc"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/retry"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
 
@@ -116,6 +122,11 @@ func Load(ctx context.Context, s SignIn, region string) (aws.Config, error) {
 		config.WithRegion(region),
 		config.WithEC2IMDSClientEnableState(imds.ClientDisabled),
 		config.WithHTTPClient(signInClient()),
+		config.WithAssumeRoleCredentialOptions(func(o *stscreds.AssumeRoleOptions) { o.Client = stsClient{o.Client} }),
+		config.WithSSOProviderOptions(func(o *ssocreds.Options) { o.Client = ssoClient{o.Client} }),
+		config.WithSSOTokenProviderOptions(func(o *ssocreds.SSOTokenProviderOptions) {
+			o.ClientOptions = append(o.ClientOptions, func(o *ssooidc.Options) { o.BaseEndpoint = nil })
+		}),
 	)
 	if err != nil {
 		return aws.Config{}, signInError(s, err)
@@ -129,7 +140,29 @@ func Load(ctx context.Context, s SignIn, region string) (aws.Config, error) {
 // signInClient is the HTTP client of the AWS sign-in services: STS, SSO, and SSO OIDC. It ignores the proxy environment
 // variables (section 10.1, item 11).
 func signInClient() *awshttp.BuildableClient {
-	return awshttp.NewBuildableClient().WithTransportOptions(func(t *http.Transport) { t.Proxy = nil })
+	return awshttp.NewBuildableClient().WithTransportOptions(func(t *http.Transport) {
+		t.Proxy = nil
+		t.DialContext = signInDial
+	})
+}
+
+// signInDial opens the connections of the sign-in client. The tests replace it, so that no request goes to AWS.
+var signInDial = (&net.Dialer{Timeout: retry.ConnectTimeout}).DialContext
+
+// The clients of the sign-in services ignore endpoint_url in the shared config, AWS_ENDPOINT_URL, and the variables of
+// each service, the same as the S3 client (section 5.12.8, AWS rule 5). The region alone gives the AWS address.
+type stsClient struct{ stscreds.AssumeRoleAPIClient }
+
+func (c stsClient) AssumeRole(ctx context.Context, in *sts.AssumeRoleInput, optFns ...func(*sts.Options)) (*sts.AssumeRoleOutput, error) {
+	return c.AssumeRoleAPIClient.AssumeRole(ctx, in, append(optFns, func(o *sts.Options) { o.BaseEndpoint = nil })...)
+}
+
+type ssoClient struct {
+	ssocreds.GetRoleCredentialsAPIClient
+}
+
+func (c ssoClient) GetRoleCredentials(ctx context.Context, in *sso.GetRoleCredentialsInput, optFns ...func(*sso.Options)) (*sso.GetRoleCredentialsOutput, error) {
+	return c.GetRoleCredentialsAPIClient.GetRoleCredentials(ctx, in, append(optFns, func(o *sso.Options) { o.BaseEndpoint = nil })...)
 }
 
 // quietCommand runs a credential_process command with no input and discards its error output. The SDK default

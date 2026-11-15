@@ -33,15 +33,15 @@ func (*Connector) Setup(config json.RawMessage, now time.Time) connectors.Setup 
 		cmd := fmt.Sprintf("az storage container generate-sas --account-name %s --name %s --permissions rl --https-only --expiry %s --as-user --auth-mode login --output tsv",
 			account, container, now.UTC().AddDate(0, 0, sasDays).Format("2006-01-02"))
 		steps = append(steps, connectors.SetupStep{
-			Text: "Make a user delegation SAS token for the container with only Read and List: " + cmd +
-				". Then store the token as the secret. The token is valid for at most 7 days. For a longer time, use the Azure CLI sign-in.",
+			Text: "Make a user delegation SAS token for the container with only Read and List. The token is valid for at most 7 days. " +
+				"For a longer time, use the Azure CLI sign-in. Use this command, then store the token as the secret:",
 			Copy: cmd,
 		})
 	} else {
 		cmd := fmt.Sprintf(`az role assignment create --assignee USER --role "Storage Blob Data Reader" --scope /subscriptions/SUBSCRIPTION/resourceGroups/GROUP/providers/Microsoft.Storage/storageAccounts/%s/blobServices/default/containers/%s`,
 			account, container)
 		steps = append(steps, connectors.SetupStep{
-			Text: "Give your account the role Storage Blob Data Reader on the container: " + cmd,
+			Text: "Give your account the role Storage Blob Data Reader on the container. Use this command:",
 			Copy: cmd,
 		})
 	}

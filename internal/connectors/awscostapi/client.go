@@ -138,25 +138,25 @@ func (cl *client) failure(ctx context.Context, err error) error {
 	case errors.Is(err, connectors.ErrBlocked):
 		return connectors.BlockedError(name)
 	case c == "LimitExceededException":
-		return domain.Errorf(domain.KindUpstream, "Fetch again in one hour.", "Cost Explorer limits the requests now.")
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Fetch again in one hour.", "Cost Explorer limits the requests now."))
 	case c == "DataUnavailableException":
 		return errNoData
 	case c == "UnrecognizedClientException" || c == "InvalidSignatureException" || c == "InvalidClientTokenId":
 		return domain.Errorf(domain.KindUpstream, "Check the access key ID and the secret access key.", "AWS refused the access key.")
 	case st == http.StatusForbidden || st == http.StatusUnauthorized:
-		return domain.Errorf(domain.KindUpstream, "Give this identity the policy of this connection. Settings shows it.", "AWS refused the cost request (%d).", st)
+		return domain.Errorf(domain.KindUpstream, FixPolicy, "AWS refused the cost request (%d).", st)
 	case st >= 500:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "AWS had an error (%d).", st)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "AWS had an error (%d).", st))
 	case errors.Is(err, retry.ErrTooLarge):
 		return domain.Errorf(domain.KindUpstream, "Report this problem. One answer of AWS is more than 100 MB.", "AWS sent more than 100 MB in one answer.")
 	case errors.Is(err, awsauth.ErrPause):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", cl.host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", cl.host))
 	case retry.CertificateError(err):
-		return domain.Errorf(domain.KindUpstream, "Check the network of this computer, for example a proxy that changes certificates.", "The certificate of %s is not trusted.", cl.host)
+		return domain.Errorf(domain.KindUpstream, "Check the network of this computer. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", cl.host)
 	case st != 0:
 		return domain.Errorf(domain.KindUpstream, "Report this problem.", "AWS rejected the request (%d).", st)
 	}
-	return domain.Errorf(domain.KindUpstream, "Check the network of this computer, then try again.", "Nothing answers at %s.", cl.host)
+	return connectors.Transient(domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", cl.host))
 }
 
 // permit is the rule of the guard middleware (section 5.12.11, AWS rules 1 and 2): only GetCostAndUsage with the
@@ -180,14 +180,16 @@ func (p permit) permits(op string, params any) bool {
 }
 
 // transportGuard is the http.RoundTripper of the guard (section 5.12.11, AWS rule 3): only POST to the path / on the
-// host of Cost Explorer, with the header X-Amz-Target of GetCostAndUsage. It counts each try, also each retry of the
-// SDK, because AWS bills each one. It sends no request after limit tries.
+// host of Cost Explorer, with the header X-Amz-Target of GetCostAndUsage. It sends no request after limit tries, also
+// retries of the SDK. requests counts the tries that got a response with any status, because AWS bills each one. A try
+// that fails before a response, for example on a DNS or a connection error, does not reach AWS.
 type transportGuard struct {
 	next       http.RoundTripper
 	host       string
 	log        *slog.Logger
 	connection string
 	limit      int
+	tries      int
 	requests   int
 }
 
@@ -202,13 +204,17 @@ func (g *transportGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 		awsauth.LogBlocked(g.log, ID, g.connection, req)
 		return nil, connectors.ErrBlocked
 	}
-	if g.requests >= g.limit {
+	if g.tries >= g.limit {
 		return nil, errRequestLimit
 	}
-	g.requests++
+	g.tries++
 	res, err := g.next.RoundTrip(req)
 	if err == nil {
+		g.requests++
 		awsauth.LimitBody(res, retry.MaxBody)
 	}
 	return res, err
 }
+
+// FixPolicy is the fix of a refused request. The CLI changes it into a command (section 9).
+const FixPolicy = "Give this identity the policy of this connection. Select Show the policy, then apply it."

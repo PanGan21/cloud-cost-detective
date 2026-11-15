@@ -3125,7 +3125,7 @@ export interface components {
             /** Format: date-time */
             started_at?: string;
             status: components["schemas"]["JobStatus"];
-            /** @description What a sample_import job added, in plain words, for example "Added the sample metrics and inventory. The billing sample is already in the workspace." Only when the status is succeeded. */
+            /** @description What a sample_import job added, in plain words, for example "Added the sample metrics and inventory. The billing sample is already in the workspace." For an import_delete job, the months that the next fetch of a connection reads again, for example "The next fetch reads September 2026 again." Only when the status is succeeded. */
             summary?: string;
         };
         JobAccepted: {

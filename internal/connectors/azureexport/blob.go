@@ -51,6 +51,7 @@ type client struct {
 	files      *http.Client     // for data files: streams
 	fileWaits  []time.Duration  // the waits before the second and the third try of a data file
 	stall      time.Duration
+	online     func(ctx context.Context) bool
 	connection string
 }
 
@@ -248,6 +249,15 @@ func retryable(err error) bool {
 		!errors.As(err, &local) && !errors.As(err, &d)
 }
 
+// dnsWorks reports whether the DNS resolves management.azure.com. With no network, the DNS of macOS also says that
+// the host of the storage account does not exist. Then the text must name the network, not the storage account.
+func dnsWorks(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := net.DefaultResolver.LookupHost(ctx, "management.azure.com")
+	return err == nil
+}
+
 func isNoHost(err error) bool {
 	var dns *net.DNSError
 	return errors.As(err, &dns) && dns.IsNotFound
@@ -262,6 +272,8 @@ func (c *client) failure(ctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
+	case errors.As(err, &d) && connectors.IsTransient(err):
+		return connectors.Transient(d)
 	case errors.As(err, &d):
 		return d
 	case errors.As(err, &local):
@@ -271,24 +283,24 @@ func (c *client) failure(ctx context.Context, err error) error {
 		return c.statusFailure(s)
 	case errors.Is(err, connectors.ErrBlocked):
 		return connectors.BlockedError(name)
-	case isNoHost(err):
+	case isNoHost(err) && c.online(ctx):
 		return domain.Errorf(domain.KindUpstream, "Check the name of the storage account.", "The storage account %s does not exist.", c.cfg.Account)
 	case errors.Is(err, retry.ErrRedirect):
 		return domain.Errorf(domain.KindUpstream, "Check the name of the storage account.", "Azure sent a redirect to another address.")
 	case errors.Is(err, retry.ErrTooLarge):
 		return domain.Errorf(domain.KindUpstream, "Report this problem.", "Azure sent more than 100 MB in one answer.")
 	case retry.CertificateError(err):
-		return domain.Errorf(domain.KindUpstream, "Check the network of this computer.", "The certificate of %s is not trusted.", c.base.Hostname())
+		return domain.Errorf(domain.KindUpstream, "Check the network of this computer. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", c.base.Hostname())
 	case errors.Is(err, retry.ErrTimeout), errors.Is(err, errStalled):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", host))
 	}
-	return domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host)
+	return connectors.Transient(domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", host))
 }
 
 func (c *client) statusFailure(s *statusError) error {
 	switch {
 	case s.code == http.StatusForbidden || s.code == http.StatusUnauthorized:
-		fix := "Give your account the role Storage Blob Data Reader on the container. Settings shows the steps."
+		fix := FixRole
 		if c.tokens == nil {
 			fix = "Make a SAS token for this container with the permissions Read and List."
 		}
@@ -296,7 +308,7 @@ func (c *client) statusFailure(s *statusError) error {
 	case s.code == http.StatusNotFound && s.errCode == "ContainerNotFound":
 		return domain.Errorf(domain.KindUpstream, "Check the name of the container.", "The container %s does not exist in %s.", c.cfg.Container, c.cfg.Account)
 	case s.code >= 500 || s.code == http.StatusTooManyRequests:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "Azure had an error (%d).", s.code)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "Azure had an error (%d).", s.code))
 	}
 	return domain.Errorf(domain.KindUpstream, "Report this problem.", "Azure rejected the request (%d).", s.code)
 }
@@ -305,9 +317,12 @@ func (c *client) statusFailure(s *statusError) error {
 func cliError(err error) error {
 	switch {
 	case errors.Is(err, azurecli.ErrNotInstalled):
-		return domain.Errorf(domain.KindUpstream, "Install the Azure CLI, or use a SAS token.", "The Azure CLI is not installed.")
+		return domain.Errorf(domain.KindUpstream, "Add the folder of az to PATH in the cron job, or use a SAS token.", "The tool cannot find the az command in PATH.")
 	case errors.Is(err, azurecli.ErrNoToken):
 		return domain.Errorf(domain.KindUpstream, "Run az login. Then test again.", "The Azure CLI did not give a token.")
 	}
 	return err
 }
+
+// FixRole is the fix of a refused list with the Azure CLI sign-in. The CLI changes it into a command (section 9).
+const FixRole = "Give your account the role Storage Blob Data Reader on the container. Select Show the policy, then give the role."

@@ -251,8 +251,11 @@ func saveCommit(ctx context.Context, tx *sql.Tx, imp Import, choice domain.Confl
 // of the affected partitions. It does this in one transaction (section 5.1.7).
 // The deletion of a metrics or an inventory import deletes only its own
 // samples or records. Then the aliases are linked again (section 5.1.10).
-func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) error {
-	return s.inMatchTx(ctx, func(tx *sql.Tx) error {
+// It returns the months that the states of connections no longer hold, so
+// that the next fetch reads them again (section 5.12.2).
+func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) ([]time.Time, error) {
+	var forgotten []time.Time
+	err := s.inMatchTx(ctx, func(tx *sql.Tx) error {
 		imp, err := moveImport(ctx, tx, id, domain.ImportDeleted, "user deleted the import")
 		if err != nil {
 			return err
@@ -278,12 +281,17 @@ func (s *Store) DeleteImport(ctx context.Context, id string, progress Progress) 
 		if _, err := tx.ExecContext(ctx, "DELETE FROM cost_record WHERE import_id = ?", id); err != nil {
 			return fmt.Errorf("delete records of import %s: %w", id, err)
 		}
+		forgotten, err = forgetEmptyMonths(ctx, tx, affected)
+		if err != nil {
+			return err
+		}
 		progress(60, "Updating daily totals")
 		if err := refreshDerived(ctx, tx, affected); err != nil {
 			return err
 		}
 		return rematch(ctx, tx)
 	})
+	return forgotten, err
 }
 
 // restoreSuperseded returns the records that import id superseded to their

@@ -2,6 +2,7 @@ package azureexport
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/url"
@@ -128,5 +129,32 @@ func TestServiceFailsAMonthWithLateCharges(t *testing.T) {
 	if j.Status != domain.JobFailed || f.Error == nil || f.Error.Detail != "September 2026 has charges of another billing period." ||
 		f.Error.Fix != "Import this month as a file." || len(f.ImportIDs) != 0 {
 		t.Fatalf("got %+v and %+v", j, f)
+	}
+}
+
+// A pasted SAS URL of the Azure portal: the store keeps only its query. A URL for another storage account is not
+// valid at the save (section 5.12.4, rule 7).
+func TestSetSecretKeepsOnlyTheQueryOfASASURL(t *testing.T) {
+	e := newServiceEnv(t)
+	id := e.add(t, "focus-daily")
+	ctx := context.Background()
+	url := "https://" + fakes.AzureAccount + ".blob.core.windows.net/" + fakes.AzureContainer + "?" + fakes.AzureSAS
+	if _, err := e.s.SetSecret(ctx, id, url); err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := secrets.New(e.store.Dir()).Get(secrets.ConnectionSecret(id))
+	if err != nil || got != fakes.AzureSAS {
+		t.Fatalf("want only the query in the store, got %q, %v", got, err)
+	}
+
+	_, err = e.s.SetSecret(ctx, id, "https://other.blob.core.windows.net/"+fakes.AzureContainer+"?"+fakes.AzureSAS)
+	var ce *connectors.ConfigError
+	want := connectors.FieldError{Field: "secret", Text: "The SAS URL is for another storage account.",
+		Fix: "Make a SAS token for the storage account " + fakes.AzureAccount + "."}
+	if !errors.As(err, &ce) || len(ce.Errors) != 1 || ce.Errors[0] != want {
+		t.Fatalf("want %+v, got %v", want, err)
+	}
+	if got, _, _ := secrets.New(e.store.Dir()).Get(secrets.ConnectionSecret(id)); got != fakes.AzureSAS {
+		t.Fatalf("a refused secret must not change the store, got %q", got)
 	}
 }

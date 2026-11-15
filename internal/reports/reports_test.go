@@ -670,7 +670,7 @@ func TestRedactionOfAFindingOfADeletedImport(t *testing.T) {
 	if reviewed == 0 {
 		t.Fatal("the secret account has no finding")
 	}
-	if err := w.ingest.Delete(ctx, id, func(int, string) {}); err != nil {
+	if _, err := w.ingest.Delete(ctx, id, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	w.analyze(t)

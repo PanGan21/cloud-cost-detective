@@ -43,7 +43,7 @@ func (c *Connector) Test(ctx context.Context, conn connectors.Connection) (conne
 		r.Lines = append(r.Lines, connectors.TestLine{
 			State: connectors.TestFailed,
 			Text:  fmt.Sprintf("The export %s has the account %s, and this quick start has %s.", other.Name, other.Accounts[0], cfg.PayerAccountID),
-			Fix:   "Use the ID of the management account of the export.", Field: "payer_account_id",
+			Fix:   fmt.Sprintf("Use %s, the account of the export %s.", other.Accounts[0], other.Name), Field: "payer_account_id", Value: other.Accounts[0],
 		})
 	}
 	return r, nil
@@ -56,7 +56,7 @@ func failed(ctx context.Context, err error) (connectors.TestResult, error) {
 	}
 	line := connectors.TestLine{State: connectors.TestFailed, Text: "The test had an error.", Fix: "Report this problem."}
 	if e, ok := domain.AsError(err); ok {
-		line = connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix}
+		line = connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix, Transient: connectors.IsTransient(err)}
 	}
 	return connectors.TestResult{Lines: []connectors.TestLine{line}}, nil
 }
@@ -86,7 +86,7 @@ func (*Connector) Setup(json.RawMessage, time.Time) connectors.Setup {
 			{Text: "Sign in to the management account of your AWS organization. Its Cost Explorer has the cost of all accounts."},
 			{Text: "Open Cost Explorer in the console one time. AWS then needs up to 24 hours to prepare the data."},
 			{Text: "Give the identity of the tool the policy in " + PolicyFile + ". For an IAM user, use this command:", Copy: command},
-			{Text: "Type the ID of the management account in Management account."},
+			{Text: "Set Management account (payer_account_id) to the ID of the management account."},
 			{Text: "Test the connection. Each test request costs about 0.01 USD."},
 		},
 		Files: []connectors.SetupFile{{Name: PolicyFile, Text: policy}},

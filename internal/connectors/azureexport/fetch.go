@@ -90,7 +90,7 @@ func ready(cfg Config, secret string, now time.Time) error {
 	if cfg.Auth != AuthSAS {
 		return nil
 	}
-	lines, ok := sasLines(secret, cfg.Container, now)
+	lines, ok := sasLines(secret, cfg.Account, cfg.Container, now)
 	if !ok {
 		return domain.Errorf(domain.KindInvalid, lines[0].Fix, "%s", lines[0].Text)
 	}

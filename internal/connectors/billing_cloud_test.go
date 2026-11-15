@@ -251,7 +251,7 @@ func TestAWSExportReplacesARestatedMonthAndKeepsTwoVersions(t *testing.T) {
 	}
 
 	// The deletion of the newest version restores the version before it.
-	if err := e.in.Delete(ctx, third, func(int, string) {}); err != nil {
+	if _, err := e.in.Delete(ctx, third, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, cloudSep); got != "172.35" {
@@ -354,7 +354,7 @@ func TestAWSExportReplacesTheMonthsOfAQuickStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.in.Delete(ctx, list[0].ImportIDs[0], func(int, string) {}); err != nil {
+	if _, err := e.in.Delete(ctx, list[0].ImportIDs[0], func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.total(t, cloudAug); got != augTotals {

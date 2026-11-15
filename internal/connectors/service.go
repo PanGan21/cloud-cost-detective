@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -207,7 +209,9 @@ func (s *Service) Policy(id string) (string, error) {
 }
 
 // Setup returns the steps and the files of the setup helper for a config (section 5.12.9). A missing key gets its
-// default. A connector with no setup helper gives the error not found. Setup reads no external system and saves nothing.
+// default. A field with a value that is not valid gets its default too, and Invalid names it, so that the user gets
+// steps while they type. A connector with no setup helper gives the error not found. Setup reads no external system
+// and saves nothing.
 func (s *Service) Setup(id string, config map[string]any) (Setup, error) {
 	r, ok := s.byID[id]
 	if !ok {
@@ -218,10 +222,32 @@ func (s *Service) Setup(id string, config map[string]any) (Setup, error) {
 		return Setup{}, domain.Errorf(domain.KindNotFound, "Open the setup steps of a billing connection.", "%s has no setup steps.", r.desc.Name)
 	}
 	valid, err := s.config(r, config)
+	var invalid *ConfigError
+	if errors.As(err, &invalid) && fieldsOnly(invalid.Errors, config) {
+		rest := maps.Clone(config)
+		for _, e := range invalid.Errors {
+			delete(rest, e.Field)
+		}
+		valid, err = s.config(r, rest)
+	}
 	if err != nil {
 		return Setup{}, err
 	}
-	return helper.Setup(valid, s.now()), nil
+	setup := helper.Setup(valid, s.now())
+	if invalid != nil {
+		setup.Invalid = invalid.Errors
+	}
+	return setup, nil
+}
+
+// fieldsOnly reports whether each error names a key of config. An unknown key names no field, so it stays an error.
+func fieldsOnly(errs []FieldError, config map[string]any) bool {
+	for _, e := range errs {
+		if _, ok := config[e.Field]; !ok || e.Field == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // View is one connection with the values that the API and the CLI show.
@@ -353,7 +379,7 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 			next = *v.TestedAt
 		}
 		if v.LastFetch != nil {
-			next = v.LastFetch.StartedAt.Add(time.Duration(c.IntervalHours) * time.Hour)
+			next = nextFetch(*v.LastFetch, c.IntervalHours)
 		}
 		v.NextFetchAt = &next
 	}
@@ -589,16 +615,28 @@ func (s *Service) defaultName(ctx context.Context, base string) (string, error) 
 	return name, nil
 }
 
+// article is "An" for a name that starts with a vowel, for example "An Azure cost totals", else "A".
+func article(name string) string {
+	if name != "" && strings.ContainsRune("AEIOU", rune(name[0])) {
+		return "An"
+	}
+	return "A"
+}
+
 // maxSecret is the size limit of the secret of a connector that examines the form of its secret (section 5.12.4, rule 7).
 const maxSecret = 16 * 1024
 
 // SetSecret stores the secret of a connection and clears its stored test.
 func (s *Service) SetSecret(ctx context.Context, id, value string) (View, error) {
-	return s.changeSecret(ctx, id, func(r registered, name string) error {
+	return s.changeSecret(ctx, id, func(c storage.Connection, r registered, name string) error {
 		if err := checkSecret(r, value); err != nil {
 			return err
 		}
-		_, err := s.opts.Secrets.Set(name, value)
+		stored, err := normalizeSecret(c, r, value)
+		if err != nil {
+			return err
+		}
+		_, err = s.opts.Secrets.Set(name, stored)
 		return err
 	})
 }
@@ -620,9 +658,18 @@ func checkSecret(r registered, value string) error {
 	return nil
 }
 
+// normalizeSecret gives the form of the secret that the store keeps, for example only the query of a SAS URL.
+func normalizeSecret(c storage.Connection, r registered, value string) (string, error) {
+	n, ok := r.conn.(SecretNormalizer)
+	if !ok {
+		return value, nil
+	}
+	return n.NormalizeSecret(c.Config, value)
+}
+
 // RemoveSecret deletes the secret of a connection and clears its stored test.
 func (s *Service) RemoveSecret(ctx context.Context, id string) (View, error) {
-	return s.changeSecret(ctx, id, func(_ registered, name string) error {
+	return s.changeSecret(ctx, id, func(_ storage.Connection, _ registered, name string) error {
 		_, store, err := s.opts.Secrets.Get(name)
 		if err != nil {
 			return err
@@ -634,17 +681,17 @@ func (s *Service) RemoveSecret(ctx context.Context, id string) (View, error) {
 	})
 }
 
-func (s *Service) changeSecret(ctx context.Context, id string, change func(r registered, name string) error) (View, error) {
+func (s *Service) changeSecret(ctx context.Context, id string, change func(c storage.Connection, r registered, name string) error) (View, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, r, err := s.active(ctx, id)
+	c, r, err := s.active(ctx, id)
 	if err != nil {
 		return View{}, err
 	}
 	if !hasSecret(r.desc) {
-		return View{}, invalid("secret", "A "+r.desc.Name+" connection has no password or token.", "Do not store a secret for this connection.")
+		return View{}, invalid("secret", article(r.desc.Name)+" "+r.desc.Name+" connection has no secret.", "Do not store a secret for this connection.")
 	}
-	if err := change(r, secrets.ConnectionSecret(id)); err != nil {
+	if err := change(c, r, secrets.ConnectionSecret(id)); err != nil {
 		return View{}, err
 	}
 	if err := s.opts.Store.ClearConnectionTest(ctx, id, s.now()); err != nil {
@@ -673,13 +720,14 @@ func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
 		if ctx.Err() != nil {
 			return TestResult{}, ctx.Err()
 		}
-		line := TestLine{State: TestFailed, Text: "The test took more than 60 seconds.", Fix: "Try again later."}
+		line := TestLine{State: TestFailed, Text: "The test took more than 60 seconds.", Fix: "Try again later.", Transient: true}
 		if !errors.Is(err, context.DeadlineExceeded) {
 			e := failure(err, r.desc)
-			line = TestLine{State: TestFailed, Text: e.Detail, Fix: e.Fix}
+			line = TestLine{State: TestFailed, Text: e.Detail, Fix: e.Fix, Transient: IsTransient(err)}
 		}
 		result = TestResult{Lines: []TestLine{line}}
 	}
+	result = keepReady(c.TestResult, result)
 	stored, err := encodeTest(result)
 	if err != nil {
 		return TestResult{}, err
@@ -697,6 +745,31 @@ func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
 		}
 	}
 	return result, nil
+}
+
+// keepReady keeps the ready state of a connection after a failure that can pass at the next try, for example a 5xx
+// answer (section 5.9.2). When the earlier test was ready and each failed line is transient, these lines become
+// warnings.
+func keepReady(earlier json.RawMessage, result TestResult) TestResult {
+	if result.Ready() || earlier == nil {
+		return result
+	}
+	before, err := decodeTest(earlier)
+	if err != nil || !before.Ready() {
+		return result
+	}
+	for _, l := range result.Lines {
+		if l.State == TestFailed && !l.Transient {
+			return result
+		}
+	}
+	lines := slices.Clone(result.Lines)
+	for i := range lines {
+		if lines[i].State == TestFailed {
+			lines[i].State = TestWarning
+		}
+	}
+	return TestResult{Lines: lines}
 }
 
 // connection returns the connection for a connector, with its secret.
@@ -759,6 +832,9 @@ type storedLine struct {
 	Text  string    `json:"text"`
 	Fix   string    `json:"fix,omitempty"`
 	Field string    `json:"field,omitempty"`
+	Value string    `json:"value,omitempty"`
+	// Transient keeps the line in the stored test, so that a later test can keep the ready state.
+	Transient bool `json:"transient,omitempty"`
 }
 
 func encodeTest(t TestResult) (json.RawMessage, error) {

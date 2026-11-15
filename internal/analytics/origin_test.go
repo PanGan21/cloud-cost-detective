@@ -164,13 +164,13 @@ func TestOriginsDoNotDependOnTheImportOrder(t *testing.T) {
 	if !slices.Equal(read(a), read(b)) || len(read(a)) != 192 {
 		t.Fatalf("the import order changed the samples: %d and %d", len(read(a)), len(read(b)))
 	}
-	if err := a.in.Delete(context.Background(), fetchID, func(int, string) {}); err != nil {
+	if _, err := a.in.Delete(context.Background(), fetchID, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(a); len(got) != 48 || got[0] != 10 {
 		t.Fatalf("after the deletion of the fetch, the file must give the samples: got %d", len(got))
 	}
-	if err := b.in.Delete(context.Background(), fileID, func(int, string) {}); err != nil {
+	if _, err := b.in.Delete(context.Background(), fileID, func(int, string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(b); len(got) != 192 || got[0] != 20 {

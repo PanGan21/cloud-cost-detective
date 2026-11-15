@@ -204,25 +204,25 @@ func (s *store) failure(ctx context.Context, err error) error {
 	case errors.Is(err, connectors.ErrBlocked):
 		return connectors.BlockedError(name)
 	case (st == http.StatusMovedPermanently || c == "AuthorizationHeaderMalformed" || c == "PermanentRedirect") && region != "":
-		return domain.Errorf(domain.KindUpstream, "Change the region to "+region+".", "The bucket %s is in %s.", s.bucket, region)
+		return domain.Errorf(domain.KindUpstream, FixRegion+region+".", "The bucket %s is in %s.", s.bucket, region)
 	case c == "InvalidAccessKeyId" || c == "SignatureDoesNotMatch":
 		return domain.Errorf(domain.KindUpstream, "Check the access key ID and the secret access key.", "AWS refused the access key.")
 	case st == http.StatusForbidden:
-		return domain.Errorf(domain.KindUpstream, "Give this identity the read policy. Settings shows the policy of this connection.", "AWS refused the list of %s (403).", s.address())
+		return domain.Errorf(domain.KindUpstream, FixReadPolicy, "AWS refused the list of %s (403).", s.address())
 	case c == "NoSuchBucket":
 		return domain.Errorf(domain.KindUpstream, "Check the name of the bucket.", "The bucket %s does not exist.", s.bucket)
 	case st >= 500:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "AWS had an error (%d).", st)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "AWS had an error (%d).", st))
 	case errors.Is(err, retry.ErrTooLarge):
 		return domain.Errorf(domain.KindUpstream, "Report this problem. One answer of AWS is more than 100 MB.", "AWS sent more than 100 MB in one answer.")
 	case errors.Is(err, awsauth.ErrPause):
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", s.host)
+		return connectors.Transient(domain.Errorf(domain.KindUpstream, "Try again later.", "%s did not answer in 30 seconds.", s.host))
 	case retry.CertificateError(err):
-		return domain.Errorf(domain.KindUpstream, "Check the network of this computer, for example a proxy that changes certificates.", "The certificate of %s is not trusted.", s.host)
+		return domain.Errorf(domain.KindUpstream, "Check the network of this computer. A proxy or a firewall can change the certificate.", "The certificate of %s is not trusted.", s.host)
 	case st != 0:
 		return domain.Errorf(domain.KindUpstream, "Report this problem.", "AWS rejected the request (%d).", st)
 	}
-	return domain.Errorf(domain.KindUpstream, "Check the network of this computer, then try again.", "Nothing answers at %s.", s.host)
+	return connectors.Transient(domain.Errorf(domain.KindUpstream, "Check the network of this computer. Then test again.", "Nothing answers at %s.", s.host))
 }
 
 // permits is the rule of the guard middleware (section 5.12.8, AWS rules 2 and 3).
@@ -271,7 +271,8 @@ func (g *transportGuard) RoundTrip(req *http.Request) (*http.Response, error) {
 // permits reports whether the request is allowed, and whether it is a list.
 func (g *transportGuard) permits(req *http.Request) (list, ok bool) {
 	u := req.URL
-	if req.Method != http.MethodGet || u.Host != g.store.host || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") {
+	if req.Method != http.MethodGet || u.Host != g.store.host || strings.Contains(strings.ToLower(u.EscapedPath()), "%2f") ||
+		!clean(u.Path) || !clean(u.EscapedPath()) {
 		return false, false
 	}
 	p := u.Path
@@ -297,7 +298,13 @@ func (g *transportGuard) permits(req *http.Request) (list, ok bool) {
 			return false, false
 		}
 	}
-	return false, path.Clean(key) == key && strings.HasPrefix(key, g.store.path) && xID(q, opGet)
+	return false, strings.HasPrefix(key, g.store.path) && xID(q, opGet)
+}
+
+// clean reports whether path.Clean does not change the path (section 5.9.5, rule 1). Thus no dot segment and no
+// empty segment leaves the computer, also in the bucket part of a path-style request.
+func clean(p string) bool {
+	return p == "" || path.Clean(p) == p
 }
 
 // xID reports whether the parameter x-id is absent or names the operation.
@@ -305,3 +312,10 @@ func xID(q url.Values, op string) bool {
 	v, ok := q["x-id"]
 	return !ok || (len(v) == 1 && v[0] == op)
 }
+
+// Fixes that the CLI changes into a command (section 9).
+const (
+	// FixRegion starts the fix of a bucket in another region. The region follows it.
+	FixRegion     = "Change the region to "
+	FixReadPolicy = "Give this identity the read policy. Select Show the policy, then apply it."
+)

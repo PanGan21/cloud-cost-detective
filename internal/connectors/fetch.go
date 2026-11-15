@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
@@ -84,6 +85,8 @@ func (s *Service) fetch(ctx context.Context, run *jobs.Run, id string, trigger T
 	default:
 		f.Status = domain.JobFailed
 		f.Error = fetchError(err)
+		// A failed fetch shows only its error and fix. A note of its read would tell about data that it did not import.
+		f.Notes = nil
 	}
 	saveErr := s.opts.Store.SaveFetchRun(context.WithoutCancel(ctx), f)
 	// ccd fetch starts one analysis run after its last fetch, so that the fetches of one command give one run.
@@ -148,7 +151,58 @@ func (s *Service) fetchSteps(ctx context.Context, run *jobs.Run, id string, f *s
 	default:
 		f.PeriodTo = &fetchedTo
 	}
-	return s.importFiles(ctx, run, c, req, result, fetchedTo, f)
+	if err := s.importFiles(ctx, run, c, req, result, fetchedTo, f); err != nil {
+		return err
+	}
+	return s.dropHeldNoDataNote(ctx, c.ID, f)
+}
+
+// dropHeldNoDataNote removes the note "The export has no data before September 2026." when other imports hold each
+// watched month before that month, for example a quick start or user files. The accounts come from the imports of the fetch.
+func (s *Service) dropHeldNoDataNote(ctx context.Context, connectionID string, f *storage.FetchRun) error {
+	if f.PeriodFrom == nil || f.PeriodTo == nil {
+		return nil
+	}
+	for m := f.PeriodFrom.AddDate(0, 1, 0); m.Before(*f.PeriodTo); m = m.AddDate(0, 1, 0) {
+		note := billing.NoDataBeforeNote(m)
+		i := slices.Index(f.Notes, note)
+		if i < 0 {
+			continue
+		}
+		held, err := s.heldBefore(ctx, connectionID, f, m)
+		if err != nil || !held {
+			return err
+		}
+		f.Notes = append(f.Notes[:i:i], f.Notes[i+1:]...)
+		return nil
+	}
+	return nil
+}
+
+// heldBefore reports whether other imports hold each month from the start of the period to month, for an account of
+// the imports of the fetch.
+func (s *Service) heldBefore(ctx context.Context, connectionID string, f *storage.FetchRun, month time.Time) (bool, error) {
+	holder := s.holder(connectionID)
+	for _, id := range f.ImportIDs {
+		imp, err := s.opts.Store.GetImport(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		for _, p := range imp.Partitions {
+			all := true
+			for m := *f.PeriodFrom; all && m.Before(month); m = m.AddDate(0, 1, 0) {
+				h, err := holder(ctx, p.Provider, p.BillingAccountID, m)
+				if err != nil {
+					return false, err
+				}
+				all = h != ""
+			}
+			if all {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // months reports whether a connector reads whole billing months: a billing source or a quick start (section 5.12).

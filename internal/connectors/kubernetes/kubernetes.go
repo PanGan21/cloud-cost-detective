@@ -33,7 +33,7 @@ const ID = "kubernetes"
 // The fixes that the CLI changes into its own texts.
 const (
 	FixNoKubeconfig = "Enter the path of your kubeconfig file."
-	FixNoAccess     = "Give this user the read role of the policy. Settings shows the policy of this connection."
+	FixNoAccess     = "Give this user the read role of the policy. Select Show the policy, then apply it."
 )
 
 var operations = []connectors.Operation{

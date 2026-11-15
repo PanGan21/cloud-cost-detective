@@ -30,7 +30,7 @@ type Job struct {
 	Error      *JobError        `json:"error,omitempty" doc:"Why the job failed. Only when the status is failed."`
 	NextJobID  string           `json:"next_job_id,omitempty" doc:"The job that this job started when it ended, for example the analysis run after an import commit."`
 	AIAnswer   *AnswerResult    `json:"ai_answer,omitempty" doc:"The answer of an ai_answer job. Only when the status is succeeded or failed and the question reached the AI provider."`
-	Summary    string           `json:"summary,omitempty" doc:"What a sample_import job added, in plain words, for example \"Added the sample metrics and inventory. The billing sample is already in the workspace.\" Only when the status is succeeded."`
+	Summary    string           `json:"summary,omitempty" doc:"What a sample_import job added, in plain words, for example \"Added the sample metrics and inventory. The billing sample is already in the workspace.\" For an import_delete job, the months that the next fetch of a connection reads again, for example \"The next fetch reads September 2026 again.\" Only when the status is succeeded."`
 	FetchRunID string           `json:"fetch_run_id,omitempty" doc:"The fetch of a connector_fetch job. GET /connections/{id}/fetches lists it."`
 }
 
@@ -118,11 +118,11 @@ func jobOf(j storage.Job) Job {
 		}
 		out.AIAnswer = &answer
 	}
-	if j.Kind == domain.JobSampleImport && len(j.Result) > 0 {
-		// The summary is only text for the user. The import itself succeeded, so a result that the server cannot read
+	if (j.Kind == domain.JobSampleImport || j.Kind == domain.JobImportDelete) && len(j.Result) > 0 {
+		// The summary is only text for the user. The job itself succeeded, so a result that the server cannot read
 		// gives no summary and a line in the log, not a failed job.
 		if err := json.Unmarshal(j.Result, &out.Summary); err != nil {
-			slog.Warn("read the summary of a sample import job", "job", j.ID, "error", err)
+			slog.Warn("read the summary of a job", "job", j.ID, "kind", j.Kind, "error", err)
 		}
 	}
 	if j.Kind == domain.JobConnectorFetch && len(j.Result) > 0 {

@@ -3,7 +3,10 @@ package bigquery
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,8 +50,15 @@ func TestCheck(t *testing.T) {
 	if len(errs) != 1 || errs[0].Field != "table" || errs[0].Text != "The table must have the form project.dataset.table." {
 		t.Errorf("got %+v", errs)
 	}
-	if c.Target(json.RawMessage(`{"table":"`+fakes.BigQueryTable+`"}`)) != fakes.BigQueryTable {
-		t.Error("the target is the table ID")
+	for table, want := range map[string]string{
+		fakes.BigQueryTable: "BigQuery, billing account 01A2B3-C4D5E6-F7A8B9, detailed export",
+		"billing-admin.billing_export.gcp_billing_export_v1_01A2B3_C4D5E6_F7A8B9": "BigQuery, billing account 01A2B3-C4D5E6-F7A8B9, standard export",
+		"billing-admin.billing_export.costs":                                      "BigQuery table costs in billing-admin.billing_export",
+		"":                                                                        "",
+	} {
+		if got := c.Target(json.RawMessage(`{"table":"` + table + `"}`)); got != want {
+			t.Errorf("target of %q: got %q, want %q", table, got, want)
+		}
 	}
 	d := c.Describe()
 	if d.Group != connectors.GroupBilling || len(d.LocalAuth) != 1 || d.LocalAuth[0] != AuthADC || d.DefaultIntervalHours != 24 {
@@ -180,5 +190,32 @@ func TestSetup(t *testing.T) {
 			t.Errorf("%s: the Google steps have no files", cs.name)
 		}
 		golden(t, filepath.Join("testdata", "setup-"+cs.name+".txt"), b.String())
+	}
+}
+
+// downTransport fails each request like a network with no route.
+type downTransport struct{}
+
+func (downTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no route to host")}
+}
+
+// The oauth2 library drops the type of a network error of the token request. The text must still name the network,
+// with a key and with the gcloud credentials.
+func TestNoNetworkAtTheSignIn(t *testing.T) {
+	for _, auth := range []string{AuthKey, AuthADC} {
+		t.Run(auth, func(t *testing.T) {
+			fake, c, _, _ := setUp(t)
+			c.transport = func() http.RoundTripper { return downTransport{} }
+			secret := ""
+			if auth == AuthKey {
+				secret = string(fakes.BigQueryFile(t, "service-account.json"))
+			}
+			_, err := fetch(t, c, connection(t, map[string]any{"auth": auth}, secret), nil)
+			wantError(t, err, "Nothing answers at oauth2.googleapis.com.", "Check the network of this computer. Then test again.")
+			if len(fake.Requests()) != 0 {
+				t.Fatal("the fake got a request")
+			}
+		})
 	}
 }

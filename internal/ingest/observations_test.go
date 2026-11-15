@@ -171,7 +171,7 @@ func TestMetricDuplicatesKeepTheEarlierValues(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 	// The deletion of an import deletes only its own samples.
-	if err := in.Delete(ctx, imp.ID, noProgress); err != nil {
+	if _, err := in.Delete(ctx, imp.ID, noProgress); err != nil {
 		t.Fatal(err)
 	}
 	if got := values(); len(got) != 1 || got[0] != 8 {

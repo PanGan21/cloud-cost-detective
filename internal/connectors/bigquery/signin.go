@@ -48,13 +48,15 @@ func adcPath() (string, error) {
 	return filepath.Join(home, ".config", "gcloud", "application_default_credentials.json"), nil
 }
 
+var errNoKey = domain.Errorf(domain.KindInvalid, "Store the service account key, then test again.", "Add the service account key.")
+
 // credentialsJSON reads the credentials of the connection: the gcloud file with adc, the secret with key. The tool
 // keeps them in memory only (section 5.12.4, rule 2).
 func credentialsJSON(cfg Config, secret string) ([]byte, google.CredentialsType, error) {
 	var data []byte
 	if cfg.Auth == AuthKey {
 		if secret == "" {
-			return nil, "", domain.Errorf(domain.KindInvalid, "Store the service account key, then test again.", "Add the service account key.")
+			return nil, "", errNoKey
 		}
 		data = []byte(secret)
 	} else {

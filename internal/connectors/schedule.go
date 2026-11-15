@@ -11,6 +11,19 @@ import (
 // scheduleEvery is the time between two examinations of the connections (section 5.9.4).
 const scheduleEvery = time.Minute
 
+// failRetry is the wait after a failed or cancelled fetch. A cause such as a network error often ends soon, so the
+// next fetch does not wait for the full interval (section 5.9.4).
+const failRetry = time.Hour
+
+// nextFetch is the time of the next scheduled fetch after the fetch f.
+func nextFetch(f storage.FetchRun, intervalHours int) time.Time {
+	wait := time.Duration(intervalHours) * time.Hour
+	if f.Status == domain.JobFailed || f.Status == domain.JobCancelled {
+		wait = min(wait, failRetry)
+	}
+	return f.StartedAt.Add(wait)
+}
+
 // Schedule examines the connections at once and then each minute, until ctx ends. It starts each fetch that is due.
 // A passed test also starts an examination, so that a new connection fetches at once.
 func (s *Service) Schedule(ctx context.Context) {
@@ -29,7 +42,8 @@ func (s *Service) Schedule(ctx context.Context) {
 
 // Tick starts a fetch of each connection that is due, and returns the started jobs (section 5.9.4). A connection is
 // due when it is ready, available, has an interval of more than 0, has no fetch that waits or runs, and its last
-// fetch started interval_hours or more ago. Thus a missed interval gives one fetch only.
+// fetch started interval_hours or more ago, or failRetry or more ago after a failed or cancelled fetch. Thus a missed
+// interval gives one fetch only.
 func (s *Service) Tick(ctx context.Context) []storage.Job {
 	list, err := s.opts.Store.ListConnections(ctx, false)
 	if err != nil {
@@ -65,7 +79,7 @@ func (s *Service) due(c storage.Connection, last map[string]storage.FetchRun, no
 	if t, err := decodeTest(c.TestResult); err != nil || !t.Ready() {
 		return false
 	}
-	if f, ok := last[c.ID]; ok && now.Sub(f.StartedAt) < time.Duration(c.IntervalHours)*time.Hour {
+	if f, ok := last[c.ID]; ok && now.Before(nextFetch(f, c.IntervalHours)) {
 		return false
 	}
 	_, active := s.opts.Jobs.ActiveForKey(domain.JobConnectorFetch, c.ID)

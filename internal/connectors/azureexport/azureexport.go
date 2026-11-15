@@ -4,12 +4,12 @@
 package azureexport
 
 import (
+	"context"
 	"crypto/tls"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
@@ -25,10 +25,11 @@ const ID = billing.AzureExport
 const name = "Azure billing export"
 
 var (
-	_ connectors.Connector     = (*Connector)(nil)
-	_ connectors.Configurable  = (*Connector)(nil)
-	_ connectors.SecretChecker = (*Connector)(nil)
-	_ connectors.SetupHelper   = (*Connector)(nil)
+	_ connectors.Connector        = (*Connector)(nil)
+	_ connectors.Configurable     = (*Connector)(nil)
+	_ connectors.SecretChecker    = (*Connector)(nil)
+	_ connectors.SecretNormalizer = (*Connector)(nil)
+	_ connectors.SetupHelper      = (*Connector)(nil)
 )
 
 // Connector is the Azure billing export connector.
@@ -40,6 +41,7 @@ type Connector struct {
 	maxBytes int64
 	waits    []time.Duration // the waits before the second and the third try of a request
 	stall    time.Duration
+	online   func(ctx context.Context) bool // reports whether the DNS resolves a known host of Azure
 }
 
 // New returns the Azure billing export connector.
@@ -52,7 +54,8 @@ func New(log *slog.Logger) *Connector {
 			}
 			return url.URL{Scheme: "https", Host: account + ".blob.core.windows.net"}
 		},
-		waits: []time.Duration{time.Second, 4 * time.Second},
+		waits:  []time.Duration{time.Second, 4 * time.Second},
+		online: dnsWorks,
 	}
 }
 
@@ -75,11 +78,11 @@ func (*Connector) Produces() []domain.ImportKind { return []domain.ImportKind{do
 func (c *Connector) client(conn connectors.Connection, cfg Config) *client {
 	base := c.endpoint(cfg.Account)
 	g := &guard{host: base.Host, container: cfg.Container, exportPath: cfg.ExportPath(), log: c.log, connectionID: conn.ID}
-	cl := &client{base: base, cfg: cfg, fileWaits: c.waits, stall: c.stall, connection: conn.ID}
+	cl := &client{base: base, cfg: cfg, fileWaits: c.waits, stall: c.stall, online: c.online, connection: conn.ID}
 	if cfg.Auth == AuthSAS {
 		s, _ := parseSAS(conn.Secret)
 		g.sasNames = s.names()
-		cl.sas = strings.TrimPrefix(strings.TrimSpace(conn.Secret), "?")
+		cl.sas = s.raw
 	} else {
 		cl.tokens = azurecli.New(azurecli.Storage)
 	}

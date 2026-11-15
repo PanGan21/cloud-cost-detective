@@ -4,18 +4,18 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
-
-	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/fakes"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -31,57 +31,104 @@ func wantSignInError(t *testing.T, err error, text, fix string) {
 	}
 }
 
-// proxy counts the connections that it accepts and closes them.
-func proxy(t *testing.T) (string, *atomic.Int32) {
+// dials replaces the dial function of the sign-in client. It keeps each address and opens no connection, so that no
+// request goes to AWS.
+func dials(t *testing.T) func() []string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	var mu sync.Mutex
+	var addresses []string
+	old := signInDial
+	signInDial = func(_ context.Context, _, address string) (net.Conn, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		addresses = append(addresses, address)
+		return nil, errors.New("no network in tests")
 	}
-	t.Cleanup(func() { l.Close() })
-	var n atomic.Int32
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			n.Add(1)
-			c.Close()
+	t.Cleanup(func() { signInDial = old })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(addresses)
+	}
+}
+
+// wantOnlyAWS fails when a sign-in request went to an address other than the AWS address of the service.
+func wantOnlyAWS(t *testing.T, got []string, want string) {
+	t.Helper()
+	if len(got) == 0 {
+		t.Fatal("no sign-in request, so the test proves nothing")
+	}
+	for _, a := range got {
+		if a != want {
+			t.Fatalf("a sign-in request went to %s, want %s", a, want)
 		}
-	}()
-	return "http://" + l.Addr().String(), &n
+	}
 }
 
 func TestSignInRequestsIgnoreTheProxy(t *testing.T) {
-	// 192.0.2.1 is a documentation address. It is not a loopback address, so the proxy variables apply to it.
-	fakes.AWSHome(t, "[profile role]\nrole_arn = arn:aws:iam::111122223333:role/Billing\nsource_profile = base\nendpoint_url = https://192.0.2.1\n",
+	fakes.AWSHome(t, "[profile role]\nrole_arn = arn:aws:iam::111122223333:role/Billing\nsource_profile = base\n",
 		"[base]\naws_access_key_id = AKIDBASE\naws_secret_access_key = base\n")
-	url, accepted := proxy(t)
-	t.Setenv("HTTPS_PROXY", url)
-	t.Setenv("HTTP_PROXY", url)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://192.0.2.1/", nil)
-	if res, err := awshttp.NewBuildableClient().Do(req); err == nil {
-		res.Body.Close()
-	}
-	if accepted.Load() == 0 {
-		t.Fatal("the default client of the SDK did not use the proxy, so the test proves nothing")
-	}
-	accepted.Store(0)
+	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:9")
+	got := dials(t)
 
 	cfg, err := Load(context.Background(), profileSignIn("role"), "us-east-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel = context.WithTimeout(context.Background(), 300*time.Millisecond)
-	defer cancel()
-	// The STS request of the role cannot connect. It must not go through the proxy.
-	_ = Retrieve(ctx, cfg, profileSignIn("role"))
-	if n := accepted.Load(); n != 0 {
-		t.Fatalf("the proxy got %d connections", n)
+	_ = Retrieve(context.Background(), cfg, profileSignIn("role"))
+	wantOnlyAWS(t, got(), "sts.us-east-1.amazonaws.com:443")
+}
+
+// TestSignInRequestsIgnoreTheEndpointSettings shows that endpoint_url and the AWS_ENDPOINT_URL variables do not send
+// the requests of STS, SSO, or SSO OIDC to another address.
+func TestSignInRequestsIgnoreTheEndpointSettings(t *testing.T) {
+	var requests atomic.Int32
+	sink := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requests.Add(1) }))
+	defer sink.Close()
+	home := fakes.AWSHome(t, strings.Join([]string{
+		"[profile role]", "role_arn = arn:aws:iam::111122223333:role/Billing", "source_profile = base", "endpoint_url = " + sink.URL,
+		"[profile base]", "endpoint_url = " + sink.URL,
+		"[profile sso]", "sso_session = corp", "sso_account_id = 111122223333", "sso_role_name = Billing", "endpoint_url = " + sink.URL,
+		"[profile refresh]", "sso_session = old", "sso_account_id = 111122223333", "sso_role_name = Billing", "endpoint_url = " + sink.URL,
+		"[sso-session corp]", "sso_start_url = https://corp.awsapps.com/start", "sso_region = us-east-1",
+		"[sso-session old]", "sso_start_url = https://old.awsapps.com/start", "sso_region = us-east-1",
+	}, "\n"), "[base]\naws_access_key_id = AKIDBASE\naws_secret_access_key = base\n")
+	writeToken(t, home, "corp", `{"accessToken":"token","expiresAt":"2099-01-01T00:00:00Z"}`)
+	// An expired token with a refresh token makes the SDK call CreateToken of SSO OIDC.
+	writeToken(t, home, "old", `{"accessToken":"token","expiresAt":"2000-01-01T00:00:00Z","refreshToken":"refresh",`+
+		`"clientId":"client","clientSecret":"secret","registrationExpiresAt":"2099-01-01T00:00:00Z","region":"us-east-1","startUrl":"https://old.awsapps.com/start"}`)
+	for _, name := range []string{"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_STS", "AWS_ENDPOINT_URL_SSO", "AWS_ENDPOINT_URL_SSO_OIDC"} {
+		t.Setenv(name, sink.URL)
+	}
+	cases := []struct{ profile, host string }{
+		{"role", "sts.us-east-1.amazonaws.com:443"},
+		{"sso", "portal.sso.us-east-1.amazonaws.com:443"},
+		{"refresh", "oidc.us-east-1.amazonaws.com:443"},
+	}
+	for _, tc := range cases {
+		got := dials(t)
+		cfg, err := Load(context.Background(), profileSignIn(tc.profile), "us-east-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = Retrieve(context.Background(), cfg, profileSignIn(tc.profile))
+		wantOnlyAWS(t, got(), tc.host)
+	}
+	if n := requests.Load(); n != 0 {
+		t.Fatalf("the sink got %d requests", n)
+	}
+}
+
+func writeToken(t *testing.T, home, session, token string) {
+	t.Helper()
+	cache := filepath.Join(home, ".aws", "sso", "cache")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha1.Sum([]byte(session))
+	if err := os.WriteFile(filepath.Join(cache, hex.EncodeToString(sum[:])+".json"), []byte(token), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -158,19 +205,12 @@ func TestCredentialProcessHasNoTerminal(t *testing.T) {
 func TestSSOSignInTexts(t *testing.T) {
 	home := fakes.AWSHome(t, strings.Join([]string{
 		"[profile expired]", "sso_session = old", "sso_account_id = 111122223333", "sso_role_name = Billing",
-		"[profile down]", "sso_session = corp", "sso_account_id = 111122223333", "sso_role_name = Billing", "endpoint_url = http://127.0.0.1:1",
+		"[profile down]", "sso_session = corp", "sso_account_id = 111122223333", "sso_role_name = Billing",
 		"[sso-session old]", "sso_start_url = https://old.awsapps.com/start", "sso_region = us-east-1",
 		"[sso-session corp]", "sso_start_url = https://corp.awsapps.com/start", "sso_region = us-east-1",
 	}, "\n"), "")
-	cache := filepath.Join(home, ".aws", "sso", "cache")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha1.Sum([]byte("corp"))
-	token := `{"accessToken":"token","expiresAt":"2099-01-01T00:00:00Z"}`
-	if err := os.WriteFile(filepath.Join(cache, hex.EncodeToString(sum[:])+".json"), []byte(token), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeToken(t, home, "corp", `{"accessToken":"token","expiresAt":"2099-01-01T00:00:00Z"}`)
+	dials(t)
 	retrieve := func(profile string) error {
 		cfg, err := Load(context.Background(), profileSignIn(profile), "us-east-1")
 		if err != nil {

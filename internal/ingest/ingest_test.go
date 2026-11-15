@@ -362,7 +362,7 @@ func TestDeleteChangeMatchesTheDeletionAfterALaterReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := in.Delete(ctx, b.ID, noProgress); err != nil {
+	if _, err := in.Delete(ctx, b.ID, noProgress); err != nil {
 		t.Fatal(err)
 	}
 	after := summary(t, store, "2026-08-01", "2026-09-30", domain.MeasureEffective)["USD/actual"]

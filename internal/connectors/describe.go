@@ -114,6 +114,14 @@ type SecretChecker interface {
 	CheckSecret(secret string) *FieldError
 }
 
+// SecretNormalizer is an optional interface of a SecretChecker. After CheckSecret, PUT /connections/{id}/secret
+// calls it with the config of the connection and stores the secret that it returns (section 5.12.4, rule 7).
+type SecretNormalizer interface {
+	// NormalizeSecret returns the form of the secret to store, or a *ConfigError when the secret does not fit the
+	// config. The text never repeats the secret.
+	NormalizeSecret(config json.RawMessage, secret string) (string, error)
+}
+
 // SetupHelper is an optional interface of a Configurable connector: the setup helper of section 5.12.9.
 // POST /connectors/{id}/setup and ccd connections setup call it. Only the billing and quick-start connectors have it.
 type SetupHelper interface {
@@ -127,6 +135,8 @@ type SetupHelper interface {
 type Setup struct {
 	Steps []SetupStep
 	Files []SetupFile
+	// Invalid are the fields whose values are not valid. The steps show their placeholders.
+	Invalid []FieldError
 }
 
 // SetupStep is one numbered step. Copy is the command or the policy that the user can copy, or empty.

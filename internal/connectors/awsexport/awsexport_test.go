@@ -321,15 +321,15 @@ func TestFetchFailures(t *testing.T) {
 		text, fix string
 	}{
 		{"403", "ccd-focus", &fakes.S3Failure{Status: 403, Code: "AccessDenied"},
-			"AWS refused the list of s3://my-billing/billing/ccd-focus/ (403).", "Give this identity the read policy. Settings shows the policy of this connection."},
+			"AWS refused the list of s3://my-billing/billing/ccd-focus/ (403).", "Give this identity the read policy. Select Show the policy, then apply it."},
 		{"no bucket", "ccd-focus", &fakes.S3Failure{Status: 404, Code: "NoSuchBucket"}, "The bucket my-billing does not exist.", "Check the name of the bucket."},
 		{"301", "ccd-focus", region("PermanentRedirect", 301), "The bucket my-billing is in eu-west-1.", "Change the region to eu-west-1."},
 		{"400 region", "ccd-focus", region("AuthorizationHeaderMalformed", 400), "The bucket my-billing is in eu-west-1.", "Change the region to eu-west-1."},
 		{"access key", "ccd-focus", &fakes.S3Failure{Status: 403, Code: "InvalidAccessKeyId"}, "AWS refused the access key.", "Check the access key ID and the secret access key."},
 		{"signature", "ccd-focus", &fakes.S3Failure{Status: 403, Code: "SignatureDoesNotMatch"}, "AWS refused the access key.", ""},
 		{"503", "ccd-focus", &fakes.S3Failure{Status: 503, Code: "SlowDown"}, "AWS had an error (503).", "Try again later."},
-		{"ZIP", "ccd-zip", nil, "The Cost and Usage Report uses ZIP files.", "Create a FOCUS export. Settings shows the steps."},
-		{"Athena", "ccd-athena", nil, "The Cost and Usage Report uses the Parquet form for Athena.", "Create a FOCUS export. Settings shows the steps."},
+		{"ZIP", "ccd-zip", nil, "The Cost and Usage Report uses ZIP files.", "Create a FOCUS export. Select How to create the export, then do the steps."},
+		{"Athena", "ccd-athena", nil, "The Cost and Usage Report uses the Parquet form for Athena.", "Create a FOCUS export. Select How to create the export, then do the steps."},
 		{"create-new mode", "ccd-new", nil, "The export makes new files at each update.", "Edit the export and select Overwrite existing data export file."},
 		{"outside", "ccd-outside", nil, "The manifest of October 2026 names a file outside the export.", "Report this problem."},
 	}

@@ -573,10 +573,12 @@ func (in *Ingester) CheckCommit(ctx context.Context, id string, choice domain.Co
 	return nil
 }
 
-// Delete deletes a committed import and its archive copy.
-func (in *Ingester) Delete(ctx context.Context, id string, progress storage.Progress) error {
-	if err := in.store.DeleteImport(ctx, id, progress); err != nil {
-		return err
+// Delete deletes a committed import and its archive copy. It returns the months that the next fetch of a connection
+// reads again.
+func (in *Ingester) Delete(ctx context.Context, id string, progress storage.Progress) ([]time.Time, error) {
+	months, err := in.store.DeleteImport(ctx, id, progress)
+	if err != nil {
+		return nil, err
 	}
-	return in.removeArchive(id)
+	return months, in.removeArchive(id)
 }

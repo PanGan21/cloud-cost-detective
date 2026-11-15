@@ -18,6 +18,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/PanGan21/cloud-cost-detective/internal/connectors/billing"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
@@ -763,8 +764,12 @@ func (s *server) cancelImport(ctx context.Context, in *importPath) (*importOutpu
 
 func (s *server) deleteImport(ctx context.Context, in *importPath) (*jobAcceptedOutput, error) {
 	return s.startImportJob(ctx, in.ID, domain.ImportCommitted, domain.JobImportDelete, "Deleting %s", func(progress storage.Progress) jobs.Func {
-		return s.thenAnalyze(func(ctx context.Context, _ *jobs.Run) error {
-			return s.Ingest.Delete(ctx, in.ID, progress)
+		return s.thenAnalyze(func(ctx context.Context, r *jobs.Run) error {
+			months, err := s.Ingest.Delete(ctx, in.ID, progress)
+			if err != nil || len(months) == 0 {
+				return err
+			}
+			return r.SetResult("The next fetch reads " + billing.MonthsText(months) + " again.")
 		})
 	})
 }

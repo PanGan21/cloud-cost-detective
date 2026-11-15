@@ -4,10 +4,12 @@ package billing
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -207,4 +209,60 @@ func HeldNote(month time.Time, holder string) string {
 }
 
 // AllHeldNote is the note of a quick start whose watched months are all held.
-const AllHeldNote = "An export has all watched months. This quick start sends no requests. You can delete it."
+const AllHeldNote = "Other imports have all watched months. This quick start sends no requests. You can delete it."
+
+// EndNote is the note of a quick start that reads no month, because other imports hold each month that it reads now
+// (section 5.12.11, rule 4). own are the watched months that only the quick start has.
+func EndNote(own []time.Time) string {
+	if len(own) == 0 {
+		return AllHeldNote
+	}
+	return "Other imports have the months that this quick start reads now, so it sends no requests. It keeps the totals of " + MonthsText(own) + "."
+}
+
+// OwnMonths are the watched months that a quick start imported and that no other import holds. A month that the
+// quick start read with no data has no import, so it is not in the list. read are the months that the fetch examined.
+// They are all held. held reports whether another import holds a month.
+func OwnMonths(ctx context.Context, start time.Time, history int, state State, read []time.Time, held func(context.Context, time.Time) (bool, error)) ([]time.Time, error) {
+	var own []time.Time
+	for _, m := range WatchedMonths(start, history) {
+		if it, ok := state.Get(m); !ok || it.ImportID == "" || slices.ContainsFunc(read, m.Equal) {
+			continue
+		}
+		h, err := held(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if !h {
+			own = append(own, m)
+		}
+	}
+	return own, nil
+}
+
+// MonthsText names months in words, for example "September and October 2026", or "December 2025 and January 2026".
+// months are sorted, the oldest first.
+func MonthsText(months []time.Time) string {
+	names := make([]string, len(months))
+	sameYear := true
+	for i, m := range months {
+		names[i] = MonthName(m)
+		sameYear = sameYear && m.Year() == months[0].Year()
+	}
+	year := ""
+	if sameYear && len(months) > 1 {
+		year = " " + months[0].Format("2006")
+		for i, m := range months {
+			names[i] = m.Format("January")
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	case 2:
+		return names[0] + " and " + names[1] + year
+	}
+	return strings.Join(names[:len(names)-1], ", ") + ", and " + names[len(names)-1] + year
+}

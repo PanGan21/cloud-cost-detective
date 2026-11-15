@@ -152,6 +152,9 @@ func TestCheck(t *testing.T) {
 		`{"folder":"a//b"}`:              "folder",
 		`{"folder":"a/../b"}`:            "folder",
 		`{"export":"a/b"}`:               "export",
+		`{"folder":".."}`:                "folder",
+		`{"export":".."}`:                "export",
+		`{"export":"."}`:                 "export",
 		`{"auth":"key"}`:                 "auth",
 		`{"history_months":37}`:          "history_months",
 		`{"history_months":-1}`:          "history_months",
@@ -161,6 +164,12 @@ func TestCheck(t *testing.T) {
 		errs := c.Check(json.RawMessage(cfg))
 		if len(errs) != 1 || errs[0].Field != field {
 			t.Errorf("%s: want one error of %q, got %+v", cfg, field, errs)
+		}
+	}
+	// The texts of . and .. name the rule.
+	for _, cfg := range []string{`{"folder":".."}`, `{"export":".."}`} {
+		if errs := c.Check(json.RawMessage(cfg)); len(errs) != 1 || !strings.Contains(errs[0].Text, ".. (two dots)") {
+			t.Errorf("%s: %+v", cfg, errs)
 		}
 	}
 	d := c.Describe()
@@ -193,6 +202,17 @@ func TestCheckSecret(t *testing.T) {
 		"ss=qt&srt=co&sp=rl&se=2027&sig=x":    "The SAS token is not for a container.",
 		"%zz&sr=c&sp=rl&se=2027-01-01&sig=x":  "The secret is not a SAS token. A SAS token has the parameters sig, sp, and se.",
 		"sr=c&sp=rl&se=2027-01-01&sig=secret": "",
+		// Parameters that the tool sets, or that change the request, are not SAS parameters.
+		"sr=c&sp=rl&se=2027-01-01&sig=x&comp=list":               "The SAS token has the parameter comp.",
+		"sr=c&sp=rl&se=2027-01-01&sig=x&restype=container":       "The SAS token has the parameter restype.",
+		"sr=c&sp=rl&se=2027-01-01&sig=x&prefix=other%2F":         "The SAS token has the parameter prefix.",
+		"sr=c&sp=rl&se=2027-01-01&sig=x&rscd=attachment":         "The SAS token has the parameter rscd.",
+		"sr=c&sp=rl&se=2027-01-01&sig=x&x-ms-version=2019-02-02": "The SAS token has the parameter x-ms-version.",
+		"sr=c&sp=rl&sp=rwd&se=2027-01-01&sig=x":                  "The SAS token has the parameter sp more than one time.",
+		"sr=c&sp=rl&se=2027-01-01&sig=x&%3Cb%3E=1":               "The SAS token has a parameter that is not a SAS parameter.",
+		// A SAS URL of the Azure portal: the tool keeps only the query.
+		"https://ccdbilling.blob.core.windows.net/exports?sr=c&sp=rl&se=2027-01-01&sig=x": "",
+		"https://evil.example.com/exports?sr=c&sp=rl&se=2027-01-01&sig=x":                 "The SAS URL is not an address of Azure Blob Storage.",
 	} {
 		e := c.CheckSecret(s)
 		switch {
@@ -220,6 +240,10 @@ func TestTestOfTheSASToken(t *testing.T) {
 			Text: "The SAS token is not for a container.", Fix: "Make a SAS token for the container exports.", Field: "secret"}},
 		{"expired", "sr=c&sp=rl&se=2026-10-01T00:00:00Z&sig=x", connectors.TestLine{State: connectors.TestFailed,
 			Text: "The SAS token expired on Oct 1, 2026.", Fix: "Make a new SAS token, then store it.", Field: "secret"}},
+		{"stored with comp", "sr=c&sp=rl&se=2027-01-01&sig=x&comp=list", connectors.TestLine{State: connectors.TestFailed,
+			Text: "The SAS token has the parameter comp.", Fix: "Paste only the SAS token from the Azure portal.", Field: "secret"}},
+		{"URL of another account", "https://other.blob.core.windows.net/exports?" + fakes.AzureSAS, connectors.TestLine{State: connectors.TestFailed,
+			Text: "The SAS URL is for another storage account.", Fix: "Make a SAS token for the storage account ccdbilling.", Field: "secret"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,6 +253,17 @@ func TestTestOfTheSASToken(t *testing.T) {
 	}
 	if n := len(fake.Requests()); n != 0 {
 		t.Fatalf("a SAS token that cannot work must send no request, got %d", n)
+	}
+}
+
+// A pasted SAS URL of the Azure portal works: the requests get only its query.
+func TestTestPassesWithASASURL(t *testing.T) {
+	fake := fakes.NewAzureBlob(t)
+	c, _ := newConnector(t, fake)
+	secret := "https://" + fakes.AzureAccount + ".blob.core.windows.net/" + fakes.AzureContainer + "?" + fakes.AzureSAS
+	lines := test(t, c, connection(t, map[string]any{"auth": AuthSAS}, secret))
+	if len(lines) == 0 || lines[0].State != connectors.TestPassed {
+		t.Fatalf("got %+v", lines)
 	}
 }
 
@@ -301,7 +336,7 @@ func TestTestOfTheAzureCLI(t *testing.T) {
 	c, logs := newConnector(t, fake)
 	fakes.NoAzureCLI(t)
 	wantLines(t, test(t, c, connection(t, nil, "")), connectors.TestLine{State: connectors.TestFailed,
-		Text: "The Azure CLI is not installed.", Fix: "Install the Azure CLI, or use a SAS token."})
+		Text: "The tool cannot find the az command in PATH.", Fix: "Add the folder of az to PATH in the cron job, or use a SAS token."})
 	fakes.AzureCLI(t, true, time.Time{})
 	wantLines(t, test(t, c, connection(t, nil, "")), connectors.TestLine{State: connectors.TestFailed,
 		Text: "The Azure CLI did not give a token.", Fix: "Run az login. Then test again."})
@@ -321,7 +356,7 @@ func TestTestOfTheAnswers(t *testing.T) {
 	fake.SetStatus(http.StatusForbidden, "AuthorizationPermissionMismatch")
 	wantLines(t, test(t, c, connection(t, nil, "")), connectors.TestLine{State: connectors.TestFailed,
 		Text: "Azure refused the list of the container exports (403).",
-		Fix:  "Give your account the role Storage Blob Data Reader on the container. Settings shows the steps."})
+		Fix:  "Give your account the role Storage Blob Data Reader on the container. Select Show the policy, then give the role."})
 	wantLines(t, test(t, c, sasConnection(t, nil)), connectors.TestLine{State: connectors.TestFailed,
 		Text: "Azure refused the list of the container exports (403).",
 		Fix:  "Make a SAS token for this container with the permissions Read and List."})
@@ -332,7 +367,7 @@ func TestTestOfTheAnswers(t *testing.T) {
 
 	fake.SetStatus(http.StatusServiceUnavailable, "ServerBusy")
 	wantLines(t, test(t, c, connection(t, nil, "")), connectors.TestLine{State: connectors.TestFailed,
-		Text: "Azure had an error (503).", Fix: "Try again later."})
+		Text: "Azure had an error (503).", Fix: "Try again later.", Transient: true})
 	if n := len(fake.Requests()); n != 1+1+1+3 {
 		t.Errorf("want 3 tries of the 503, got %d requests in all", n)
 	}
@@ -347,9 +382,15 @@ func TestTestOfAStorageAccountThatDoesNotExist(t *testing.T) {
 	c := New(slog.Default())
 	c.endpoint = func(string) url.URL { return url.URL{Scheme: "http", Host: "ccdbilling.invalid"} }
 	c.waits = []time.Duration{time.Millisecond, time.Millisecond}
+	c.online = func(context.Context) bool { return true }
 	conn := sasConnection(t, nil)
 	wantLines(t, test(t, c, conn), connectors.TestLine{State: connectors.TestFailed,
 		Text: "The storage account ccdbilling does not exist.", Fix: "Check the name of the storage account."})
+
+	// With no network, the DNS resolves no host. The text then names the network.
+	c.online = func(context.Context) bool { return false }
+	wantLines(t, test(t, c, conn), connectors.TestLine{State: connectors.TestFailed,
+		Text: "Nothing answers at ccdbilling.invalid.", Fix: "Check the network of this computer. Then test again.", Transient: true})
 }
 
 func TestFetchReadsTheWatchedMonths(t *testing.T) {
@@ -808,7 +849,7 @@ func TestSetup(t *testing.T) {
 		{Text: "Select the format Parquet with Snappy compression, and select Overwrite data. Select Create, then Run now."},
 		{Text: "For each earlier month that you want, open the export, select Export selected dates, and select the month."},
 		{
-			Text: "Make a user delegation SAS token for the container with only Read and List: az storage container generate-sas --account-name ccdbilling --name exports --permissions rl --https-only --expiry 2026-11-21 --as-user --auth-mode login --output tsv. Then store the token as the secret. The token is valid for at most 7 days. For a longer time, use the Azure CLI sign-in.",
+			Text: "Make a user delegation SAS token for the container with only Read and List. The token is valid for at most 7 days. For a longer time, use the Azure CLI sign-in. Use this command, then store the token as the secret:",
 			Copy: "az storage container generate-sas --account-name ccdbilling --name exports --permissions rl --https-only --expiry 2026-11-21 --as-user --auth-mode login --output tsv",
 		},
 		{Text: "Test the connection."},
@@ -820,7 +861,7 @@ func TestSetup(t *testing.T) {
 	role := `az role assignment create --assignee USER --role "Storage Blob Data Reader" --scope /subscriptions/SUBSCRIPTION/resourceGroups/GROUP/providers/Microsoft.Storage/storageAccounts/ACCOUNT/blobServices/default/containers/CONTAINER`
 	if empty.Steps[1].Text != "Select the template Cost and usage (FOCUS) and the frequency Daily export of month-to-date costs. Type the export name EXPORT." ||
 		empty.Steps[2].Text != "Select the storage account ACCOUNT and the container CONTAINER." ||
-		empty.Steps[5] != (connectors.SetupStep{Text: "Give your account the role Storage Blob Data Reader on the container: " + role, Copy: role}) {
+		empty.Steps[5] != (connectors.SetupStep{Text: "Give your account the role Storage Blob Data Reader on the container. Use this command:", Copy: role}) {
 		t.Fatalf("placeholders:\n%+v", empty.Steps)
 	}
 }

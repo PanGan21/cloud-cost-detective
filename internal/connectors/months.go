@@ -256,7 +256,8 @@ func replacedNotes(month time.Time, held []storage.Partition, before, after []st
 	return notes
 }
 
-// changeText is the change of each currency, sorted by currency, for example "−1,204.10 USD and 3.00 EUR".
+// changeText is the change of each currency, sorted by currency, for example "−1,204.10 USD and +3.00 EUR". A
+// change of 0 has no sign.
 func changeText(change map[domain.Currency]domain.Decimal) string {
 	currencies := make([]domain.Currency, 0, len(change))
 	for c := range change {
@@ -265,7 +266,12 @@ func changeText(change map[domain.Currency]domain.Decimal) string {
 	slices.Sort(currencies)
 	texts := make([]string, len(currencies))
 	for i, c := range currencies {
-		texts[i] = domain.Grouped(change[c].Round(c.MinorUnits()).String(), "−") + " " + string(c)
+		amount := change[c].Round(c.MinorUnits())
+		sign := ""
+		if amount.CmpTo(domain.DecimalOf(0)) > 0 {
+			sign = "+"
+		}
+		texts[i] = sign + domain.Grouped(amount.String(), "−") + " " + string(c)
 	}
 	if len(texts) < 2 {
 		return strings.Join(texts, "")

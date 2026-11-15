@@ -67,9 +67,9 @@ func (*Connector) Describe() connectors.Description {
 			{Name: "export", Label: "Export name", Type: connectors.FieldText, Default: "",
 				Help: "The name of the export in Cost Management."},
 			{Name: "auth", Label: "Sign-in", Type: connectors.FieldSelect, Default: d.Auth, Required: true, SecretBound: true,
-				Options: []string{AuthAzureCLI, AuthSAS}},
+				Options: []string{AuthAzureCLI, AuthSAS}, Help: "The Azure CLI sign-in of this computer, or a SAS token in the secret store."},
 			{Name: "secret", Label: "SAS token", Type: connectors.FieldSecret, When: map[string][]string{"auth": {AuthSAS}}},
-			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths, Required: true,
+			{Name: "history_months", Label: "History", Type: connectors.FieldNumber, Default: d.HistoryMonths,
 				Min: 0, Max: maxHistoryMonths,
 				Help: "The first fetch reads this month and these months before it. Later fetches read them again when they change."},
 		},
@@ -90,10 +90,10 @@ func (*Connector) Check(config json.RawMessage) []connectors.FieldError {
 		errs = append(errs, connectors.FieldError{Field: "container", Text: "The container must have 3 to 63 lowercase letters, digits, and hyphens.", Fix: "Type the name of the container, for example exports."})
 	}
 	if strings.HasPrefix(cfg.Folder, "/") || strings.HasSuffix(cfg.Folder, "/") || badPath(cfg.Folder) {
-		errs = append(errs, connectors.FieldError{Field: "folder", Text: "The folder must have no slash at the start or the end, and no empty part.", Fix: "Type the directory of the export, for example billing."})
+		errs = append(errs, connectors.FieldError{Field: "folder", Text: "The folder must not start or end with a slash, and must not have a backslash. No part between slashes can be empty, . (a dot), or .. (two dots).", Fix: "Type the directory of the export, for example billing."})
 	}
 	if strings.Contains(cfg.Export, "/") || badPath(cfg.Export) {
-		errs = append(errs, connectors.FieldError{Field: "export", Text: "The export name must not contain a slash.", Fix: "Type the name of the export in Cost Management, for example focus-daily."})
+		errs = append(errs, connectors.FieldError{Field: "export", Text: "The export name must not have a slash or a backslash, and it must not be . (a dot) or .. (two dots).", Fix: "Type the name of the export in Cost Management, for example focus-daily."})
 	}
 	if cfg.Auth != AuthAzureCLI && cfg.Auth != AuthSAS {
 		errs = append(errs, connectors.FieldError{Field: "auth", Text: "The sign-in must be azure_cli or sas."})

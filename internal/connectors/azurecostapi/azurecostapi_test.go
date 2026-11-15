@@ -112,7 +112,14 @@ func wantError(t *testing.T, err error, text, fix string) {
 }
 
 func TestFetchGivesTheGoldenFiles(t *testing.T) {
-	for _, tc := range []struct{ name, scope string }{{"mca", fakes.AzureMCAScope}, {"ea", fakes.AzureEAScope}} {
+	// The golden answers have no rows in August, and no rows in September for the EA. Such a month gives a note.
+	for _, tc := range []struct {
+		name, scope string
+		notes       []string
+	}{
+		{"mca", fakes.AzureMCAScope, []string{"Cost Management has no totals for August 2026."}},
+		{"ea", fakes.AzureEAScope, []string{"Cost Management has no totals for August 2026.", "Cost Management has no totals for September 2026."}},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := fakes.NewCostManagement(t)
 			c, _, logs := newConnector(t, fake)
@@ -120,7 +127,7 @@ func TestFetchGivesTheGoldenFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !res.From.Equal(month(8)) || len(res.Notes) != 0 {
+			if !res.From.Equal(month(8)) || !slices.Equal(res.Notes, tc.notes) {
 				t.Errorf("from %v, notes %q", res.From, res.Notes)
 			}
 			var months []string
@@ -280,7 +287,7 @@ func TestFetchSkipsHeldMonths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 2 || !slices.Equal(res.Notes, []string{"The quick start skips September 2026, because the connection Azure billing has it."}) {
+	if len(res.Files) != 2 || !slices.Equal(res.Notes, []string{"The quick start skips September 2026, because the connection Azure billing has it.", "Cost Management has no totals for August 2026."}) {
 		t.Fatalf("got %+v and %q", res.Files, res.Notes)
 	}
 	if asked[0] != "Microsoft AB12-CD34-EF5-GH6 2026-08" {
@@ -317,7 +324,7 @@ func TestFetchStopsAtTheRequestLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Files) != 1 || !res.Files[0].Month.Equal(month(9)) || !slices.Equal(res.Notes, []string{billing.NoteContinues}) {
+	if len(res.Files) != 1 || !res.Files[0].Month.Equal(month(9)) || !slices.Equal(res.Notes, []string{"Cost Management has no totals for August 2026.", billing.NoteContinues}) {
 		t.Fatalf("got %+v and %q", res.Files, res.Notes)
 	}
 	state, _ := billing.DecodeState(res.State)
@@ -360,7 +367,7 @@ func TestFetchErrors(t *testing.T) {
 	conn := connection(t, fakes.AzureEAScope, 0)
 	fake.SetStatus(http.StatusForbidden)
 	_, err := fetch(t, c, conn, connectors.FetchRequest{})
-	wantError(t, err, "Azure refused the cost query (403).", "Give your account a reader role on this billing scope. Settings shows the steps.")
+	wantError(t, err, "Azure refused the cost query (403).", "Give your account a reader role on this billing scope. Select Show the policy, then give the role of your agreement.")
 	fake.SetStatus(http.StatusServiceUnavailable)
 	_, err = fetch(t, c, conn, connectors.FetchRequest{})
 	wantError(t, err, "Azure had an error (503).", "Try again later.")
@@ -381,9 +388,9 @@ func TestTest(t *testing.T) {
 		{"EA", fakes.AzureEAScope, 0, false, connectors.TestLine{State: connectors.TestPassed, Text: "Connected to Cost Management for the billing account 1234567."}},
 		{"MCA", fakes.AzureMCAScope, 0, false, connectors.TestLine{State: connectors.TestPassed, Text: "Connected to Cost Management for the billing profile AB12-CD34-EF5-GH6."}},
 		{"403", fakes.AzureEAScope, http.StatusForbidden, false, connectors.TestLine{State: connectors.TestFailed,
-			Text: "Azure refused the cost query (403).", Fix: "Give your account a reader role on this billing scope. Settings shows the steps."}},
+			Text: "Azure refused the cost query (403).", Fix: "Give your account a reader role on this billing scope. Select Show the policy, then give the role of your agreement."}},
 		{"401", fakes.AzureEAScope, http.StatusUnauthorized, false, connectors.TestLine{State: connectors.TestFailed,
-			Text: "Azure refused the cost query (401).", Fix: "Give your account a reader role on this billing scope. Settings shows the steps."}},
+			Text: "Azure refused the cost query (401).", Fix: "Give your account a reader role on this billing scope. Select Show the policy, then give the role of your agreement."}},
 		{"429", fakes.AzureEAScope, 0, true, connectors.TestLine{State: connectors.TestWarning,
 			Text: "Azure limits the cost queries of this scope now.", Fix: "Test again in one hour."}},
 		{"no scope", "", 0, false, connectors.TestLine{State: connectors.TestFailed, Text: "Add the billing scope.", Fix: fixScope, Field: "scope"}},
@@ -422,7 +429,7 @@ func TestTestOfTheAzureCLI(t *testing.T) {
 	c, _, logs := newConnector(t, fake)
 	fakes.NoAzureCLI(t)
 	res, _ := c.Test(context.Background(), connection(t, fakes.AzureEAScope, 3))
-	if !slices.Equal(res.Lines, []connectors.TestLine{{State: connectors.TestFailed, Text: "The Azure CLI is not installed.", Fix: "Install the Azure CLI. Then test again."}}) {
+	if !slices.Equal(res.Lines, []connectors.TestLine{{State: connectors.TestFailed, Text: "The tool cannot find the az command in PATH.", Fix: "Add the folder of az to PATH in the cron job. Then test again."}}) {
 		t.Errorf("got %+v", res.Lines)
 	}
 	fakes.AzureCLI(t, true, time.Time{})
@@ -461,8 +468,14 @@ func TestCheck(t *testing.T) {
 	if d.Group != connectors.GroupQuickStart || !slices.Equal(d.LocalAuth, []string{AuthAzureCLI}) {
 		t.Errorf("description %+v", d)
 	}
-	if got := c.Target(json.RawMessage(`{"scope":"` + fakes.AzureEAScope + `"}`)); got != fakes.AzureEAScope {
-		t.Errorf("target %q", got)
+	for scope, want := range map[string]string{
+		fakes.AzureEAScope:  "Cost Management, billing account 1234567",
+		fakes.AzureMCAScope: "Cost Management, billing profile AB12-CD34-EF5-GH6",
+		"":                  "Cost Management",
+	} {
+		if got := c.Target(json.RawMessage(`{"scope":"` + scope + `"}`)); got != want {
+			t.Errorf("target of %q: got %q, want %q", scope, got, want)
+		}
 	}
 }
 
@@ -567,10 +580,11 @@ func TestJoinRefusesARepeatedKey(t *testing.T) {
 func TestSetup(t *testing.T) {
 	got := New(slog.Default()).Setup(json.RawMessage(`{}`), now)
 	want := []connectors.SetupStep{
-		{Text: "Find the ID of your billing account: az billing account list --output table. For a Microsoft Customer Agreement, also find the billing profile: az billing profile list --account-name ACCOUNT --output table",
-			Copy: "az billing account list --output table"},
+		{Text: "Find the ID of your billing account with this command:", Copy: "az billing account list --output table"},
+		{Text: "For a Microsoft Customer Agreement, also find the ID of the billing profile with this command:",
+			Copy: "az billing profile list --account-name ACCOUNT --output table"},
 		{Text: "Give your account a reader role on the billing scope. For a Microsoft Customer Agreement, use Billing profile reader on the billing profile. For an Enterprise Agreement, use Enterprise Administrator (read only)."},
-		{Text: "Sign in on this computer: az login", Copy: "az login"},
+		{Text: "Sign in on this computer with this command:", Copy: "az login"},
 		{Text: "Test the connection."},
 	}
 	if !slices.Equal(got.Steps, want) || len(got.Files) != 0 {
@@ -615,7 +629,7 @@ func TestFailedFetchDeletesTheEarlierMonths(t *testing.T) {
 	fake.FailMonth("2026-10", http.StatusForbidden)
 	dir := t.TempDir()
 	_, err := c.Fetch(context.Background(), connection(t, fakes.AzureMCAScope, 3), connectors.FetchRequest{To: now, Dir: dir})
-	wantError(t, err, "Azure refused the cost query (403).", "Give your account a reader role on this billing scope. Settings shows the steps.")
+	wantError(t, err, "Azure refused the cost query (403).", "Give your account a reader role on this billing scope. Select Show the policy, then give the role of your agreement.")
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Fatalf("files stay: %v", entries)
 	}

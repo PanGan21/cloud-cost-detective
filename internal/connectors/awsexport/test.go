@@ -129,7 +129,7 @@ func failed(ctx context.Context, err error) (connectors.TestResult, error) {
 	}
 	line := connectors.TestLine{State: connectors.TestFailed, Text: "The test had an error.", Fix: "Report this problem."}
 	if e, ok := domain.AsError(err); ok {
-		line = connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix}
+		line = connectors.TestLine{State: connectors.TestFailed, Text: e.Detail, Fix: e.Fix, Transient: connectors.IsTransient(err)}
 	}
 	return connectors.TestResult{Lines: []connectors.TestLine{line}}, nil
 }

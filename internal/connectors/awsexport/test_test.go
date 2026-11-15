@@ -33,7 +33,7 @@ func wantLines(t *testing.T, got []connectors.TestLine, want ...connectors.TestL
 var connected = line(connectors.TestPassed, "Connected to the bucket my-billing in us-east-1.", "")
 
 func TestTestOfEachExport(t *testing.T) {
-	fixFOCUS := "Create a FOCUS export. Settings shows the steps."
+	fixFOCUS := "Create a FOCUS export. Select How to create the export, then do the steps."
 	noEffective := line(connectors.TestWarning, "This export has no effective cost, so purchases are not spread.", "Create a FOCUS export to get the effective cost.")
 	cases := []struct {
 		export string
@@ -61,7 +61,7 @@ func TestTestOfUnknownColumns(t *testing.T) {
 	key := "billing/ccd-focus/metadata/BILLING_PERIOD=2026-10/ccd-focus-Manifest.json"
 	s.SetObject(key, []byte(`{"dataFiles":[],"columns":[{"name":"cost","type":"string"}]}`), fakes.S3Modified)
 	wantLines(t, runTest(t, c, connection(t, "ccd-focus", nil)), connected,
-		line(connectors.TestFailed, "The files are not a FOCUS export or a Cost and Usage Report.", "Create a FOCUS export. Settings shows the steps."))
+		line(connectors.TestFailed, "The files are not a FOCUS export or a Cost and Usage Report.", "Create a FOCUS export. Select How to create the export, then do the steps."))
 }
 
 func TestTestOfTheFields(t *testing.T) {
@@ -82,7 +82,7 @@ func TestTestOfTheBucket(t *testing.T) {
 	c, s, _ := setup(t)
 	s.FailAll(&fakes.S3Failure{Status: 403, Code: "AccessDenied"})
 	wantLines(t, runTest(t, c, connection(t, "ccd-focus", nil)),
-		line(connectors.TestFailed, "AWS refused the list of s3://my-billing/billing/ccd-focus/ (403).", "Give this identity the read policy. Settings shows the policy of this connection."))
+		line(connectors.TestFailed, "AWS refused the list of s3://my-billing/billing/ccd-focus/ (403).", "Give this identity the read policy. Select Show the policy, then apply it."))
 }
 
 func TestTestSendsOnlyAllowedOperations(t *testing.T) {

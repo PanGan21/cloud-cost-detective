@@ -27,7 +27,7 @@ func (c *Connector) Test(ctx context.Context, conn connectors.Connection) (conne
 		return connectors.TestResult{Lines: lines}, nil
 	}
 	if cfg.Auth == AuthSAS {
-		lines, ok := sasLines(conn.Secret, cfg.Container, c.now())
+		lines, ok := sasLines(conn.Secret, cfg.Account, cfg.Container, c.now())
 		res.Lines = append(res.Lines, lines...)
 		if !ok {
 			return res, nil
