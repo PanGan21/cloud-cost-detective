@@ -431,7 +431,8 @@
   grid-column: 2;
 }
 
-.quickStartLabel {
+.quickStartLabel,
+.pluginLabel {
   margin-left: var(--space-2);
   padding: 0 var(--space-2);
   font-size: 13px;
@@ -498,4 +499,39 @@
 /* "Copy" and "Copied" have the same width, so the change of the label moves nothing. */
 .copyButton {
   min-width: 6rem;
+}
+
+/* A row with a note under it has no line between the two, so they read as one plugin. */
+.pluginRowWithNote > th,
+.pluginRowWithNote > td {
+  border-bottom: 0;
+}
+
+.pluginNoteRow > td {
+  padding-top: 0;
+}
+
+.pluginBody:hover {
+  background: var(--hover-wash);
+}
+
+.pluginBody tr:hover {
+  background: none;
+}
+
+.folderProblems {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.trustText {
+  padding: var(--space-3);
+  background: var(--paper);
+  border-left: 3px solid var(--ink);
+}
+
+/* The status line keeps one line of height, so a result message moves nothing. */
+.pluginResult {
+  min-height: 24px;
 }

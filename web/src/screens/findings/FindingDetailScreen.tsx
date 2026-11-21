@@ -29,12 +29,13 @@ import styles from './FindingDetail.module.css';
 import { FindingHistory } from './FindingHistory.tsx';
 import { MeasuredLine, SavingsSection } from './SavingsSection.tsx';
 import { ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
-import { endSentence, hiddenText, latestReview, reasonText, repeatRequest, scopeText } from './findingText.ts';
+import { endSentence, hiddenText, latestReview, reasonText, repeatRequest, ruleIsOff, scopeText } from './findingText.ts';
 
 const DETAIL_PATH = /^\/findings\/([^/]+)$/;
 // A cost for each unit has a unit such as "USD per hour".
 const RATE_UNIT = /^([A-Z]{3}) per /;
 const NEW_COST_RULE = 'anomaly.new_cost';
+const PLUGIN_RULE_PREFIX = 'custom.';
 
 export function FindingDetailScreen() {
   const t = useT();
@@ -210,7 +211,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
           {/* The review status has a line of its own, so a review does not wrap the line above and move the actions. */}
           <p className={styles.meta}>{statusText(finding, latest, t, format.instantDate)}</p>
           <p className={styles.meta}>{t('finding.scope', { scope: scopeText(finding.scope, t, format) })}</p>
-          {rule === undefined || rule.enabled ? null : <RuleOffNote ruleId={rule.id} name={rule.name} />}
+          {rule === undefined || !ruleIsOff(rule) ? null : <RuleOffNote ruleId={rule.id} name={rule.name} />}
         </header>
 
         <aside className={styles.margin} aria-label={t('finding.actions')}>
@@ -442,11 +443,18 @@ function ObservedText({ value, signed = false }: { value: ObservedValue; signed?
   return <>{value.text === undefined ? '–' : format.serverText(value.text)}</>;
 }
 
+// A plugin rule has the ID custom.<name> and the version <version>+<hash> (section 5.11.4).
+function pluginOf(finding: FindingDetail): { name: string; version: string } | undefined {
+  if (!finding.rule_id.startsWith(PLUGIN_RULE_PREFIX)) return undefined;
+  return { name: finding.rule_id.slice(PLUGIN_RULE_PREFIX.length), version: finding.rule_version.split('+')[0] ?? finding.rule_version };
+}
+
 function Observation({ finding }: { finding: FindingDetail }) {
   const t = useT();
   const format = useFormat();
   const observation = finding.observation;
   const limit = observation.limit ?? observation.chart_limit;
+  const plugin = pluginOf(finding);
   return (
     <dl className={styles.facts}>
       <dt>{t('finding.observed')}</dt>
@@ -484,7 +492,10 @@ function Observation({ finding }: { finding: FindingDetail }) {
         </>
       )}
       <dt>{t('finding.method')}</dt>
-      <dd>{format.serverText(observation.method)}</dd>
+      <dd>
+        {format.serverText(observation.method)}
+        {plugin === undefined ? null : <span className={styles.factNote}>{t('finding.pluginRule', plugin)}</span>}
+      </dd>
     </dl>
   );
 }

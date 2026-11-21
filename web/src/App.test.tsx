@@ -195,6 +195,7 @@ const FULL: Answers = {
   'GET /mappings': mappings,
   'GET /connections': { connections: [] },
   'GET /connectors': { connectors: [] },
+  'GET /plugins': { folder: '/home/me/.cloud-cost-detective/plugins', plugins: [], problems: [] },
   'GET /views': { views: [] },
   'POST /query/compare': compare,
   'POST /query/contributors': contributors,

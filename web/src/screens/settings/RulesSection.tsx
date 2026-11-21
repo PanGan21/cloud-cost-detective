@@ -14,6 +14,7 @@ import { useAnnounce } from '../../state/announce.ts';
 import { useFollowJob } from '../../state/useFollowJob.ts';
 import { aboutLinks, didNotRun, ruleAnchor, skippedData } from '../findings/findingText.ts';
 import { AppLink } from '../../components/AppLink.tsx';
+import { Msg } from '../../i18n/Msg.tsx';
 import styles from './Settings.module.css';
 
 type Values = Record<string, string>;
@@ -120,6 +121,8 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
     return value === undefined || compareDecimals(value, param.value) !== 0;
   });
   const atDefaults = rule.params.every((param) => compareDecimals(param.value, param.default) === 0);
+  const pluginOff = rule.plugin !== undefined && rule.plugin_state !== 'on';
+  const on = rule.enabled && !pluginOff;
   // A row that disappears has no unsaved changes.
   useEffect(() => {
     onUnsaved(rule.id, changed);
@@ -171,22 +174,31 @@ function RuleRow({ rule, onJobStarted, onUnsaved }: RuleRowProps) {
           <h3 id={nameId} className={styles.ruleName}>
             {rule.name}
           </h3>
-          {rule.enabled ? null : <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>}
+          {rule.plugin === undefined ? null : <span className={styles.pluginLabel}>{t('settings.rulePlugin', { name: rule.plugin })}</span>}
+          {pluginOff ? (
+            <p className={cx('small-note', styles.offNote)}>
+              <Msg id="settings.rulePluginOff" values={{ plugins: <a href="#plugins">{t('settings.plugins')}</a> }} />
+            </p>
+          ) : rule.enabled ? null : (
+            <p className={cx('small-note', styles.offNote)}>{t('settings.ruleTurnedOff')}</p>
+          )}
         </div>
         <label className={styles.toggle}>
+          {/* The switch of a rule whose plugin is not on is not available. Its limits stay available (section 13.5.10). */}
           <input
             type="checkbox"
-            checked={rule.enabled}
+            checked={on}
             // The name of the switch is the rule name and its visible state, for example "Spikes Off".
             aria-labelledby={`${nameId} ${stateId}`}
             aria-describedby={descriptionId}
-            aria-disabled={saving}
+            aria-disabled={saving || pluginOff}
             onChange={() => {
+              if (pluginOff) return;
               void save({ enabled: !rule.enabled, params: userValues(rule.params, currentValues(rule.params)) });
             }}
           />
           <span id={stateId} className={styles.toggleState}>
-            {t('settings.ruleOn', { enabled: String(rule.enabled) })}
+            {t('settings.ruleOn', { enabled: String(on) })}
           </span>
         </label>
       </div>

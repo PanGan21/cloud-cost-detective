@@ -53,9 +53,9 @@ interface ConnectionPanelProps {
   onClose: () => void;
 }
 
-const GROUP_ORDER: readonly ConnectorGroup[] = ['billing', 'quick_start', 'usage'];
+const GROUP_ORDER: readonly ConnectorGroup[] = ['billing', 'quick_start', 'usage', 'program'];
 
-// The billing exports first, then the quick starts, then the usage data (section 13.5.10).
+// The billing exports first, then the quick starts, then the usage data, then the programs (section 13.5.10).
 function inGroupOrder(connectors: readonly Connector[]): Connector[] {
   return GROUP_ORDER.flatMap((group) => connectors.filter((connector) => connector.group === group));
 }
@@ -239,6 +239,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
             onChoose={choose}
           />
           {connector.group === 'quick_start' ? <QuickStartNote connector={connector} /> : null}
+          {connector.group === 'program' ? <p className={styles.quickStartNote}>{t('connections.programNote')}</p> : null}
 
           <TextField
             id={fieldId('name')}
@@ -288,7 +289,7 @@ function PanelForm({ connectors, connections, connection, initialConnector, test
           )}
         </fieldset>
 
-        {connector.group === 'usage' ? null : <SetupSteps key={connector.id} connector={connector} config={requestOf(connector, draft).config ?? {}} />}
+        {connector.group === 'usage' || connector.group === 'program' ? null : <SetupSteps key={connector.id} connector={connector} config={requestOf(connector, draft).config ?? {}} />}
         <Permissions connector={connector} />
 
         {error === null ? null : <ProblemNote error={error} />}
@@ -817,12 +818,25 @@ function ConnectorChoices({ name, connectors, chosen, locked, firstControl, onCh
     </label>
   );
   const billing = connectors.filter((item) => item.group === 'billing' || item.group === 'quick_start');
+  const programs = connectors.filter((item) => item.group === 'program');
+  const usage = connectors.filter((item) => !billing.includes(item) && !programs.includes(item));
+  // An enabled program shows in a third group, "Programs".
+  const programGroup =
+    programs.length === 0 ? null : (
+      <fieldset className={styles.fieldset}>
+        <legend>{t('connections.group.program')}</legend>
+        {programs.map(choice)}
+      </fieldset>
+    );
   if (billing.length === 0) {
     return (
-      <fieldset className={styles.fieldset}>
-        <legend>{t('connections.what')}</legend>
-        {connectors.map(choice)}
-      </fieldset>
+      <>
+        <fieldset className={styles.fieldset}>
+          <legend>{t('connections.what')}</legend>
+          {usage.map(choice)}
+        </fieldset>
+        {programGroup}
+      </>
     );
   }
   return (
@@ -833,8 +847,9 @@ function ConnectorChoices({ name, connectors, chosen, locked, firstControl, onCh
       </fieldset>
       <fieldset className={styles.fieldset}>
         <legend>{t('connections.group.usage')}</legend>
-        {connectors.filter((item) => !billing.includes(item)).map(choice)}
+        {usage.map(choice)}
       </fieldset>
+      {programGroup}
     </>
   );
 }
@@ -856,6 +871,7 @@ function Permissions({ connector }: { connector: Connector }) {
   const announce = useAnnounce();
   const [open, setOpen] = useState(false);
   const policyId = useId();
+  const program = connector.group === 'program';
   const policy = useQuery({
     queryKey: [...keys.connectors, connector.id, 'policy'],
     queryFn: () => api.connectorPolicy(connector.id),
@@ -874,27 +890,30 @@ function Permissions({ connector }: { connector: Connector }) {
   return (
     <section className={styles.permissions} aria-labelledby={`${policyId}-heading`}>
       <h3 id={`${policyId}-heading`} className={styles.subheading}>
-        {t('connections.reads')}
+        {t(program ? 'plugins.programReads' : 'connections.reads')}
       </h3>
       <ul className={styles.permissionList}>
         {connector.permissions.map((permission) => (
           <li key={permission}>{permission}</li>
         ))}
       </ul>
-      <p>
-        {t('connections.blocks')}{' '}
-        <button
-          type="button"
-          className="link-button"
-          aria-expanded={open}
-          aria-controls={policyId}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          {t(open ? 'connections.hidePolicy' : 'connections.showPolicy')}
-        </button>
-      </p>
+      {/* The tool cannot see the requests of a program, so a program has no policy and no blocked requests. */}
+      {program ? null : (
+        <p>
+          {t('connections.blocks')}{' '}
+          <button
+            type="button"
+            className="link-button"
+            aria-expanded={open}
+            aria-controls={policyId}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            {t(open ? 'connections.hidePolicy' : 'connections.showPolicy')}
+          </button>
+        </p>
+      )}
       {open ? (
         <div id={policyId} className={styles.policy}>
           <QueryStatus query={policy} />

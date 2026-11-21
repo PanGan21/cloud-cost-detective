@@ -112,6 +112,11 @@ export function repeatRequest(event: ReviewEvent, suppression: Suppression | und
 }
 
 // A rule whose latest run skipped it, for example for missing data or because it is disabled.
+// A rule whose plugin is not on does not run either, so its findings keep their state like those of a rule that is off.
+export function ruleIsOff(rule: Rule): boolean {
+  return !rule.enabled || (rule.plugin !== undefined && rule.plugin_state !== 'on');
+}
+
 export function didNotRun(rule: Rule): rule is Rule & { last_run: RuleRun } {
   return rule.last_run !== undefined && rule.last_run.status !== 'evaluated';
 }

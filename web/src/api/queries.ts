@@ -45,6 +45,7 @@ export const keys = {
   reportPreview: (request: ReportRequest | undefined) => ['reports', 'preview', request] as const,
   analytics: (name: string, request: unknown) => ['analytics', name, request] as const,
   connectors: ['connectors'] as const,
+  plugins: ['plugins'] as const,
   connections: ['connections'] as const,
   connection: (connectionId: string) => ['connections', connectionId] as const,
   connectionFetches: (connectionId: string, limit: number) => ['connections', connectionId, 'fetches', limit] as const,
@@ -243,6 +244,11 @@ export function useNewAnalysisRuns(): void {
     void client.invalidateQueries({ queryKey: keys.rules });
     void client.invalidateQueries({ queryKey: keys.suppressions });
   }, [latest, client]);
+}
+
+// The user can copy a plugin into the folder by hand, so the list refetches on focus (section 5.11.1).
+export function usePlugins() {
+  return useQuery({ queryKey: keys.plugins, queryFn: api.plugins, refetchOnWindowFocus: true });
 }
 
 export function useConnectors() {

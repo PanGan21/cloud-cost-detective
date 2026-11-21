@@ -297,7 +297,11 @@ export function MatchColumns({ detail, savedProfile, onSaved, onValidating, onBa
             <option value="">{t('mapping.detect')}</option>
             {(profiles.data?.profiles ?? []).filter((profile) => (profile.mapping.kind ?? 'billing') === kind).map((profile) => (
               <option key={profile.id} value={profile.id}>
-                {profile.built_in ? t('data.builtIn', { name: profile.name }) : profile.name}
+                {profile.built_in
+                  ? t('data.builtIn', { name: profile.name })
+                  : profile.plugin === undefined
+                    ? profile.name
+                    : t('data.fromPlugin', { name: profile.name, plugin: profile.plugin })}
               </option>
             ))}
           </select>

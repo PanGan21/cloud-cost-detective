@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useCallback, useEffect, useId, useState, type Dispatch, type SetStateAction, type SyntheticEvent } from 'react';
 import { api } from '../../api/endpoints.ts';
-import { keys, useAiSettings, useConnections, useConnectors, usePrices, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
+import { keys, useAiSettings, useConnections, useConnectors, usePlugins, usePrices, useRules, useSettings, useSuppressions, useWorkspace } from '../../api/queries.ts';
 import type { Settings, Theme } from '../../api/types.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
@@ -18,6 +18,7 @@ import { AiSection } from './AiSection.tsx';
 import { ConnectionsSection } from './ConnectionsSection.tsx';
 import { FieldNotes } from '../../components/FieldNotes.tsx';
 import { describedBy } from '../../components/describedBy.ts';
+import { PluginsSection } from './PluginsSection.tsx';
 import { PricesSection } from './PricesSection.tsx';
 import { RulesSection } from './RulesSection.tsx';
 import { useUnsavedMark, type MarkUnsaved } from './settingsForm.ts';
@@ -41,6 +42,7 @@ const SECTIONS = [
   { id: 'prices', label: 'settings.prices' },
   { id: 'connections', label: 'settings.connections' },
   { id: 'workspace', label: 'settings.workspace' },
+  { id: 'plugins', label: 'settings.plugins' },
 ] as const satisfies readonly { id: string; label: MessageId }[];
 const THEMES: readonly { value: Theme; label: MessageId }[] = [
   { value: 'system', label: 'settings.theme.system' },
@@ -51,13 +53,13 @@ const LOCALES = ['en-US', 'en-GB', 'en-IN', 'de-DE', 'fr-FR', 'es-ES', 'it-IT', 
 const NUMBER_EXAMPLE = '-1234.5';
 
 // One page with sections and a list of anchors (section 13.5.10). This release has the AI assistant, Rules, Data,
-// Appearance, Suppressions, Prices, Connections, and Workspace sections.
+// Appearance, Suppressions, Prices, Connections, Workspace, and Plugins sections.
 export function SettingsScreen() {
   const t = useT();
   const settings = useSettings();
   const aiSettings = useAiSettings();
   // The sections appear together when their data is in, so that a late section does not push the others down.
-  const loading = [settings, aiSettings, useRules(), useSuppressions(), usePrices(), useConnections(), useConnectors(), useWorkspace()].some(
+  const loading = [settings, aiSettings, useRules(), useSuppressions(), usePrices(), useConnections(), useConnectors(), useWorkspace(), usePlugins()].some(
     (query) => query.isPending,
   );
   useScrollToAnchor(!loading);
@@ -97,6 +99,7 @@ export function SettingsScreen() {
               <PricesSection />
               <ConnectionsSection />
               <WorkspaceSection />
+              <PluginsSection />
             </>
           )}
         </div>

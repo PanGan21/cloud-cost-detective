@@ -54,8 +54,9 @@ export function RulesNotRun() {
   const partial = all.filter((rule) => !didNotRun(rule) && skippedData(rule).length > 0);
   const count = skipped.length + partial.length;
   if (count === 0) return null;
-  const turnedOff = skipped.some((rule) => rule.last_run.status === 'turned_off');
-  const summary = partial.length > 0 ? 'findings.notRunOrSkipped' : turnedOff ? 'findings.notRunPlain' : 'findings.notRun';
+  // More data does not help a rule that is off or that failed.
+  const plain = skipped.some((rule) => rule.last_run.status === 'turned_off' || rule.last_run.status === 'failed');
+  const summary = partial.length > 0 ? 'findings.notRunOrSkipped' : plain ? 'findings.notRunPlain' : 'findings.notRun';
   return (
     <details className={styles.notRun}>
       <summary>{t(summary, { count })}</summary>
@@ -65,7 +66,9 @@ export function RulesNotRun() {
           return (
             <li key={rule.id}>
               {t('findings.notRun.line', { name: rule.name, reason: reasonOf(rule.last_run, t) })}{' '}
-              {rule.last_run.status === 'turned_off' ? (
+              {rule.last_run.status === 'turned_off' && rule.plugin !== undefined && rule.plugin_state !== 'on' ? (
+                <AppLink href="/settings#plugins">{t('findings.notRun.plugins')}</AppLink>
+              ) : rule.last_run.status === 'turned_off' ? (
                 <AppLink href={ruleSettingsHref(rule.id)}>{t('findings.notRun.turnOn')}</AppLink>
               ) : action === undefined ? null : (
                 <AppLink href={action.href}>{t(action.label)}</AppLink>

@@ -12,7 +12,7 @@ import { href, useGo, useRawSearch } from '../../state/url.ts';
 import { useDeleteSuppression, type SuppressionDeletion } from '../../state/useDeleteSuppression.ts';
 import { useStartAnalysis } from '../../state/useStartAnalysis.ts';
 import { Menu } from '../explore/Menu.tsx';
-import { endSentence, eventText, FINDING_TABS, findingHref, hiddenText, reasonText } from './findingText.ts';
+import { endSentence, eventText, FINDING_TABS, findingHref, hiddenText, reasonText, ruleIsOff } from './findingText.ts';
 import { EndedNote, ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import styles from './Findings.module.css';
 import {
@@ -268,7 +268,7 @@ interface FindingsTablesProps {
 function FindingsTables({ findings, totals, ranked, madeBy, busy, deletion }: FindingsTablesProps) {
   const t = useT();
   const groups = currencyGroups(findings);
-  const offRules = new Map((useRules().data?.rules ?? []).flatMap((rule) => (rule.enabled ? [] : [[rule.id, rule.name]])));
+  const offRules = new Map((useRules().data?.rules ?? []).flatMap((rule) => (ruleIsOff(rule) ? [[rule.id, rule.name]] : [])));
   return (
     <div className={cx(styles.groups, busy && styles.busy)} aria-busy={busy}>
       {groups.map((group) => (

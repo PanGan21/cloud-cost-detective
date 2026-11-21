@@ -796,3 +796,15 @@ test('the chart keeps its place while it loads, so the facts below do not move',
   const loading = screen.getByText('Loading…');
   expect(loading.parentElement?.className).toMatch(/chartLoading/);
 });
+
+test('a finding of a plugin rule names the plugin and its version under the method', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue({
+    ...spikeDetail,
+    rule_id: 'custom.nat_gateway_cost',
+    rule_version: '1.0.0+3fa2c1d09e4b',
+    observation: { ...spikeDetail.observation, method: 'Custom rule from the plugin nat_gateway_cost' },
+  });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText('Rule from the plugin nat_gateway_cost, version 1.0.0')).toBeDefined();
+  expect(screen.getByText('Custom rule from the plugin nat_gateway_cost')).toBeDefined();
+});

@@ -375,3 +375,20 @@ test('the Kubernetes rule has a switch and limits like the other rules', async (
   expect(screen.getByText(/Needs Kubernetes requests, usage, and allocated cost\./)).toBeDefined();
   expect(screen.getByRole('button', { name: /Save limits/ })).toBeDefined();
 });
+
+test('a plugin rule has the plugin label, and when its plugin is off, its switch is not available but its limits are', async () => {
+  const update = vi.spyOn(api, 'updateRule');
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [{ ...spikeRule, id: 'custom.nat_gateway_cost', name: 'NAT gateway cost', plugin: 'nat_gateway_cost', plugin_state: 'off' }],
+  });
+  renderWithApp(<RulesSection onUnsaved={() => undefined} />);
+  expect(await screen.findByText('Plugin nat_gateway_cost')).toBeDefined();
+  const note = screen.getByText(/^Off\. Enable the plugin in/);
+  expect(note.textContent).toBe('Off. Enable the plugin in Plugins.');
+  expect(screen.getByRole('link', { name: 'Plugins' }).getAttribute('href')).toBe('#plugins');
+  const toggle = screen.getByRole('checkbox', { name: 'NAT gateway cost Off' });
+  expect(toggle.getAttribute('aria-disabled')).toBe('true');
+  await userEvent.click(toggle);
+  expect(update).not.toHaveBeenCalled();
+  expect(screen.getByLabelText<HTMLInputElement>('Minimum rise').disabled).toBe(false);
+});

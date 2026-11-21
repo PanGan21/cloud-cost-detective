@@ -232,6 +232,24 @@ export const bigQueryConnector: Connector = {
 };
 
 // The connectors of a server with the billing connectors of milestone M8, in the order of the server.
+// An enabled connection program. Its fields come from Info (section 5.11.6).
+export const programConnector: Connector = {
+  id: 'custom.cmdb',
+  name: 'CMDB',
+  description: 'Servers and volumes from the CMDB',
+  permissions: ['The server list of the CMDB API'],
+  allowed_operations: [],
+  default_interval_hours: 24,
+  max_interval_hours: 168,
+  produces: ['inventory'],
+  policy_file: '',
+  group: 'program',
+  program: true,
+  local_auth: [],
+  available: true,
+  fields: [{ name: 'url', label: 'API address', type: 'url', default: 'https://cmdb.example.com', help: 'The address of the CMDB API.', required: true, local_path: false }],
+};
+
 export const billingConnectors = [...allConnectors, awsExportConnector, bigQueryConnector, awsCostApiConnector];
 
 export function aBillingConnection(patch: Partial<Connection> = {}): Connection {

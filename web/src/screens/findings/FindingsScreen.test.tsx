@@ -572,3 +572,43 @@ test('a rule note about resources with no link offers "Match resources"', async 
   await userEvent.click(await screen.findByText(/omitted some data/));
   expect(screen.getByRole('link', { name: 'Match resources' }).getAttribute('href')).toBe('/data/resources');
 });
+
+test('a failed plugin rule shows its reason, and a rule whose plugin is off links to the plugin settings', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([spikeSummary]));
+  const run = { run_id: 14, version: '1.0.0+3fa2c1d09e4b', needs: [], params: {}, finding_count: 0 };
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [
+      {
+        ...spikeRule,
+        id: 'custom.nat_gateway_cost',
+        name: 'NAT gateway cost',
+        plugin: 'nat_gateway_cost',
+        plugin_state: 'on',
+        last_run: { ...run, rule_id: 'custom.nat_gateway_cost', status: 'failed', reason: 'The query took more than 10 seconds. Make the query simpler or the window shorter.' },
+      },
+      {
+        ...spikeRule,
+        id: 'custom.weekend_cost',
+        name: 'Weekend cost',
+        plugin: 'weekend_cost',
+        plugin_state: 'off',
+        last_run: { ...run, rule_id: 'custom.weekend_cost', status: 'turned_off', reason: 'The plugin is off. Enable it in Settings > Plugins.' },
+      },
+    ],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+
+  await userEvent.click(await screen.findByText('2 rules did not run.'));
+  expect(screen.getByText('NAT gateway cost: the query took more than 10 seconds. Make the query simpler or the window shorter.')).toBeDefined();
+  expect(screen.getByText(/^Weekend cost: the plugin is off\./)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Open plugin settings' }).getAttribute('href')).toBe('/settings#plugins');
+});
+
+test('a finding of a rule whose plugin is off says that the rule does not check it again', async () => {
+  vi.spyOn(api, 'findings').mockResolvedValue(findingList([{ ...spikeSummary, rule_id: 'custom.weekend_cost' }]));
+  vi.spyOn(api, 'rules').mockResolvedValue({
+    rules: [{ ...spikeRule, id: 'custom.weekend_cost', name: 'Weekend cost', plugin: 'weekend_cost', plugin_state: 'changed' }],
+  });
+  renderWithApp(<FindingsScreen />, { path: '/findings' });
+  expect(await screen.findByText(/^The Weekend cost rule is off in Settings/)).toBeDefined();
+});

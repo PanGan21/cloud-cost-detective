@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import { aBillingConnection, billingConnectors } from '../../test/connections.ts';
+import { aBillingConnection, aConnection, billingConnectors, programConnector } from '../../test/connections.ts';
 import { renderWithApp } from '../../test/render.tsx';
 import { ConnectionsSection } from './ConnectionsSection.tsx';
 
@@ -281,4 +281,29 @@ test('the service account key accepts a dropped JSON file', async () => {
     expect(field.value).toBe('{"type": "service_account"}');
   });
   expect(within(dialog).getByText('Read the key from key.json. Only its text goes to the secret store.')).toBeDefined();
+});
+
+test('an enabled program shows in the group Programs, with the trust note and what the program says it reads', async () => {
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: [...billingConnectors, programConnector] });
+  const dialog = await openPanel();
+  const programs = within(dialog).getByRole('group', { name: 'Programs' });
+  const choice = within(programs).getByRole('radio', { name: /^CMDB/ });
+  expect(within(within(dialog).getByRole('group', { name: 'Usage data' })).getAllByRole('radio')).toHaveLength(4);
+  expect(within(dialog).queryByText('Third-party program. The tool cannot limit its requests.')).toBeNull();
+  await userEvent.click(choice);
+  expect(within(dialog).getByText('Servers and volumes from the CMDB')).toBeDefined();
+  expect(within(dialog).getByText('Third-party program. The tool cannot limit its requests.')).toBeDefined();
+  expect(within(dialog).getByRole('heading', { name: 'The program says it reads:' })).toBeDefined();
+  expect(within(dialog).getByText('The server list of the CMDB API')).toBeDefined();
+  expect(within(dialog).queryByRole('button', { name: 'Show the policy' })).toBeNull();
+  expect(within(dialog).queryByText('The tool blocks every other request.')).toBeNull();
+  expect(within(dialog).getByLabelText('API address')).toBeDefined();
+});
+
+test('the table shows the name of the program as the type of its connection', async () => {
+  vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: [...billingConnectors, programConnector] });
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aConnection({ connector: 'custom.cmdb', name: 'CMDB prod', target: 'https://cmdb.example.com' })] });
+  renderWithApp(<ConnectionsSection />);
+  const row = (await screen.findByRole('rowheader', { name: 'CMDB prod' })).closest('tr') as HTMLElement;
+  expect(within(row).getByText('CMDB')).toBeDefined();
 });

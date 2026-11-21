@@ -26,6 +26,7 @@ beforeEach(() => {
   vi.spyOn(api, 'prices').mockResolvedValue({ prices: [] });
   vi.spyOn(api, 'connections').mockResolvedValue({ connections: [] });
   vi.spyOn(api, 'connectors').mockResolvedValue({ connectors: [] });
+  vi.spyOn(api, 'plugins').mockResolvedValue({ folder: '/tmp/plugins', plugins: [], problems: [] });
   vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [] });
 });
 

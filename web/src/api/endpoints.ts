@@ -25,6 +25,10 @@ import type {
   PatternList,
   PatternPreview,
   PatternUpdate,
+  PluginDetail,
+  PluginUpdate,
+  PluginList,
+  PluginRemoval,
   PriceChange,
   PriceList,
   UnlinkedAliasList,
@@ -216,6 +220,12 @@ export const api = {
   fetchConnection: (connectionId: string) => apiJson<JobAccepted>('POST', `/connections/${id(connectionId)}/fetch`),
   connectionFetches: (connectionId: string, limit: number) =>
     apiJson<FetchList>('GET', `/connections/${id(connectionId)}/fetches?limit=${String(limit)}`),
+
+  plugins: () => apiJson<PluginList>('GET', '/plugins'),
+  plugin: (name: string) => apiJson<PluginDetail>('GET', `/plugins/${id(name)}`),
+  enablePlugin: (name: string, sha256: string) => apiJson<PluginUpdate>('PUT', `/plugins/${id(name)}`, { enabled: true, sha256 }),
+  disablePlugin: (name: string) => apiJson<PluginUpdate>('PUT', `/plugins/${id(name)}`, { enabled: false }),
+  removePlugin: (name: string) => apiJson<PluginRemoval>('DELETE', `/plugins/${id(name)}`),
 
   settings: () => apiJson<Settings>('GET', '/settings'),
   updateSettings: (settings: Settings) => apiJson<SettingsUpdate>('PUT', '/settings', settings),
