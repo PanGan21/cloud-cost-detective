@@ -2073,17 +2073,26 @@ rule:
 
 A parameter cannot have the name `reference_date`, `period_start`, or `window_days`. The host uses these names.
 
-**Sandbox.** The query runs in a separate in-memory DuckDB database. The workspace database is not open in it. The host makes the sandbox once for each analysis run that has an enabled YAML rule:
+**Sandbox.** The query runs in a separate in-memory DuckDB database inside a separate process, the rule process (below). The workspace database is not open in it. The host makes the sandbox once for each analysis run that has an enabled YAML rule:
 
 1. Storage writes four Parquet files to a temporary folder `<workspace>/.rules-<random>/` with `COPY ... TO` on the workspace database:
    - `daily_cost`: the rows of the daily rollup with all its columns. Each account and currency has only its days up to its own reference date. Thus a rule never sees a provisional day (section 5.3.4).
    - `rollup_tag_keys`: `slot` (1 to 8) and `tag_key`, the tag key of the column `tag_<slot>`.
    - `account_dates`: `provider`, `billing_account_id`, `currency`, `first_date`, `data_end_date`, and `reference_date` of each account and currency (section 5.4.2, "Accounts").
    - `metric_daily`: the daily values of the linked billing resources. It has one row for each resource, metric name, and UTC day. The days are the 400 days that end at the reference date. The columns are `billing_resource_id`, `metric_name`, `day`, `unit`, `samples`, `average`, `p95`, and `maximum`. The origin rule of section 5.1.8 selects the samples, the same as `metric_summary`. A new analytics function `MetricDailyRows` gives these rows.
-2. The host opens the sandbox with `storage.Open(ctx, "")`. It loads each file into a table of the same name with `CREATE TABLE ... AS FROM read_parquet(...)`.
-3. The host runs these statements in this order: `SET threads = 2`, `SET memory_limit = '1GB'`, `SET temp_directory = ''`, `SET autoinstall_known_extensions = false`, `SET autoload_known_extensions = false`, `SET enable_external_access = false`, and `SET lock_configuration = true`.
-4. The host deletes the temporary folder. Then each enabled YAML rule runs its query in the sandbox.
-5. The host closes the sandbox at the end of the run.
+2. The host starts the rule process. The process opens the sandbox with `storage.Open(ctx, "")`. It loads each file into a table of the same name with `CREATE TABLE ... AS FROM read_parquet(...)`.
+3. The process runs these statements in this order: `SET threads = 2`, `SET memory_limit = '1GB'`, `SET temp_directory = ''`, `SET home_directory = '/nonexistent'`, `SET secret_directory = '/nonexistent'`, `SET autoinstall_known_extensions = false`, `SET autoload_known_extensions = false`, `SET enable_external_access = false`, and `SET lock_configuration = true`. The fixed folders keep the home folder of the user out of the settings.
+4. Each enabled YAML rule runs its query in the sandbox.
+5. At the end of the run, the host stops the rule process and deletes the temporary folder.
+
+**Rule process.** DuckDB cannot stop each long function call, and its memory limit does not count all values. An example is `repeat('x', 4e9)`, which needs 4 GB outside the memory limit and does not stop at a cancel. Thus the validation and the runs of the YAML rules use a separate process:
+
+- The process is the `ccd` executable with the one argument `__yamlrule`. The package `yamlrule` starts it in its `init` function, before the commands. Thus each executable that links the package, also a test executable, can be the rule process.
+- The process has no environment variables. It does not open the workspace database. JSON requests on standard input give it the Parquet copies and the rule keys. It gives the result rows as JSON on standard output. Standard error goes nowhere.
+- The process holds one sandbox for each analysis run. A rule that stops the process gets the status `failed`. The next rule starts a new process with the same Parquet copies.
+- At the time limit, the host kills the process. Thus a query that does not stop at the cancel also stops after 10 seconds.
+- On Linux and macOS, the host reads the memory of the process each 20 ms. It kills the process when the memory is more than 2 GB. On Linux, the memory is the resident memory (`/proc/<pid>/statm`). On macOS, it is the physical footprint (`proc_pid_rusage`), because macOS does not apply `RLIMIT_AS`. Between two reads, the process can use more memory for a short time. On Windows, the host does not read the memory of the process. Only the memory limit of DuckDB and the time limit apply there.
+- A stop of the process, also a crash of DuckDB, stops only the process. The server and the other rules continue.
 
 **Why a separate database.** `enable_external_access` is a setting of the whole DuckDB instance. Ingestion reads CSV and Parquet files with the workspace instance, so that instance cannot disable external access. The workspace database also holds the AI log, the findings, and the cost records. The sandbox holds only the four tables above. DuckDB 1.5 refuses each `SET`, `RESET`, and `PRAGMA` of a setting after `lock_configuration = true`. With external access off, DuckDB refuses `read_csv`, `read_text`, `glob`, `COPY`, `EXPORT DATABASE`, `ATTACH` of a file, `INSTALL`, `LOAD`, and URLs.
 
@@ -2091,14 +2100,17 @@ A parameter cannot have the name `reference_date`, `period_start`, or `window_da
 
 1. `json_serialize_sql(query)` must give exactly one statement and no error. This function serializes only `SELECT` statements. Thus it refuses `SET`, `PRAGMA`, `ATTACH`, `COPY`, `INSTALL`, `LOAD`, `CREATE`, `PIVOT`, and a second statement after a `SELECT`. The driver runs each statement before the last one at prepare, so this check must come first.
 2. The prepared statement must have the type `STATEMENT_TYPE_SELECT` (`duckdb.Stmt.StatementType`).
-3. The serialized tree must not call `now`, `today`, `current_date`, `current_time`, `current_timestamp`, `get_current_time`, `get_current_timestamp`, `transaction_timestamp`, `random`, `setseed`, `uuid`, or `gen_random_uuid`. DuckDB serializes `current_date` with no parentheses as a column reference. Thus the check also refuses a column reference with such a name. Thus the result does not depend on the date of the run (section 2, goal 3). The text is "The query uses now(). Use $reference_date in its place."
+3. The serialized tree must not call a function with the stability `VOLATILE` or `CONSISTENT_WITHIN_QUERY` in `duckdb_functions()`. Examples are `random`, `uuidv7`, `now`, `current_query`, `txid_current`, `nextval`, `sleep_ms`, and `write_log`. It also must not call `current_date`, `current_time`, `current_timestamp`, `get_current_time`, `get_current_timestamp`, `transaction_timestamp`, `today`, `current_localtime`, `current_localtimestamp`, `localtime`, `localtimestamp`, `current_setting`, or `getvariable`. DuckDB marks some of these as consistent. But their result depends on the time of the run or on the computer. A built-in macro that calls such a function or that has a subquery also fails, for example `ago` and `pg_sleep`. DuckDB serializes `current_date` and `localtimestamp` with no parentheses as column references. Thus the check also refuses a column reference with such a name. Thus the result does not depend on the date of the run (section 2, goal 3). The text is "The query uses now(). Use $reference_date in its place." For a function that does not give the time, the fix is "Remove it. A rule must give the same result in each run and cannot read the settings."
 4. The named parameters of the statement must be the reserved names and the names of `params`. The text of an unknown name is "The query uses $min_cost, but the rule has no parameter with this name."
+5. The only table functions are `range`, `generate_series`, and `unnest`. Other table functions read files, show the settings, or change the state of DuckDB. Examples are `read_csv`, `duckdb_settings`, `enable_logging`, `checkpoint`, and `query`. `query`, `query_table`, and `json_execute_serialized_sql` also run SQL text that the checks do not see. The text is "The query uses the table function enable_logging()."
+6. A table reference must be a rule table or a table of the `WITH` clause. A reference with a schema or a catalog must be a rule table. A `WITH` table cannot have the name of a system view, for example `pg_settings`. Thus a query cannot read a system view such as `duckdb_tables`, or a file with `FROM 'file.csv'`. The text is "The query reads pg_settings, which is not a rule table."
+7. The query must not use `USING SAMPLE` or `TABLESAMPLE`, because a sample changes in each run. It must not use `DESCRIBE`, `SHOW`, or `SUMMARIZE`.
 
-The validation prepares the query in a sandbox with the four empty tables. Thus it finds syntax errors, unknown tables, unknown columns, and the result columns before any data exists.
+The validation prepares the query in a sandbox with the four empty tables. Thus it finds syntax errors, unknown tables, unknown columns, and the result columns before any data exists. The prepare calculates the constant parts of the query, so it can run the query. Thus the validation runs in a new rule process with the limits of a run. The host keeps the result of each validation in memory with the SHA-256 of the rule key. Thus a scan, a list, or a trust check validates each rule key only one time while the server runs. This is also true for a plugin that is never enabled.
 
 **Parameters.** The host binds named parameters. `$reference_date` is the reference date of the workspace (the latest of all accounts), as a `DATE`. `$period_start` is `$reference_date − window_days + 1`, as a `DATE`. `$window_days` is an `INTEGER`. Each parameter of `params` is a `DECIMAL(38, 10)`, or an `INTEGER` for `days` and `weeks`. The value is the user value of Settings > Rules, or the default.
 
-**Limits.** The query has a time limit of 10 seconds. The host cancels it through the context, and DuckDB stops it. The result has at most 1,000 rows. Section 5.11.7 gives the texts of the failures.
+**Limits.** The query has a time limit of 10 seconds. The host cancels it through the context, and DuckDB stops it. A query that does not stop at the cancel stops when the host kills the rule process at 10 seconds. The memory limits are the 1 GB of DuckDB and the 2 GB of the rule process (above). The result has at most 1,000 rows. Section 5.11.7 gives the texts of the failures.
 
 **Result columns.** The validation checks the result columns:
 
@@ -2133,6 +2145,8 @@ The columns of `finding.scope` are rollup columns: `sub_account_id`, `service_ca
 - Another number: at most 2 decimal places and a comma between the groups of thousands, for example `1,234.5`.
 - A date: the date form of the UI, for example "Oct 3, 2026".
 - Text: the value as it is. The UI escapes it (section 10.1, item 7).
+
+Then the host deletes the control characters and the format characters (Unicode Cc and Cf) of the filled text. Examples are ESC and a zero-width space. Such a character can change the output of a terminal.
 - NULL: "none".
 
 **Impact types.** The impact uses the units of section 5.4.4:
@@ -2269,6 +2283,7 @@ The analytics functions also show provisional days. A rule must use the referenc
 - The impact is 0 or more, in the currency of the scope.
 - Each evidence item has a unique ID of the form `E<n>`. Each query reference names a function of the list above. Its `params` decode into the request type of the function.
 - Texts are at most 500 characters. Lists have at most 20 items.
+- Before the checks, the host deletes the control and format characters (Unicode Cc and Cf) of the result texts. This is the same as for a YAML rule (section 5.11.4). The values of the scopes stay. A title with only such characters then has no title, and the result is not valid.
 - No two findings have the same finding key.
 
 **Sandbox.** The host uses one `wazero` runtime for all WASM rules:
@@ -2396,7 +2411,7 @@ These rules apply:
 
 1. **Protocol version.** A program with another protocol version fails the handshake. The text is "The program cmdb uses another plugin protocol." with the fix "Install a version of the program for this version of the tool." A program that does not answer with the handshake in 10 seconds gives "The program cmdb did not start in 10 seconds."
 2. **Time limits.** `Info` has 10 seconds. `Test` has 60 seconds (section 5.9.2). `Fetch` has the 15 minutes of the read phase (section 5.9.3). At the limit, the host cancels the call and stops the process. The text is "The program cmdb did not answer in 60 seconds."
-3. **Cancel.** A cancel of the fetch job cancels the gRPC call. Then `client.Kill` stops the process. It waits at most 2 seconds before it kills the process.
+3. **Cancel and stop.** A cancel of the fetch job cancels the gRPC call. Then `client.Kill` stops the process. It waits at most 2 seconds before it kills the process. On Unix, the program starts in its own process group (`Setpgid`). After `client.Kill` at the end of each operation, the host sends `SIGKILL` to the process group. Thus no process of the program stays. Also, no such process can change the files after the file checks of rule 5. Known limit: a process that leaves the group with `setsid` or `setpgid` stays. On Windows, the host does not stop the processes that the program starts. The program side can cancel the gRPC call at the time limit. This cancel also gives the text of the time limit (rule 2).
 4. **Crash.** A process that stops during a call gives "The program cmdb stopped with an error." with the fix "Read the server log, or ask the author of the program." The fetch fails, and `fetched_to` keeps its value.
 5. **Files.** The host gives the program the absolute path of the temporary fetch folder of section 5.9.3 (`<workspace>/.fetch-<random>`). For each `SourceFile`, the host checks these points. A file that fails gives "The program cmdb gave a file outside its fetch folder." and the fetch fails.
    - `path` is a relative path with `filepath.IsLocal`.
@@ -2420,7 +2435,8 @@ These rules apply:
 | A YAML query passes 10 seconds | "The query took more than 10 seconds. Make the query simpler or the window shorter." |
 | A YAML query gives more than 1,000 rows | "The query gave more than 1,000 rows. Make the limits of the rule stricter." |
 | A YAML query fails | "The query failed: <DuckDB error>." The text names no value of the data. |
-| A YAML query passes the memory limit | "The query used more than 1 GB of memory." |
+| A YAML query passes the memory limit of DuckDB or of the rule process | "The query used more than 1 GB of memory." |
+| The rule process stops during a YAML query, for example at a crash of DuckDB | "The rule sandbox stopped during the query." |
 | Two rows have one scope | "Two rows of the query have the same scope." |
 | A WASM evaluation passes 10 seconds | "The rule took more than 10 seconds." |
 | A WASM trap or a memory limit | "The rule stopped with an error." |
@@ -3670,11 +3686,12 @@ A condition with no currency is a usage error. A currency that no finding uses i
     10. A kubeconfig context must check the certificate of the cluster and must not use a proxy. An `http` cluster server must be local (section 5.9.8). The tool ignores the proxy environment variables (HTTP_PROXY, HTTPS_PROXY). Known limit: the error output of a login command goes to the terminal of `ccd start`, the same as with kubectl. The AWS connectors run a `credential_process` command with no input and discard its error output (section 5.12.4, rule 3). Known limit: the SDK runs the command of the `source_profile` of a role profile. Its error output goes to the terminal of `ccd start`.
 12. **Plugins.** These rules apply to the plugins of section 5.11:
     1. Each rule plugin and each program is off in each workspace until the user enables it. The enable pins the plugin hash. A changed file disables the plugin (section 5.11.2).
-    2. A YAML rule runs in a separate in-memory DuckDB database with external access off and a locked configuration. Only one `SELECT` statement runs (section 5.11.4).
+    2. A YAML rule runs in a separate in-memory DuckDB database with external access off and a locked configuration. Only one `SELECT` statement runs. It can use only the rule tables, three table functions, and functions that give the same result in each run. The database is in a separate process with no environment variables. The host kills the process at the time limit. On Linux and macOS, it also kills the process above 2 GB of memory (section 5.11.4).
     3. A WASM rule has no file system, no network, no environment variables, and fixed clocks. It has 256 MB of memory and 10 seconds (section 5.11.5).
-    4. A program gets no variable of the environment of the tool, except `PATH`, `HOME`, and the temporary folder. It gets only the configuration and the secret of its own connection. Its files must stay inside the fetch folder (section 5.11.6).
+    4. A program gets no variable of the environment of the tool, except `PATH`, `HOME`, and the temporary folder. It gets only the configuration and the secret of its own connection. Its files must stay inside the fetch folder. On Unix, the host kills the process group of the program after each operation (section 5.11.6).
     5. A program is third-party code with the permissions of the user. No guard limits its requests. Thus section 2, goal 6 does not apply to it, and the UI says so (section 10.6).
     6. The read-only CI test of item 5 does not scan `internal/plugins`, `sdk/`, or `examples/plugins/`. The plugin host makes no request to an external system.
+    7. The host deletes the control and format characters of the texts of plugin rule findings (sections 5.11.4 and 5.11.5). The CLI also deletes them from the finding texts that it writes to the terminal.
 
 ### 10.2 Privacy
 
@@ -3812,10 +3829,15 @@ A condition with no currency is a usage error. A currency that no finding uses i
       - `COPY daily_cost TO 'out.csv'` and `EXPORT DATABASE`.
       - `PRAGMA enable_external_access = true`, `SET enable_external_access = true`, `RESET enable_external_access`, and `SET lock_configuration = false`.
       - `SELECT 1; DROP TABLE daily_cost`, `CREATE TABLE`, and `PIVOT`.
-      - `now()`, `current_date`, and `random()`.
+      - `now()`, `current_date`, `random()`, `uuidv4()`, `uuidv7()`, `current_localtimestamp()`, `localtimestamp`, `current_query()`, `txid_current()`, `current_transaction_id()`, `nextval`, `ago`, and `USING SAMPLE`.
+      - The table functions `enable_logging`, `enable_profiling`, `truncate_duckdb_logs`, `checkpoint`, `query`, `query_table`, `json_execute_serialized_sql`, `duckdb_settings`, and `duckdb_secrets`. Also `current_setting('secret_directory')`, `write_log`, `sleep_ms`, `pg_sleep`, the views `pg_settings` and `main.duckdb_tables`, a `WITH` table with the name `pg_settings`, and `DESCRIBE`.
       - A query of the AI log table, which the sandbox does not have.
       - A long query stops after 10 seconds with the reason of section 5.11.7. An example is a cross join of `range(1e9)` with itself. The next rule runs.
       - A query that needs more than 1 GB fails with the memory reason and writes no file.
+      - `repeat('x', 4e9)` fails with the memory reason in less than 12 seconds, at the validation and at a run. A `regexp_replace` on 300 million characters fails with the time reason in less than 12 seconds. The host kills the rule process, and the next rule runs.
+      - A second scan of the same plugin does not validate its rule again.
+      - A kill of the rule process during a run gives "The rule sandbox stopped during the query." The next rule starts a new process, and the close of the session gives no error.
+      - Control characters in a value of a template and in a WASM result text do not reach the finding. The CLI deletes them from the finding texts.
     - **WASM escapes.** Test modules in Go try these actions. Each one fails, and the host stays healthy:
       - Open `/etc/hosts` and a file in the workspace. The open gives an error.
       - Read `HOME` and `CCD_SECRET_AI_API_KEY`, which the test sets. Both are empty.
@@ -3828,6 +3850,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
       - A different protocol version gives the handshake text of section 5.11.6.
       - A crash during `Fetch` fails the fetch. `fetched_to` keeps its value.
       - A program that sleeps passes the time limit (a low limit in the test). The host stops the process, and no process of the program stays.
+      - A program that starts `sleep 30` during `Fetch`. On Unix, the sleep process stops before the fetch returns.
       - A cancel of the fetch job stops the process in 2 seconds.
       - A path with `..` fails the fetch. An absolute path and a link to an outside file also fail it. The import phase does not start.
       - The program prints its environment to standard error. The log has no `CCD_SECRET_` variable and no secret of the connection.
