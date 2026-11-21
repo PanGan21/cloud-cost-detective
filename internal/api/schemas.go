@@ -152,6 +152,8 @@ func registerSchemas(r huma.Registry) {
 		reflect.TypeFor[storage.HolderKind]():         reflect.TypeFor[enum[storage.HolderKind]](),
 		reflect.TypeFor[connectors.Trigger]():         reflect.TypeFor[enum[connectors.Trigger]](),
 		reflect.TypeFor[FetchTrigger]():               reflect.TypeFor[enum[FetchTrigger]](),
+		reflect.TypeFor[PluginType]():                 reflect.TypeFor[enum[PluginType]](),
+		reflect.TypeFor[PluginState]():                reflect.TypeFor[enum[PluginState]](),
 	}
 	for t, alias := range aliases {
 		r.RegisterTypeAlias(t, alias)

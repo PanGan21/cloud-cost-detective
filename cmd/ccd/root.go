@@ -25,6 +25,7 @@ func newRootCommand() *cobra.Command {
 		newMappingsCommand(), newSummaryCommand(), newCompareCommand(), newAnalyzeCommand(), newFindingsCommand(),
 		newReviewCommand(), newRulesCommand(), newSettingsCommand(), newReportCommand(), newJobsCommand(), newWorkspaceCommand(),
 		newAskCommand(), newAICommand(), newResourcesCommand(), newPricesCommand(), newConnectionsCommand(), newFetchCommand(),
+		newPluginsCommand(),
 	)
 	markCommandErrors(root)
 	return root

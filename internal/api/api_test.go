@@ -304,6 +304,7 @@ func TestOpenAPIHasAllOperations(t *testing.T) {
 		"list-connectors", "get-connector-policy", "get-connector-setup", "list-connections", "create-connection", "get-connection", "change-connection",
 		"delete-connection", "restore-connection", "set-connection-secret", "delete-connection-secret", "test-connection",
 		"fetch-connection", "list-connection-fetches",
+		"list-plugins", "get-plugin", "change-plugin", "remove-plugin",
 	}
 	var got []string
 	for _, item := range OpenAPI().Paths {

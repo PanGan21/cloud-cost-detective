@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins"
 	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
@@ -51,6 +53,13 @@ type Deps struct {
 	Version   string
 	// LocalPathImports is false when the server binds to an address other than 127.0.0.1.
 	LocalPathImports bool
+	// Plugins is the plugin host of section 5.11.
+	Plugins *plugins.Host
+	// StartProgram starts a connector program after its enable and calls Info (section 5.11.2, step 5).
+	StartProgram func(ctx context.Context, s plugins.Status) error
+	// ProgramsChanged gets the programs after each scan and change of the plugins, so that a program that is no
+	// longer on leaves the connectors.
+	ProgramsChanged func(programs []plugins.Status)
 }
 
 // server holds the handlers of the API operations.
@@ -93,6 +102,7 @@ func newAPI(mux *http.ServeMux, s *server) huma.API {
 	registerReports(api, s)
 	registerAI(api, s)
 	registerConnections(api, s)
+	registerPlugins(api, s)
 	addDefaultProblem(api)
 	return api
 }

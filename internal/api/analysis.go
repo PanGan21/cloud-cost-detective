@@ -12,6 +12,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins"
 	"github.com/PanGan21/cloud-cost-detective/internal/storage"
 )
 
@@ -70,6 +71,8 @@ type Rule struct {
 	Requires    []domain.DataNeed  `json:"requires" doc:"The data that the rule needs."`
 	Params      []RuleParam        `json:"params" doc:"The limits of the rule, in the order that the settings show them."`
 	LastRun     *RuleRun           `json:"last_run,omitempty" doc:"The result of the rule in the latest analysis run. Absent when no run examined the rule."`
+	Plugin      string             `json:"plugin,omitempty" doc:"The name of the plugin of a plugin rule. Absent for a built-in rule."`
+	PluginState PluginState        `json:"plugin_state,omitempty" doc:"The state of the plugin of a plugin rule. Only a rule whose plugin is on runs."`
 }
 
 // RuleParam is one limit of a rule.
@@ -239,13 +242,41 @@ func (s *server) listRules(ctx context.Context, _ *struct{}) (*ruleListOutput, e
 	if err != nil {
 		return nil, problemOf(err)
 	}
+	states, err := s.pluginRuleStates(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
 	out := &ruleListOutput{Body: RuleList{Rules: make([]Rule, len(infos))}}
 	for i, info := range infos {
 		if out.Body.Rules[i], err = ruleOf(info); err != nil {
 			return nil, problemOf(err)
 		}
+		withPlugin(&out.Body.Rules[i], states)
 	}
 	return out, nil
+}
+
+// pluginRuleStates returns the state of each valid rule plugin by its rule ID.
+func (s *server) pluginRuleStates(ctx context.Context) (map[string]plugins.Status, error) {
+	out := map[string]plugins.Status{}
+	if s.Plugins == nil {
+		return out, nil
+	}
+	list, err := s.Plugins.Rules(ctx, s.Store)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range list {
+		out[st.ID()] = st
+	}
+	return out, nil
+}
+
+// withPlugin adds the plugin and its state to a plugin rule.
+func withPlugin(r *Rule, states map[string]plugins.Status) {
+	if st, ok := states[r.ID]; ok {
+		r.Plugin, r.PluginState = st.Name, PluginState(st.State)
+	}
 }
 
 func ruleOf(info findings.RuleInfo) (Rule, error) {
@@ -280,6 +311,11 @@ func (s *server) updateRule(ctx context.Context, in *updateRuleInput) (*ruleUpda
 	if err != nil {
 		return nil, problemOf(err)
 	}
+	states, err := s.pluginRuleStates(ctx)
+	if err != nil {
+		return nil, problemOf(err)
+	}
+	withPlugin(&rule, states)
 	out := &ruleUpdateOutput{Body: RuleUpdate{Rule: rule}}
 	j, err := s.analyzeIfData(ctx)
 	if err != nil {

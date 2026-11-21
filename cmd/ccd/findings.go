@@ -85,7 +85,7 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 	if err := c.do(cmd.Context(), http.MethodGet, "/findings?limit=1", nil, &list); err != nil {
 		return err
 	}
-	out := cmd.OutOrStdout()
+	out := safeWriter{cmd.OutOrStdout()}
 	if run.ReferenceDate == nil {
 		fmt.Fprintf(out, "Analysis run %d found no cost data, so it ended all findings.\n", run.ID)
 		return nil
@@ -221,7 +221,7 @@ var listNumber = regexp.MustCompile(`^[0-9]+$`)
 
 // printFinding writes the parts of the finding page (section 13.5.6) as plain text.
 func printFinding(cmd *cobra.Command, f api.FindingDetail) {
-	out := cmd.OutOrStdout()
+	out := safeWriter{cmd.OutOrStdout()}
 	fmt.Fprintln(out, f.Title)
 	fmt.Fprintf(out, "%s rule. Status: %s. First found %s.\n", f.RuleName, f.Status, f.FirstSeenAt.Format("2006-01-02"))
 	fmt.Fprintf(out, "Scope: %s\n", findingScopeText(f.Scope))
@@ -420,7 +420,7 @@ var impactWords = map[domain.ImpactLabel]string{
 }
 
 func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingTab) error {
-	out := cmd.OutOrStdout()
+	out := safeWriter{cmd.OutOrStdout()}
 	if len(list.Findings) == 0 {
 		if tab == domain.TabOpen {
 			fmt.Fprintln(out, "No open findings. Run \"ccd analyze\" to run the rules again.")
@@ -709,7 +709,7 @@ var reviewDone = map[domain.ReviewAction]string{
 }
 
 func printReview(cmd *cobra.Command, c *client, res api.ReviewResult) {
-	out := cmd.OutOrStdout()
+	out := safeWriter{cmd.OutOrStdout()}
 	fmt.Fprintf(out, "%s: %s\n", reviewDone[res.Event.Action], res.Finding.Title)
 	if res.Event.SuppressionID != "" {
 		// The server stored the dismissal, so a failed lookup only removes the end date from the line.
@@ -802,7 +802,7 @@ func listRules(cmd *cobra.Command, _ []string) error {
 		if flagJSON(cmd) {
 			return printJSON(cmd, api.RuleList{Rules: rules})
 		}
-		out := cmd.OutOrStdout()
+		out := safeWriter{cmd.OutOrStdout()}
 		for _, r := range rules {
 			state := ", on"
 			if !r.Enabled {

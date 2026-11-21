@@ -19,6 +19,7 @@ type MappingProfile struct {
 	Name    string         `json:"name"`
 	Version int            `json:"version" minimum:"1" doc:"Increases by one at each change."`
 	BuiltIn bool           `json:"built_in" doc:"You cannot change or delete a built-in profile."`
+	Plugin  string         `json:"plugin,omitempty" doc:"The name of the mapping plugin of the profile. You cannot change or delete it. Absent for a built-in or saved profile."`
 	Mapping domain.Mapping `json:"mapping"`
 }
 
@@ -64,11 +65,11 @@ func registerMappings(api huma.API, s *server) {
 		s.createMapping)
 	huma.Register(api, operation(http.MethodPut, "/mappings/{id}", "update-mapping", "Mapping profiles",
 		"Change a mapping profile",
-		"Replaces the name and the mapping of a saved profile. You cannot change a built-in profile.", writeErrs),
+		"Replaces the name and the mapping of a saved profile. You cannot change a built-in profile. A profile of a plugin gives 409 with the type profile-from-plugin.", writeErrs),
 		s.updateMapping)
 	huma.Register(api, operation(http.MethodDelete, "/mappings/{id}", "delete-mapping", "Mapping profiles",
 		"Delete a mapping profile",
-		"Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile.", []int{http.StatusNotFound, http.StatusConflict}),
+		"Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile. A profile of a plugin gives 409 with the type profile-from-plugin.", []int{http.StatusNotFound, http.StatusConflict}),
 		s.deleteMapping)
 	huma.Register(api, download(operation(http.MethodGet, "/mappings/{id}/export", "export-mapping", "Mapping profiles",
 		"Export a mapping profile",
@@ -81,7 +82,7 @@ func registerMappings(api huma.API, s *server) {
 }
 
 func profileOf(p storage.MappingProfile) MappingProfile {
-	return MappingProfile{ID: p.ID, Name: p.Name, Version: p.Version, BuiltIn: p.BuiltIn, Mapping: p.Mapping}
+	return MappingProfile{ID: p.ID, Name: p.Name, Version: p.Version, BuiltIn: p.BuiltIn, Plugin: p.Plugin, Mapping: p.Mapping}
 }
 
 func invalidMapping(err error) error {
@@ -101,6 +102,12 @@ func profileOfRequest(r MappingProfileRequest) (mappings.Profile, error) {
 }
 
 func (s *server) listMappings(ctx context.Context, _ *struct{}) (*mappingListOutput, error) {
+	// The scan writes the profiles of the mapping plugins, so that a plugin that the user installed with no server shows now.
+	if s.Plugins != nil {
+		if _, _, err := s.Plugins.List(ctx, s.Store); err != nil {
+			return nil, problemOf(err)
+		}
+	}
 	list, err := s.Store.ListProfiles(ctx)
 	if err != nil {
 		return nil, problemOf(err)

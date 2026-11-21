@@ -272,10 +272,11 @@ func detailOf(d findings.Detail) (FindingDetail, error) {
 		return FindingDetail{}, err
 	}
 	f := d.Finding
+	f.NextSteps.Investigate, f.NextSteps.Change = nonNil(f.NextSteps.Investigate), nonNil(f.NextSteps.Change)
 	out := FindingDetail{
 		FindingSummary: summary, RuleVersion: f.RuleVersion, RuleName: d.RuleName, Observation: f.Observation,
-		WhyItMatters: f.WhyItMatters, Evidence: f.Evidence, Params: f.Params, ConfidenceReasons: f.ConfidenceReasons,
-		RiskReasons: f.RiskReasons, MissingData: f.MissingData, NextSteps: f.NextSteps, History: history(d),
+		WhyItMatters: f.WhyItMatters, Evidence: f.Evidence, Params: f.Params, ConfidenceReasons: nonNil(f.ConfidenceReasons),
+		RiskReasons: nonNil(f.RiskReasons), MissingData: nonNil(f.MissingData), NextSteps: f.NextSteps, History: history(d),
 		Savings: savingsOf(f.Savings),
 	}
 	return out, nil

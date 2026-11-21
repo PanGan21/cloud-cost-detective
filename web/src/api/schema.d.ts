@@ -946,13 +946,13 @@ export interface paths {
         get?: never;
         /**
          * Change a mapping profile
-         * @description Replaces the name and the mapping of a saved profile. You cannot change a built-in profile.
+         * @description Replaces the name and the mapping of a saved profile. You cannot change a built-in profile. A profile of a plugin gives 409 with the type profile-from-plugin.
          */
         put: operations["update-mapping"];
         post?: never;
         /**
          * Delete a mapping profile
-         * @description Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile.
+         * @description Deletes a saved profile. Imports that used it keep their mapping. You cannot delete a built-in profile. A profile of a plugin gives 409 with the type profile-from-plugin.
          */
         delete: operations["delete-mapping"];
         options?: never;
@@ -975,6 +975,54 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List plugins
+         * @description Scans the plugin folder and returns each plugin with its state in this workspace, sorted by name, and the items of the folder that are not plugins.
+         */
+        get: operations["list-plugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plugins/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a plugin
+         * @description One plugin with its state. A YAML rule also has its query and its limits. A WASM rule has its limits. 404 with the type plugin-not-found for an unknown name.
+         */
+        get: operations["get-plugin"];
+        /**
+         * Enable or disable a plugin
+         * @description Enables a plugin in this workspace with the hash that the enable dialog showed, or disables it. A change of a rule plugin starts an analysis run. 404 plugin-not-found. 409 plugin-changed when the hash is not the current hash. 422 plugin-invalid, plugin-no-enable for a mapping, or plugin-start-failed when a program does not start. 403 local-files-off for a program on a server that does not bind to 127.0.0.1.
+         */
+        put: operations["change-plugin"];
+        post?: never;
+        /**
+         * Remove a plugin
+         * @description Deletes the plugin folder. The findings and the rule settings of a rule stay, and the removal of a rule starts an analysis run. The connections of a program are marked as deleted, and their imports stay.
+         */
+        delete: operations["remove-plugin"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2218,7 +2266,7 @@ export interface components {
             default_interval_hours: number;
             description: string;
             fields: components["schemas"]["ConnectorField"][];
-            /** @description billing for an export connector, quick_start for a quick start from a cost API, else usage. */
+            /** @description billing for an export connector, quick_start for a quick start from a cost API, program for a connector program that is on, else usage. */
             group: components["schemas"]["Group"];
             id: string;
             /** @description The values of auth that use the sign-in of this computer. They need a server on 127.0.0.1. */
@@ -2228,10 +2276,12 @@ export interface components {
             name: string;
             /** @description The read permissions in plain words. */
             permissions: string[];
-            /** @description The file in docs/permissions. GET /connectors/{id}/policy returns it. */
+            /** @description The file in docs/permissions. GET /connectors/{id}/policy returns it. Empty for a program. */
             policy_file: string;
             /** @description The kinds of the files that a fetch writes. */
             produces: components["schemas"]["ImportKind"][];
+            /** @description True for a connector program of a plugin (section 5.11.6). Its name, description, and fields come from the program. */
+            program: boolean;
             /** @description Why this server cannot use the connector, for example "Needs a server on 127.0.0.1." */
             reason?: string;
         };
@@ -2868,6 +2918,12 @@ export interface components {
         FindingType: "anomaly" | "optimize";
         /** @enum {string} */
         FindingTypeFilter: "increase" | "savings";
+        FolderProblem: {
+            fix: string;
+            /** @description The name of the item in the plugin folder, for example "notes.txt". */
+            path: string;
+            text: string;
+        };
         /** @enum {string} */
         Grain: "day" | "week" | "month";
         /** @enum {string} */
@@ -3271,6 +3327,8 @@ export interface components {
             id: string;
             mapping: components["schemas"]["Mapping"];
             name: string;
+            /** @description The name of the mapping plugin of the profile. You cannot change or delete it. Absent for a built-in or saved profile. */
+            plugin?: string;
             /**
              * Format: int64
              * @description Increases by one at each change.
@@ -3597,6 +3655,113 @@ export interface components {
              * @description Days of the period inside the settle window. Their costs can still change.
              */
             provisional_days: number;
+        };
+        Plugin: {
+            /** @description The connector ID of a program, for example "custom.cmdb". */
+            connector_id?: string;
+            description: string;
+            /**
+             * Format: date-time
+             * @description The time of the last enable.
+             */
+            enabled_at?: string;
+            name: string;
+            /** @description What a program says that it reads, in plain words. */
+            permissions?: string[];
+            /** @description Each problem of an invalid plugin. */
+            problems: components["schemas"]["PluginProblem"][];
+            /** @description The kinds of the files that a fetch of a program can write. */
+            produces?: components["schemas"]["ImportKind"][];
+            /** @description The mapping profile ID of a mapping plugin. */
+            profile_id?: string;
+            /** @description The name of the mapping profile of a mapping plugin. */
+            profile_name?: string;
+            /** @description The reason of the state changed, or the first problem of the state invalid. Empty for the other states. */
+            reason: string;
+            /** @description The rule ID of a rule plugin, for example "custom.nat_gateway_cost". */
+            rule_id?: string;
+            /** @description The current plugin hash. An enable sends it back. Empty for an invalid plugin. */
+            sha256: string;
+            /** @description A mapping profile is on when it is valid. It needs no enable. */
+            state: components["schemas"]["PluginState"];
+            /** @description The text of the enable dialog (section 10.6). Empty for a mapping. */
+            trust_text: string;
+            type: components["schemas"]["PluginType"];
+            /** @description Empty when the manifest has no valid version. */
+            version: string;
+        };
+        PluginChange: {
+            enabled: boolean;
+            /** @description The plugin hash that the enable dialog showed. Necessary for an enable. */
+            sha256?: string;
+        };
+        PluginDetail: {
+            /** @description The connector ID of a program, for example "custom.cmdb". */
+            connector_id?: string;
+            description: string;
+            /**
+             * Format: date-time
+             * @description The time of the last enable.
+             */
+            enabled_at?: string;
+            name: string;
+            /** @description The limits of a valid rule plugin with their values in this workspace. */
+            params?: components["schemas"]["RuleParam"][];
+            /** @description What a program says that it reads, in plain words. */
+            permissions?: string[];
+            /** @description Each problem of an invalid plugin. */
+            problems: components["schemas"]["PluginProblem"][];
+            /** @description The kinds of the files that a fetch of a program can write. */
+            produces?: components["schemas"]["ImportKind"][];
+            /** @description The mapping profile ID of a mapping plugin. */
+            profile_id?: string;
+            /** @description The name of the mapping profile of a mapping plugin. */
+            profile_name?: string;
+            /** @description The SQL query of a YAML rule. */
+            query?: string;
+            /** @description The reason of the state changed, or the first problem of the state invalid. Empty for the other states. */
+            reason: string;
+            /** @description The rule ID of a rule plugin, for example "custom.nat_gateway_cost". */
+            rule_id?: string;
+            /** @description The current plugin hash. An enable sends it back. Empty for an invalid plugin. */
+            sha256: string;
+            /** @description A mapping profile is on when it is valid. It needs no enable. */
+            state: components["schemas"]["PluginState"];
+            /** @description The text of the enable dialog (section 10.6). Empty for a mapping. */
+            trust_text: string;
+            type: components["schemas"]["PluginType"];
+            /** @description Empty when the manifest has no valid version. */
+            version: string;
+        };
+        PluginList: {
+            /** @description The path of the plugin folder. */
+            folder: string;
+            plugins: components["schemas"]["Plugin"][];
+            /** @description The items of the folder that are not plugins. */
+            problems: components["schemas"]["FolderProblem"][];
+        };
+        PluginProblem: {
+            fix: string;
+            /** @description Names the file and the key. Never quotes the contents of a file. */
+            text: string;
+        };
+        PluginRemoval: {
+            /**
+             * Format: int64
+             * @description The connections of a program that the removal marked as deleted.
+             */
+            deleted_connections: number;
+            /** @description The analysis run that the removal of a rule plugin started. Absent when the workspace has no data. */
+            job?: components["schemas"]["Job"];
+        };
+        /** @enum {string} */
+        PluginState: "on" | "off" | "changed" | "invalid";
+        /** @enum {string} */
+        PluginType: "mapping" | "yaml_rule" | "wasm_rule" | "connector_program";
+        PluginUpdate: {
+            /** @description The analysis run that the change of a rule plugin started. Absent when the workspace has no data. */
+            job?: components["schemas"]["Job"];
+            plugin: components["schemas"]["PluginDetail"];
         };
         Price: {
             /** @description The price for each unit. More than 0. */
@@ -3930,6 +4095,10 @@ export interface components {
             name: string;
             /** @description The limits of the rule, in the order that the settings show them. */
             params: components["schemas"]["RuleParam"][];
+            /** @description The name of the plugin of a plugin rule. Absent for a built-in rule. */
+            plugin?: string;
+            /** @description The state of the plugin of a plugin rule. Only a rule whose plugin is on runs. */
+            plugin_state?: components["schemas"]["PluginState"];
             /** @description The data that the rule needs. */
             requires: components["schemas"]["DataNeed"][];
             type: components["schemas"]["FindingType"];
@@ -7972,6 +8141,234 @@ export interface operations {
                 };
                 content: {
                     "application/yaml": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "list-plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "get-plugin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin name, for example "nat_gateway_cost". */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDetail"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "change-plugin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin name, for example "nat_gateway_cost". */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginUpdate"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "remove-plugin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plugin name, for example "nat_gateway_cost". */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginRemoval"];
                 };
             };
             /** @description Not Found */

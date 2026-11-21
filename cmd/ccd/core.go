@@ -29,9 +29,10 @@ const staleImportAge = 7 * 24 * time.Hour
 
 // core is an open workspace with the components that the API calls.
 type core struct {
-	store *storage.Store
-	queue *jobs.Queue
-	deps  api.Deps
+	store   *storage.Store
+	queue   *jobs.Queue
+	plugins *pluginRuntime
+	deps    api.Deps
 }
 
 // workspaceDir returns the folder and the name of the workspace to use: the
@@ -68,19 +69,33 @@ func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.
 	queue := jobs.New(store, log)
 	engine := analytics.New(store.DB())
 	f := findings.New(store, engine, rules.All(), version)
+	host, err := pluginHost()
+	if err != nil {
+		queue.Close()
+		return nil, errors.Join(err, store.Close())
+	}
+	runtime := newPluginRuntime(host, store, log)
+	f.SetPluginRules(runtime.rules)
+	f.SetPluginRuleList(runtime.ruleList)
+	// The scan at the open writes the profiles of the mapping plugins. An error of the plugin folder must not stop
+	// the tool, so it is only a warning. GET /plugins gives the error again.
+	if _, _, err := host.List(ctx, store); err != nil {
+		log.Warn("cannot read the plugin folder", "error", err)
+	}
 	assistant := ai.New(store, engine, f, queue)
 	in := ingest.New(store)
 	conns, err := connectors.New(connectors.Options{
-		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: builtInConnectors(log),
+		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: builtInConnectors(log), Programs: runtime.connectors,
 		Analyze: analyzeJob(f), Policies: permissions.Files(), Local: localPaths, Log: log,
 	})
 	if err != nil {
 		queue.Close()
 		return nil, errors.Join(err, store.Close())
 	}
-	return &core{store: store, queue: queue, deps: api.Deps{
+	return &core{store: store, queue: queue, plugins: runtime, deps: api.Deps{
 		Store: store, Ingest: in, Analytics: engine, Jobs: queue, Findings: f, Connections: conns,
 		Reports: reports.New(store, engine, f, assistant), AI: assistant, Workspace: name, Version: version, LocalPathImports: localPaths,
+		Plugins: host, StartProgram: runtime.startProgram, ProgramsChanged: runtime.programsChanged,
 	}}, nil
 }
 
@@ -113,7 +128,7 @@ func prepare(ctx context.Context, store *storage.Store) error {
 // Close stops the jobs and closes the workspace.
 func (c *core) Close() error {
 	c.queue.Close()
-	return c.store.Close()
+	return errors.Join(c.plugins.close(context.Background()), c.store.Close())
 }
 
 // newToken returns a random access token.

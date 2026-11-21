@@ -44,17 +44,18 @@ type Connector struct {
 	Permissions          []string             `json:"permissions" doc:"The read permissions in plain words."`
 	AllowedOperations    []ConnectorOperation `json:"allowed_operations"`
 	Produces             []domain.ImportKind  `json:"produces" doc:"The kinds of the files that a fetch writes."`
-	PolicyFile           string               `json:"policy_file" doc:"The file in docs/permissions. GET /connectors/{id}/policy returns it."`
+	PolicyFile           string               `json:"policy_file" doc:"The file in docs/permissions. GET /connectors/{id}/policy returns it. Empty for a program."`
 	Fields               []ConnectorField     `json:"fields"`
 	DefaultIntervalHours int                  `json:"default_interval_hours"`
 	MaxIntervalHours     int                  `json:"max_interval_hours"`
-	Group                connectors.Group     `json:"group" doc:"billing for an export connector, quick_start for a quick start from a cost API, else usage."`
+	Group                connectors.Group     `json:"group" doc:"billing for an export connector, quick_start for a quick start from a cost API, program for a connector program that is on, else usage."`
+	Program              bool                 `json:"program" doc:"True for a connector program of a plugin (section 5.11.6). Its name, description, and fields come from the program."`
 	LocalAuth            []string             `json:"local_auth" doc:"The values of auth that use the sign-in of this computer. They need a server on 127.0.0.1."`
 	Available            bool                 `json:"available"`
 	Reason               string               `json:"reason,omitempty" doc:"Why this server cannot use the connector, for example \"Needs a server on 127.0.0.1.\""`
 }
 
-// ConnectorList is the list of the built-in connectors.
+// ConnectorList is the list of the built-in connectors and the connector programs that are on.
 type ConnectorList struct {
 	Connectors []Connector `json:"connectors"`
 }
@@ -361,11 +362,16 @@ func (s *server) listConnectors(_ context.Context, _ *struct{}) (*connectorListO
 		if group == "" {
 			group = connectors.GroupUsage
 		}
+		program := group == connectors.GroupProgram
+		policy := connectors.PolicyFile(c.ID)
+		if program {
+			policy = ""
+		}
 		out.Body.Connectors[i] = Connector{
 			ID: c.ID, Name: d.Name, Description: d.Description, Permissions: nonNil(c.Permissions), AllowedOperations: ops,
-			Produces: nonNil(c.Produces), PolicyFile: connectors.PolicyFile(c.ID), Fields: fields,
+			Produces: nonNil(c.Produces), PolicyFile: policy, Fields: fields,
 			DefaultIntervalHours: d.DefaultIntervalHours, MaxIntervalHours: d.MaxIntervalHours, Group: group, LocalAuth: nonNil(d.LocalAuth),
-			Available: c.Available, Reason: c.Reason,
+			Available: c.Available, Reason: c.Reason, Program: program,
 		}
 	}
 	return out, nil

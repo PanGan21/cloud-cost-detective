@@ -224,3 +224,17 @@ func TestPrintReviewWhenTheSuppressionLookupFails(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestFindingTextsLoseTerminalEscapes(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	summary := api.FindingSummary{Key: "F-1", Title: "Cost\x1b]0;owned\x07 of nat-1​"}
+	printFinding(cmd, api.FindingDetail{FindingSummary: summary})
+	if err := printFindings(cmd, api.FindingList{Findings: []api.FindingSummary{summary}}, domain.TabOpen); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); strings.ContainsAny(got, "\x1b\x07​") || !strings.Contains(got, "Cost]0;owned of nat-1") {
+		t.Fatalf("got %q", got)
+	}
+}
