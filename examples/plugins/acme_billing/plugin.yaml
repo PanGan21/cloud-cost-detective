@@ -1,0 +1,26 @@
+format: ccd-plugin/1
+name: acme_billing
+type: mapping
+version: 1.0.0
+description: Reads the billing CSV of the Acme cloud.
+profile:
+  name: Acme billing
+  kind: billing
+  source_time_zone: UTC
+  fields:
+    - field: ChargePeriodStart
+      columns: [usage_date]
+    - field: BilledCost
+      columns: [amount]
+    - field: BillingCurrency
+      columns: [currency]
+    - field: ServiceName
+      columns: [product]
+    - field: ProviderName
+      constant: Acme
+    - field: BillingAccountId
+      columns: [account]
+    - field: ResourceId
+      columns: [resource]
+    - field: RegionId
+      columns: [region]

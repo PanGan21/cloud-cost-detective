@@ -20,6 +20,9 @@ const (
 	currentFile  = "current"
 )
 
+// PluginFolder is the folder of the plugins in the root (section 5.11.1). It is a reserved workspace name.
+const PluginFolder = "plugins"
+
 // DefaultWorkspace is the name of the workspace that ccd uses when the user selected no other workspace.
 const DefaultWorkspace = "default"
 
@@ -134,6 +137,10 @@ func ValidateWorkspaceName(name string) error {
 	if !workspaceName.MatchString(name) {
 		return fmt.Errorf("%q is not a workspace name: use up to 64 letters, digits, dots, dashes, or underscores", name)
 	}
+	// Some file systems ignore case, so Plugins is the plugin folder too.
+	if strings.EqualFold(name, PluginFolder) {
+		return errors.New("plugins is a reserved name. Use another name.")
+	}
 	return nil
 }
 
@@ -178,7 +185,7 @@ func ListWorkspaces(root string) ([]string, error) {
 	}
 	names := []string{}
 	for _, e := range entries {
-		if e.IsDir() && workspaceName.MatchString(e.Name()) {
+		if e.IsDir() && ValidateWorkspaceName(e.Name()) == nil {
 			names = append(names, e.Name())
 		}
 	}

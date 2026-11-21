@@ -1,0 +1,5 @@
+usage_date,amount,currency,product,account,resource,region
+2026-10-01,12.50,USD,Object storage,acme-001,bucket-logs,eu-1
+2026-10-01,40.00,USD,Virtual machines,acme-001,vm-web-1,eu-1
+2026-10-02,12.75,USD,Object storage,acme-001,bucket-logs,eu-1
+2026-10-02,40.00,USD,Virtual machines,acme-001,vm-web-1,eu-1
