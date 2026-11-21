@@ -1,0 +1,20 @@
+format: ccd-plugin/1
+name: weekend_cost
+type: wasm_rule
+version: 0.2.0
+description: Finds accounts whose weekend cost is close to the weekday cost.
+module: rule.wasm
+rule:
+  name: Weekend cost
+  description: Accounts that do not save cost on weekends.
+  kind: continuous
+  requires: [cost_daily]
+  min_history_days: 28
+  params:
+    - name: min_weekend_share
+      label: Minimum weekend share
+      explanation: A lower share is a normal weekend saving.
+      unit: percent
+      default: 80
+      min: 1
+      max: 100

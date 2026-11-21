@@ -12,6 +12,9 @@ node_modules/
 /web/dist/*
 !/web/dist/.gitkeep
 
+# Built WASM rules of the examples. The tests build them (section 5.11.8).
+/examples/plugins/*/rule.wasm
+
 # Workspaces and local data
 *.duckdb
 *.duckdb.wal
