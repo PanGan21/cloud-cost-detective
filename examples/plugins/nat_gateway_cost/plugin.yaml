@@ -1,0 +1,46 @@
+format: ccd-plugin/1
+name: nat_gateway_cost
+type: yaml_rule
+version: 1.0.0
+description: Finds NAT gateways with a high daily cost.
+rule:
+  name: NAT gateway cost
+  description: NAT gateways that cost more than a limit each day.
+  kind: continuous
+  requires: [cost_daily, resource_id]
+  window_days: 30
+  min_history_days: 14
+  params:
+    - name: min_daily_cost
+      label: Minimum daily cost
+      explanation: Smaller costs are normal for a NAT gateway.
+      unit: currency_units
+      default: 10
+      min: 0
+      max: 100000
+  query: |
+    SELECT provider, billing_account_id, currency, resource_id,
+           sum(effective_cost) / $window_days AS daily_cost
+    FROM daily_cost
+    WHERE service_name = 'NAT Gateway'
+      AND charge_category = 'usage'
+      AND charge_date BETWEEN $period_start AND $reference_date
+    GROUP BY ALL
+    HAVING sum(effective_cost) / $window_days >= $min_daily_cost
+  finding:
+    scope: [resource_id]
+    money: [daily_cost]
+    title: "NAT gateway {{resource_id}} costs {{daily_cost}} {{currency}} each day"
+    observation: "The average daily cost of the last {{window_days}} days is {{daily_cost}} {{currency}}."
+    why: "A NAT gateway charges for each hour and for each GB of processed data."
+    evidence:
+      - label: Average daily cost
+        column: daily_cost
+    impact: { type: daily, column: daily_cost }
+    confidence: medium
+    confidence_reasons: ["The rule uses the cost only. It does not see the traffic."]
+    risk: medium
+    risk_reasons: ["Workloads can need the gateway for internet access."]
+    next_steps:
+      investigate: ["Find the workloads that send traffic through {{resource_id}}."]
+      change: ["Use VPC endpoints for traffic to cloud services."]

@@ -1,0 +1,91 @@
+ChargePeriodStart,ChargePeriodEnd,BilledCost,EffectiveCost,ListCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,SubAccountId,ResourceId,ResourceName,RegionId,SkuId,SkuPriceId,PricingCategory,ConsumedQuantity,ConsumedUnit,ChargeCategory,ChargeFrequency,BillingPeriodStart,Tags,x_LineItemId,x_CostKind
+2026-09-01,2026-09-02,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-1,actual
+2026-09-01,2026-09-02,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-2,actual
+2026-09-01,2026-09-02,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-3,actual
+2026-09-02,2026-09-03,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-4,actual
+2026-09-02,2026-09-03,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-5,actual
+2026-09-02,2026-09-03,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-6,actual
+2026-09-03,2026-09-04,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-7,actual
+2026-09-03,2026-09-04,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-8,actual
+2026-09-03,2026-09-04,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-9,actual
+2026-09-04,2026-09-05,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-10,actual
+2026-09-04,2026-09-05,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-11,actual
+2026-09-04,2026-09-05,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-12,actual
+2026-09-05,2026-09-06,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-13,actual
+2026-09-05,2026-09-06,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-14,actual
+2026-09-05,2026-09-06,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-15,actual
+2026-09-06,2026-09-07,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-16,actual
+2026-09-06,2026-09-07,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-17,actual
+2026-09-06,2026-09-07,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-18,actual
+2026-09-07,2026-09-08,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-19,actual
+2026-09-07,2026-09-08,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-20,actual
+2026-09-07,2026-09-08,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-21,actual
+2026-09-08,2026-09-09,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-22,actual
+2026-09-08,2026-09-09,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-23,actual
+2026-09-08,2026-09-09,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-24,actual
+2026-09-09,2026-09-10,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-25,actual
+2026-09-09,2026-09-10,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-26,actual
+2026-09-09,2026-09-10,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-27,actual
+2026-09-10,2026-09-11,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-28,actual
+2026-09-10,2026-09-11,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-29,actual
+2026-09-10,2026-09-11,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-30,actual
+2026-09-11,2026-09-12,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-31,actual
+2026-09-11,2026-09-12,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-32,actual
+2026-09-11,2026-09-12,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-33,actual
+2026-09-12,2026-09-13,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-34,actual
+2026-09-12,2026-09-13,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-35,actual
+2026-09-12,2026-09-13,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-36,actual
+2026-09-13,2026-09-14,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-37,actual
+2026-09-13,2026-09-14,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-38,actual
+2026-09-13,2026-09-14,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-39,actual
+2026-09-14,2026-09-15,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-40,actual
+2026-09-14,2026-09-15,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-41,actual
+2026-09-14,2026-09-15,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-42,actual
+2026-09-15,2026-09-16,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-43,actual
+2026-09-15,2026-09-16,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-44,actual
+2026-09-15,2026-09-16,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-45,actual
+2026-09-16,2026-09-17,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-46,actual
+2026-09-16,2026-09-17,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-47,actual
+2026-09-16,2026-09-17,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-48,actual
+2026-09-17,2026-09-18,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-49,actual
+2026-09-17,2026-09-18,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-50,actual
+2026-09-17,2026-09-18,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-51,actual
+2026-09-18,2026-09-19,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-52,actual
+2026-09-18,2026-09-19,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-53,actual
+2026-09-18,2026-09-19,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-54,actual
+2026-09-19,2026-09-20,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-55,actual
+2026-09-19,2026-09-20,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-56,actual
+2026-09-19,2026-09-20,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-57,actual
+2026-09-20,2026-09-21,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-58,actual
+2026-09-20,2026-09-21,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-59,actual
+2026-09-20,2026-09-21,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-60,actual
+2026-09-21,2026-09-22,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-61,actual
+2026-09-21,2026-09-22,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-62,actual
+2026-09-21,2026-09-22,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-63,actual
+2026-09-22,2026-09-23,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-64,actual
+2026-09-22,2026-09-23,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-65,actual
+2026-09-22,2026-09-23,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-66,actual
+2026-09-23,2026-09-24,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-67,actual
+2026-09-23,2026-09-24,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-68,actual
+2026-09-23,2026-09-24,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-69,actual
+2026-09-24,2026-09-25,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-70,actual
+2026-09-24,2026-09-25,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-71,actual
+2026-09-24,2026-09-25,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-72,actual
+2026-09-25,2026-09-26,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-73,actual
+2026-09-25,2026-09-26,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-74,actual
+2026-09-25,2026-09-26,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-75,actual
+2026-09-26,2026-09-27,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-76,actual
+2026-09-26,2026-09-27,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-77,actual
+2026-09-26,2026-09-27,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-78,actual
+2026-09-27,2026-09-28,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-79,actual
+2026-09-27,2026-09-28,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-80,actual
+2026-09-27,2026-09-28,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-81,actual
+2026-09-28,2026-09-29,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-82,actual
+2026-09-28,2026-09-29,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-83,actual
+2026-09-28,2026-09-29,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-84,actual
+2026-09-29,2026-09-30,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-85,actual
+2026-09-29,2026-09-30,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-86,actual
+2026-09-29,2026-09-30,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-87,actual
+2026-09-30,2026-10-01,15.00,15.00,15.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-busy,nat-busy,eu-west-1,sku-nat-busy,,standard,24,Hours,usage,usage_based,,,li-88,actual
+2026-09-30,2026-10-01,5.00,5.00,5.00,USD,NAT Gateway,Test Cloud,acct-1,,nat-quiet,nat-quiet,eu-west-1,sku-nat-quiet,,standard,24,Hours,usage,usage_based,,,li-89,actual
+2026-09-30,2026-10-01,40.00,40.00,40.00,USD,Compute,Test Cloud,acct-1,,vm-1,vm-1,eu-west-1,sku-vm-1,,standard,24,Hours,usage,usage_based,,,li-90,actual
