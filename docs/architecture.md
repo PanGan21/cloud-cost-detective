@@ -67,7 +67,9 @@ Each term below has one meaning in this document and in the code.
 | Plugin | An addition that the tool loads at run time: a mapping profile, a YAML rule, a WASM rule, or a connector program (section 5.11). |
 | YAML rule | A rule that a YAML file defines with a SQL query, limits, and finding text. |
 | WASM rule | A rule in a WebAssembly module. The tool runs it in a sandbox with no network and no file access. |
-| Connector program | A separate program that the tool starts and calls over gRPC to get data from an external system. |
+| Connector program | A separate program that the tool starts and calls over gRPC to get data from an external system. The UI calls it a "connection program". |
+| Plugin manifest | The file `plugin.yaml` in the folder of a plugin. It gives the name, the type, the version, and the definition of the plugin (section 5.11.1). |
+| Plugin hash | The SHA-256 hash of all files of a plugin folder. An enable pins it. A different hash disables the plugin (section 5.11.2). |
 | AI assistant | The optional module that sends a bounded evidence bundle to a language model and shows the answer. |
 | Evidence bundle | The redacted, size-limited set of evidence that the AI assistant sends to a language model. |
 | Pseudonym | A stable placeholder name, for example `account-1`, that replaces a real identifier in an evidence bundle. |
@@ -127,7 +129,8 @@ Dashed lines show optional connections. Both optional connections are off when t
 | Logs | `log/slog` | Structured logs from the standard library. |
 | Connector clients | `client-go` for Kubernetes. `net/http` for Prometheus, OpenCost, and Docker. The AWS SDK for Go v2 (`config` and `service/s3`) for S3. `net/http` for Azure Blob Storage and BigQuery, with `golang.org/x/oauth2/google` for the Google sign-in. | `client-go` supports all login methods of kubeconfig files. The other M6 connectors need only a few GET requests (section 5.9.1). The AWS SDK signs requests and reads all sign-in methods of the shared AWS config. Azure and BigQuery need only a few REST calls (section 5.12.1). |
 | WASM runtime | `tetratelabs/wazero` | It runs WASM rules in a sandbox (section 5.11). It is pure Go and needs no cgo. |
-| Connector programs | `hashicorp/go-plugin` with gRPC | Terraform and Vault use the same model. A connector program can use any language. |
+| Connector programs | `hashicorp/go-plugin` with gRPC and protocol buffers | Terraform and Vault use the same model. A connector program can use any language. |
+| gRPC code generation | `buf` with `protoc-gen-go` and `protoc-gen-go-grpc`, through `go run` with fixed versions | Pure Go tools. A developer needs no `protoc` installation. The executable needs no generator (section 5.11.6). |
 | Release | GoReleaser, a Homebrew tap, and a container image | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
 | License | MIT License | It is a short, permissive license. Bundled fonts use the SIL Open Font License. |
 
@@ -712,7 +715,7 @@ type Rule interface {
 - An analytics client.
 - The list of available data needs.
 
-`Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Off in Settings." The UI shows rules that did not run and the reason.
+`Result` contains zero or more findings and a status: `evaluated`, `not_enough_history`, or `missing_data`. A plugin rule can also have the status `failed` (section 5.11.7). A rule that the user disabled does not run. Its status in the analysis run is `turned_off`, with the reason "Off in Settings." The UI shows rules that did not run and the reason.
 
 An evaluated rule can also give notes about data that it did not examine. The API, the CLI, and the UI show these notes. Thus the user knows what the tool did not examine.
 
@@ -1044,7 +1047,7 @@ A rule must keep its key format across versions. A change to the key format need
 **Lifecycle.** The review status belongs to the user. The detection state belongs to the tool.
 
 1. Each analysis run sets the detection state of each finding that it reproduces to `active`.
-2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, or `not_enough_history`) examined nothing. Thus its findings keep their detection state.
+2. A run can evaluate a rule and not reproduce a finding of that rule. The detection state of that finding then becomes `no_longer_detected`, with the date. A rule that did not run (status `turned_off`, `missing_data`, `not_enough_history`, or `failed`) examined nothing. Thus its findings keep their detection state.
 
    An event can end before the lookback window of its account in the run. If the window is the only reason, the finding keeps its detection state. The rule did not examine its days.
 
@@ -1869,90 +1872,580 @@ Imports, deletions, analysis runs, report exports, fetches, and questions to the
 9. A fetch is a job of kind `connector_fetch` (section 5.9.3). Its read phase does not wait in the queue, because it writes no data. Thus a slow external system does not stop imports or other fetches. The job takes the write slot only for the import phase. It gives the slot back after the last commit. While it waits for the slot, its status stays `running`, and its message is "Waiting to import". Its other messages name the step, for example "Reading Prometheus: day 12 of 60" and "Importing metrics". A cancel works in both phases. The result of the job has the ID of its `fetch_run` row.
 10. Each connection has at most one fetch in the queue or running (section 5.9.4). `SubmitOrJoin` joins a job of the same kind only, and the analysis run keeps it. The queue adds `SubmitOrJoinKey(kind, key)`. It joins a job of the same kind and key, and a fetch uses the connection ID as the key.
 
-### 5.11 Plugins
+### 5.11 Plugins (milestone M7)
 
-The plugin host loads three types of plugin. No plugin runs as code inside the tool process.
+The plugin host loads four types of plugin. No plugin runs as code inside the tool process.
 
-| Type | Format | Runs as | Access |
-|---|---|---|---|
-| Mapping profile | YAML file | Data. No code. | None |
-| YAML rule | YAML file with a SQL query | A query in DuckDB with external access disabled | The daily rollup and the metric views only |
-| WASM rule | WebAssembly module | A sandbox in `wazero` | Only the analytics functions that the host gives it |
-| Connector program | Executable file | A separate process over gRPC (`hashicorp/go-plugin`) | The network, with the permissions of the user |
+| Type | Manifest `type` | Format | Runs as | Access |
+|---|---|---|---|---|
+| Mapping profile | `mapping` | YAML | Data. No code. | None |
+| YAML rule | `yaml_rule` | YAML with a SQL query | A query in a separate in-memory DuckDB database with external access disabled (section 5.11.4) | A copy of the settled daily rollup and of the daily metric values |
+| WASM rule | `wasm_rule` | A WebAssembly module and a YAML manifest | A sandbox in `wazero` (section 5.11.5) | Only the analytics functions that the host gives it |
+| Connector program | `connector_program` | An executable file and a YAML manifest | A separate process over gRPC with `hashicorp/go-plugin` (section 5.11.6) | The network and the files of the user, with the permissions of the user |
 
-Plugins are in `<config>/plugins/`. The default `<config>` folder is `~/.cloud-cost-detective/`.
+The package `internal/plugins` holds the plugin host. It scans the plugin folder and reads the manifests. It keeps the trust state and runs the YAML rule sandbox, the WASM host, and the program host.
 
-#### 5.11.1 YAML rules
+#### 5.11.1 Plugin folder and manifest
+
+**Folder.** `<config>` is the folder that holds the workspaces: `~/.cloud-cost-detective/` (section 5.2). The plugins are in `<config>/plugins/`. Each plugin has its own folder `<config>/plugins/<name>/` with the manifest `plugin.yaml`. All workspaces share the installed plugins. Each workspace keeps its own trust state (section 5.11.2).
+
+- `plugins` is a reserved workspace name. `ccd workspace create plugins` fails with "plugins is a reserved name. Use another name." The workspace list does not show the plugin folder.
+- A file or a folder in `<config>/plugins/` without `plugin.yaml` is a problem line of the folder, for example "notes.txt is not a plugin. A plugin needs its own folder with a plugin.yaml file." A name that starts with `.` is not a problem. The install uses such temporary folders.
+- The host scans the folder at server start and at each `GET /plugins`. It also scans it before each analysis run and each start of a program. Thus a plugin that the user copies into the folder by hand appears with no restart.
+
+**Manifest.** `plugin.yaml` has these keys. The decoder rejects unknown keys.
+
+| Key | Types | Rules |
+|---|---|---|
+| `format` | All | Must be `ccd-plugin/1`. |
+| `name` | All | 1 to 48 characters: `[a-z][a-z0-9_]*`. It must equal the folder name. |
+| `type` | All | `mapping`, `yaml_rule`, `wasm_rule`, or `connector_program`. |
+| `version` | All | 1 to 32 characters: letters, digits, `.`, `+`, and `-`, for example `1.0.0`. |
+| `description` | All | 1 to 200 characters. One sentence that says what the plugin does. |
+| `profile` | `mapping` | The mapping profile, with the keys of an exported profile (`ccd mappings export`, section 5.1.3). |
+| `rule` | `yaml_rule`, `wasm_rule` | The rule definition (sections 5.11.4 and 5.11.5). |
+| `module` | `wasm_rule` | The path of the `.wasm` file in the folder, for example `rule.wasm`. |
+| `executable` | `connector_program` | The path of the program in the folder, for example `ccd-cmdb`. On Windows, the name ends with `.exe`. |
+| `permissions` | `connector_program` | 1 to 10 lines in plain words of 1 to 200 characters. What the program reads, for example "The server list of the CMDB API". The enable dialog shows them. |
+| `produces` | `connector_program` | 1 to 3 of `billing`, `metrics`, and `inventory`. The kinds of the files that a fetch can write. |
+
+**IDs.** Each plugin gets the ID `custom.<name>`. A rule plugin has the rule ID `custom.<name>`. A program has the connector ID `custom.<name>`. A mapping plugin has the profile ID `custom.<name>`. Built-in rule IDs start with `anomaly.` or `optimize.`. Built-in connector IDs and profile IDs have no dot. Thus a plugin ID never collides with a built-in ID. The folder name is unique, so two plugins never have one ID.
+
+**Files and hash.** The plugin hash is the SHA-256 hash of a text with two lines for each file of the folder. The lines are the relative path with `/` as the separator, and the hex SHA-256 hash of the file. The files sort by path. The manifest is one of the files. The host reads each file one time, and it uses the same bytes for the hash and for the load. These limits apply:
+
+- A folder has at most 200 files and 512 MB. A WASM module has at most 64 MB.
+- A symbolic link or another file that is not a regular file makes the plugin not valid. Thus a plugin cannot point to a file outside its folder.
+- `module` and `executable` are relative paths that stay inside the folder (`filepath.IsLocal`).
+- On Linux and macOS, `executable` must have the permission to execute.
+
+**Validation.** The install and each scan validate each plugin. A plugin with a problem has the state `invalid`, and it does not load. Each problem has a text and a fix. The texts name the file and the key. They never quote the contents of a file.
+
+| Problem | Text | Fix |
+|---|---|---|
+| No manifest | "plugin.yaml is missing." | "Add a plugin.yaml file to the folder." |
+| YAML not valid | "plugin.yaml is not valid YAML (line 12)." | "Correct the YAML at that line." |
+| Unknown key | "plugin.yaml has the unknown key rule.querry." | "Remove the key or correct its name." |
+| Wrong format | "plugin.yaml does not have format: ccd-plugin/1." | "Add format: ccd-plugin/1 to plugin.yaml." |
+| Name | "The name in plugin.yaml must equal the folder name nat_gateway_cost." | "Rename the folder or the plugin." |
+| Missing key | "plugin.yaml has no version." | "Add the version, for example version: 1.0.0." |
+| Key of another type | "A yaml_rule plugin cannot have the key executable." | "Remove the key." |
+| Missing file | "The module rule.wasm is not in the folder." | "Copy the file into the folder." |
+| Link | "files/data is a link. A plugin can contain only regular files." | "Replace the link with the file." |
+| Too large | "The folder has more than 200 files or more than 512 MB." | "Remove the files that the plugin does not need." |
+| Not executable | "ccd-cmdb is not executable." | "Run chmod +x on the file." |
+
+Sections 5.11.3 to 5.11.6 give the other problems of each type.
+
+**Install.** `ccd plugins install PATH [--replace]` copies a plugin into the folder (section 9).
+
+1. PATH is a plugin folder, or one manifest file of the type `mapping` or `yaml_rule`. These two types need no other file. For a file, the install makes the folder `<name>` and writes the file as its `plugin.yaml`.
+2. The install validates the plugin. A plugin with a problem is not installed. The command prints each problem with its fix and exits with code 1.
+3. The install copies the files into `<config>/plugins/.install-<random>/`. Then it renames that folder to `<name>`. Thus a failed install leaves no part of a plugin.
+4. A plugin with the same name gives "A plugin with the name nat_gateway_cost is installed." with the fix "Add --replace to replace it." With `--replace`, the rename replaces the folder. The hash then changes, so a plugin that was on becomes `changed` (section 5.11.2).
+5. The install runs no plugin code. It does not change a workspace. It works with no server.
+
+**Remove.** `ccd plugins remove NAME` and `DELETE /plugins/{name}` delete the folder and the `plugin_state` rows of the name in the current workspace. Then they apply the rules of the type:
+
+| Type | Effect of a removal or a disable |
+|---|---|
+| Mapping profile | The host deletes the profile row, the same as the delete of a user profile. Imports keep their mapping, because each import stores its own mapping. A mapping plugin cannot be off. |
+| YAML rule, WASM rule | The rule does not run. Its findings keep their detection state and stay in the list, the same as for a rule that is off (section 5.6). Its rule settings stay in `setting`. A new install of the same name thus gets them again. |
+| Connector program | A disable makes its connections not available, with the reason "Needs the plugin cmdb. Enable it in Settings > Plugins." The schedule skips them. A removal marks its connections as deleted (section 5.9.2). In both cases, their imports stay. |
+
+The other workspaces keep their `plugin_state` rows until their next scan. The scan then deletes the rows of each plugin that is not installed.
+
+#### 5.11.2 Trust and plugin states
+
+Each YAML rule, WASM rule, and program is off until the user enables it in the current workspace. A mapping profile is data, so it needs no enable.
+
+| State | Meaning |
+|---|---|
+| `on` | The user enabled the plugin, and the files have the pinned hash. |
+| `off` | The user did not enable the plugin, or disabled it. |
+| `changed` | The files changed after the enable. The host disabled the plugin. |
+| `invalid` | The plugin has a problem of section 5.11.1. It does not load. |
+
+**Enable.** The enable pins the plugin hash.
+
+1. The UI and the CLI show the enable dialog with the hash that they read (section 13.5.10).
+2. `PUT /plugins/{name}` sends `{"enabled": true, "sha256": "<hash>"}`.
+3. The host computes the hash again. If it differs from the hash of the request, the enable fails with 409. Thus the user enables only the files that the dialog showed.
+4. The host writes `enabled = true`, the hash, and `enabled_at` to `plugin_state`, and clears `disabled_reason`.
+5. For a program, the host then starts the program and calls `Info` (section 5.11.6). If `Info` fails, the host writes `enabled = false` and returns the error. The plugin stays off.
+6. For a rule, the change starts an analysis run, the same as a change of rule settings (section 5.6).
+
+**Changed files.** Before each load, the host computes the hash. A load is an analysis run with the rule, or a start of the program. If the hash differs from the pinned hash, the host writes `enabled = false` and `disabled_reason = changed`. The state becomes `changed`, with the reason "The files of this plugin changed after you enabled it. Enable it again to trust the new files." The rule then has the run status `turned_off` with the reason "The plugin files changed. Enable it again in Settings > Plugins." A test or a fetch of a program fails with the same text and the fix "Enable the plugin again in Settings > Plugins." A disable or an enable clears the reason.
+
+**No signatures.** Milestone M7 has no signatures and no publisher identity. The hash proves only that the files did not change after the enable. It does not prove who wrote them. Section 5.11.8 gives this risk.
+
+#### 5.11.3 Mapping profiles
+
+A mapping plugin adds one mapping profile. It is data, and it runs no code.
+
+```yaml
+format: ccd-plugin/1
+name: acme_billing
+type: mapping
+version: 1.0.0
+description: Reads the billing CSV of the Acme cloud.
+profile:
+  name: Acme billing
+  kind: billing
+  source_time_zone: UTC
+  fields:
+    - field: ChargePeriodStart
+      columns: [usage_date]
+    # ... the other fields of section 5.1.3
+```
+
+- `mappings.Parse` validates `profile`. Its errors become problems of the plugin, for example "profile: the field BilledCost has no column."
+- The profile name must differ from the name of each built-in profile, user profile, and other plugin profile. The comparison ignores case. Else the problem is "A mapping profile with the name Acme billing exists." with the fix "Use another name in profile.name."
+- Migration 0011 adds the column `mapping_profile.plugin`. At each scan, the host deletes the rows with a `plugin` value. Then it writes one row for each valid mapping plugin. The row has the ID `custom.<name>`, `built_in = false`, and `plugin = <name>`. This is the same as the write of the built-in profiles (section 5.2).
+- The user cannot change a plugin profile, the same as a built-in profile. `PUT` and `DELETE` on `/mappings/{id}` give 409 with the fix "Change the plugin file, then install it again." `GET /mappings` gives `plugin` for each such profile. The import flow shows "From the plugin acme_billing" next to its name.
+- The profile takes part in the selection of step 4 of section 5.1 like a user profile.
+
+#### 5.11.4 YAML rules
 
 Most custom rules have one pattern: a query, a limit, and a finding. A YAML rule describes this pattern with no code.
 
 ```yaml
-id: custom.nat_gateway_cost
-version: "1.0"
-kind: continuous
-requires: [cost_daily]
-params:
-  min_daily_cost: 10
-query: |
-  SELECT resource_id, currency, sum(effective_cost) / 30 AS daily_cost
-  FROM daily_cost
-  WHERE service_name = 'NAT Gateway'
-    AND charge_date >  $reference_date - INTERVAL 30 DAY
-    AND charge_date <= $reference_date
-  GROUP BY resource_id, currency
-  HAVING sum(effective_cost) / 30 >= $min_daily_cost
-finding:
-  scope: [resource_id]
-  title: "NAT Gateway {{resource_id}} costs {{daily_cost}} {{currency}} each day"
-  why: "NAT Gateway charges for each hour and for each GB of processed data."
-  impact: { type: daily_to_monthly, column: daily_cost }
-  confidence: medium
-  risk: medium
-  next_steps:
-    - "Find the workloads that send traffic through this gateway."
-    - "Use VPC endpoints for traffic to cloud services."
+format: ccd-plugin/1
+name: nat_gateway_cost
+type: yaml_rule
+version: 1.0.0
+description: Finds NAT gateways with a high daily cost.
+rule:
+  name: NAT gateway cost
+  description: NAT gateways that cost more than a limit each day.
+  kind: continuous
+  requires: [cost_daily, resource_id]
+  window_days: 30
+  min_history_days: 14
+  params:
+    - name: min_daily_cost
+      label: Minimum daily cost
+      explanation: Smaller costs are normal for a NAT gateway.
+      unit: currency_units
+      default: 10
+      min: 0
+      max: 100000
+  query: |
+    SELECT provider, billing_account_id, currency, resource_id,
+           sum(effective_cost) / $window_days AS daily_cost
+    FROM daily_cost
+    WHERE service_name = 'NAT Gateway'
+      AND charge_category = 'usage'
+      AND charge_date BETWEEN $period_start AND $reference_date
+    GROUP BY ALL
+    HAVING sum(effective_cost) / $window_days >= $min_daily_cost
+  finding:
+    scope: [resource_id]
+    money: [daily_cost]
+    title: "NAT gateway {{resource_id}} costs {{daily_cost}} {{currency}} each day"
+    observation: "The average daily cost of the last {{window_days}} days is {{daily_cost}} {{currency}}."
+    why: "A NAT gateway charges for each hour and for each GB of processed data."
+    evidence:
+      - label: Average daily cost
+        column: daily_cost
+    impact: { type: daily, column: daily_cost }
+    confidence: medium
+    confidence_reasons: ["The rule uses the cost only. It does not see the traffic."]
+    risk: medium
+    risk_reasons: ["Workloads can need the gateway for internet access."]
+    next_steps:
+      investigate: ["Find the workloads that send traffic through {{resource_id}}."]
+      change: ["Use VPC endpoints for traffic to cloud services."]
 ```
 
-The plugin host applies these controls:
+**Keys of `rule`.**
 
-1. The host prepares the query and rejects each statement type other than `SELECT`.
-2. The query runs with the DuckDB setting `enable_external_access = false`. Thus it cannot read files or the network.
-3. The query can read only the daily rollup and the metric views.
-4. The query has a time limit of 10 seconds.
-5. Each result row makes one finding. The row values become evidence items, and the query becomes the query reference.
-6. The impact type must be one of the types in section 5.4.4.
-
-#### 5.11.2 WASM rules
-
-A WASM rule is for logic that a single query cannot express. The module uses the ABI `ccd-rule/1`:
-
-1. The module exports `info`, which returns the rule ID, version, kind, data needs, and default parameters as JSON.
-2. The module exports `evaluate`. The host calls it with the reference date and the parameters as JSON. The module returns the result as JSON.
-3. The host gives one import function: `analytics_call`. It accepts one request for an analytics function from section 5.3.2 and returns the result as JSON.
-
-The sandbox has these limits:
-
-- No network, no file system, no environment variables, and no clock. The reference date comes as input. Thus the result is reproducible.
-- A memory limit of 256 MB and a time limit of 10 seconds for each evaluation.
-
-The project publishes a Go SDK for WASM rules. Rust and other languages that compile to WASM can also use the ABI.
-
-#### 5.11.3 Connector programs
-
-A connector program is a separate executable file. The tool starts it with `hashicorp/go-plugin` and calls it over gRPC. The service definition is `proto/connector/v1/connector.proto`. It has three methods:
-
-| Method | Result |
+| Key | Rules |
 |---|---|
-| `Info` | ID, version, permissions, and data needs |
-| `Test` | The result of a connection test |
-| `Fetch` | The source files and the new state of one fetch (section 5.9.1) |
+| `name` | 1 to 48 characters, sentence case. The name in the UI. |
+| `description` | 1 to 200 characters. |
+| `kind` | `event` or `continuous` (section 5.4.1). |
+| `requires` | 1 or more of `cost_daily`, `consumed_quantity`, `resource_id`, `metric_cpu`, `metric_storage`, `metric_gpu`, `metric_inference`, `identity_links`, and `kubernetes` (section 5.4.3). A need that is not available gives `missing_data`. The reason names each missing need with the words of section 5.4.3, for example "Needs billing data with resource IDs and CPU metrics." |
+| `window_days` | A whole number from 1 to 400. The default is 30. It sets `$period_start`. |
+| `min_history_days` | A whole number from 0 to 400. The default is 0. With fewer days of history (`RuleContext.HistoryDays`), the status is `not_enough_history`. |
+| `params` | 0 to 10 limits. Each one has `name` (`[a-z][a-z0-9_]*`, 1 to 48 characters), `label`, `explanation`, `unit` (a unit of `domain.ParamUnit`), `default`, and the optional `min` and `max`. The default must be inside the range. A unit of `days` or `weeks` needs a whole number. |
+| `query` | One SQL `SELECT` statement of at most 20,000 characters. |
+| `finding` | The finding template (below). |
 
-1. The tool gives the program its configuration and its own secrets only.
-2. The normal ingestion pipeline processes each source file, with validation and duplicate detection (section 5.9.3).
-3. The handshake includes a protocol version. The tool rejects a program with a version that it does not support.
-4. The tool cannot apply the operation guard inside a separate process. Section 10.6 gives the trust rules for connector programs.
+A parameter cannot have the name `reference_date`, `period_start`, or `window_days`. The host uses these names.
 
-The project publishes a Go SDK for connector programs. Authors in other languages use the `.proto` file directly.
+**Sandbox.** The query runs in a separate in-memory DuckDB database. The workspace database is not open in it. The host makes the sandbox once for each analysis run that has an enabled YAML rule:
+
+1. Storage writes four Parquet files to a temporary folder `<workspace>/.rules-<random>/` with `COPY ... TO` on the workspace database:
+   - `daily_cost`: the rows of the daily rollup with all its columns. Each account and currency has only its days up to its own reference date. Thus a rule never sees a provisional day (section 5.3.4).
+   - `rollup_tag_keys`: `slot` (1 to 8) and `tag_key`, the tag key of the column `tag_<slot>`.
+   - `account_dates`: `provider`, `billing_account_id`, `currency`, `first_date`, `data_end_date`, and `reference_date` of each account and currency (section 5.4.2, "Accounts").
+   - `metric_daily`: the daily values of the linked billing resources. It has one row for each resource, metric name, and UTC day. The days are the 400 days that end at the reference date. The columns are `billing_resource_id`, `metric_name`, `day`, `unit`, `samples`, `average`, `p95`, and `maximum`. The origin rule of section 5.1.8 selects the samples, the same as `metric_summary`. A new analytics function `MetricDailyRows` gives these rows.
+2. The host opens the sandbox with `storage.Open(ctx, "")`. It loads each file into a table of the same name with `CREATE TABLE ... AS FROM read_parquet(...)`.
+3. The host runs these statements in this order: `SET threads = 2`, `SET memory_limit = '1GB'`, `SET temp_directory = ''`, `SET autoinstall_known_extensions = false`, `SET autoload_known_extensions = false`, `SET enable_external_access = false`, and `SET lock_configuration = true`.
+4. The host deletes the temporary folder. Then each enabled YAML rule runs its query in the sandbox.
+5. The host closes the sandbox at the end of the run.
+
+**Why a separate database.** `enable_external_access` is a setting of the whole DuckDB instance. Ingestion reads CSV and Parquet files with the workspace instance, so that instance cannot disable external access. The workspace database also holds the AI log, the findings, and the cost records. The sandbox holds only the four tables above. DuckDB 1.5 refuses each `SET`, `RESET`, and `PRAGMA` of a setting after `lock_configuration = true`. With external access off, DuckDB refuses `read_csv`, `read_text`, `glob`, `COPY`, `EXPORT DATABASE`, `ATTACH` of a file, `INSTALL`, `LOAD`, and URLs.
+
+**Statement checks.** The validation and each run do these checks before the query runs. A check that fails is a problem at the install and a `failed` rule result at a run:
+
+1. `json_serialize_sql(query)` must give exactly one statement and no error. This function serializes only `SELECT` statements. Thus it refuses `SET`, `PRAGMA`, `ATTACH`, `COPY`, `INSTALL`, `LOAD`, `CREATE`, `PIVOT`, and a second statement after a `SELECT`. The driver runs each statement before the last one at prepare, so this check must come first.
+2. The prepared statement must have the type `STATEMENT_TYPE_SELECT` (`duckdb.Stmt.StatementType`).
+3. The serialized tree must not call `now`, `today`, `current_date`, `current_time`, `current_timestamp`, `get_current_time`, `get_current_timestamp`, `transaction_timestamp`, `random`, `setseed`, `uuid`, or `gen_random_uuid`. DuckDB serializes `current_date` with no parentheses as a column reference. Thus the check also refuses a column reference with such a name. Thus the result does not depend on the date of the run (section 2, goal 3). The text is "The query uses now(). Use $reference_date in its place."
+4. The named parameters of the statement must be the reserved names and the names of `params`. The text of an unknown name is "The query uses $min_cost, but the rule has no parameter with this name."
+
+The validation prepares the query in a sandbox with the four empty tables. Thus it finds syntax errors, unknown tables, unknown columns, and the result columns before any data exists.
+
+**Parameters.** The host binds named parameters. `$reference_date` is the reference date of the workspace (the latest of all accounts), as a `DATE`. `$period_start` is `$reference_date − window_days + 1`, as a `DATE`. `$window_days` is an `INTEGER`. Each parameter of `params` is a `DECIMAL(38, 10)`, or an `INTEGER` for `days` and `weeks`. The value is the user value of Settings > Rules, or the default.
+
+**Limits.** The query has a time limit of 10 seconds. The host cancels it through the context, and DuckDB stops it. The result has at most 1,000 rows. Section 5.11.7 gives the texts of the failures.
+
+**Result columns.** The validation checks the result columns:
+
+| Column | Need | Type |
+|---|---|---|
+| `provider`, `billing_account_id`, `currency` | Always | Text. `currency` is an ISO 4217 code. |
+| `event_start`, `event_end` | An `event` rule only | `DATE`, with `event_start` ≤ `event_end` ≤ `$reference_date` |
+| Each column of `finding.scope` | Always | Text. A NULL value matches the records with no value. |
+| The column of `finding.impact` | Always | A number of 0 or more |
+| The columns of `finding.money` and `finding.evidence` | Always | A number |
+
+The columns of `finding.scope` are rollup columns: `sub_account_id`, `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, or `tag_1` to `tag_8`. The host changes each one to its dimension, for example `service_name` to `service`, and `tag_3` to `tag:<key of slot 3>`. The scope always has the provider, the billing account, and the currency of the row. Two rows with the same scope, and for an event rule the same `event_start`, give a `failed` result.
+
+**Finding template.** Each row makes one finding:
+
+| Key | Use |
+|---|---|
+| `scope` | The scope columns (above). |
+| `money` | The columns that hold money in the currency of the row. |
+| `title` | 1 to 200 characters. The title of the finding. |
+| `observation` | The "What we saw" text. |
+| `why` | The "Why it matters" text. |
+| `evidence` | 1 to 10 items. Each one has `label` and `column`. A column that is not in `money` can have `unit`, for example `GB`. |
+| `impact` | `type` and `column` (below). |
+| `confidence`, `risk` | `high`, `medium`, or `low`. |
+| `confidence_reasons`, `risk_reasons` | 0 to 5 texts each. |
+| `next_steps` | `investigate` and `change`, 0 to 10 texts each. At least one step in all. |
+
+**Template values.** A text can contain `{{column}}` for a result column, `{{param.<name>}}` for a parameter, and `{{window_days}}`. The host replaces each placeholder with the value. It has no other template logic. A placeholder with no column or parameter is a problem of the validation, for example "finding.title uses {{dailycost}}, but the query has no such column." The values have these forms:
+
+- A column of `money`: the amount with the minor units of the currency of the row (section 10.3). It has no currency code, for example `12.40`.
+- Another number: at most 2 decimal places and a comma between the groups of thousands, for example `1,234.5`.
+- A date: the date form of the UI, for example "Oct 3, 2026".
+- Text: the value as it is. The UI escapes it (section 10.1, item 7).
+- NULL: "none".
+
+**Impact types.** The impact uses the units of section 5.4.4:
+
+| `impact.type` | Impact | Label |
+|---|---|---|
+| `daily` | The column × 30.44 | "a month if it continues" (`if_it_continues`) |
+| `monthly` | The column | "each month" (`each_month`) |
+| `one_time` | The column | "one-time" (`one_time`) |
+
+A plugin rule makes no savings estimate (section 5.5). Thus it cannot use "potential savings". `domain.FindingTypeOf` gives the type `anomaly` for an ID that starts with `custom.`. The findings list shows plugin findings with the cost increases.
+
+**Finding fields.** The host fills the other fields of `detection.Finding`:
+
+- Observation: `summary` is the `observation` text. `observed` is the value of the first evidence item. `period` is `$period_start` to `$reference_date`, or `event_start` to `event_end` for an event rule. `method` is "Custom rule from the plugin nat_gateway_cost". `chart` is the `trend` query of the scope and the period with the grain `day`.
+- Evidence: each item has the ID `E1`, `E2`, and so on. Its query reference is the `records` query of the scope and the period of the observation. `value_is_total` is false, because the query of the rule made the value.
+- The event dates come from `event_start` and `event_end`.
+
+**Runner.** A YAML rule implements the rule interface of section 5.4.1 through the adapter `plugins.YAMLRule`. It joins the runner like a built-in rule:
+
+- `ID()` is `custom.<name>`. `Version()` is `<version>+<the first 12 hex characters of the plugin hash>`, for example `1.0.0+3fa2c1d09e4b`. Thus each change of the files changes the version. The finding history then shows the line "Rule updated" (section 5.6).
+- `DefaultParams()` gives `params`. Settings > Rules shows and validates them like the limits of a built-in rule. `PUT /rules/{id}/params` and `ccd rules set` change them.
+- The runner gets the rules of all valid plugins. A rule of a plugin that is not `on` has the status `turned_off`. The reason is "The plugin is off. Enable it in Settings > Plugins." or the reason of `changed`.
+- An error of a plugin rule never stops the analysis run. It gives the new status `failed` (section 5.11.7).
+
+#### 5.11.5 WASM rules
+
+A WASM rule is for logic that a single query cannot express. The module uses the ABI `ccd-rule/1`. The manifest holds the rule definition, so the host never runs code to read it:
+
+```yaml
+format: ccd-plugin/1
+name: weekend_cost
+type: wasm_rule
+version: 0.2.0
+description: Finds accounts whose weekend cost is close to the weekday cost.
+module: rule.wasm
+rule:
+  name: Weekend cost
+  description: Accounts that do not save cost on weekends.
+  kind: continuous
+  requires: [cost_daily]
+  min_history_days: 28
+  params:
+    - name: min_weekend_share
+      label: Minimum weekend share
+      explanation: A lower share is a normal weekend saving.
+      unit: percent
+      default: 80
+      min: 1
+      max: 100
+```
+
+The keys of `rule` are the keys of section 5.11.4, with no `window_days`, `query`, or `finding`. The module makes its findings.
+
+**ABI `ccd-rule/1`.** All numbers are 32-bit linear memory addresses and lengths. All texts are UTF-8 JSON.
+
+| Name | Direction | Signature | Job |
+|---|---|---|---|
+| `_initialize` | Export, optional | `() → ()` | Starts the language runtime. The host calls it once after it makes the instance, if the module exports it. |
+| `ccd_alloc` | Export | `(size: i32) → i32` | Gives the address of a new buffer of `size` bytes. The module keeps the buffer until the next `ccd_alloc` or the end of `ccd_evaluate`. |
+| `ccd_evaluate` | Export | `(input_len: i32) → i64` | Evaluates the rule. The input is in the buffer of the last `ccd_alloc`. The result is the address in the high 32 bits and the length in the low 32 bits of a JSON buffer. The module keeps that buffer until the host reads it. 0 means "no result". |
+| `ccd.analytics_call` | Import | `(req_ptr: i32, req_len: i32) → i64` | Runs one analytics function. It returns the length of the response, which the host keeps. |
+| `ccd.analytics_result` | Import | `(buf_ptr: i32, buf_len: i32) → i32` | Copies the kept response into the buffer of the module. It returns 0, or 1 when `buf_len` is not the length of the response. |
+
+The two imports never call into the module. Thus a module does not need calls into the module during an import. Standard Go does not support such calls.
+
+A call sequence:
+
+1. The host makes a new instance and calls `_initialize`.
+2. The host calls `ccd_alloc(n)` and writes the input JSON at the address.
+3. The host calls `ccd_evaluate(n)`. The module calls `analytics_call`, allocates a buffer of the returned length in its own memory, and calls `analytics_result`.
+4. The host reads the result JSON and closes the instance.
+
+**Input JSON.**
+
+```json
+{
+  "abi": "ccd-rule/1",
+  "rule_id": "custom.weekend_cost",
+  "reference_date": "2026-10-31",
+  "lookback_days": 90,
+  "accounts": [{"provider": "AWS", "billing_account_id": "111122223333", "currency": "USD",
+                "first_date": "2026-01-01", "data_end_date": "2026-11-02", "reference_date": "2026-10-31",
+                "missing_days": [], "totals_days": []}],
+  "params": {"min_weekend_share": "80"},
+  "available": ["cost_daily", "resource_id"]
+}
+```
+
+The values come from `RuleContext` (section 5.4.1). Numbers of parameters are decimal strings.
+
+**Analytics calls.** The request is `{"function": "<name>", "request": {...}}`. The response is `{"result": {...}}` or `{"error": "<text>"}`. The functions are `summary`, `breakdown`, `trend`, `compare`, `contributors`, `records`, `unit_cost`, `metric_summary`, `metric_samples`, `metric_daily`, `inventory_records`, and `coverage`. The request and the response of each function are the JSON bodies of `POST /query/<function>` in the OpenAPI schema (section 8.2). For `coverage`, the request is `{}` and the response is the body of `GET /coverage`. Thus the SDK and the API use one schema. The host validates each request like the API. An error is a response with `error`, for example "period.to must not be before period.from." It does not stop the rule.
+
+The analytics functions also show provisional days. A rule must use the reference date of each account, the same as a built-in rule.
+
+**Result JSON.**
+
+```json
+{
+  "status": "evaluated",
+  "reason": "",
+  "notes": [],
+  "history_days": 0,
+  "required_history_days": 0,
+  "findings": [{
+    "scope": {"filters": [{"dimension": "provider", "values": ["AWS"]},
+                          {"dimension": "billing_account", "values": ["111122223333"]}],
+              "currencies": ["USD"]},
+    "event_start": null, "event_end": null,
+    "title": "Weekend cost of 111122223333 is 96 % of the weekday cost",
+    "observation": {"summary": "...", "observed": {}, "period": {}, "method": "..."},
+    "why": "...",
+    "evidence": [{"id": "E1", "label": "...", "value": {}, "query_ref": {}, "value_is_total": true}],
+    "impact": {"amount": "120.0000000000", "currency": "USD"},
+    "impact_label": "each_month",
+    "confidence": "medium", "confidence_reasons": [],
+    "risk": "low", "risk_reasons": [],
+    "missing_data": [],
+    "next_steps": {"investigate": ["..."], "change": ["..."]}
+  }]
+}
+```
+
+- `status` is `evaluated`, `not_enough_history`, or `missing_data`. A status other than `evaluated` needs a `reason`.
+- `observation`, `evidence`, `scope`, and `next_steps` use the JSON of `domain.Observation`, `domain.EvidenceItem`, `domain.Scope`, and `domain.NextSteps`.
+- `impact_label` is `if_it_continues`, `one_time`, `added_each_month`, or `each_month`.
+- The result can be `{"error": "<text>"}`. The rule then has the status `failed` with the text "The rule stopped with an error: <text>". The text is at most 300 characters.
+
+**Result checks.** The host validates the result. A check that fails gives `failed` with the text "The rule gave a result that is not valid: finding 3 has no currency." The checks are:
+
+- The JSON is at most 16 MB and has at most 1,000 findings.
+- Each scope has exactly one provider, one billing account, and one currency (`detection.AccountOf`). Each scope validates (`domain.Scope`).
+- An event rule gives `event_start` and `event_end` for each finding. A continuous rule gives none.
+- The impact is 0 or more, in the currency of the scope.
+- Each evidence item has a unique ID of the form `E<n>`. Each query reference names a function of the list above. Its `params` decode into the request type of the function.
+- Texts are at most 500 characters. Lists have at most 20 items.
+- No two findings have the same finding key.
+
+**Sandbox.** The host uses one `wazero` runtime for all WASM rules:
+
+- `wazero.NewRuntimeConfig().WithMemoryLimitPages(4096).WithCloseOnContextDone(true)`. 4,096 pages of 64 KB are 256 MB.
+- The host instantiates `wasi_snapshot_preview1`, because the Go runtime needs it. The module config has no file system, no arguments, and no environment variables. The clocks and the random source keep the defaults of `wazero`. These defaults always give the same values and do not read the computer. Thus the same input gives the same result.
+- Standard output goes nowhere. The host keeps the last 4 KB of standard error. A failed evaluation writes it to the server log with the level `warn`.
+- The host compiles the module once for each plugin hash. Each evaluation uses a new instance, because a time limit closes the instance.
+- Each evaluation has a time limit of 10 seconds. The analytics calls count in this time. An evaluation can make at most 1,000 analytics calls. Each response is at most 16 MB.
+
+**Validation of the module.** The install and the enable compile the module. A compile runs no code of the module. The module must export `memory`, `ccd_alloc`, and `ccd_evaluate` with the signatures above. It can import only `ccd.analytics_call`, `ccd.analytics_result`, and functions of `wasi_snapshot_preview1`. Each other import is a problem, for example "rule.wasm imports env.http_get. A WASM rule can import only the functions of ccd-rule/1 and WASI."
+
+**Go.** Go 1.25 builds such a module with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o rule.wasm`. The mode `c-shared` exports `_initialize`, so `main` does not end the module. `//go:wasmexport` gives the exports, and `//go:wasmimport ccd analytics_call` gives the imports. Rust and other languages that compile to `wasm32-wasip1` can also use the ABI. TinyGo is not necessary.
+
+**Runner.** The adapter `plugins.WASMRule` joins the runner with the same rules as a YAML rule (section 5.11.4, "Runner").
+
+#### 5.11.6 Connector programs
+
+A connector program is a separate executable file. The tool starts it with `hashicorp/go-plugin` and calls it over gRPC. The service definition is `proto/connector/v1/connector.proto`:
+
+```proto
+syntax = "proto3";
+
+package ccd.connector.v1;
+
+option go_package = "github.com/PanGan21/cloud-cost-detective/proto/connector/v1;connectorv1";
+
+service Connector {
+  rpc Info(InfoRequest) returns (InfoResponse);
+  rpc Test(TestRequest) returns (TestResponse);
+  rpc Fetch(FetchRequest) returns (FetchResponse);
+}
+
+message InfoRequest {}
+
+message InfoResponse {
+  string name = 1;                  // the name in the UI, for example "CMDB"
+  string description = 2;           // one line, for example "Servers and volumes from the CMDB"
+  repeated Field fields = 3;
+  string target_field = 4;          // the field whose value is the place of a connection
+  int32 default_interval_hours = 5; // 0 to 168
+}
+
+message Field {
+  string name = 1;
+  string label = 2;
+  string type = 3;                  // text, url, path, select, number, list, or secret
+  string default_json = 4;          // the default as JSON, empty for a secret
+  string help = 5;
+  bool required = 6;
+  repeated string options = 7;      // the values of a select field
+  int32 min = 8;                    // the range of a number field
+  int32 max = 9;
+}
+
+message TestRequest {
+  bytes config_json = 1;
+  string secret = 2;
+}
+
+message TestResponse {
+  repeated TestLine lines = 1;
+}
+
+message TestLine {
+  string state = 1;                 // passed, warning, or failed
+  string text = 2;
+  string fix = 3;
+  string field = 4;
+  bool transient = 5;
+}
+
+message FetchRequest {
+  bytes config_json = 1;
+  string secret = 2;
+  int64 from_unix = 3;              // fetched_to of the connection, 0 before the first fetch
+  int64 to_unix = 4;                // the start time of the fetch
+  bytes state_json = 5;             // the state of the previous fetch
+  string dir = 6;                   // the absolute path of the folder for the files
+}
+
+message FetchResponse {
+  repeated SourceFile files = 1;
+  bytes state_json = 2;
+  repeated string notes = 3;
+  int64 fetched_to_unix = 4;        // 0 for a program with no days
+}
+
+message SourceFile {
+  string kind = 1;                  // billing, metrics, or inventory
+  string path = 2;                  // relative to dir
+  int64 rows = 3;                   // -1 when the program does not count the rows
+}
+```
+
+**Code generation.** `make proto` runs `go run github.com/bufbuild/buf/cmd/buf@v1.50.0 generate` in `proto/`, with `proto/buf.yaml` and `proto/buf.gen.yaml`. `buf.gen.yaml` runs `protoc-gen-go` and `protoc-gen-go-grpc` with `go run` and fixed versions. The generated files `connector.pb.go` and `connector_grpc.pb.go` are in `proto/connector/v1/`, and the repository keeps them. `make lint` runs `make proto-check`. It generates the code into a temporary folder and compares it with the kept files. A difference fails with "The generated gRPC code is old. Run make proto." The tool executable needs no generator.
+
+**Mapping to the Go interface.** The adapter `plugins.Program` implements `connectors.Connector` and `connectors.Configurable` of section 5.9.1:
+
+| Go | gRPC and manifest |
+|---|---|
+| `ID()` | `custom.<name>` |
+| `Permissions()` | `permissions` of the manifest |
+| `AllowedOperations()` | Empty. The host cannot see the requests of the program. |
+| `Produces()` | `produces` of the manifest |
+| `Describe()` | `Info`: `name`, `description`, `fields`, and `default_interval_hours`. `MaxIntervalHours` is 168, `LocalOnly` is true, and `Group` is the new group `program`. |
+| `Check(config)` | Nil. The core checks the types, the ranges, and the address rules of the fields. The program reports other problems in `Test`. |
+| `Target(config)` | The value of `target_field` as text, or the plugin name when `target_field` is empty. |
+| `Test(ctx, c)` | `Test` with `config_json` and `secret` of the connection. Each `TestLine` becomes a `connectors.TestLine`. |
+| `Fetch(ctx, c, req)` | `Fetch` with `req.From`, `req.To`, `req.State`, and `req.Dir`. |
+
+The core validates the `Info` fields. The type `queries` and the key `when` are not available. A field name is `[a-z][a-z0-9_]*`. At most one field has the type `secret`. The secret store holds it as `connection_<id>_secret`, the same as a built-in connection (section 5.9.2). `ProtocolVersion`, `Info`, and the manifest must agree. Else the enable fails with "The program gave a description that is not valid: the field 2 has the unknown type queries."
+
+`connectors.Options` gets `Programs func() []Connector`. The plugin host gives the programs that are `on` and whose `Info` passed. The service finds a connector ID in the built-in list first, then in this list. Thus an enable or a disable needs no restart.
+
+**Process.** The host starts one process for each operation: `Info`, `Test`, or `Fetch`. It stops the process after the operation. The `go-plugin` client config is:
+
+- `HandshakeConfig`: `ProtocolVersion` 1, `MagicCookieKey` `CCD_PLUGIN`, and `MagicCookieValue` `ccd-connector-program-v1`.
+- `Plugins`: one plugin with the name `connector`. `AllowedProtocols`: gRPC only. `AutoMTLS`: true.
+- `SkipHostEnv`: true. `Cmd.Env` holds only `PATH`, `HOME`, and `TMPDIR` (`PATH`, `USERPROFILE`, `SystemRoot`, and `TEMP` on Windows). Thus the program gets no `CCD_SECRET_*` variable, no cloud variable, and no other secret of the environment. `go-plugin` adds its own variables.
+- `Cmd.Dir` is the plugin folder. `StartTimeout` is 10 seconds.
+- `SyncStdout` discards standard output. `go-plugin` uses it for the handshake. The host writes each line of standard error to the server log with the level `debug` and the plugin name. It replaces the secret of the connection with `[secret]` in each line first.
+
+These rules apply:
+
+1. **Protocol version.** A program with another protocol version fails the handshake. The text is "The program cmdb uses another plugin protocol." with the fix "Install a version of the program for this version of the tool." A program that does not answer with the handshake in 10 seconds gives "The program cmdb did not start in 10 seconds."
+2. **Time limits.** `Info` has 10 seconds. `Test` has 60 seconds (section 5.9.2). `Fetch` has the 15 minutes of the read phase (section 5.9.3). At the limit, the host cancels the call and stops the process. The text is "The program cmdb did not answer in 60 seconds."
+3. **Cancel.** A cancel of the fetch job cancels the gRPC call. Then `client.Kill` stops the process. It waits at most 2 seconds before it kills the process.
+4. **Crash.** A process that stops during a call gives "The program cmdb stopped with an error." with the fix "Read the server log, or ask the author of the program." The fetch fails, and `fetched_to` keeps its value.
+5. **Files.** The host gives the program the absolute path of the temporary fetch folder of section 5.9.3 (`<workspace>/.fetch-<random>`). For each `SourceFile`, the host checks these points. A file that fails gives "The program cmdb gave a file outside its fetch folder." and the fetch fails.
+   - `path` is a relative path with `filepath.IsLocal`.
+   - After `filepath.EvalSymlinks`, the file is inside the fetch folder.
+   - `os.Lstat` gives a regular file, not a link.
+   - `kind` is in `produces` of the manifest. Each kind occurs at most one time.
+   - The file is at most the upload size limit (section 5.1.1).
+6. **Import.** The host renames each file to `custom.<name>-<fetch start>.<kind>.csv.gz` (section 5.9.1). Then the import phase of section 5.9.3 runs, with the generic profiles, UTC, and the conflict choice `skip`. A program file is a gzip CSV file in the generic format of its kind.
+7. **State.** `state_json` is at most 1 MB and must be JSON. Else the fetch fails.
+8. **Limits of the result.** A test has at most 30 lines. A fetch has at most 20 notes. Each text is at most 500 characters. Longer texts end with "…".
+9. **Server address.** A program runs on this computer and can read local files. Thus its connections need a server on `127.0.0.1` (`LocalOnly`, section 10.1, item 11). The enable of a program on another server gives 403 with the type `local-files-off`.
+
+**No operation guard.** The tool cannot apply the operation guard inside a separate process. The program can use the network and the files of the user. The UI and the CLI say so before the enable (section 10.6) and in the connection panel (section 13.5.10).
+
+#### 5.11.7 Rule failures
+
+`domain.RuleStatus` gets the value `failed`. Only plugin rules can have it. A failed rule examined nothing, so its findings keep their detection state (section 5.6). The UI shows it in "Rules that did not run" with its reason. The texts are:
+
+| Cause | Reason |
+|---|---|
+| A YAML query passes 10 seconds | "The query took more than 10 seconds. Make the query simpler or the window shorter." |
+| A YAML query gives more than 1,000 rows | "The query gave more than 1,000 rows. Make the limits of the rule stricter." |
+| A YAML query fails | "The query failed: <DuckDB error>." The text names no value of the data. |
+| A YAML query passes the memory limit | "The query used more than 1 GB of memory." |
+| Two rows have one scope | "Two rows of the query have the same scope." |
+| A WASM evaluation passes 10 seconds | "The rule took more than 10 seconds." |
+| A WASM trap or a memory limit | "The rule stopped with an error." |
+| A WASM result that is not valid | "The rule gave a result that is not valid: <check>." |
+
+The server log has the full error with the level `warn`.
+
+#### 5.11.8 Go SDK and examples
+
+The SDK is part of the main module, so it has the same version as the tool.
+
+- **`sdk/rule`.** Go types of the input and the result JSON of section 5.11.5. `rule.Register(func(ctx *rule.Context, in rule.Input) (rule.Result, error))` registers the function of the rule. A module calls it in `init`. `ctx.Analytics(function string, request, response any) error` calls `analytics_call` and `analytics_result`. A file with the build constraint `wasip1` holds the exports. Thus the types also compile for tests on the computer of the author. An error of the function becomes `{"error": ...}`.
+- **`sdk/connector`.** `connector.Serve(c connector.Connector)` serves a program. It calls `plugin.Serve` with the handshake of section 5.11.6 and the gRPC server. `connector.Connector` has the methods `Info`, `Test`, and `Fetch` with Go types of the messages.
+- **`examples/plugins/`.** One example of each type. The tests use them:
+  - `acme_billing/`: a mapping plugin and a small CSV file in its own `testdata/` folder.
+  - `nat_gateway_cost/`: the YAML rule of section 5.11.4.
+  - `weekend_cost/`: a WASM rule in Go: `main.go` and `plugin.yaml`. It uses the main module, so it has no `go.mod` file. The tests build `rule.wasm` into a temporary folder. The repository does not keep the `.wasm` file.
+  - `static_inventory/`: a program in Go. It reads a JSON file from its `path` field and writes an inventory file. The tests build it into a temporary folder.
+
+**Risks.**
+
+- Milestone M7 has no signatures. A user who copies a plugin from an unknown source trusts its author. The enable dialog and the hash limit the risk to files that the user saw.
+- A program runs with the permissions of the user. The tool cannot stop it from reading files or from sending data. Only the text of the dialog warns the user.
+- The host hashes a program and then starts it. A process that changes the file between the two steps can run other code. Such a process already has the permissions of the user, so the hash cannot stop it.
+- The statement checks of YAML rules depend on `json_serialize_sql` and on the settings of DuckDB 1.5. A new DuckDB version needs the escape tests of section 10.4, item 15 before the update.
 
 ### 5.12 Automatic billing fetch (milestone M8)
 
@@ -2746,7 +3239,7 @@ erDiagram
 | `import` | `id`, `source_name`, `fingerprint`, `kind` (billing, metrics, or inventory), `input_method` (upload, path, sample, or connector), `connection_id` (NULL for a file of the user), `connector` (NULL for a file of the user), `connection_added_at` (the `created_at` of the connection, NULL for a file of the user), `mapping_profile_id`, `source_time_zone`, `state`, `created_at`, `rows_new`, `rows_duplicate`, `rows_conflict`, `rows_rejected`, `conflict_choice` (replace, skip, or replace_all), `partitions` (JSON), `currency_set` |
 | `import_event` | `import_id`, `at`, `from_state`, `to_state`, `note` |
 | `staged_row` | `import_id`, `source_row`, `row_key`, `row_fingerprint`, `result` (new, duplicate, conflict, or rejected), `values` (JSON), `problems` (JSON) |
-| `mapping_profile` | `id`, `name`, `version`, `built_in`, `definition` (YAML text) |
+| `mapping_profile` | `id`, `name`, `version`, `built_in`, `definition` (YAML text), `plugin` (the plugin name, NULL for a built-in or user profile) |
 | `cost_record` | Identity: `id`, `import_id`, `source_row`, `row_key`, `row_fingerprint`, `line_item_id`, `occurrence`, `superseded_by_import`. Account: `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`. Time: `charge_period_start`, `charge_period_end`, `charge_date`. Dimensions: `service_category`, `service_name`, `resource_id`, `resource_name`, `region_id`, `sku_id`, `sku_price_id`, `pricing_category`. Usage: `consumed_quantity`, `consumed_unit`. Charge: `charge_category`, `charge_frequency`, `charge_frequency_inferred`, `cost_kind`. Amounts: `billed_cost`, `effective_cost`, `list_cost`, `currency`. Other: `tags` (MAP), `tags_raw` (MAP), `missing_fields` (LIST). |
 | `daily_cost` | `charge_date`, `provider`, `billing_account_id`, `sub_account_id`, `billing_period_start`, `origin_kind` (totals or line_items, M8), `service_category`, `service_name`, `resource_id`, `region_id`, `sku_id`, `charge_category`, `charge_frequency`, `pricing_category`, `cost_kind`, `currency`, `tag_1` to `tag_8`, `billed_cost`, `effective_cost`, `list_cost`, `consumed_quantity`, `consumed_unit`, `record_count` |
 | `staged_metric` | `import_id`, `ordinal`, `source_file`, `source_row`, `row_key`, `result` (new, duplicate, differs, or rejected), `values` (JSON), `problems` (JSON) |
@@ -2770,8 +3263,8 @@ erDiagram
 | `ai_conversation` | `id`, `created_at`, `endpoint`, `model`, `mode`, `privacy` (JSON text of the sharing switches and the tag allowlist), `ended_at`, `deleted_at` |
 | `ai_log` | `id`, `conversation_id` (NULL for a report paragraph), `source` (ask or report), `turn`, `at`, `question`, `requests` (JSON), `responses` (JSON), `answer` (JSON), `evidence` (JSON index from each E-ID and F-ID to its query reference or finding key), `status` (answered, invalid, failed, or cancelled), `validation_result` (JSON), `prompt_version`, `duration_ms`, `endpoint`, `deleted_at` |
 | `pseudonym` | `kind`, `real_value`, `pseudonym` |
-| `plugin_state` | `name`, `type` (mapping, yaml_rule, wasm_rule, or connector_program), `version`, `sha256`, `enabled`, `enabled_at` |
-| `connection` | `id`, `connector` (prometheus, opencost, kubernetes, docker, aws_export, azure_export, bigquery, aws_cost_api, or azure_cost_api), `name`, `config` (JSON, no secrets), `interval_hours`, `test_result` (JSON), `tested_at`, `fetched_to`, `state` (JSON), `created_at`, `updated_at`, `deleted_at` |
+| `plugin_state` | `name`, `type` (yaml_rule, wasm_rule, or connector_program), `version`, `sha256` (the pinned plugin hash), `enabled`, `enabled_at`, `disabled_reason` (NULL or `changed`), `updated_at` |
+| `connection` | `id`, `connector` (prometheus, opencost, kubernetes, docker, aws_export, azure_export, bigquery, aws_cost_api, azure_cost_api, or `custom.<name>` for a connector program), `name`, `config` (JSON, no secrets), `interval_hours`, `test_result` (JSON), `tested_at`, `fetched_to`, `state` (JSON), `created_at`, `updated_at`, `deleted_at` |
 | `fetch_run` | `id`, `connection_id`, `job_id`, `trigger` (manual, schedule, or cli), `started_at`, `finished_at`, `status` (the job status), `period_from`, `period_to`, `import_ids` (JSON), `rows` (JSON with the rows of each kind), `notes` (JSON), `error` (JSON with the title, the detail, and the fix) |
 
 The migration `0007_ai.sql` adds the AI tables and `report.ai_text`. The `pseudonym` table does not change. The `setting` table holds the AI settings under the key `ai` (section 5.8.1) and the accepted endpoints under the key `ai_consent` (section 5.8.3).
@@ -2781,6 +3274,8 @@ The migration `0008_metrics.sql` adds these tables: `staged_metric`, `staged_inv
 The migration `0009_connectors.sql` adds the tables `connection` and `fetch_run`, and the columns `import.connection_id`, `import.connector`, and `import.connection_added_at`. It changes no data. The three columns stay after the permanent delete of a connection. Thus the tie order of the origin rule (section 5.1.8) and confidence point 5 of section 5.4.3 still work. `fetched_to` is the exclusive end of the newest committed period of a connection. For Kubernetes, Docker, and the billing connectors, it is the start time of the newest committed fetch. `state` holds the CPU counters of the Docker connector and the imported months of a billing connection (section 5.12.2). It is empty for the other connectors. The tool keeps all `fetch_run` rows of a connection until the permanent delete of the connection.
 
 The migration `0010_origin_kind.sql` adds `daily_cost.origin_kind` with the default `line_items`. The rollup sets `totals` for the records of a quick-start import (section 5.4.2). A workspace before M8 has no quick-start import, so the migration does not rebuild the rollup. Milestone M8 adds no other migration. A billing source is a connection with the connector `aws_export`, `azure_export`, or `bigquery`. A quick start is a connection with the connector `aws_cost_api` or `azure_cost_api`. Their months are in `connection.state`, so the tool needs no table for them. `import.conflict_choice` gets the value `replace_all` (section 5.1.7). A mapping profile gets the setting `remove_tag_prefix` in its YAML text (section 5.1.5).
+
+The migration `0011_plugins.sql` adds the table `plugin_state` and the column `mapping_profile.plugin`. It changes no data. A row of `plugin_state` exists for each rule plugin and program that the user enabled or disabled in the workspace. No row means `off`. A mapping plugin has no row, because it needs no enable. The trust state is in the workspace database for three reasons. The server owns this database. The CLI already sends its commands to the server. An analysis run and the plugin state are then in one database. Thus each workspace enables its plugins separately. The `rules` JSON of `analysis_run` gets the status `failed` (section 5.11.7). The version of a plugin rule contains its plugin hash (section 5.11.4).
 
 ## 7. Main data flows
 
@@ -2964,7 +3459,7 @@ The API server serves the UI static files and a JSON API under `/api/v1`. The Op
 | Reports | `POST /reports`, `POST /reports/preview`, `GET /reports`, `GET /reports/{id}/download`, `DELETE /reports/{id}`, `POST /reports/{id}/restore` |
 | AI | `GET /ai/status`, `GET /ai/settings`, `PUT /ai/settings`, `PUT /ai/key`, `DELETE /ai/key`, `POST /ai/provider/test`, `POST /ai/preview`, `POST /ai/conversations`, `POST /ai/conversations/{id}/ask`, `GET /ai/conversations`, `GET /ai/conversations/{id}`, `GET /ai/log`, `GET /ai/log/{id}`, `DELETE /ai/log`, `POST /ai/log/restore` |
 | Settings | `GET /settings`, `PUT /settings`, `GET /schedules`, `PUT /schedules/{id}` |
-| Plugins | `GET /plugins`, `PUT /plugins/{name}` |
+| Plugins | `GET /plugins`, `GET /plugins/{name}`, `PUT /plugins/{name}`, `DELETE /plugins/{name}` |
 | Connectors | `GET /connectors`, `GET /connectors/{id}/policy`, `POST /connectors/{id}/setup` |
 | Connections | `GET /connections`, `POST /connections`, `GET /connections/{id}`, `PUT /connections/{id}`, `DELETE /connections/{id}`, `POST /connections/{id}/restore`, `PUT /connections/{id}/secret`, `DELETE /connections/{id}/secret`, `POST /connections/{id}/test`, `POST /connections/{id}/fetch`, `GET /connections/{id}/fetches` |
 
@@ -3037,6 +3532,33 @@ The API has no endpoint that changes external systems.
 - A server that does not bind to `127.0.0.1` rejects a Kubernetes or Docker connection and a non-empty `ca_file`. It also rejects a billing connection with `auth` set to `profile`, `azure_cli`, or `adc`. Create, change, test, and fetch then give 403 with the type `local-files-off` (section 5.9.2).
 - A deleted or unknown connection gives 404.
 
+**Plugin endpoints (M7).**
+
+- `GET /plugins` scans the plugin folder (section 5.11.1). It returns `folder`, `plugins`, and `problems`. `folder` is the path of the plugin folder. `problems` lists the items of the folder that are not plugins, each with `path`, `text`, and `fix`. Each plugin has these fields:
+  - `name`, `type`, `version`, `description`, and `state` (`on`, `off`, `changed`, or `invalid`).
+  - `reason`: the reason of `changed`, or the first problem of `invalid`. Empty for the other states.
+  - `problems`: each problem of an invalid plugin, with `text` and `fix`.
+  - `sha256`: the current plugin hash. The enable sends it back. Empty for an invalid plugin.
+  - `enabled_at`: the time of the last enable, or empty.
+  - `rule_id` for a rule, `connector_id` and `permissions` and `produces` for a program, and `profile_id` and `profile_name` for a mapping.
+  - `trust_text`: the text of the enable dialog (section 10.6). Empty for a mapping.
+
+  The plugins sort by name.
+- `GET /plugins/{name}` returns one plugin with the same fields. A YAML rule also has `query` and `params`. A WASM rule has `params`.
+- `PUT /plugins/{name}` takes `{"enabled": true, "sha256": "<hash>"}` or `{"enabled": false}`. It returns the plugin, and `job` when the change starts an analysis run (section 5.11.2). These errors apply:
+  - An unknown name gives 404 with the type `plugin-not-found`.
+  - An enable with a hash that is not the current hash gives 409 with the type `plugin-changed`. The text is "The plugin files changed after you opened this dialog." The fix is "Read the new details, then enable the plugin again."
+  - An enable with no `sha256` gives 422 with the field error "Add the field sha256."
+  - An invalid plugin gives 422 with the type `plugin-invalid` and its first problem.
+  - A mapping gives 422 with the type `plugin-no-enable`. The text is "A mapping profile needs no enable."
+  - A program on a server that does not bind to `127.0.0.1` gives 403 with the type `local-files-off`.
+  - A program whose `Info` fails gives 422 with the type `plugin-start-failed` and the text of section 5.11.6. The plugin stays off.
+- `DELETE /plugins/{name}` removes the plugin (section 5.11.1). It returns `deleted_connections`, the number of connections that it marked as deleted, and `job` when it starts an analysis run.
+- The path parameter `name` has the pattern `^[a-z][a-z0-9_]{0,47}$`. No error repeats a value of the request.
+- `GET /rules` gives `plugin` (the plugin name) and `plugin_state` for each plugin rule. `PUT /rules/{id}/params` of a plugin rule works in each plugin state.
+- `GET /connectors` gives each program that is `on`, with `group` `program` and `program: true`. The other fields come from `Info` (section 5.11.6).
+- `GET /mappings` gives `plugin` for a plugin profile. `PUT /mappings/{id}` and `DELETE /mappings/{id}` of such a profile give 409 with the type `profile-from-plugin` and the fix "Change the plugin file, then install it again."
+
 ## 9. CLI
 
 The CLI calls the same core functions as the API. When the server runs, the CLI sends its commands to the server (section 5.2). Each command can write JSON with `--json`. A command that waits for a job shows its progress line only on a terminal. In a script or a log, the line is not useful.
@@ -3065,7 +3587,18 @@ The CLI calls the same core functions as the API. When the server runs, the CLI 
 | `ccd connections [list\|show NAME\|add TYPE [--name N]\|set NAME FIELD VALUE\|set-secret NAME\|test NAME\|setup NAME [--out DIR]\|delete NAME]` | Show and change connections (section 5.9). The CLI says "type" for a connector, for example `ccd connections add prometheus`. The help of `add` lists the types, and the help of `set` lists the fields of each type. `show` uses the labels of the fields, for example "Address", and prints the name of the environment variable for the secret, for example `CCD_SECRET_CONNECTION_<ID>_SECRET`. An empty path field shows the path that it uses, for example "$KUBECONFIG or ~/.kube/config". `add` saves a connection with the default fields and runs the test. `set` takes the JSON name of a field, for example `ccd connections set Prometheus url https://prom.example.com`. A list field takes values separated by commas. The field `queries` takes `@FILE`, a YAML file with the list of queries. An error in the file names the number of the query and the field. A value that the connection already has gives "No change." After a change that clears the stored test, `set` tells the user to run `ccd connections test NAME`. The interval 0 for Docker gives the help of section 5.9.4. `set-secret` reads the secret from standard input and does not show it in a terminal. An empty standard input, for example `/dev/null`, gives "Standard input has no secret." A connection with the sign-in type `none` stores the secret with a warning, because the tool does not send it. `test` prints each check with its fix. A fix names the command that fixes the problem, for example `ccd connections set-secret NAME`. A fix that names a screen of the UI becomes a command, for example "Run ccd connections setup NAME to see the policy.", "Run ccd connections set NAME region eu-west-1.", or "Run ccd connections set NAME query_limit_gb N with a larger limit N." A fix that says more than where to type a value stays before the command, for example "Use 111122223333, the account of the export AWS billing. Run ccd connections set NAME payer_account_id 111122223333." A fetch that fails on an empty field gives the same command as the test. `show` shows only the fields that apply to the other fields, for example no profile with the sign-in `access_key`. `list` shortens a target of more than 48 characters with "…" in the middle, for example an Azure billing scope. `show` gives the full target. With no connection, `list` gives "No connections yet. Add one, for example "ccd connections add prometheus" or "ccd connections add aws_export"." A connection name that does not exist gives exit code 2. `set` accepts a negative value, for example `ccd connections set NAME query_limit_gb -5`, and then gives the range of the field. After `set` deletes the stored secret, it names `set-secret` only when the new sign-in needs a secret. `delete` deletes the connection and its secret permanently. Its imports stay. The output names the secret only when the connection has a stored secret. The output of `list` and `show` never contains a secret. With `--json`, `add` writes `id`, `name`, `connector`, `ready`, and `checks`, and `delete` writes `id`, `name`, and `deleted`. The billing types are `aws_export`, `azure_export`, and `bigquery` (section 5.12). The quick-start types are `aws_cost_api` and `azure_cost_api` (section 5.12.11). `test` of `aws_cost_api` names the cost only when it sends its request, in the check "Connected to Cost Explorer. This test request costs about 0.01 USD." Their `add` saves empty required fields, and the test names them, for example "Add the bucket of the export." with the fix "Run ccd connections set NAME bucket BUCKET." `set-secret` also reads a Google key file, for example `ccd connections set-secret "Google billing" < key.json`. Its help names the secret of each type: the password or the token, the secret access key, the SAS token, and the key file. Its texts never say "paste", because the command reads standard input. `setup` prints the numbered steps of the setup helper for the stored fields (section 5.12.9). With `--out DIR`, it writes `steps.md` and the files of the connector, for example `aws-read-policy.json`. In `steps.md`, each text to copy is a fenced code block. A path of a file gives "The path is a file. Use a folder." It never replaces a file. A file that exists stops the command with exit code 1 and the text "The file aws-read-policy.json already exists." with the fix "Use another folder." `setup` for a type of milestone M6 gives "Prometheus has no setup steps." with exit code 1. |
 | `ccd fetch [NAME...]` | Fetch from connections. With no name, the command fetches from each ready connection. Each other connection gives a line with the reason and the command that fixes it, for example "AWS billing: skipped. The last test failed. Run ccd connections test 'AWS billing'." or "AWS billing: skipped. Not tested. Run ccd connections test 'AWS billing'." A ready connection that the server cannot use gives, for example, "Docker: skipped. Needs a server on 127.0.0.1." When the command skips a connection, it exits with code 5. This is also true when no connection can fetch: "No connection is ready." or "No connection can fetch on this server." A name that occurs two times gives one fetch. The command waits for each fetch and prints its summary, for example "Prometheus: 86,400 samples from Nov 6, 10:00 to Nov 7, 09:50." A period of whole UTC days shows the days, for example "OpenCost: 12 cost records from Sep 9 to Nov 7." A billing connection names the months that it imported, for example "AWS billing: 1,204,332 cost records for September and October 2026." A quick start counts daily totals, for example "AWS cost totals: 2,340 daily totals for October and November 2026." The notes of the fetch and the problem lines of its imports follow the summary. Each line shows one time. A failed fetch prints its error and fix. Then the command continues with the next connection. After the last fetch, the command starts one analysis run if a fetch imported data. It waits for the analysis run. A scheduler such as `cron` can run the command (section 5.9.4). Ctrl+C or SIGTERM cancels the fetch that runs, and the fetch deletes its temporary files. When the server runs and cannot cancel the fetch, the command says "The fetch of Prometheus continues on the server. Run "ccd jobs cancel ID" to stop it." Each start of the server and each command without a server deletes the temporary files of fetches that stopped with their process. With `--json`, the command writes an object with the list `fetches`, the same as `connections list` with the list `connections`. |
 | `ccd jobs [list\|cancel ID]` | Show or cancel jobs. |
-| `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. |
+| `ccd workspace [list\|create NAME\|use NAME\|delete NAME]` | Manage workspaces. With `--workspace`, the list marks that folder as the current workspace. The tool keeps the name `plugins` for the plugin folder (section 5.11.1). |
+| `ccd plugins [list\|show NAME\|install PATH [--replace]\|enable NAME [--yes]\|disable NAME\|remove NAME]` | Show and change the plugins of section 5.11. See "Plugins command" below. |
+
+**Plugins command.** The types show as "Mapping profile", "YAML rule", "WASM rule", and "Connection program". The states show as "On", "Off", "Off: the files changed", and "Not valid".
+
+- `list` prints the columns NAME, TYPE, VERSION, and STATE. A plugin in the state `changed` or `invalid` has a second line with the reason. The problems of the folder follow the table. With no plugin, the text is "No plugins yet. Put a plugin folder in ~/.cloud-cost-detective/plugins, or run ccd plugins install PATH."
+- `show NAME` prints the fields of `GET /plugins/{name}`, the first 12 characters of the hash, and each problem with its fix. For a YAML rule, it also prints the query.
+- `install PATH [--replace]` follows section 5.11.1. It works with no server. The result is, for example, "Installed nat_gateway_cost 1.0.0 (YAML rule). Enable it with: ccd plugins enable nat_gateway_cost". For a mapping, the result is "Installed acme_billing 1.0.0 (Mapping profile). Imports can use the profile Acme billing now." A plugin with problems prints "Cannot install the plugin:" and then each problem with its fix. The exit code is 1.
+- `enable NAME [--yes]` prints the type, the version, and the first 12 characters of the hash. It also prints the permissions of a program and the text of section 10.6. Then a terminal asks "Enable? [y/N]". With no terminal, the command stops with exit code 1 and the fix "Run it in a terminal or add --yes." The command sends the hash that it printed. The result is "Enabled nat_gateway_cost. An analysis run starts now." For a program, the result is "Enabled cmdb. Add a connection with: ccd connections add custom.cmdb".
+- `disable NAME` prints "Disabled nat_gateway_cost. Its findings stay in the list." For a program, it prints "Disabled cmdb. Its connections do not fetch until you enable it again."
+- `remove NAME` prints "Removed nat_gateway_cost. Its findings stay in the list." For a program, it adds "Deleted 2 connections. Their imports stay."
+- When the server runs, `enable`, `disable`, and `remove` use the API. `list` and `show` also use the API. Without a server, all subcommands work directly. The API errors give the exit codes of section 9. 404 and 409 give 2. 422 and 403 give 1.
 
 **Exit codes.** Scripts and CI pipelines can use these codes.
 
@@ -3135,6 +3668,13 @@ A condition with no currency is a usage error. A currency that no finding uses i
     8. Logs, errors, and fetch rows never contain a secret or a header. They also never contain a query string, an answer body, or the output of a login command. This includes a SAS token, a signed URL, an access token, and the output of `az` and `credential_process` (section 5.12.4).
     9. A new connection fetches nothing until the user saves it. The tool has no connection after its installation.
     10. A kubeconfig context must check the certificate of the cluster and must not use a proxy. An `http` cluster server must be local (section 5.9.8). The tool ignores the proxy environment variables (HTTP_PROXY, HTTPS_PROXY). Known limit: the error output of a login command goes to the terminal of `ccd start`, the same as with kubectl. The AWS connectors run a `credential_process` command with no input and discard its error output (section 5.12.4, rule 3). Known limit: the SDK runs the command of the `source_profile` of a role profile. Its error output goes to the terminal of `ccd start`.
+12. **Plugins.** These rules apply to the plugins of section 5.11:
+    1. Each rule plugin and each program is off in each workspace until the user enables it. The enable pins the plugin hash. A changed file disables the plugin (section 5.11.2).
+    2. A YAML rule runs in a separate in-memory DuckDB database with external access off and a locked configuration. Only one `SELECT` statement runs (section 5.11.4).
+    3. A WASM rule has no file system, no network, no environment variables, and fixed clocks. It has 256 MB of memory and 10 seconds (section 5.11.5).
+    4. A program gets no variable of the environment of the tool, except `PATH`, `HOME`, and the temporary folder. It gets only the configuration and the secret of its own connection. Its files must stay inside the fetch folder (section 5.11.6).
+    5. A program is third-party code with the permissions of the user. No guard limits its requests. Thus section 2, goal 6 does not apply to it, and the UI says so (section 10.6).
+    6. The read-only CI test of item 5 does not scan `internal/plugins`, `sdk/`, or `examples/plugins/`. The plugin host makes no request to an external system.
 
 ### 10.2 Privacy
 
@@ -3262,6 +3802,40 @@ A condition with no currency is a usage error. A currency that no finding uses i
       - The guards block `CreateAnomalyMonitor`, a `Filter`, another `GroupBy`, the POST of an export run, and another body field.
 
     The sample data set does not change. The golden exports of the fakes give each billing connector a full test.
+15. **Plugin tests.** The tests use the examples in `examples/plugins/` and a test program in `internal/plugins/testdata/badprogram/`. Each test sets `HOME` to a test folder, so the plugin folder is a test folder. The tests build the WASM rule and the programs with `go build` into `t.TempDir()`.
+    - **Examples.** Each example installs with no problem. The mapping profile reads its CSV file with the expected rows. The YAML rule and the WASM rule make the expected findings on a small golden data set in `internal/plugins/testdata/`. The same data with two run dates gives the same findings. `static_inventory` gives an import with the expected inventory records.
+    - **Manifest.** Each problem of the table of section 5.11.1 gives its text. A loose file in the plugin folder gives a problem line. A symbolic link in a plugin folder makes it invalid. A name that is not the folder name makes it invalid. An install with an error leaves no folder. `--replace` changes the state `on` to `changed`.
+    - **YAML escapes.** Each query below fails the validation or the run. The test proves that no file outside the sandbox changes and that a fake HTTP server records no request:
+      - `read_csv` of a file in the test folder, `read_text('/etc/hosts')`, `glob('/*')`, and `FROM 'file.csv'`.
+      - `read_parquet` of the URL of the fake HTTP server, and `INSTALL httpfs` and `LOAD httpfs`.
+      - `ATTACH` of the workspace database file, and `ATTACH ':memory:'`.
+      - `COPY daily_cost TO 'out.csv'` and `EXPORT DATABASE`.
+      - `PRAGMA enable_external_access = true`, `SET enable_external_access = true`, `RESET enable_external_access`, and `SET lock_configuration = false`.
+      - `SELECT 1; DROP TABLE daily_cost`, `CREATE TABLE`, and `PIVOT`.
+      - `now()`, `current_date`, and `random()`.
+      - A query of the AI log table, which the sandbox does not have.
+      - A long query stops after 10 seconds with the reason of section 5.11.7. An example is a cross join of `range(1e9)` with itself. The next rule runs.
+      - A query that needs more than 1 GB fails with the memory reason and writes no file.
+    - **WASM escapes.** Test modules in Go try these actions. Each one fails, and the host stays healthy:
+      - Open `/etc/hosts` and a file in the workspace. The open gives an error.
+      - Read `HOME` and `CCD_SECRET_AI_API_KEY`, which the test sets. Both are empty.
+      - Read the clock in two runs on different days. The time is the same.
+      - An endless loop stops after 10 seconds with "The rule took more than 10 seconds."
+      - A loop that allocates memory stops at 256 MB with "The rule stopped with an error."
+      - A module that imports `env.http_get` is not valid.
+      - These results give `failed` with the check: no currency in a finding, 1,001 findings, and an unknown query function.
+    - **Programs.** The test program has modes that its config selects:
+      - A different protocol version gives the handshake text of section 5.11.6.
+      - A crash during `Fetch` fails the fetch. `fetched_to` keeps its value.
+      - A program that sleeps passes the time limit (a low limit in the test). The host stops the process, and no process of the program stays.
+      - A cancel of the fetch job stops the process in 2 seconds.
+      - A path with `..` fails the fetch. An absolute path and a link to an outside file also fail it. The import phase does not start.
+      - The program prints its environment to standard error. The log has no `CCD_SECRET_` variable and no secret of the connection.
+      - A `state_json` that is not JSON fails the fetch.
+    - **Trust.** A rule plugin and a program are off after the install. An enable with an old hash gives 409. A change of one byte of a file after the enable gives `changed`. The next analysis run gives the rule `turned_off` with the reason of section 5.11.2. A test of the program fails with the same text. A disable and a removal keep the findings of the rule and their detection state. A removal of a program marks its connections as deleted, and their imports stay.
+    - **Runner.** A plugin rule gets the "Rule updated" history line after a new version. A failed plugin rule does not stop the analysis run.
+    - **Generated code.** `make proto-check` passes on a clean tree.
+    - **End to end.** A Go end-to-end test runs `ccd plugins install`, `enable --yes`, `ccd analyze`, `ccd findings`, `disable`, and `remove` for the YAML rule. It also adds a connection of `static_inventory` and runs `ccd fetch`.
 
 ### 10.5 Performance targets
 
@@ -3282,11 +3856,12 @@ The daily rollup makes these targets possible. A query that reads cost records d
 
 Section 5.11 describes the plugin types. The trust rules depend on the type:
 
-1. **Mapping profiles** are data. The tool loads them with no warning.
-2. **YAML rules and WASM rules** run in a sandbox. They cannot send data or read files. The user enables each one in the settings, because its findings appear in the UI. The UI shows the name, the version, and the text: "This rule runs in a sandbox. It can read your cost data but cannot send it anywhere."
-3. **Connector programs** run as separate processes with the permissions of the user. They can use the network. The user enables each one in the settings. The UI shows the name, the version, the permissions list, and the text: "This connector is third-party code. It runs with your user permissions and can send data over the network."
-4. The `plugin_state` table records each enablement with the SHA-256 hash of the plugin file. If the file changes, the tool disables the plugin until the user enables it again.
-5. Built-in rules and connectors are part of the executable. They follow all rules in this document.
+1. **Mapping profiles** are data. The tool loads them with no warning and no enable.
+2. **YAML rules and WASM rules** run in a sandbox. They cannot send data or read files. The user enables each one, because its findings appear in the UI. The enable dialog shows the name, the version, the first 12 characters of the hash, and the text: "This rule runs in a sandbox. It can read your cost data but cannot send it anywhere."
+3. **Connector programs** run as separate processes with the permissions of the user. They can use the network and the files of the user. The user enables each one. The enable dialog shows the name, the version, the hash, the permissions list of the manifest, and the text: "This program is third-party code. It runs with your user permissions and can send data over the network. The tool cannot limit its requests."
+4. The `plugin_state` table records each enable with the plugin hash (section 5.11.2). If a file changes, the host disables the plugin until the user enables it again. The reason is "The files of this plugin changed after you enabled it. Enable it again to trust the new files."
+5. Milestone M7 has no signatures. The hash shows only that the files did not change after the enable. It does not show who wrote them (section 5.11.8, "Risks").
+6. Built-in rules and connectors are part of the executable. They follow all rules in this document.
 
 ### 10.7 Localization
 
@@ -3319,11 +3894,19 @@ cloud-cost-detective/
 │   │   ├── awscostapi/     # quick-start connectors (M8): also azurecostapi/
 │   │   ├── billing/        # watched months, change state, limits, and setup steps of the billing connectors
 │   │   └── fakes/          # fake servers for connector tests
-│   ├── plugins/            # YAML rules, WASM host (wazero), connector program host (go-plugin)
+│   ├── plugins/            # plugin folder scan, manifests, trust state, YAML rule sandbox, WASM host (wazero), program host (go-plugin)
+│   │   └── testdata/           # golden data set, test program, and test modules of the escape tests
 │   ├── secrets/            # keychain, environment, and file stores
 │   └── sample/             # synthetic data generator and expected findings
-├── sdk/                    # public Go SDK for WASM rules and connector programs
-├── proto/                  # gRPC service definition for connector programs
+├── sdk/
+│   ├── rule/               # Go SDK for WASM rules (ABI ccd-rule/1)
+│   └── connector/          # Go SDK for connector programs (wraps go-plugin)
+├── proto/
+│   ├── buf.yaml            # buf module of the .proto files
+│   ├── buf.gen.yaml        # code generation with fixed versions (make proto)
+│   └── connector/v1/       # connector.proto and the generated Go code, kept in the repository
+├── examples/
+│   └── plugins/            # one example plugin of each type, used by the tests
 ├── web/                    # React app (see section 13), embedded in the executable
 ├── mappings/               # built-in mapping profiles (YAML)
 ├── docs/                   # user and developer documentation
@@ -3345,7 +3928,7 @@ Each milestone gives a complete tool that people can use.
 | M4: AI assistant | Secret store and AI settings. AI provider adapter, capability test, tool and guided modes, redaction in both directions, consent, conversations, evidence preview, answer validation, and the AI log. Ask panel, `ccd ask`, `ccd ai`, and "Include AI explanations" in reports. The unit-cost and metric tools are part of M5. |
 | M5: Metrics | Metrics and inventory import, resource identity, the optimization rules except `optimize.k8s_requests`, the savings component with user prices and assumption overrides, and measured savings. `optimize.k8s_requests` exists with the status `missing_data`, and its line names the Kubernetes and OpenCost connectors. Anomaly findings need no savings estimate, so the savings component comes with the first rules that make estimates. |
 | M6: Connectors | Connections with secrets, tests, fetches, and a schedule (section 5.9). The operation guard. The Prometheus, OpenCost, Kubernetes, and Docker connectors, and the permission policies in `docs/permissions/`. The Kubernetes metric names, the origin rule of metric samples, and the rule `optimize.k8s_requests` with its savings estimate. The Kubernetes files of the sample data (section 7.1). Settings > Connections, the connections on the Data screen, `ccd connections`, and `ccd fetch`. |
-| M7: Plugins | Plugin host, YAML rules, WASM rules, connector programs, the Go SDK, the `.proto` file, and plugin trust in the settings. |
+| M7: Plugins | The plugin folder, the manifest, the install, and the removal (section 5.11.1). Plugin trust with the pinned hash (section 5.11.2). Mapping profiles, YAML rules in the DuckDB sandbox, WASM rules with the ABI `ccd-rule/1`, and connector programs over gRPC. The status `failed` of a rule. The Go SDK in `sdk/`, the `.proto` file and its generated code, and the examples in `examples/plugins/`. The migration 0011. Settings > Plugins, the plugin rules in Settings > Rules, the programs in Settings > Connections, `GET`, `PUT`, and `DELETE` on `/plugins`, and `ccd plugins`. No signatures. |
 | M8: Automatic billing fetch | The billing connectors of section 5.12: AWS (FOCUS, CUR 2.0, and legacy CUR in S3), Azure (FOCUS in Blob Storage), and Google Cloud (BigQuery). The quick start from the cost APIs of AWS and Azure (section 5.12.11). Watched months, full replacement of changed months, and the cleanup of earlier versions. The partitions of a billing connection in the import flow. The AWS CUR 2.0 profile. The guards, the credentials, the setup helper, and the permission policies. They are connections with the schedule of milestone M6, in Settings > Connections and on the Data screen. The origin kind of the daily rollup (migration 0010). |
 | Later | Budgets and notifications. Forecasts with ranges. Before-and-after comparisons. A Python SDK for connector programs, if users ask for it. Translations. Optional team hosting. Approval-based change workflows. |
 
@@ -4316,14 +4899,14 @@ Settings has one page with sections and a left list of anchors.
 | Section | Contents |
 |---|---|
 | AI assistant | On or off (off by default). AI provider type: "On this computer" or "Hosted". Endpoint, model, and API key. What to share: "Share account IDs" (off), "Share resource IDs and names" (off), and tag keys (allowlist). "Ask before each new AI provider" (on). AI log: count, size, "View", and "Delete AI log". "View" opens `/settings/ai-log`. "Delete AI log" has an undo message, not a dialog. |
-| Rules | One row for each rule: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". While a limit shows an error, "Save limits" shows as not available. A press then moves the focus to that limit. The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If the user did not save the limits, the page asks before the user leaves it. The optimization rules have the limits of section 5.4.3. |
+| Rules | One row for each rule, built-in rules first: on or off, its limits with the default shown next to each value, and "Reset to default". The switch label shows the state: "On" or "Off". A rule that is off has the note "Off. Its findings stay in the list." Each limit has a one-line explanation, for example "Minimum increase: smaller changes are normal noise." Each rule has its own "Save limits". While a limit shows an error, "Save limits" shows as not available. A press then moves the focus to that limit. The address `/settings#rule-<rule ID>` (with each dot changed to a hyphen) scrolls to the rule and puts focus on its switch. If the user did not save the limits, the page asks before the user leaves it. The optimization rules have the limits of section 5.4.3. A plugin rule has the label "Plugin nat_gateway_cost" next to its name. When its plugin is not on, the row has the note "Off. Enable the plugin in Plugins." with a link to `#plugins`, and the switch is not available. Its limits stay available. |
 | Schedules | A weekly grid of working hours and a time zone. The off-schedule rule uses it. |
 | Data | Settle window (default 2 days), lookback window (default 90 days), reporting time zone, and upload size limit (default 2048 MB). Each number field looks like a rule limit: a text field, its unit, and its default next to it. The default has no group separators, so the user can copy it into the field. The section has its own "Save data settings". |
 | Suppressions | Active suppressions with their rule, scope, and expiry date. The column "Later findings hidden" counts the findings that the suppression hid. The dismissed finding that made the suppression is not one of them. "Delete" for each one. |
 | Prices | Optional unit prices for savings estimates when the bill has no unit rate. A table shows the provider, the SKU or instance type, the region, the unit, the amount with its currency, and the note. "Add price" opens a form in a panel, with the focus in the first field. The provider and the SKU fields suggest values from the data. The currency list starts with the currencies of the workspace. The amount uses the number format setting (section 13.3.2). Thus a price with a decimal comma, such as "0,10", gets the error "Use "." before the decimals, for example 3.5." in en-US. The rows sort by provider, SKU or type, and region, with no difference between capitals and small letters. Each row has "Edit" and "Delete". A delete shows an undo message, not a dialog. The empty state says "No prices yet. Add a price when a finding says that savings are not estimated." |
 | Connections | The connections of sections 5.9 and 5.12. A table shows the name, the type, the place, the schedule, and the test state. "Add connection" opens a panel. Each row has "Edit", "Test", and "Delete". A delete shows an undo message, not a dialog. See "Connections section" below. |
 | Workspace | Folder location, workspace switcher, and "Delete workspace". |
-| Plugins | Installed plugins with their type, version, and state. Each rule plugin and connector program is off until the user enables it. The enable dialog shows the text from section 10.6. |
+| Plugins | The installed plugins with their type, version, and state. Each rule plugin and program is off until the user enables it. See "Plugins section" below. |
 | Appearance | Theme: system, light, or dark. The page shows a new theme at once, with the note "Preview. Save to keep it." Number format. Language (English only in the first release). The section has its own "Save appearance settings". |
 
 A fixed note at the top of Settings says: "This tool reads data only. It never changes your cloud infrastructure."
@@ -4415,6 +4998,33 @@ A key for another address shows one message, at the key field. The test line the
 - **Quick start.** The group "Billing data" ends with the choices "AWS cost totals" and "Azure cost totals", each with the label "Quick start". A selected quick start shows this text above its fields: "A quick start gives daily totals by service and account, with no export. Rules that need resource IDs cannot use them. When an export of the same account delivers a month, it replaces the totals of that month." For AWS, the text adds "Cost Explorer bills about 0.01 USD for each request. A daily fetch sends about 2 to 4 requests." Azure cost totals needs a server on `127.0.0.1`, because it signs in with the Azure CLI. "How to create the export" is "How to give access" for a quick start. Its "What the tool reads" line is "Daily totals by service and account, through one POST request type".
 - **Table.** Type says "AWS billing export", "Azure billing export", "Google Cloud billing export", "AWS cost totals", or "Azure cost totals". Place is the `target`, for example "s3://my-billing/billing/ccd-focus".
 
+**Plugins section (M7).** The section has the anchor `#plugins`.
+
+```text
+┌ Plugins ────────────────────────────────────────────────────────────┐
+│ Plugins add mapping profiles, rules, and programs. Folder:          │
+│ ~/.cloud-cost-detective/plugins                                     │
+│                                                                     │
+│ Name              Type                 Version  State               │
+│ acme_billing      Mapping profile      1.0.0    On                  │
+│ nat_gateway_cost  YAML rule            1.0.0    Off       [Enable]  │
+│ weekend_cost      WASM rule            0.2.0    Off: the files      │
+│                                                 changed   [Enable]  │
+│   The files of this plugin changed after you enabled it.            │
+│ cmdb              Connection program   1.2.0    On        [Disable] │
+│                                                           [Remove]  │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+- **Table.** The columns are Name, Type, Version, and State. The rows sort by name. Each row has "Enable" or "Disable", and "Remove". A mapping row has only "Remove". An invalid row has only "Remove", and its first problem and fix show under the row. A row in the state `changed` shows its reason under the row. The words of the types and the states are those of section 9, "Plugins command".
+- **Empty state.** The text is "No plugins yet. Put a plugin folder in ~/.cloud-cost-detective/plugins, or run ccd plugins install PATH." The path is the `folder` of the API.
+- **Folder problems.** The problems of the folder show under the table, each with its fix.
+- **Enable dialog.** "Enable" opens a dialog with the title "Enable nat_gateway_cost?". The dialog shows the type, the version, the description, and "Fingerprint" with the first 12 characters of the hash. For a program, it also shows "The program says it reads:" and the permissions. Then it shows the trust text of section 10.6. The buttons are "Enable plugin" (primary) and "Cancel". The focus goes to "Cancel", because the enable trusts code. The dialog sends the hash that it shows. A 409 answer shows its text and fix in the dialog and loads the new details.
+- **Result.** After an enable of a rule, the message is "Enabled nat_gateway_cost. An analysis run starts now." After an enable of a program, the message is "Enabled cmdb. Add a connection in Connections." with a link to `#connections`. "Disable" needs no dialog. Its message is "Disabled nat_gateway_cost. Its findings stay in the list."
+- **Remove dialog.** "Remove" opens a dialog: "Remove nat_gateway_cost? The tool deletes the plugin folder. Its findings stay in the list." For a program, the second sentence is "The tool deletes its 2 connections. Their imports stay." The buttons are "Remove plugin" and "Cancel". A removal has no undo, because the tool deletes the files.
+- **Connections panel.** An enabled program shows in the choices of "Add connection" in a third group, "Programs". Its line has the `name` and the `description` of `Info`. Under the choice, the panel shows "Third-party program. The tool cannot limit its requests." "What the tool reads" shows the permissions of the manifest with the title "The program says it reads:". It has no "Show the policy". The table shows the name of the program as the type.
+- **Finding page.** A finding of a plugin rule shows "Rule from the plugin nat_gateway_cost, version 1.0.0" under its method. A finding of a removed plugin shows the rule ID as the rule name.
+
 **Field errors.** The error of a field shows in the place of its help text. Thus the fields below do not move. A press on Save with an invalid field saves nothing. This applies to each section and to each rule. Focus then moves to the first invalid field, and a live region says "Not saved." with the error. In the connection panel, this live region is the status box under "Save and test connection", so that the message covers no field on a phone. An error that is longer than the help text shows the same number of lines and ends with "…". The field with the focus shows all of the error. A change of the value removes the error of its field. A save that succeeds removes the "Not saved." message.
 
 **Loading.** The sections appear at the same time, when all their data is available. Until then the page shows one loading line. Thus a late section does not move the other sections lower.
@@ -4437,7 +5047,10 @@ The UI uses one word for each idea. These words match the glossary in section 1.
 | Provisional | A recent day that can still change | Incomplete, pending |
 | Potential savings | A savings estimate | Savings opportunity |
 | Link | The tie of an alias to a billing resource | Mapping, join |
-| Connection | A saved configuration that reads Prometheus, OpenCost, Kubernetes, Docker, or a billing export of milestone M8 | Integration, data source, connector |
+| Connection | A saved configuration that reads Prometheus, OpenCost, Kubernetes, Docker, a billing export of milestone M8, or a connection program | Integration, data source, connector |
+| Plugin | An addition in the plugin folder: a mapping profile, a rule, or a program | Extension, add-on, module |
+| Connection program | A third-party program that a connection runs to get data | Connector program, driver |
+| Enable | Trust a plugin in this workspace and let it run | Activate, install, approve |
 | Billing export | The files or the table with billing data that a cloud provider writes on a schedule | Feed, report, sync |
 | Quick start | A connection that reads daily cost totals until an export replaces them | Preview, trial, demo |
 | Fetch | Read new data from a connection and import it | Sync, pull, scrape |
@@ -4566,3 +5179,4 @@ This table maps each capability and principle of the product description to the 
 | Deterministic financial calculations | Section 2 goals 2 and 3, 5.3, 5.5, 10.3 | 13.5.3 answer sentence, 13.5.6 |
 | Evidence before explanations | 5.3.3 rule 5, 5.6 | 13.4.2, 13.5.6 evidence marks |
 | Local trial without credentials | 7.1 | 13.5.1 |
+| Extensible: plugins for formats, rules, and connectors | 5.11, 10.1 item 12, 10.6 | 13.5.10 "Plugins section" |
