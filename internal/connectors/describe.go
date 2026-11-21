@@ -46,9 +46,13 @@ const (
 	GroupUsage      Group = "usage"
 	GroupBilling    Group = "billing"
 	GroupQuickStart Group = "quick_start"
+	// GroupProgram is the group of the connector programs (section 5.11.6).
+	GroupProgram Group = "program"
 )
 
-func (Group) Values() []Group { return []Group{GroupUsage, GroupBilling, GroupQuickStart} }
+func (Group) Values() []Group {
+	return []Group{GroupUsage, GroupBilling, GroupQuickStart, GroupProgram}
+}
 
 // FieldType tells the UI how to show a field (section 8.2).
 type FieldType string

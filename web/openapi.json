@@ -3211,7 +3211,8 @@
         "enum": [
           "usage",
           "billing",
-          "quick_start"
+          "quick_start",
+          "program"
         ],
         "type": "string"
       },

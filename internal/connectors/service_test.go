@@ -285,6 +285,37 @@ func TestUnknownFieldListsTheFields(t *testing.T) {
 	}
 }
 
+// pathFake has a required field with an empty default, as a connector program can have.
+type pathFake struct{ *fake }
+
+func (f pathFake) Describe() Description {
+	d := f.fake.Describe()
+	d.Fields = []Field{{Name: "path", Label: "File", Type: FieldPath, Default: "", Required: true}}
+	return d
+}
+
+func TestCreateKeepsARequiredFieldWithAnEmptyDefaultEmpty(t *testing.T) {
+	e := newEnv(t, true, pathFake{newFake()})
+	ctx := context.Background()
+	v := e.create(t, Input{})
+	if string(v.Config) != `{"path":""}` {
+		t.Fatalf("got %s", v.Config)
+	}
+	var c *ConfigError
+	_, err := e.s.Create(ctx, Input{Connector: "fake", Config: map[string]any{"path": " "}})
+	if !errors.As(err, &c) || len(c.Errors) != 1 || c.Errors[0].Field != "path" || c.Errors[0].Text != "The file must not be empty." {
+		t.Fatalf("a create with an empty value: got %v", err)
+	}
+	_, _, err = e.s.Change(ctx, v.ID, Input{Config: map[string]any{}})
+	if !errors.As(err, &c) || len(c.Errors) != 1 || c.Errors[0].Field != "path" {
+		t.Fatalf("a change with no value: got %v", err)
+	}
+	v, _, err = e.s.Change(ctx, v.ID, Input{Config: map[string]any{"path": "/data/list.json"}})
+	if err != nil || string(v.Config) != `{"path":"/data/list.json"}` {
+		t.Fatalf("got %v, %s", err, v.Config)
+	}
+}
+
 func TestDockerIntervalText(t *testing.T) {
 	err := checkInterval(Description{Name: "Docker", MaxIntervalHours: 2}, 3)
 	if got := fieldTexts(err); got != "The interval must be 0, 1, or 2 hours for Docker." {

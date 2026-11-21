@@ -1,0 +1,10 @@
+format: ccd-plugin/1
+name: static_inventory
+type: connector_program
+version: 1.0.0
+description: Reads a list of resources from a JSON file on this computer.
+executable: static_inventory
+permissions:
+  - The JSON file that the path field names
+produces:
+  - inventory

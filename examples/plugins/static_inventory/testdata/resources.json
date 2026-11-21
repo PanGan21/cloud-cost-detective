@@ -1,0 +1,5 @@
+[
+  {"id": "vol-1", "type": "volume", "state": "available", "attached_to": "", "size_gb": 100},
+  {"id": "vol-2", "type": "volume", "state": "in-use", "attached_to": "i-1", "size_gb": 20},
+  {"id": "i-1", "type": "instance", "state": "running", "instance_type": "vm-standard-4"}
+]

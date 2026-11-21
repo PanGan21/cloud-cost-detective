@@ -16,8 +16,9 @@ import (
 const httpsFix = "Use an https address, or use kubectl port-forward or an SSH tunnel to localhost."
 
 // normalize gives each missing key its default and checks the config against the fields of the connector.
-// It returns the config as JSON, or the problems.
-func normalize(cfg Configurable, d Description, config map[string]any) (json.RawMessage, []FieldError) {
+// It returns the config as JSON, or the problems. At the create, a required field with no key and an empty default
+// stays empty, so that the user can set it later. The test of the connection then names the field.
+func normalize(cfg Configurable, d Description, config map[string]any, create bool) (json.RawMessage, []FieldError) {
 	out := map[string]any{}
 	var errs []FieldError
 	known := map[string]bool{}
@@ -29,6 +30,10 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 		known[f.Name] = true
 		names = append(names, f.Name)
 		v, ok := config[f.Name]
+		if !ok && create && emptyDefault(f.Default) {
+			out[f.Name] = f.Default
+			continue
+		}
 		if !ok || v == nil {
 			v = f.Default
 		}
@@ -66,6 +71,19 @@ func normalize(cfg Configurable, d Description, config map[string]any) (json.Raw
 		return nil, errs
 	}
 	return b, nil
+}
+
+// emptyDefault reports whether a default is an empty text or an empty list.
+func emptyDefault(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.TrimSpace(x) == ""
+	case []string:
+		return len(x) == 0
+	case []any:
+		return len(x) == 0
+	}
+	return false
 }
 
 // checkField checks the type of one value and the rules of its field type.

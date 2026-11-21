@@ -47,6 +47,10 @@ type Options struct {
 	Secrets *secrets.Store
 	// Connectors are the built-in connectors. Each one must also implement Configurable.
 	Connectors []Connector
+	// Programs gives the connector programs that are on and whose Info passed (section 5.11.6). Each one must also
+	// implement Configurable. Nil means none. The service calls it at each look-up, so an enable or a disable needs no
+	// restart. A built-in connector with the same ID comes first.
+	Programs func() []Connector
 	// Analyze is the work of an analysis run. A fetch that commits data starts one or joins the run that waits.
 	// A fetch of ccd fetch starts none, because the command starts one run after its last fetch.
 	Analyze jobs.Func
@@ -92,15 +96,48 @@ func New(opts Options) (*Service, error) {
 		if _, dup := s.byID[c.ID()]; dup {
 			return nil, fmt.Errorf("two connectors have the ID %s", c.ID())
 		}
-		desc := cfg.Describe()
-		if !opts.Local {
-			desc = remoteDefaults(desc)
-		}
-		r := registered{conn: c, cfg: cfg, desc: desc}
+		r := s.register(c, cfg)
 		s.list = append(s.list, r)
 		s.byID[c.ID()] = r
 	}
 	return s, nil
+}
+
+func (s *Service) register(c Connector, cfg Configurable) registered {
+	desc := cfg.Describe()
+	if !s.opts.Local {
+		desc = remoteDefaults(desc)
+	}
+	return registered{conn: c, cfg: cfg, desc: desc}
+}
+
+// find returns the built-in connector with the ID, else the program with the ID.
+func (s *Service) find(id string) (registered, bool) {
+	if r, ok := s.byID[id]; ok {
+		return r, true
+	}
+	for _, r := range s.programs() {
+		if r.conn.ID() == id {
+			return r, true
+		}
+	}
+	return registered{}, false
+}
+
+// programs returns the programs that are on. A program that does not implement Configurable is left out.
+func (s *Service) programs() []registered {
+	if s.opts.Programs == nil {
+		return nil
+	}
+	var out []registered
+	for _, c := range s.opts.Programs() {
+		cfg, ok := c.(Configurable)
+		if _, builtIn := s.byID[c.ID()]; !ok || builtIn {
+			continue
+		}
+		out = append(out, s.register(c, cfg))
+	}
+	return out
 }
 
 // ConfigError is a config with fields that are not valid. The API gives 422 with the type connection-invalid.
@@ -173,10 +210,11 @@ type Info struct {
 	Reason            string
 }
 
-// Connectors returns the built-in connectors.
+// Connectors returns the built-in connectors and the programs that are on.
 func (s *Service) Connectors() []Info {
-	out := make([]Info, len(s.list))
-	for i, r := range s.list {
+	all := append(slices.Clone(s.list), s.programs()...)
+	out := make([]Info, len(all))
+	for i, r := range all {
 		reason := r.desc.Unavailable
 		if reason == "" && r.desc.LocalOnly && !s.opts.Local {
 			reason = NeedsLocalServer
@@ -213,7 +251,7 @@ func (s *Service) Policy(id string) (string, error) {
 // steps while they type. A connector with no setup helper gives the error not found. Setup reads no external system
 // and saves nothing.
 func (s *Service) Setup(id string, config map[string]any) (Setup, error) {
-	r, ok := s.byID[id]
+	r, ok := s.find(id)
 	if !ok {
 		return Setup{}, errConnectorNotFound()
 	}
@@ -221,14 +259,14 @@ func (s *Service) Setup(id string, config map[string]any) (Setup, error) {
 	if !ok {
 		return Setup{}, domain.Errorf(domain.KindNotFound, "Open the setup steps of a billing connection.", "%s has no setup steps.", r.desc.Name)
 	}
-	valid, err := s.config(r, config)
+	valid, err := s.config(r, config, false)
 	var invalid *ConfigError
 	if errors.As(err, &invalid) && fieldsOnly(invalid.Errors, config) {
 		rest := maps.Clone(config)
 		for _, e := range invalid.Errors {
 			delete(rest, e.Field)
 		}
-		valid, err = s.config(r, rest)
+		valid, err = s.config(r, rest, false)
 	}
 	if err != nil {
 		return Setup{}, err
@@ -306,9 +344,9 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	return out, nil
 }
 
-// Get returns a connection that is not deleted.
+// Get returns a connection that is not deleted. A connection of a program that is off has a reason.
 func (s *Service) Get(ctx context.Context, id string) (View, error) {
-	c, _, err := s.active(ctx, id)
+	c, err := s.row(ctx, id)
 	if err != nil {
 		return View{}, err
 	}
@@ -319,17 +357,26 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	return s.view(c, last)
 }
 
-// active returns a connection that is not deleted, with its connector.
-func (s *Service) active(ctx context.Context, id string) (storage.Connection, registered, error) {
+// row returns a connection that is not deleted.
+func (s *Service) row(ctx context.Context, id string) (storage.Connection, error) {
 	c, err := s.opts.Store.GetConnection(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) || err == nil && c.DeletedAt != nil {
-		return storage.Connection{}, registered{}, errConnectionNotFound()
+		return storage.Connection{}, errConnectionNotFound()
 	}
+	return c, err
+}
+
+// active returns a connection that is not deleted, with its connector.
+func (s *Service) active(ctx context.Context, id string) (storage.Connection, registered, error) {
+	c, err := s.row(ctx, id)
 	if err != nil {
 		return storage.Connection{}, registered{}, err
 	}
-	r, ok := s.byID[c.Connector]
+	r, ok := s.find(c.Connector)
 	if !ok {
+		if name, program := strings.CutPrefix(c.Connector, programPrefix); program {
+			return storage.Connection{}, registered{}, domain.Errorf(domain.KindUnsupported, "Enable it in Settings > Plugins.", "Needs the plugin %s.", name)
+		}
 		return storage.Connection{}, registered{}, domain.Errorf(domain.KindUnsupported, "Use a version of ccd that can read this connection.",
 			"%s", unknownConnector(c.Connector))
 	}
@@ -351,7 +398,7 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 	if f, ok := last[c.ID]; ok {
 		v.LastFetch = &f
 	}
-	r, ok := s.byID[c.Connector]
+	r, ok := s.find(c.Connector)
 	if !ok {
 		v.Reason = unknownConnector(c.Connector)
 		return v, nil
@@ -386,8 +433,15 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 	return v, nil
 }
 
-// unknownConnector is the reason of a connection that this version of ccd cannot read, for example from a newer version.
+// programPrefix starts the connector ID of a program (section 5.11.1).
+const programPrefix = "custom."
+
+// unknownConnector is the reason of a connection that this version of ccd cannot read, for example from a newer
+// version, or of a connection of a program that is off or removed (section 5.11.1).
 func unknownConnector(id string) string {
+	if name, program := strings.CutPrefix(id, programPrefix); program {
+		return "Needs the plugin " + name + ". Enable it in Settings > Plugins."
+	}
 	return "This version of ccd cannot read " + id + " connections."
 }
 
@@ -435,13 +489,13 @@ func (s *Service) requireAvailable(r registered, config json.RawMessage) error {
 
 // Create saves a new connection with the defaults for the missing fields. It does not run a test.
 func (s *Service) Create(ctx context.Context, in Input) (View, error) {
-	r, ok := s.byID[in.Connector]
+	r, ok := s.find(in.Connector)
 	if !ok {
 		return View{}, invalid("connector", "The connection type must be one of: "+strings.Join(s.ids(), ", ")+".", "Select one of these types.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	config, configErr := s.config(r, in.Config)
+	config, configErr := s.config(r, in.Config, true)
 	interval := r.desc.DefaultIntervalHours
 	if in.IntervalHours != nil {
 		interval = *in.IntervalHours
@@ -483,7 +537,7 @@ func (s *Service) Change(ctx context.Context, id string, in Input) (v View, secr
 	config := c.Config
 	var configErr error
 	if in.Config != nil {
-		config, configErr = s.config(r, in.Config)
+		config, configErr = s.config(r, in.Config, false)
 	}
 	changed := c
 	var nameCheck error
@@ -529,11 +583,11 @@ func (s *Service) eraseSecret(id string) (bool, error) {
 	return true, s.opts.Secrets.Erase(name)
 }
 
-func (s *Service) config(r registered, values map[string]any) (json.RawMessage, error) {
+func (s *Service) config(r registered, values map[string]any, create bool) (json.RawMessage, error) {
 	if values == nil {
 		values = map[string]any{}
 	}
-	config, errs := normalize(r.cfg, r.desc, values)
+	config, errs := normalize(r.cfg, r.desc, values, create)
 	if len(errs) > 0 {
 		return nil, &ConfigError{Errors: errs}
 	}
@@ -558,8 +612,9 @@ func nameErr(err error) error {
 }
 
 func (s *Service) ids() []string {
-	out := make([]string, len(s.list))
-	for i, r := range s.list {
+	all := append(slices.Clone(s.list), s.programs()...)
+	out := make([]string, len(all))
+	for i, r := range all {
 		out[i] = r.conn.ID()
 	}
 	return out
@@ -932,7 +987,7 @@ func (s *Service) purge(ctx context.Context, ids []string) error {
 			return err
 		}
 		// A connection type of another version of ccd can have a secret.
-		if r, known := s.byID[c.Connector]; known && !hasSecret(r.desc) {
+		if r, known := s.find(c.Connector); known && !hasSecret(r.desc) {
 			continue
 		}
 		if err := s.opts.Secrets.Erase(secrets.ConnectionSecret(id)); err != nil {

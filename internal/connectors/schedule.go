@@ -72,7 +72,7 @@ func (s *Service) Tick(ctx context.Context) []storage.Job {
 }
 
 func (s *Service) due(c storage.Connection, last map[string]storage.FetchRun, now time.Time) bool {
-	r, ok := s.byID[c.Connector]
+	r, ok := s.find(c.Connector)
 	if !ok || c.IntervalHours <= 0 || c.TestResult == nil || s.unavailable(r, c.Config) != "" {
 		return false
 	}

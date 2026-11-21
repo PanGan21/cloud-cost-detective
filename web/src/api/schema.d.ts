@@ -2871,7 +2871,7 @@ export interface components {
         /** @enum {string} */
         Grain: "day" | "week" | "month";
         /** @enum {string} */
-        Group: "usage" | "billing" | "quick_start";
+        Group: "usage" | "billing" | "quick_start" | "program";
         /** @enum {string} */
         HolderKind: "file" | "billing_connection" | "quick_start" | "connection";
         IdentityPattern: {

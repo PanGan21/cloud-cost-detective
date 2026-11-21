@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package ccd.connector.v1;
+
+option go_package = "github.com/PanGan21/cloud-cost-detective/proto/connector/v1;connectorv1";
+
+service Connector {
+  rpc Info(InfoRequest) returns (InfoResponse);
+  rpc Test(TestRequest) returns (TestResponse);
+  rpc Fetch(FetchRequest) returns (FetchResponse);
+}
+
+message InfoRequest {}
+
+message InfoResponse {
+  string name = 1;                  // the name in the UI, for example "CMDB"
+  string description = 2;           // one line, for example "Servers and volumes from the CMDB"
+  repeated Field fields = 3;
+  string target_field = 4;          // the field whose value is the place of a connection
+  int32 default_interval_hours = 5; // 0 to 168
+}
+
+message Field {
+  string name = 1;
+  string label = 2;
+  string type = 3;                  // text, url, path, select, number, list, or secret
+  string default_json = 4;          // the default as JSON, empty for a secret
+  string help = 5;
+  bool required = 6;
+  repeated string options = 7;      // the values of a select field
+  int32 min = 8;                    // the range of a number field
+  int32 max = 9;
+}
+
+message TestRequest {
+  bytes config_json = 1;
+  string secret = 2;
+}
+
+message TestResponse {
+  repeated TestLine lines = 1;
+}
+
+message TestLine {
+  string state = 1;                 // passed, warning, or failed
+  string text = 2;
+  string fix = 3;
+  string field = 4;
+  bool transient = 5;
+}
+
+message FetchRequest {
+  bytes config_json = 1;
+  string secret = 2;
+  int64 from_unix = 3;              // fetched_to of the connection, 0 before the first fetch
+  int64 to_unix = 4;                // the start time of the fetch
+  bytes state_json = 5;             // the state of the previous fetch
+  string dir = 6;                   // the absolute path of the folder for the files
+}
+
+message FetchResponse {
+  repeated SourceFile files = 1;
+  bytes state_json = 2;
+  repeated string notes = 3;
+  int64 fetched_to_unix = 4;        // 0 for a program with no days
+}
+
+message SourceFile {
+  string kind = 1;                  // billing, metrics, or inventory
+  string path = 2;                  // relative to dir
+  int64 rows = 3;                   // -1 when the program does not count the rows
+}
