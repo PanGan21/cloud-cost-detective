@@ -6,6 +6,7 @@ package findings
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -19,11 +20,15 @@ import (
 
 // Service runs the analysis and keeps the findings of one workspace.
 type Service struct {
-	store   *storage.Store
-	engine  *analytics.Engine
-	rules   []detection.Rule
-	version string
-	now     func() time.Time
+	store  *storage.Store
+	engine *analytics.Engine
+	rules  []detection.Rule
+	// pluginRules gives the rules of the plugins at each analysis run. Nil means none.
+	pluginRules PluginRules
+	// pluginRuleList gives the rules of the plugins at each read of the rules. Nil means pluginRules.
+	pluginRuleList func(ctx context.Context) ([]detection.Rule, error)
+	version        string
+	now            func() time.Time
 	// mu makes the save of an analysis run and the review actions take turns,
 	// so that neither writes over a change of the other.
 	mu sync.Mutex
@@ -33,6 +38,48 @@ type Service struct {
 // version that each analysis run records.
 func New(store *storage.Store, engine *analytics.Engine, rules []detection.Rule, version string) *Service {
 	return &Service{store: store, engine: engine, rules: rules, version: version, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// PluginRules returns the rules of all valid rule plugins, also of the plugins that are off (section 5.11.4).
+// release frees what the rules opened for their evaluation, for example the sandbox of the YAML rules.
+type PluginRules func(ctx context.Context) (rules []detection.Rule, release func() error, err error)
+
+// SetPluginRules makes each analysis run and each read of the rules use the rules of the plugins too. The plugin
+// folder can change at each moment, so the service reads them each time.
+func (s *Service) SetPluginRules(fn PluginRules) { s.pluginRules = fn }
+
+// SetPluginRuleList gives the rules of the plugins for the reads of the rules, for example the rule names of the
+// findings. It can skip the checks of the files that a run needs, so that each read stays fast.
+func (s *Service) SetPluginRuleList(fn func(ctx context.Context) ([]detection.Rule, error)) {
+	s.pluginRuleList = fn
+}
+
+// allRules returns the built-in rules and the rules of the plugins. The caller calls release after the evaluation.
+func (s *Service) allRules(ctx context.Context) (rules []detection.Rule, release func() error, err error) {
+	if s.pluginRules == nil {
+		return s.rules, func() error { return nil }, nil
+	}
+	extra, release, err := s.pluginRules(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the plugin rules: %w", err)
+	}
+	return append(slices.Clip(s.rules), extra...), release, nil
+}
+
+// ruleList returns the built-in rules and the rules of the plugins, for a read of their descriptions.
+func (s *Service) ruleList(ctx context.Context) ([]detection.Rule, error) {
+	if s.pluginRuleList != nil {
+		extra, err := s.pluginRuleList(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read the plugin rules: %w", err)
+		}
+		return append(slices.Clip(s.rules), extra...), nil
+	}
+	rules, release, err := s.allRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return rules, release()
 }
 
 // ErrNoData is the error of a request to analyze a workspace with no cost data.
@@ -49,7 +96,11 @@ func (s *Service) HasNewRules(ctx context.Context) (bool, error) {
 	if err != nil || len(runs) == 0 || runs[0].ReferenceDate == nil {
 		return false, err
 	}
-	for _, r := range s.rules {
+	all, err := s.ruleList(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range all {
 		if !slices.ContainsFunc(runs[0].Rules, func(x storage.RuleRun) bool { return x.RuleID == r.ID() && x.Version == r.Version() }) {
 			return true, nil
 		}
@@ -79,10 +130,6 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 		progress(90, "Saving the findings")
 		return s.save(ctx, storage.AnalysisRun{JobID: jobID, StartedAt: started, LookbackDays: lookback, EngineVersion: s.version}, nil)
 	}
-	settings, err := detection.LoadSettings(s.rules, stored)
-	if err != nil {
-		return storage.AnalysisRun{}, err
-	}
 	available, err := s.available(ctx)
 	if err != nil {
 		return storage.AnalysisRun{}, err
@@ -96,11 +143,19 @@ func (s *Service) Analyze(ctx context.Context, jobID string, progress func(int, 
 	if err != nil {
 		return storage.AnalysisRun{}, err
 	}
+	all, release, err := s.allRules(ctx)
+	if err != nil {
+		return storage.AnalysisRun{}, err
+	}
+	settings, err := detection.LoadSettings(all, stored)
+	if err != nil {
+		return storage.AnalysisRun{}, errors.Join(err, release())
+	}
 	rc := detection.RuleContext{Accounts: accounts, LookbackDays: lookback, Analytics: s.engine, Available: available, SharedNames: shared}
-	outcomes, err := detection.Run(ctx, s.rules, settings, rc, func(done, total int, name string) {
+	outcomes, err := detection.Run(ctx, all, settings, rc, func(done, total int, name string) {
 		progress(10+80*done/max(total, 1), "Running the rule "+name)
 	})
-	if err != nil {
+	if err := errors.Join(err, release()); err != nil {
 		return storage.AnalysisRun{}, err
 	}
 	if err := s.applyOverrides(ctx, outcomes, shared); err != nil {

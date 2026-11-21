@@ -27,7 +27,11 @@ func (s *Service) Rules(ctx context.Context) ([]RuleInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := detection.LoadSettings(s.rules, stored)
+	all, err := s.ruleList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := detection.LoadSettings(all, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -35,8 +39,8 @@ func (s *Service) Rules(ctx context.Context) ([]RuleInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := make([]RuleInfo, 0, len(s.rules))
-	for _, r := range s.rules {
+	out := make([]RuleInfo, 0, len(all))
+	for _, r := range all {
 		info := RuleInfo{Rule: r, Setting: settings[r.ID()], Values: detection.Values(r, settings[r.ID()])}
 		if len(runs) == 1 {
 			i := slices.IndexFunc(runs[0].Rules, func(rr storage.RuleRun) bool { return rr.RuleID == r.ID() })
@@ -53,11 +57,15 @@ func (s *Service) Rules(ctx context.Context) ([]RuleInfo, error) {
 // UpdateRule replaces the setting of a rule. A parameter that is not in the
 // setting uses its default.
 func (s *Service) UpdateRule(ctx context.Context, id string, set detection.Setting) (RuleInfo, error) {
-	i := slices.IndexFunc(s.rules, func(r detection.Rule) bool { return r.ID() == id })
+	rules, err := s.ruleList(ctx)
+	if err != nil {
+		return RuleInfo{}, err
+	}
+	i := slices.IndexFunc(rules, func(r detection.Rule) bool { return r.ID() == id })
 	if i < 0 {
 		return RuleInfo{}, domain.Errorf(domain.KindNotFound, "List the rules to see their IDs.", "There is no rule %s.", id)
 	}
-	if err := detection.ValidateParams(s.rules[i], set.Params); err != nil {
+	if err := detection.ValidateParams(rules[i], set.Params); err != nil {
 		return RuleInfo{}, err
 	}
 	if set.Params == nil {

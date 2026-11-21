@@ -6321,7 +6321,8 @@
           "evaluated",
           "not_enough_history",
           "missing_data",
-          "turned_off"
+          "turned_off",
+          "failed"
         ],
         "type": "string"
       },

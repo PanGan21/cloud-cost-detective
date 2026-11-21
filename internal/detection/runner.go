@@ -28,7 +28,7 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 	sorted := slices.SortedFunc(slices.Values(rules), func(a, b Rule) int { return strings.Compare(a.ID(), b.ID()) })
 	total := 0
 	for _, r := range sorted {
-		if settings[r.ID()].Enabled {
+		if _, off := pluginOff(r); !off && settings[r.ID()].Enabled {
 			total++
 		}
 	}
@@ -40,6 +40,10 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 	done := 0
 	for _, r := range sorted {
 		params := withReadLimits(r, Values(r, settings[r.ID()]), rc.RuleParams)
+		if reason, off := pluginOff(r); off {
+			out = append(out, Outcome{Rule: r, Params: params, Result: Result{Status: domain.RuleTurnedOff, Reason: reason}})
+			continue
+		}
 		if !settings[r.ID()].Enabled {
 			out = append(out, Outcome{Rule: r, Params: params, Result: Result{Status: domain.RuleTurnedOff, Reason: TurnedOffText}})
 			continue
@@ -56,6 +60,20 @@ func Run(ctx context.Context, rules []Rule, settings map[string]Setting, rc Rule
 		return nil, err
 	}
 	return out, nil
+}
+
+// PluginRule is a rule of a plugin (section 5.11). A plugin that is not on turns its rule off, with a reason that
+// tells the user how to enable it.
+type PluginRule interface {
+	// PluginOff returns the reason, and false when the plugin is on.
+	PluginOff() (string, bool)
+}
+
+func pluginOff(r Rule) (string, bool) {
+	if p, ok := r.(PluginRule); ok {
+		return p.PluginOff()
+	}
+	return "", false
 }
 
 // LimitsReader is a rule that also reads limits of other rules: the parameter names by rule ID. Those limits
@@ -181,6 +199,15 @@ var needWords = map[domain.DataNeed]string{
 	domain.NeedConsumedQuantity: "usage quantities (the ConsumedQuantity column)",
 	domain.NeedHourlyCost:       "hourly cost data",
 	domain.NeedSchedule:         "a schedule of working hours",
+	// The words of section 5.4.3, for plugin rules that need them.
+	domain.NeedResourceID:      "billing data with resource IDs",
+	domain.NeedInventory:       "an inventory file",
+	domain.NeedMetricCPU:       "CPU metrics",
+	domain.NeedMetricStorage:   "storage size metrics",
+	domain.NeedMetricGPU:       "GPU metrics",
+	domain.NeedMetricInference: "request or token metrics",
+	domain.NeedIdentityLinks:   "metrics or inventory with a link to the bill",
+	domain.NeedKubernetes:      "Kubernetes requests, usage, and allocated cost",
 }
 
 // optimizeNeedTexts are the reasons of the needs of the optimization rules (section 5.4.3, data needs).

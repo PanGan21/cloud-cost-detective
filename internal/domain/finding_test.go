@@ -98,6 +98,9 @@ func TestFindingTypeOf(t *testing.T) {
 	if got, err := FindingTypeOf("optimize.idle_compute"); err != nil || got != FindingOptimize {
 		t.Fatalf("got %q, %v", got, err)
 	}
+	if got, err := FindingTypeOf("custom.nat_gateway_cost"); err != nil || got != FindingAnomaly {
+		t.Fatalf("a plugin rule: got %q, %v", got, err)
+	}
 	if _, err := FindingTypeOf("budget.over"); err == nil {
 		t.Fatal("want an error for a type that the tool does not have")
 	}

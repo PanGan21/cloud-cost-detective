@@ -3997,7 +3997,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        RuleStatus: "evaluated" | "not_enough_history" | "missing_data" | "turned_off";
+        RuleStatus: "evaluated" | "not_enough_history" | "missing_data" | "turned_off" | "failed";
         RuleUpdate: {
             /** @description The analysis run job that the change started. Absent when the workspace has no data. */
             job?: components["schemas"]["Job"];

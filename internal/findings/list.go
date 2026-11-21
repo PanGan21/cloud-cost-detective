@@ -219,13 +219,17 @@ func (s *Service) ByStatus(ctx context.Context, statuses []domain.ReviewStatus) 
 	if err != nil {
 		return nil, err
 	}
+	names, err := s.ruleNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Detail, len(all))
 	for i, f := range all {
 		full, err := s.store.GetFinding(ctx, f.Key)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = Detail{Finding: full, RuleName: s.ruleName(f.RuleID)}
+		out[i] = Detail{Finding: full, RuleName: nameOf(names, f.RuleID)}
 		if r, ok := reviews[f.Key]; ok {
 			out[i].Reviews = []storage.ReviewEvent{r}
 		}
@@ -239,7 +243,11 @@ func (s *Service) Get(ctx context.Context, key string) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	d := Detail{Finding: f, RuleName: s.ruleName(f.RuleID)}
+	names, err := s.ruleNames(ctx)
+	if err != nil {
+		return Detail{}, err
+	}
+	d := Detail{Finding: f, RuleName: nameOf(names, f.RuleID)}
 	if d.Runs, err = s.store.FindingEvents(ctx, key); err != nil {
 		return Detail{}, err
 	}
@@ -300,21 +308,36 @@ func (s *Service) suppressionInfos(ctx context.Context, all []storage.Finding) (
 			hidden[f.SuppressionID]++
 		}
 	}
+	names, err := s.ruleNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]SuppressionInfo, len(sups))
 	for _, sup := range sups {
 		out[sup.ID] = SuppressionInfo{
-			Suppression: sup, RuleName: s.ruleName(sup.RuleID), SourceTitle: titles[sup.SourceFindingKey], HiddenCount: hidden[sup.ID],
+			Suppression: sup, RuleName: nameOf(names, sup.RuleID), SourceTitle: titles[sup.SourceFindingKey], HiddenCount: hidden[sup.ID],
 		}
 	}
 	return out, nil
 }
 
-// ruleName returns the name of a rule, or its ID when the rule no longer exists.
-func (s *Service) ruleName(id string) string {
-	for _, r := range s.rules {
-		if r.ID() == id {
-			return r.Name()
-		}
+// ruleNames returns the name of each rule, also of each installed rule plugin, by rule ID.
+func (s *Service) ruleNames(ctx context.Context) (map[string]string, error) {
+	rules, err := s.ruleList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rules))
+	for _, r := range rules {
+		out[r.ID()] = r.Name()
+	}
+	return out, nil
+}
+
+// nameOf returns the name of a rule, or its ID when the rule no longer exists, for example a removed plugin rule.
+func nameOf(names map[string]string, id string) string {
+	if name, ok := names[id]; ok {
+		return name
 	}
 	return id
 }

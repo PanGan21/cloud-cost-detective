@@ -32,10 +32,12 @@ const (
 	RuleNotEnoughHistory RuleStatus = "not_enough_history"
 	RuleMissingData      RuleStatus = "missing_data"
 	RuleTurnedOff        RuleStatus = "turned_off"
+	// RuleFailed is a plugin rule whose query or module stopped with an error (section 5.11.7). It examined nothing.
+	RuleFailed RuleStatus = "failed"
 )
 
 func (RuleStatus) Values() []RuleStatus {
-	return []RuleStatus{RuleEvaluated, RuleNotEnoughHistory, RuleMissingData, RuleTurnedOff}
+	return []RuleStatus{RuleEvaluated, RuleNotEnoughHistory, RuleMissingData, RuleTurnedOff, RuleFailed}
 }
 func (s RuleStatus) Valid() bool { return slices.Contains(s.Values(), s) }
 
@@ -99,9 +101,16 @@ const (
 func (FindingType) Values() []FindingType { return []FindingType{FindingAnomaly, FindingOptimize} }
 func (t FindingType) Valid() bool         { return slices.Contains(t.Values(), t) }
 
-// FindingTypeOf returns the type of the findings of a rule, from the first part of its ID.
+// CustomRuleFamily is the first part of the ID of a plugin rule, for example "custom.nat_gateway_cost".
+const CustomRuleFamily = "custom"
+
+// FindingTypeOf returns the type of the findings of a rule, from the first part of its ID. A plugin rule makes no
+// savings estimate, so its findings are anomaly findings (section 5.11.4).
 func FindingTypeOf(ruleID string) (FindingType, error) {
 	family, _, _ := strings.Cut(ruleID, ".")
+	if family == CustomRuleFamily {
+		return FindingAnomaly, nil
+	}
 	t := FindingType(family)
 	if !t.Valid() {
 		return "", fmt.Errorf("rule %q has no finding type: the rule ID must start with one of %v", ruleID, t.Values())
