@@ -49,6 +49,9 @@ func (bad) Test(_ context.Context, req connector.TestRequest) (connector.TestRes
 	if c.Mode == "sleep" {
 		sleep()
 	}
+	if c.Mode == "holdpipe" {
+		holdPipe()
+	}
 	return connector.TestResult{Lines: []connector.TestLine{{State: "passed", Text: "The mode is " + c.Mode + "."}}}, nil
 }
 
@@ -77,6 +80,12 @@ func (bad) Fetch(_ context.Context, req connector.FetchRequest) (connector.Fetch
 	case "badstate":
 		write(filepath.Join(req.Dir, "inventory.csv.gz"))
 		return connector.FetchResult{Files: file("inventory.csv.gz").Files, State: json.RawMessage("{not json")}, nil
+	case "twice":
+		write(filepath.Join(req.Dir, "inventory.csv.gz"))
+		f := file("inventory.csv.gz").Files[0]
+		return connector.FetchResult{Files: []connector.SourceFile{f, f}}, nil
+	case "missing":
+		return file("inventory.csv.gz"), nil
 	case "otherkind":
 		write(filepath.Join(req.Dir, "metrics.csv.gz"))
 		return connector.FetchResult{Files: []connector.SourceFile{{Kind: "metrics", Path: "metrics.csv.gz", Rows: 1}}}, nil
@@ -102,6 +111,16 @@ func sleep() {
 // plugin folder.
 func orphan() {
 	cmd := exec.Command("sleep", "30")
+	must(cmd.Start())
+	must(os.WriteFile("childpid", []byte(strconv.Itoa(cmd.Process.Pid)), 0o600))
+}
+
+// holdPipe starts a process that keeps the standard output and error of the program open, and writes its process
+// ID to the file childpid in the plugin folder. go-plugin replaces os.Stdout and os.Stderr, so it uses the file
+// descriptors 1 and 2.
+func holdPipe() {
+	cmd := exec.Command("sleep", "30")
+	cmd.Stdout, cmd.Stderr = os.NewFile(1, "stdout"), os.NewFile(2, "stderr")
 	must(cmd.Start())
 	must(os.WriteFile("childpid", []byte(strconv.Itoa(cmd.Process.Pid)), 0o600))
 }

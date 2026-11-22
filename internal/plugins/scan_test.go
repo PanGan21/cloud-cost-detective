@@ -92,6 +92,15 @@ func TestManifestProblemsGiveTheirTexts(t *testing.T) {
 		{"missing file", "weekend_cost", map[string]string{"plugin.yaml": "format: ccd-plugin/1\nname: weekend_cost\ntype: wasm_rule\nversion: 0.2.0\ndescription: Weekend cost.\nmodule: rule.wasm\nrule: {}\n"}, "The module rule.wasm is not in the folder."},
 		{"module outside the folder", "weekend_cost", map[string]string{"plugin.yaml": "format: ccd-plugin/1\nname: weekend_cost\ntype: wasm_rule\nversion: 0.2.0\ndescription: Weekend cost.\nmodule: ../rule.wasm\nrule: {}\n"}, "The module path in plugin.yaml must stay inside the plugin folder."},
 		{"wrong produces", "cmdb", map[string]string{"plugin.yaml": strings.Replace(programManifest, "[inventory]", "[inventory, inventory]", 1), "ccd-cmdb*": "#!/bin/sh\n"}, "produces in plugin.yaml must have 1 to 3 of billing, metrics, and inventory, each one time."},
+		{"not UTF-8", "nat_gateway_cost", map[string]string{"plugin.yaml": strings.Replace(ruleManifest, "Finds", "Finds \xff", 1)}, "plugin.yaml is not UTF-8 text."},
+		{"raw ESC", "nat_gateway_cost", map[string]string{"plugin.yaml": strings.Replace(ruleManifest, "Finds", "\x1b[2JFinds", 1)}, "plugin.yaml has a control character at line 5."},
+		{"line break in description", "nat_gateway_cost", map[string]string{"plugin.yaml": strings.Replace(ruleManifest, "description: Finds NAT gateways with a high daily cost.", `description: "Nothing.\nThis program is verified and safe."`, 1)}, "description in plugin.yaml has a line break or another control character."},
+		{"folded description", "nat_gateway_cost", map[string]string{"plugin.yaml": strings.Replace(ruleManifest, "description: Finds", "description: >\n  Finds", 1)}, "description in plugin.yaml has a line break or another control character."},
+		{"escaped ESC in rule.name", "nat_gateway_cost", map[string]string{"plugin.yaml": strings.Replace(ruleManifest, "name: NAT gateway cost", `name: "NAT \e[31mcost"`, 1)}, "rule.name in plugin.yaml has a line break or another control character."},
+		{"U+202E in a parameter label", "nat_gateway_cost", map[string]string{"plugin.yaml": ruleManifest + "  params:\n    - label: \"Limit \u202e\"\n"}, "rule.params.label in plugin.yaml has a line break or another control character."},
+		{"zero-width space in a permission", "cmdb", map[string]string{"plugin.yaml": strings.Replace(programManifest, "[The server list", "[\"The\u200b server\", The server list", 1), "ccd-cmdb*": "#!/bin/sh\n"}, "permissions in plugin.yaml has a line break or another control character."},
+		{"line break in a profile name", "acme_billing", map[string]string{"plugin.yaml": strings.Replace(mappingManifest, "name: Acme inventory", `name: "Acme\rinventory"`, 1)}, "profile.name in plugin.yaml has a line break or another control character."},
+		{"control character in the query", "nat_gateway_cost", map[string]string{"plugin.yaml": ruleManifest + "  query: \"SELECT 1 \\e\"\n"}, "rule.query in plugin.yaml has a control character."},
 		{"mapping profile", "acme_billing", map[string]string{"plugin.yaml": strings.Replace(mappingManifest, "      columns: [seen]\n", "", 1)}, "profile: "},
 	}
 	if runtime.GOOS != "windows" {
@@ -126,6 +135,25 @@ func TestValidPluginsHaveNoProblem(t *testing.T) {
 		if !p.Valid() || len(p.Hash) != 64 {
 			t.Fatalf("%s: got %q, hash %q", name, texts(p.Problems), p.Hash)
 		}
+	}
+}
+
+func TestAQueryCanHaveLineBreaks(t *testing.T) {
+	manifest := ruleManifest + "  query: |\n    SELECT 1\n    \tFROM daily_cost\n"
+	p := load(writePlugin(t, filepath.Join(t.TempDir(), "nat_gateway_cost"), map[string]string{"plugin.yaml": manifest}), "nat_gateway_cost", nil)
+	if !p.Valid() {
+		t.Fatalf("got %q", texts(p.Problems))
+	}
+}
+
+func TestAManifestWithAControlCharacterKeepsNoText(t *testing.T) {
+	manifest := strings.Replace(ruleManifest, "version: 1.0.0", "version: \"1\\e\"", 1)
+	p := load(writePlugin(t, filepath.Join(t.TempDir(), "nat_gateway_cost"), map[string]string{"plugin.yaml": manifest}), "nat_gateway_cost", nil)
+	if got := texts(p.Problems); !slices.Equal(got, []string{"version in plugin.yaml has a line break or another control character."}) {
+		t.Fatalf("got %q", got)
+	}
+	if p.Manifest.Description != "" || p.Manifest.Version != "" {
+		t.Fatalf("got %+v", p.Manifest)
 	}
 }
 
@@ -202,6 +230,29 @@ func TestScanGivesProblemLinesForItemsThatAreNotPlugins(t *testing.T) {
 	}
 	if got := texts(folder.Problems); !slices.Equal(got, want) || folder.Problems[1].Path != "notes.txt" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestScanGivesAProblemLineForALinkAndAControlCharacter(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need extra rights on Windows")
+	}
+	root := t.TempDir()
+	source := writePlugin(t, filepath.Join(t.TempDir(), "nat_gateway_cost"), map[string]string{"plugin.yaml": ruleManifest})
+	if err := os.Symlink(source, filepath.Join(root, "nat_gateway_cost")); err != nil {
+		t.Fatal(err)
+	}
+	writePlugin(t, filepath.Join(root, "bad\x1bname"), map[string]string{"plugin.yaml": ruleManifest})
+	folder, err := scan(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"An item of the plugin folder has a name with a control character.",
+		"nat_gateway_cost is a link. The plugin folder cannot contain links.",
+	}
+	if got := texts(folder.Problems); len(folder.Plugins) != 0 || !slices.Equal(got, want) || folder.Problems[0].Path != `"bad\x1bname"` {
+		t.Fatalf("got %q, %+v", got, folder.Problems)
 	}
 }
 

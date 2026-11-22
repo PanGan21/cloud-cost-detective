@@ -1,9 +1,21 @@
-// Package connector is the Go SDK for connector programs (section 5.11.8). A program implements Connector and
-// calls Serve in its main function:
+// Package connector is the Go SDK for the connection programs of Cloud Cost Detective. Add it to the module of
+// the program:
+//
+//	go get github.com/PanGan21/cloud-cost-detective/sdk/connector
+//
+// A program implements Connector and calls Serve in its main function:
 //
 //	func main() { connector.Serve(myConnector{}) }
 //
-// The tool starts the program with hashicorp/go-plugin and calls it over gRPC (section 5.11.6).
+// The tool starts the program with hashicorp/go-plugin for each call (Info, Test, or Fetch) and stops it after the
+// call. The program runs in its plugin folder. Its environment has only PATH, HOME, and TMPDIR. The standard
+// output is for the handshake. The tool writes each line of the standard error to its log. The time limits are
+// 10 seconds for the start and for Info, 60 seconds for Test, and 15 minutes for Fetch. The tool shows each text
+// on one line: a line break becomes a space, and other control characters go away. A text of a test line or a
+// note has at most 500 characters.
+//
+// Fetch writes each file into FetchRequest.Dir: a gzip CSV file in the generic format of its kind. Each kind must
+// be in produces of plugin.yaml, and each kind can have at most one file.
 package connector
 
 import (

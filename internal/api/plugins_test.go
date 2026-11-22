@@ -295,7 +295,7 @@ func TestPluginErrors(t *testing.T) {
 		t.Fatalf("got %+v", mapping)
 	}
 	p = decodeProblem(t, s.change(t, "acme_billing", PluginChange{Enabled: true, SHA256: mapping.SHA256}), http.StatusUnprocessableEntity)
-	if p.Type != "plugin-no-enable" || p.Detail != "A mapping profile needs no enable." {
+	if p.Type != "plugin-no-enable" || p.Detail != "A mapping profile is always on." {
 		t.Fatalf("got %+v", p)
 	}
 

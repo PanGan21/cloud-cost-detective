@@ -1,10 +1,27 @@
-// Package rule is the Go SDK for WASM rules (section 5.11.8). A rule registers its function in init:
+// Package rule is the Go SDK for the WASM rules of Cloud Cost Detective. Add it to the module of the rule:
+//
+//	go get github.com/PanGan21/cloud-cost-detective/sdk/rule
+//
+// A rule registers its function in init and has an empty main:
 //
 //	func init() { rule.Register(evaluate) }
 //	func main() {}
 //
-// Build the module with GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o rule.wasm. The types of this
-// file are the JSON of the ABI ccd-rule/1 (section 5.11.5). They also compile on other systems, for tests.
+// Build the module with Go 1.25 or later:
+//
+//	GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o rule.wasm .
+//
+// The ABI ccd-rule/1 in brief: the module exports memory, ccd_alloc, and ccd_evaluate. The tool writes the input
+// JSON (Input) into the buffer that ccd_alloc gives, and calls ccd_evaluate. The module returns the result JSON
+// (Result, or {"error": "<text>"}). The module can import only ccd.analytics_call, ccd.analytics_result, and the
+// WASI functions. This package does these steps. The types of this file are the JSON of the ABI. They also compile
+// on other systems, so go test can test the function of the rule.
+//
+// Limits: each evaluation has 10 seconds, at most 1,000 analytics calls, and at most 16 MB for each response.
+//
+// Context.Analytics calls the analytics functions of the tool. The request and the response of each function are
+// the JSON bodies of POST /api/v1/query/<function> of the local API. The OpenAPI document of the server,
+// /api/v1/openapi.json, gives their schemas.
 package rule
 
 import (

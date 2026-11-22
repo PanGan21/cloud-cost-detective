@@ -108,7 +108,7 @@ func TestPluginsCommands(t *testing.T) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	_, err = run(t, ctx, "plugins", "enable", "acme_billing", "--yes", "--workspace", ws)
-	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "A mapping profile needs no enable.") {
+	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "A mapping profile is always on.") {
 		t.Fatalf("got %v", err)
 	}
 	out, err = run(t, ctx, "plugins", "list", "--json", "--workspace", ws)

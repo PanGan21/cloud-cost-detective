@@ -8,8 +8,9 @@
 //	h.Programs(ctx, store) // []Status: each valid connector_program plugin with its state
 //	h.Load(ctx, store, n)  // Status of one plugin that must be on: a domain error if it is not, ErrChanged if its files changed
 //
-// Each call scans the folder again and computes the hash, so the files and the hash of a Status are the files
-// that the caller loads. A Status with State on has the pinned hash.
+// Rules and Load scan the folder again and compute the hash, so the files and the hash of a Status are the files
+// that the caller loads. A Status with State on has the pinned hash. Programs, RulesToRead, and LoadToRead are
+// reads: they use the last scan while the size, the time, and the name of each file stay the same.
 package plugins
 
 import (
@@ -53,7 +54,7 @@ const ManifestFile = "plugin.yaml"
 const (
 	ReasonChanged     = "The files of this plugin changed after you enabled it. Enable it again to trust the new files."
 	RuleReasonOff     = "The plugin is off. Enable it in Settings > Plugins."
-	RuleReasonChanged = "The plugin files changed. Enable it again in Settings > Plugins."
+	RuleReasonChanged = "The plugin files changed. Enable the plugin again in Settings > Plugins."
 	TrustTextRule     = "This rule runs in a sandbox. It can read your cost data but cannot send it anywhere."
 	TrustTextProgram  = "This program is third-party code. It runs with your user permissions and can send data over the network. The tool cannot limit its requests."
 )

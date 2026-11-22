@@ -29,17 +29,18 @@ func describe(info *connectorv1.InfoResponse) (connectors.Description, string, e
 		return connectors.Description{}, "", domain.Errorf(domain.KindInvalid, "Ask the author of the program.",
 			"The program gave a description that is not valid: "+format+".", args...)
 	}
-	if n := utf8.RuneCountInString(info.Name); n < 1 || n > 64 {
+	name, description := clean(info.Name), clean(info.Description)
+	if n := utf8.RuneCountInString(name); n < 1 || n > 64 {
 		return fail("the name must have 1 to 64 characters")
 	}
-	if n := utf8.RuneCountInString(info.Description); n < 1 || n > 200 {
+	if n := utf8.RuneCountInString(description); n < 1 || n > 200 {
 		return fail("the description must have 1 to 200 characters")
 	}
 	if info.DefaultIntervalHours < 0 || info.DefaultIntervalHours > maxIntervalHours {
 		return fail("the default interval must be 0 to 168 hours")
 	}
 	d := connectors.Description{
-		Name: info.Name, Description: info.Description, DefaultIntervalHours: int(info.DefaultIntervalHours),
+		Name: name, Description: description, DefaultIntervalHours: int(info.DefaultIntervalHours),
 		MaxIntervalHours: maxIntervalHours, LocalOnly: true, Group: connectors.GroupProgram,
 	}
 	secrets := 0
@@ -70,16 +71,20 @@ func describe(info *connectorv1.InfoResponse) (connectors.Description, string, e
 func convertField(f *connectorv1.Field) (connectors.Field, string) {
 	t := connectors.FieldType(f.Type)
 	if !slices.Contains(fieldTypes, t) {
-		return connectors.Field{}, "has the unknown type " + limitText(f.Type)
+		return connectors.Field{}, "has the unknown type " + limitText(clean(f.Type))
 	}
 	if !fieldName.MatchString(f.Name) || len(f.Name) > 64 {
 		return connectors.Field{}, "has a name that is not valid"
 	}
-	if f.Label == "" {
+	label := clean(f.Label)
+	if label == "" {
 		return connectors.Field{}, "has no label"
 	}
+	if slices.ContainsFunc(f.Options, func(o string) bool { return clean(o) != o }) {
+		return connectors.Field{}, "has an option with a control character"
+	}
 	field := connectors.Field{
-		Name: f.Name, Label: f.Label, Type: t, Help: f.Help, Required: f.Required, Options: f.Options,
+		Name: f.Name, Label: label, Type: t, Help: clean(f.Help), Required: f.Required, Options: f.Options,
 		Min: int(f.Min), Max: int(f.Max),
 	}
 	if t == connectors.FieldSelect && len(f.Options) == 0 {

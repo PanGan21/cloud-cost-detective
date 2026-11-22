@@ -30,8 +30,11 @@ import (
 // ProblemStartFailed is the problem type of an enable whose Info call fails (section 8.2).
 const ProblemStartFailed = "plugin-start-failed"
 
-// fixAuthor is the fix of a failure of the program.
-const fixAuthor = "Read the server log, or ask the author of the program."
+// Fixes of a failure of the program.
+const (
+	fixAuthor   = "Read the server log, or ask the author of the program."
+	fixNoAnswer = "Ask the author of the plugin, or disable it."
+)
 
 // limits are the time limits of section 5.11.6. The tests make them shorter.
 type limits struct {
@@ -110,12 +113,8 @@ func (p *Program) call(ctx context.Context, limit time.Duration, secret string, 
 	defer out.flush()
 	config := p.clientConfig(out)
 	client := plugin.NewClient(config)
-	// Kill closes the connection, waits at most 2 seconds for the process to stop, and then kills it. Kill stops
-	// only the program, so killGroup then stops each process that the program started.
-	defer func() {
-		client.Kill()
-		killGroup(config.Cmd)
-	}()
+	started := false
+	defer func() { p.stop(client, config.Cmd, started) }()
 	rpc, err := client.Client()
 	if err != nil {
 		return p.startError(err, secret)
@@ -124,10 +123,11 @@ func (p *Program) call(ctx context.Context, limit time.Duration, secret string, 
 	if err != nil {
 		return p.startError(err, secret)
 	}
+	started = true
 	cctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	err = op(cctx, raw.(connectorv1.ConnectorClient))
-	if c := status.Code(err); ctx.Err() == nil && (c == codes.Canceled || c == codes.DeadlineExceeded) {
+	if c := status.Code(err); !canceled(ctx) && (c == codes.Canceled || c == codes.DeadlineExceeded) {
 		// The server side of the stream can stop it at the time limit before cctx shows the end of the time limit.
 		select {
 		case <-cctx.Done():
@@ -137,20 +137,54 @@ func (p *Program) call(ctx context.Context, limit time.Duration, secret string, 
 	switch {
 	case err == nil:
 		return nil
-	case ctx.Err() != nil:
+	case canceled(ctx):
 		return ctx.Err()
 	case cctx.Err() != nil:
-		return domain.Errorf(domain.KindUpstream, "Try again later.", "The program %s did not answer in %s.", p.plugin.Name, duration(limit))
+		// The time limit of the caller can end first, for example the 60 seconds of a test. It is the same limit.
+		return domain.Errorf(domain.KindUpstream, fixNoAnswer, "The program %s did not answer in %s.", p.plugin.Name, duration(limit))
 	}
 	p.opts.Log.Warn("connector program failed", "plugin", p.plugin.Name, "error", redact(err.Error(), secret))
 	if status.Code(err) == codes.Unavailable || client.Exited() {
 		return p.crashed()
 	}
-	msg := strings.TrimSpace(redact(status.Convert(err).Message(), secret))
+	msg := strings.TrimSpace(clean(redact(status.Convert(err).Message(), secret)))
 	if msg == "" {
 		return domain.Errorf(domain.KindUpstream, fixAuthor, "The program %s gave an error with no text.", p.plugin.Name)
 	}
 	return domain.Errorf(domain.KindUpstream, fixAuthor, "The program %s gave this error: %s", p.plugin.Name, sentence(limitText(msg)))
+}
+
+// canceled reports whether the caller canceled ctx. The end of a time limit of the caller is not a cancel.
+func canceled(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
+
+// killWait is the longest wait for client.Kill: its 2 seconds for a graceful stop, and a margin.
+const killWait = 3 * time.Second
+
+// stop stops the program and each process of its process group (section 5.11.6, rule 3). client.Kill waits until
+// the output of the program closes, and a process that the program started can keep it open. Thus stop waits for
+// client.Kill only for a limited time. A program that did not start gets no time for a graceful stop.
+func (p *Program) stop(client *plugin.Client, cmd *exec.Cmd, started bool) {
+	if !started {
+		killGroup(cmd)
+	}
+	done := make(chan struct{})
+	go func() {
+		client.Kill()
+		close(done)
+	}()
+	select {
+	case <-done:
+		killGroup(cmd)
+		return
+	case <-time.After(killWait):
+	}
+	killGroup(cmd)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		// Only a process that left the process group can keep the output open after the kill of the group.
+		p.opts.Log.Warn("a process of the connector program keeps its output open after the stop", "plugin", p.plugin.Name)
+	}
 }
 
 func (p *Program) clientConfig(out io.Writer) *plugin.ClientConfig {

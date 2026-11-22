@@ -91,10 +91,26 @@ func (h *Host) listLocked(ctx context.Context, st *storage.Store) (Folder, []Sta
 	return folder, out, nil
 }
 
-// RulesToRead is Rules for a read of the rule descriptions, for example the list of rules. It scans the folder
-// only when the size, the time, or the name of a file changed after the last scan, so a read does not calculate
-// the hash of each file. An analysis run uses Rules, which always scans.
+// RulesToRead is Rules for a read of the rule descriptions, for example the list of rules. An analysis run uses
+// Rules, which always scans.
 func (h *Host) RulesToRead(ctx context.Context, st *storage.Store) ([]Status, error) {
+	return h.toRead(ctx, st, Type.IsRule)
+}
+
+// toRead returns the valid plugins of the types that keep accepts, with their state. It scans the folder only when
+// the size, the time, or the name of a file changed after the last scan, so a read does not calculate the hash of
+// each file. Thus a change that keeps the size and the time is not seen. Load always scans before code starts.
+func (h *Host) toRead(ctx context.Context, st *storage.Store, keep func(Type) bool) ([]Status, error) {
+	all, err := h.readAll(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	return validOf(all, keep), nil
+}
+
+// readAll returns each plugin with its state. It scans the folder only when the stamp of the folder changed after
+// the last scan.
+func (h *Host) readAll(ctx context.Context, st *storage.Store) ([]Status, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	all := h.last.statuses
@@ -104,13 +120,7 @@ func (h *Host) RulesToRead(ctx context.Context, st *storage.Store) ([]Status, er
 			return nil, err
 		}
 	}
-	out := []Status{}
-	for _, s := range all {
-		if s.State != StateInvalid && s.Manifest.Type.IsRule() {
-			out = append(out, s)
-		}
-	}
-	return out, nil
+	return all, nil
 }
 
 // folderStamp returns the path, the type, the size, and the change time of each item of the plugin folder. A
@@ -210,9 +220,10 @@ func (h *Host) Rules(ctx context.Context, st *storage.Store) ([]Status, error) {
 	return h.valid(ctx, st, func(t Type) bool { return t.IsRule() })
 }
 
-// Programs returns each valid connector_program plugin with its state, sorted by name.
+// Programs returns each valid connector_program plugin with its state, sorted by name. It is a read like
+// RulesToRead, because the connectors and the connections call it at each read. Each start of a program calls Load.
 func (h *Host) Programs(ctx context.Context, st *storage.Store) ([]Status, error) {
-	return h.valid(ctx, st, func(t Type) bool { return t == TypeProgram })
+	return h.toRead(ctx, st, func(t Type) bool { return t == TypeProgram })
 }
 
 func (h *Host) valid(ctx context.Context, st *storage.Store, keep func(Type) bool) ([]Status, error) {
@@ -220,13 +231,17 @@ func (h *Host) valid(ctx context.Context, st *storage.Store, keep func(Type) boo
 	if err != nil {
 		return nil, err
 	}
+	return validOf(all, keep), nil
+}
+
+func validOf(all []Status, keep func(Type) bool) []Status {
 	out := []Status{}
 	for _, s := range all {
 		if s.State != StateInvalid && keep(s.Manifest.Type) {
 			out = append(out, s)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // RuleReason returns the reason of the run status turned_off of a rule plugin that is not on (section 5.11.4).
@@ -237,27 +252,64 @@ func RuleReason(s Status) string {
 	return RuleReasonOff
 }
 
+// Problem types of a plugin that cannot load (section 8.2). Load gives each one as a *domain.Error.
+const (
+	ProblemNotFound = "plugin-not-found"
+	ProblemOff      = "plugin-off"
+	ProblemChanged  = "plugin-changed"
+	ProblemInvalid  = "plugin-invalid"
+)
+
 // ErrChanged is the error of a load of a plugin whose files changed after the enable (section 5.11.2).
-var ErrChanged = &domain.Error{Kind: domain.KindConflict, Type: "plugin-changed",
+var ErrChanged = &domain.Error{Kind: domain.KindConflict, Type: ProblemChanged,
 	Detail: "The plugin files changed.", Fix: "Enable the plugin again in Settings > Plugins."}
 
 // Load scans one plugin before a start of its code, for example a test or a fetch of a program. The plugin
-// must be on. A plugin whose files changed gives ErrChanged, and the host turns it off. A plugin that is off
-// gives the text of NeedsPlugin.
+// must be on. Else the error is a *domain.Error with one type of each cause:
+//   - ProblemChanged: the files changed after the enable. The error is ErrChanged, and the host turns the plugin off.
+//   - ProblemOff: the plugin is off. The text is NeedsPlugin.
+//   - ProblemInvalid: the plugin has a problem of section 5.11.1.
+//   - ProblemNotFound: no plugin has the name, for example after a removal.
 func (h *Host) Load(ctx context.Context, st *storage.Store, name string) (Status, error) {
 	s, err := h.Get(ctx, st, name)
 	if err != nil {
 		return Status{}, err
 	}
+	if err := notOn(s); err != nil {
+		return Status{}, err
+	}
+	return s, nil
+}
+
+// LoadToRead gives the error of Load from the last scan, like RulesToRead, for the text of a connection whose
+// program is not in the connectors. It gives nil for a plugin that is on. No code starts after it, so a change
+// that keeps the size and the time of each file can stay unseen until the next Load.
+func (h *Host) LoadToRead(ctx context.Context, st *storage.Store, name string) error {
+	all, err := h.readAll(ctx, st)
+	if err != nil {
+		return err
+	}
+	for _, s := range all {
+		if s.Name == name {
+			return notOn(s)
+		}
+	}
+	return errNotFound()
+}
+
+// notOn returns the error of Load for a plugin that is not on, or nil.
+func notOn(s Status) error {
 	switch s.State {
 	case StateOn:
-		return s, nil
+		return nil
 	case StateChanged:
-		return Status{}, ErrChanged
+		return ErrChanged
 	case StateInvalid:
-		return Status{}, errInvalid(s)
+		return errInvalid(s)
 	}
-	return Status{}, domain.Errorf(domain.KindConflict, "Enable it in Settings > Plugins.", "%s", NeedsPlugin(name))
+	e := domain.Errorf(domain.KindConflict, "Enable it in Settings > Plugins.", "%s", NeedsPlugin(s.Name))
+	e.Type = ProblemOff
+	return e
 }
 
 // NeedsPlugin returns the reason of a connection whose program is not on (section 5.11.1), for example
@@ -275,9 +327,10 @@ func (h *Host) Enable(ctx context.Context, st *storage.Store, name, sha256 strin
 	if err != nil {
 		return Status{}, err
 	}
-	if sha256 != s.Hash {
+	// A hex hash can come in capital letters, for example from a copy of another tool.
+	if !strings.EqualFold(sha256, s.Hash) {
 		e := domain.Errorf(domain.KindConflict, "Read the new details, then enable the plugin again.", "The plugin files changed after you opened this dialog.")
-		e.Type = "plugin-changed"
+		e.Type = ProblemChanged
 		return Status{}, e
 	}
 	now := time.Now().UTC()
@@ -324,7 +377,7 @@ func (h *Host) changeable(ctx context.Context, st *storage.Store, name string) (
 		return Status{}, errInvalid(s)
 	}
 	if s.Manifest.Type == TypeMapping {
-		e := domain.Errorf(domain.KindInvalid, "Imports can use the profile with no enable.", "A mapping profile needs no enable.")
+		e := domain.Errorf(domain.KindInvalid, "Imports can use the profile. To stop the profile, remove the plugin.", "A mapping profile is always on.")
 		e.Type = "plugin-no-enable"
 		return Status{}, e
 	}
@@ -377,12 +430,12 @@ func removeFolder(dir, name string) error {
 
 func errNotFound() error {
 	e := domain.Errorf(domain.KindNotFound, "Check the name in the list of plugins.", "No plugin has this name.")
-	e.Type = "plugin-not-found"
+	e.Type = ProblemNotFound
 	return e
 }
 
 func errInvalid(s Status) error {
 	e := domain.Errorf(domain.KindInvalid, s.Problems[0].Fix, "%s", s.Problems[0].Text)
-	e.Type = "plugin-invalid"
+	e.Type = ProblemInvalid
 	return e
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -58,6 +59,21 @@ func redact(text, secret string) string {
 		return text
 	}
 	return strings.ReplaceAll(text, secret, "[secret]")
+}
+
+// clean makes a text of the program safe to show on one line (section 5.11.6, rule 8). A line break or a tab
+// becomes a space. Other control and format characters, for example ESC or U+202E, go away. Bytes that are not
+// UTF-8 become U+FFFD.
+func clean(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case unicode.In(r, unicode.Cc, unicode.Cf):
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(text, "\uFFFD"))
 }
 
 // limitText cuts a text to maxText characters. A longer text ends with "…".

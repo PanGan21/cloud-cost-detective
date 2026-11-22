@@ -61,9 +61,6 @@ func (h *Host) installTo(tmp, path string, info fs.FileInfo, replace bool) (Plug
 	}
 	name := filepath.Base(source)
 	p := load(source, name, h.checks)
-	if p.Valid() && !info.IsDir() && p.Manifest.Type != TypeMapping && p.Manifest.Type != TypeYAMLRule {
-		p.Problems = []Problem{{Text: "A " + string(p.Manifest.Type) + " plugin needs its own folder with all its files.", Fix: "Install the plugin folder."}}
-	}
 	if p.Valid() {
 		if err := h.checkInstalledProfiles(&p, replace); err != nil {
 			return Plugin{}, err
@@ -100,6 +97,12 @@ func (h *Host) installTo(tmp, path string, info fs.FileInfo, replace bool) (Plug
 	return p, nil
 }
 
+// needsFolder are the texts of an install of one manifest file of a type that needs more files.
+var needsFolder = map[Type]string{
+	TypeWASMRule: "A WASM rule needs its own folder with plugin.yaml and its module.",
+	TypeProgram:  "A connection program needs its own folder with plugin.yaml and its executable.",
+}
+
 // manifestFolder makes the folder <tmp>/src/<name> with the manifest file at path as its plugin.yaml. The name
 // comes from the manifest, so the name check of the validation compares the manifest with itself.
 func manifestFolder(tmp, path string) (string, error) {
@@ -108,6 +111,9 @@ func manifestFolder(tmp, path string) (string, error) {
 		return "", domain.Errorf(domain.KindInvalid, "Give the path of a plugin folder or of a plugin.yaml file.", "The plugin file cannot be read.")
 	}
 	m, problems := parseManifest(data, "")
+	if text, ok := needsFolder[m.Type]; ok {
+		return "", &ProblemsError{Problems: []Problem{{Text: text, Fix: "Install the plugin folder."}}}
+	}
 	name := m.Name
 	if !namePattern.MatchString(name) {
 		if len(problems) == 0 {

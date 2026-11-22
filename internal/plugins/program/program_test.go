@@ -144,6 +144,81 @@ func TestProgramThatDoesNotStart(t *testing.T) {
 	checkStopped(t, waitPID(t, p.Dir))
 }
 
+// TestStartTimeoutStopsAChildThatHoldsThePipes uses a program whose child keeps the output pipes open. The wait
+// for the pipes must not make the start take longer than its limit.
+func TestStartTimeoutStopsAChildThatHoldsThePipes(t *testing.T) {
+	script := filepath.Join(t.TempDir(), "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 40 &\necho $! > childpid\nsleep 40\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := install(t, script, "sh_sleep", "inventory")
+	l := defaultLimits
+	l.start = time.Second
+	start := time.Now()
+	_, err := load(context.Background(), p, Options{}, l)
+	if got := errText(err); got != "The program sh_sleep did not start in 1 second." {
+		t.Fatalf("got %q", got)
+	}
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("the start took %s", d)
+	}
+	waitStopped(t, readPID(t, filepath.Join(p.Dir, "childpid")))
+}
+
+func TestStopDoesNotWaitForAChildThatHoldsThePipes(t *testing.T) {
+	prog, p := mustBadProgram(t, Options{}, defaultLimits)
+	start := time.Now()
+	if _, err := prog.Test(context.Background(), conn("holdpipe", "")); err != nil {
+		t.Fatal(err)
+	}
+	// killWait and a margin for a slow test computer.
+	if d := time.Since(start); d > 6*time.Second {
+		t.Errorf("the test took %s", d)
+	}
+	waitStopped(t, readPID(t, filepath.Join(p.Dir, "childpid")))
+}
+
+func readPID(t *testing.T, path string) int {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
+// waitStopped waits for the reap of a process after the kill of its group.
+func waitStopped(t *testing.T, pid int) {
+	t.Helper()
+	for range 100 {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("the process %d still runs", pid)
+}
+
+func TestTestThatDoesNotAnswer(t *testing.T) {
+	l := defaultLimits
+	l.test = 2 * time.Second
+	prog, p := mustBadProgram(t, Options{}, l)
+	// The caller has the same time limit, as the test of a connection has.
+	ctx, cancel := context.WithTimeout(context.Background(), l.test)
+	defer cancel()
+	_, err := prog.Test(ctx, conn("sleep", ""))
+	e, ok := domain.AsError(err)
+	if !ok || e.Detail != "The program bad did not answer in 2 seconds." || e.Fix != "Ask the author of the plugin, or disable it." {
+		t.Fatalf("got %#v", err)
+	}
+	checkStopped(t, waitPID(t, p.Dir))
+}
+
 func TestDescribeFromInfo(t *testing.T) {
 	prog, _ := mustBadProgram(t, Options{}, defaultLimits)
 	d := prog.Describe()
@@ -260,13 +335,21 @@ func TestCancelStopsTheProcessIn2Seconds(t *testing.T) {
 	checkStopped(t, pid)
 }
 
-func TestFilesOutsideTheFetchFolder(t *testing.T) {
+func TestFilesThatFailTheChecks(t *testing.T) {
 	prog, _ := mustBadProgram(t, Options{}, defaultLimits)
 	outside := filepath.Join(t.TempDir(), "outside.csv.gz")
 	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"dotdot", "absolute", "link", "otherkind"} {
+	cases := map[string]string{
+		"dotdot":    "The program bad gave a file outside its fetch folder.",
+		"absolute":  "The program bad gave a file outside its fetch folder.",
+		"link":      "The program bad gave a link or a folder in place of a file.",
+		"otherkind": "The program bad gave a file of a kind that is not in produces of its plugin.yaml.",
+		"twice":     "The program bad gave two files of the same kind.",
+		"missing":   "The program bad gave a file that does not exist.",
+	}
+	for mode, want := range cases {
 		t.Run(mode, func(t *testing.T) {
 			// The fetch folder is next to the outside file, so that ../outside.csv.gz exists.
 			dir, err := os.MkdirTemp(filepath.Dir(outside), ".fetch-")
@@ -274,7 +357,7 @@ func TestFilesOutsideTheFetchFolder(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = prog.Fetch(context.Background(), conn(mode, outside), connectors.FetchRequest{To: testTime, Dir: dir})
-			if got := errText(err); got != "The program bad gave a file outside its fetch folder." {
+			if got := errText(err); got != want {
 				t.Fatalf("got %q", got)
 			}
 		})

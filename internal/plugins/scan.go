@@ -13,7 +13,10 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 )
@@ -45,6 +48,16 @@ func scan(dir string, checks map[Type]Check) (Folder, error) {
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		if !utf8.ValidString(name) || hasControl(name, false) {
+			out.Problems = append(out.Problems, Problem{Path: strconv.QuoteToASCII(name),
+				Text: "An item of the plugin folder has a name with a control character.", Fix: "Rename the item, or move it out of the plugin folder."})
+			continue
+		}
+		if e.Type()&fs.ModeSymlink != 0 {
+			out.Problems = append(out.Problems, Problem{Path: name, Text: name + " is a link. The plugin folder cannot contain links.",
+				Fix: "Replace the link with a copy of the plugin folder."})
 			continue
 		}
 		if !e.IsDir() || !hasManifest(filepath.Join(dir, name)) {
@@ -258,9 +271,15 @@ var commonKeys = []string{"format", "name", "type", "version", "description"}
 
 // parseManifest decodes plugin.yaml one key at a time, so that each problem can name its key.
 func parseManifest(data []byte, folder string) (Manifest, []Problem) {
+	if p, ok := checkEncoding(data); !ok {
+		return Manifest{}, []Problem{p}
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return Manifest{}, []Problem{notValidYAML(err.Error(), 0)}
+	}
+	if problems := checkTexts(&doc); len(problems) > 0 {
+		return Manifest{}, problems
 	}
 	var m Manifest
 	var problems []Problem
@@ -294,6 +313,81 @@ func parseManifest(data []byte, folder string) (Manifest, []Problem) {
 		}
 	}
 	return m, problems
+}
+
+// checkEncoding checks that plugin.yaml is UTF-8 text with no control character other than a line break or a
+// tab. The YAML parser gives no line for such a character.
+func checkEncoding(data []byte) (Problem, bool) {
+	if !utf8.Valid(data) {
+		return Problem{Text: "plugin.yaml is not UTF-8 text.", Fix: "Save plugin.yaml with the encoding UTF-8."}, false
+	}
+	line := 1
+	for _, r := range string(data) {
+		switch {
+		case r == '\n':
+			line++
+		case r != '\r' && r != '\t' && unicode.Is(unicode.Cc, r):
+			return Problem{Text: fmt.Sprintf("plugin.yaml has a control character at line %d.", line), Fix: "Remove the character."}, false
+		}
+	}
+	return Problem{}, true
+}
+
+// multilineKeys are the manifest keys whose text can have line breaks and tabs.
+var multilineKeys = []string{"rule.query"}
+
+// checkTexts rejects each key and each text of the manifest with a control or format character, for example a
+// line break, ESC, or U+202E (section 5.11.1). Such a character can make a text show a false line in the trust
+// dialog or in a terminal. Only the keys of multilineKeys can have line breaks and tabs.
+func checkTexts(doc *yaml.Node) []Problem {
+	var problems []Problem
+	add := func(p Problem) {
+		if !slices.Contains(problems, p) {
+			problems = append(problems, p)
+		}
+	}
+	var walk func(n *yaml.Node, path string)
+	walk = func(n *yaml.Node, path string) {
+		switch n.Kind {
+		case yaml.DocumentNode, yaml.SequenceNode:
+			for _, c := range n.Content {
+				walk(c, path)
+			}
+		case yaml.MappingNode:
+			for i := 0; i+1 < len(n.Content); i += 2 {
+				key := n.Content[i].Value
+				if hasControl(key, false) {
+					add(Problem{Text: fmt.Sprintf("plugin.yaml has a key with a control character at line %d.", n.Content[i].Line), Fix: "Correct the name of the key."})
+					continue
+				}
+				walk(n.Content[i+1], strings.TrimPrefix(path+"."+key, "."))
+			}
+		case yaml.ScalarNode:
+			multiline := slices.Contains(multilineKeys, path)
+			if !hasControl(n.Value, multiline) {
+				return
+			}
+			if multiline {
+				add(Problem{Text: path + " in plugin.yaml has a control character.", Fix: "Remove the character. Only line breaks and tabs are allowed."})
+				return
+			}
+			add(Problem{Text: path + " in plugin.yaml has a line break or another control character.",
+				Fix: "Write the text on one line with no control characters. Do not use | or > for this text."})
+		}
+	}
+	walk(doc, "")
+	return problems
+}
+
+// hasControl reports whether text has a control character (Cc) or a format character (Cf). multiline allows line
+// breaks and tabs.
+func hasControl(text string, multiline bool) bool {
+	return strings.ContainsFunc(text, func(r rune) bool {
+		if multiline && (r == '\n' || r == '\r' || r == '\t') {
+			return false
+		}
+		return unicode.In(r, unicode.Cc, unicode.Cf)
+	})
 }
 
 func notValidYAML(msg string, line int) Problem {

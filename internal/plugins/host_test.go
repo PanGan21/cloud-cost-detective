@@ -54,7 +54,11 @@ func TestAnInstalledRuleIsOffUntilTheEnable(t *testing.T) {
 	if _, err := h.Enable(ctx, st, "nat_gateway_cost", strings.Repeat("0", 64)); errorType(err) != "plugin-changed" {
 		t.Fatalf("an enable with an old hash gave %v", err)
 	}
-	s, err = h.Enable(ctx, st, "nat_gateway_cost", p.Hash)
+	if _, err := h.Load(ctx, st, "nat_gateway_cost"); errorType(err) != ProblemOff {
+		t.Fatalf("a load of a plugin that is off gave %v", err)
+	}
+	// The hash can come in capital letters.
+	s, err = h.Enable(ctx, st, "nat_gateway_cost", strings.ToUpper(p.Hash))
 	if err != nil || s.State != StateOn || s.EnabledAt == nil {
 		t.Fatalf("got %+v, %v", s, err)
 	}
@@ -240,8 +244,10 @@ func TestAnInstallOfAManifestFileMakesTheFolder(t *testing.T) {
 	if err := os.WriteFile(program, []byte(programManifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Install(program, false); err == nil {
-		t.Fatal("a program installed from one file")
+	_, err = h.Install(program, false)
+	var problems *ProblemsError
+	if !errors.As(err, &problems) || problems.Problems[0].Text != "A connection program needs its own folder with plugin.yaml and its executable." {
+		t.Fatalf("a program from one file gave %v", err)
 	}
 	assertNoTemporaryFolders(t, h.Dir())
 }
@@ -297,6 +303,103 @@ func TestAUserProfileNameMakesAMappingPluginNotValid(t *testing.T) {
 	if _, err := st.GetProfile(ctx, "custom.acme_billing"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("an invalid plugin wrote its profile: %v", err)
 	}
+}
+
+func TestProgramsScanOnlyAfterAChangeOfTheFolderAndLoadAlwaysScans(t *testing.T) {
+	ctx := context.Background()
+	h, st := newHost(t)
+	p := install(t, h, "cmdb", map[string]string{"plugin.yaml": programManifest, "ccd-cmdb*": "#!/bin/sh\n"})
+	if _, err := h.Enable(ctx, st, "cmdb", p.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if programs, err := h.Programs(ctx, st); err != nil || len(programs) != 1 || programs[0].State != StateOn {
+		t.Fatalf("got %+v, %v", programs, err)
+	}
+
+	// A change with the same size and the same time is not seen by a read. Load scans and finds it.
+	manifest := filepath.Join(h.Dir(), "cmdb", "plugin.yaml")
+	info, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(strings.Replace(programManifest, "1.0.0", "1.0.1", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(manifest, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if programs, err := h.Programs(ctx, st); err != nil || programs[0].Hash != p.Hash || programs[0].State != StateOn {
+		t.Fatalf("a read with no change of the stamp: got %+v, %v", programs, err)
+	}
+	if _, err := h.Load(ctx, st, "cmdb"); !errors.Is(err, ErrChanged) {
+		t.Fatalf("the load after the change: got %v, want ErrChanged", err)
+	}
+	if programs, err := h.Programs(ctx, st); err != nil || programs[0].State != StateChanged {
+		t.Fatalf("the read after the load: got %+v, %v", programs, err)
+	}
+
+	// A change of the time is seen by a read at once.
+	changed, err := h.Get(ctx, st, "cmdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Enable(ctx, st, "cmdb", changed.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(programManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(manifest, info.ModTime(), info.ModTime().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := h.Programs(ctx, st); err != nil || list[0].State != StateChanged {
+		t.Fatalf("a read after a change of the time: got %+v, %v", list, err)
+	}
+}
+
+func TestLoadToReadUsesTheLastScan(t *testing.T) {
+	ctx := context.Background()
+	h, st := newHost(t)
+	p := install(t, h, "cmdb", map[string]string{"plugin.yaml": programManifest, "ccd-cmdb*": "#!/bin/sh\n"})
+	if err := h.LoadToRead(ctx, st, "cmdb"); !isType(err, ProblemOff) {
+		t.Fatalf("a plugin that is off: got %v", err)
+	}
+	if err := h.LoadToRead(ctx, st, "other"); !isType(err, ProblemNotFound) {
+		t.Fatalf("an unknown plugin: got %v", err)
+	}
+	if _, err := h.Enable(ctx, st, "cmdb", p.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LoadToRead(ctx, st, "cmdb"); err != nil {
+		t.Fatalf("a plugin that is on: got %v", err)
+	}
+
+	// A change with the same size and the same time is not seen until Load scans.
+	manifest := filepath.Join(h.Dir(), "cmdb", "plugin.yaml")
+	info, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifest, []byte(strings.Replace(programManifest, "1.0.0", "1.0.1", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(manifest, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.LoadToRead(ctx, st, "cmdb"); err != nil {
+		t.Fatalf("a read with no change of the stamp: got %v", err)
+	}
+	if _, err := h.Load(ctx, st, "cmdb"); !errors.Is(err, ErrChanged) {
+		t.Fatalf("the load after the change: got %v, want ErrChanged", err)
+	}
+	if err := h.LoadToRead(ctx, st, "cmdb"); !errors.Is(err, ErrChanged) {
+		t.Fatalf("the read after the load: got %v, want ErrChanged", err)
+	}
+}
+
+func isType(err error, problem string) bool {
+	e, ok := domain.AsError(err)
+	return ok && e.Type == problem
 }
 
 func TestRemoveOfAProgramDeletesItsConnections(t *testing.T) {

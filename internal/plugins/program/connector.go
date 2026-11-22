@@ -3,6 +3,8 @@ package program
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,7 +80,7 @@ func (p *Program) lineField(name string) string {
 	return name
 }
 
-func (p *Program) text(s, secret string) string { return limitText(redact(s, secret)) }
+func (p *Program) text(s, secret string) string { return limitText(clean(redact(s, secret))) }
 
 func (p *Program) Fetch(ctx context.Context, c connectors.Connection, req connectors.FetchRequest) (connectors.FetchResult, error) {
 	dir, err := filepath.Abs(req.Dir)
@@ -133,9 +135,10 @@ func (p *Program) files(dir string, start time.Time, files []*connectorv1.Source
 	var checked []connectors.SourceFile
 	for _, f := range files {
 		kind := domain.ImportKind(f.Kind)
-		if !slices.Contains(p.produces, kind) || seen[kind] || !p.inside(realDir, dir, f.Path) {
-			p.opts.Log.Warn("connector program gave a file that is not valid", "plugin", p.plugin.Name, "kind", limitText(f.Kind))
-			return nil, domain.Errorf(domain.KindUpstream, fixAuthor, "The program %s gave a file outside its fetch folder.", p.plugin.Name)
+		problem, check := p.fileProblem(realDir, dir, f.Path, kind, seen)
+		if problem != "" {
+			p.opts.Log.Warn("connector program gave a file that is not valid", "plugin", p.plugin.Name, "check", check, "kind", limitText(clean(f.Kind)))
+			return nil, domain.Errorf(domain.KindUpstream, fixAuthor, "The program %s gave %s.", p.plugin.Name, problem)
 		}
 		seen[kind] = true
 		checked = append(checked, connectors.SourceFile{Kind: kind, Path: filepath.Join(dir, f.Path), Rows: int(max(f.Rows, -1))})
@@ -157,20 +160,35 @@ func (p *Program) files(dir string, start time.Time, files []*connectorv1.Source
 	return checked, nil
 }
 
-// inside reports whether path is a regular file in the fetch folder, not a link, and not larger than the limit.
-func (p *Program) inside(realDir, dir, path string) bool {
-	if !filepath.IsLocal(path) {
-		return false
+// fileProblem checks one file of a fetch (section 5.11.6, rule 5). It returns the end of the text of the
+// failure, for example "a file outside its fetch folder", and the name of the check for the log.
+func (p *Program) fileProblem(realDir, dir, path string, kind domain.ImportKind, seen map[domain.ImportKind]bool) (problem, check string) {
+	switch {
+	case !slices.Contains(p.produces, kind):
+		return "a file of a kind that is not in produces of its plugin.yaml", "kind"
+	case seen[kind]:
+		return "two files of the same kind", "kind two times"
+	case !filepath.IsLocal(path):
+		return "a file outside its fetch folder", "local path"
 	}
 	full := filepath.Join(dir, path)
 	info, err := os.Lstat(full)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > p.opts.FileLimit {
-		return false
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "a file that does not exist", "missing"
+	case err != nil:
+		return "a file that cannot be read", "read"
+	case !info.Mode().IsRegular():
+		return "a link or a folder in place of a file", "regular file"
+	case info.Size() > p.opts.FileLimit:
+		return "a file larger than the upload size limit", "size"
 	}
 	real, err := filepath.EvalSymlinks(full)
 	if err != nil {
-		return false
+		return "a file that cannot be read", "read"
 	}
-	rel, err := filepath.Rel(realDir, real)
-	return err == nil && filepath.IsLocal(rel)
+	if rel, err := filepath.Rel(realDir, real); err != nil || !filepath.IsLocal(rel) {
+		return "a file outside its fetch folder", "inside"
+	}
+	return "", ""
 }
