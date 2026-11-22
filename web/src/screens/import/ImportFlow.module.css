@@ -281,8 +281,10 @@
   width: 9rem;
 }
 
+/* A select cannot wrap its text, so it takes the width of its longest profile name, up to the width of the step. */
 .profileSelect {
-  width: 19rem;
+  width: auto;
+  min-width: min(19rem, 100%);
   max-width: 100%;
 }
 

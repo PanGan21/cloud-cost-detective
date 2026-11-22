@@ -12,7 +12,7 @@ import { useFormat } from '../../format/useFormat.ts';
 import { useT } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
 import { firstValue, href, useGo, useRawSearch, withParam } from '../../state/url.ts';
-import { connectionAnchor, connectionEditAnchor, scheduleText, sortedConnections, testStateText } from '../data/connectionText.ts';
+import { connectionAnchor, connectionEditAnchor, connectorNameOf, scheduleText, sortedConnections, testStateText } from '../data/connectionText.ts';
 import { ConnectionPanel } from './ConnectionPanel.tsx';
 import styles from './Settings.module.css';
 
@@ -173,7 +173,7 @@ function ConnectionTable({ connections, hiddenId, connectors, onEdit, onTest, on
               key={connection.id}
               connection={connection}
               hidden={connection.id === hiddenId}
-              typeName={connectors.find((connector) => connector.id === connection.connector)?.name ?? connection.connector}
+              typeName={connectorNameOf(connection, connectors, t)}
               onEdit={onEdit}
               onTest={onTest}
               onDelete={onDelete}
@@ -202,9 +202,12 @@ function ConnectionRow({ connection, hidden, typeName, onEdit, onTest, onDelete 
   return (
     <tr id={hidden ? undefined : connectionAnchor(connection.id)} className={hidden ? styles.hiddenRow : undefined}>
       <th scope="row">{connection.name}</th>
-      <td data-label={t('connections.table.type')}>{typeName}</td>
+      {/* The name of a program comes from its plugin, so its text direction stays inside the cell. */}
+      <td data-label={t('connections.table.type')}>
+        <bdi>{typeName}</bdi>
+      </td>
       <td data-label={t('connections.table.place')} className={cx('mono', styles.place)}>
-        {connection.target}
+        {connection.target === '' ? <span className="small-note">{t('connections.noPlace')}</span> : <bdi>{connection.target}</bdi>}
       </td>
       <td data-label={t('connections.table.schedule')}>{scheduleText(connection.interval_hours, t)}</td>
       <td data-label={t('connections.table.test')}>

@@ -108,6 +108,12 @@ export function EndedNote({ finding }: { finding: Pick<FindingSummary, 'detectio
 }
 
 // A disabled rule does not check its findings again, so they keep their state (section 5.6).
+// A finding of a removed plugin keeps its state, because no rule checks it again.
+export function PluginRemovedNote({ name }: { name: string }) {
+  const t = useT();
+  return <span className={styles.secondary}>{t('findings.pluginRemoved', { name })}</span>;
+}
+
 export function RuleOffNote({ ruleId, name }: { ruleId: string; name: string }) {
   const t = useT();
   return (

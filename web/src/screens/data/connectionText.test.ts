@@ -1,5 +1,12 @@
+import { createIntl } from 'react-intl';
 import { expect, test } from 'vitest';
-import { fetchMonths, monthRanges, shortPlace } from './connectionText.ts';
+import { messages } from '../../i18n/messages.ts';
+import type { Translate } from '../../i18n/t.ts';
+import { aConnection, programConnector } from '../../test/connections.ts';
+import { connectorNameOf, fetchMonths, monthRanges, shortPlace } from './connectionText.ts';
+
+const intl = createIntl({ locale: 'en-US', messages });
+const t: Translate = (id, values) => intl.formatMessage({ id }, values);
 
 test('the period of a billing fetch gives its oldest and its newest month', () => {
   expect(fetchMonths('2026-07-01T00:00:00Z', '2026-11-01T00:00:00Z')).toEqual({ from: '2026-07-01', to: '2026-10-01' });
@@ -17,4 +24,12 @@ test('consecutive months make one range', () => {
     { from: '2026-11-01', to: '2027-01-01' },
   ]);
   expect(monthRanges([])).toEqual([]);
+});
+
+test('the connector name of a connection comes from the server, then from the connectors, then from the plugin', () => {
+  const connection = aConnection({ connector: 'custom.cmdb' });
+  expect(connectorNameOf({ ...connection, connector_name: 'CMDB' }, [], t)).toBe('CMDB');
+  expect(connectorNameOf(connection, [{ ...programConnector, name: 'CMDB inventory' }], t)).toBe('CMDB inventory');
+  expect(connectorNameOf(connection, [], t)).toBe('Plugin cmdb');
+  expect(connectorNameOf(aConnection({ connector: 'unknown' }), [], t)).toBe('unknown');
 });

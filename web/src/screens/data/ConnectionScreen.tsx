@@ -16,6 +16,7 @@ import { useConnectionFetch } from '../../state/useConnectionFetch.ts';
 import {
   connectionEditHref,
   connectionSettingsHref,
+  connectorNameOf,
   fetchDays,
   fetchMonths,
   groupOf,
@@ -149,14 +150,14 @@ function SummaryLine({ connection }: { connection: Connection }) {
   const t = useT();
   const format = useFormat();
   const connectors = useConnectors();
-  const connectorName = connectors.data?.connectors.find((item) => item.id === connection.connector)?.name ?? connection.connector;
+  const connectorName = connectorNameOf(connection, connectors.data?.connectors, t);
   const watched = connection.watched_months ?? [];
   const next = connection.next_fetch_at;
   const values = { connector: connectorName, target: connection.target, schedule: scheduleText(connection.interval_hours, t) };
   return (
     <p className={styles.connectionLine}>
       {groupOf(connectors.data?.connectors, connection.connector) === 'usage' || watched.length === 0
-        ? t('connection.line', values)
+        ? t(connection.target === '' ? 'connection.lineNoPlace' : 'connection.line', values)
         : t('connection.watches', { ...values, months: format.list(monthRanges(watched).map((range) => monthsText(range, t, format))) })}
       {next === undefined || connection.interval_hours === 0 || !connection.ready
         ? null

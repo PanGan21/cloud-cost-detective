@@ -24,6 +24,23 @@ export function connectionEditAnchor(connectionId: string): string {
   return `${connectionAnchor(connectionId)}-edit`;
 }
 
+// The ID of a program starts with "custom." and ends with the name of its plugin (section 5.11.1).
+const PROGRAM_PREFIX = 'custom.';
+
+// The plugin of a program connection, or undefined for a built-in connector.
+export function programPluginOf(connectorId: string): string | undefined {
+  return connectorId.startsWith(PROGRAM_PREFIX) ? connectorId.slice(PROGRAM_PREFIX.length) : undefined;
+}
+
+// The name of the connector of a connection. The server gives it in connector_name. A program that is off is not in
+// the connector list, so without connector_name its connection shows the name of its plugin.
+export function connectorNameOf(connection: Connection, connectors: readonly Connector[] | undefined, t: Translate): string {
+  const name = connection.connector_name || connectors?.find((item) => item.id === connection.connector)?.name;
+  if (name !== undefined) return name;
+  const plugin = programPluginOf(connection.connector);
+  return plugin === undefined ? connection.connector : t('settings.rulePlugin', { name: plugin });
+}
+
 // The group of the connector of a connection. A connector that the server does not describe counts as usage data.
 export function groupOf(connectors: readonly Connector[] | undefined, connectorId: string): ConnectorGroup {
   return connectors?.find((item) => item.id === connectorId)?.group ?? 'usage';

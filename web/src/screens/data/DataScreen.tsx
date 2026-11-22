@@ -519,7 +519,11 @@ function ProfilesSection() {
   const format = useFormat();
   const mappings = useMappings();
   const names = (mappings.data?.profiles ?? []).map((profile) =>
-    profile.built_in ? t('data.builtIn', { name: profile.name }) : profile.name,
+    profile.built_in
+      ? t('data.builtIn', { name: profile.name })
+      : profile.plugin === undefined
+        ? profile.name
+        : t('data.fromPlugin', { name: profile.name, plugin: profile.plugin }),
   );
   return (
     <section className="section" aria-labelledby="profiles-heading">

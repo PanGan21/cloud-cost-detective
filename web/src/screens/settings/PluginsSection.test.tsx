@@ -151,13 +151,14 @@ test('the enable dialog shows the fingerprint and the trust text, starts on Canc
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('the enable dialog of a program shows what the program reads, and the result links to Connections', async () => {
+test('the enable dialog of a program shows the full hash and what the program reads, and the result links to Connections', async () => {
   const off = { ...program, state: 'off' as const };
   vi.spyOn(api, 'plugins').mockResolvedValue(list([off]));
   vi.spyOn(api, 'enablePlugin').mockResolvedValue({ plugin: program });
   renderWithApp(<PluginsSection />);
   await userEvent.click(await screen.findByRole('button', { name: 'Enable cmdb' }));
   const dialog = screen.getByRole('dialog', { name: 'Enable cmdb?' });
+  expect(within(dialog).getByText('cc'.repeat(32))).toBeDefined();
   expect(within(dialog).getByText('The program says it reads:')).toBeDefined();
   expect(within(dialog).getByText('The server list of the CMDB API')).toBeDefined();
   expect(within(dialog).getByText(PROGRAM_TRUST)).toBeDefined();
@@ -191,11 +192,28 @@ test('a 409 shows its text and fix in the dialog and loads the new details', asy
   expect(within(dialog).getByText('Read the new details, then enable the plugin again.')).toBeDefined();
   expect(await within(dialog).findByText('9d8e7f6a5b4c')).toBeDefined();
   expect(within(dialog).getByText('1.0.1')).toBeDefined();
+  // The focus goes back to Cancel, so a second Enter does not trust files that the user did not read.
+  const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  expect(document.activeElement).toBe(cancel);
+  expect(cancel.getAttribute('aria-describedby')).not.toBeNull();
+  expect(document.getElementById(cancel.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+    'The plugin files changed after you opened this dialog.Read the new details, then enable the plugin again.',
+  );
   await userEvent.click(within(dialog).getByRole('button', { name: 'Enable plugin' }));
   expect(enable).toHaveBeenLastCalledWith('nat_gateway_cost', changed.sha256);
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+test('the enable of a program that has connections does not say to add one', async () => {
+  vi.spyOn(api, 'plugins').mockResolvedValue(list([{ ...program, state: 'off' }]));
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [aConnection({ connector: 'custom.cmdb', name: 'CMDB prod' })] });
+  vi.spyOn(api, 'enablePlugin').mockResolvedValue({ plugin: program });
+  renderWithApp(<PluginsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Enable cmdb' }));
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Enable plugin' }));
+  expect((await screen.findByText(/^Enabled cmdb\./)).textContent).toBe('Enabled cmdb.');
 });
 
 test('Disable needs no dialog and keeps the focus on the button', async () => {

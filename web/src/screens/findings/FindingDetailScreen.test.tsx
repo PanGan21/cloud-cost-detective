@@ -53,7 +53,13 @@ beforeEach(() => {
   vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
   vi.spyOn(api, 'trend').mockResolvedValue(trend);
   vi.spyOn(api, 'suppressions').mockResolvedValue({ suppressions: [] });
+  vi.spyOn(api, 'plugins').mockResolvedValue({ folder: '/home/ana/.cloud-cost-detective/plugins', plugins: [], problems: [] });
 });
+
+// The text of an element with the tag, also when the text has more than one element.
+function byText(tag: string, text: string) {
+  return (_: string, element: Element | null) => element?.tagName === tag && element.textContent === text;
+}
 
 afterEach(() => {
   cleanup();
@@ -67,7 +73,7 @@ test('explains the finding with evidence, impact, confidence, risk, next steps, 
   expect(await screen.findByRole('heading', { level: 1, name: spikeDetail.title })).toBeDefined();
   expect(api.finding).toHaveBeenCalledWith(spikeDetail.key);
   expect(screen.getByText('Open.')).toBeDefined();
-  expect(screen.getByText('Scope: cloud provider is aws, account is prod-main, service is Object Storage, currency is USD')).toBeDefined();
+  expect(screen.getByText(byText('P', 'Scope: cloud provider is aws, account is prod-main, service is Object Storage, currency is USD'))).toBeDefined();
   expect(screen.getByText('A spike that repeats adds about 64 USD each time.')).toBeDefined();
   expect(
     await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === '+64.00 USD, one-time, ended Aug\u00a028'),
@@ -797,14 +803,60 @@ test('the chart keeps its place while it loads, so the facts below do not move',
   expect(loading.parentElement?.className).toMatch(/chartLoading/);
 });
 
+const natFinding: FindingDetail = {
+  ...spikeDetail,
+  rule_id: 'custom.nat_gateway_cost',
+  rule_name: 'custom.nat_gateway_cost',
+  rule_version: '1.0.0+3fa2c1d09e4b',
+  observation: { ...spikeDetail.observation, method: 'Custom rule from the plugin nat_gateway_cost' },
+};
+const REMOVED = 'The plugin nat_gateway_cost is removed. The analysis does not check this finding again.';
+
 test('a finding of a plugin rule names the plugin and its version under the method', async () => {
-  vi.spyOn(api, 'finding').mockResolvedValue({
-    ...spikeDetail,
-    rule_id: 'custom.nat_gateway_cost',
-    rule_version: '1.0.0+3fa2c1d09e4b',
-    observation: { ...spikeDetail.observation, method: 'Custom rule from the plugin nat_gateway_cost' },
+  vi.spyOn(api, 'finding').mockResolvedValue({ ...natFinding, observation: { ...spikeDetail.observation, method: 'Costs of each NAT gateway by day' } });
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText(byText('SPAN', 'Rule from the plugin nat_gateway_cost, version 1.0.0'))).toBeDefined();
+  expect(screen.getByText('Costs of each NAT gateway by day')).toBeDefined();
+});
+
+test('the method of a YAML rule shows only once, as the line with the version', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(natFinding);
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText(byText('DD', 'Rule from the plugin nat_gateway_cost, version 1.0.0'))).toBeDefined();
+});
+
+test('a finding of a removed plugin says that the analysis does not check it again', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(natFinding);
+  renderWithApp(<FindingDetailScreen />, { path: PATH });
+  expect(await screen.findByText(REMOVED)).toBeDefined();
+  expect(screen.getByText(/^custom\.nat_gateway_cost rule\./)).toBeDefined();
+});
+
+test('a finding of a plugin that is off or not valid does not say that the plugin is removed', async () => {
+  vi.spyOn(api, 'finding').mockResolvedValue(natFinding);
+  vi.spyOn(api, 'rules').mockResolvedValue({ rules: [spikeRule] });
+  const plugins = vi.spyOn(api, 'plugins').mockResolvedValue({
+    folder: '/home/ana/.cloud-cost-detective/plugins',
+    plugins: [
+      {
+        name: 'nat_gateway_cost',
+        type: 'yaml_rule',
+        version: '1.0.0',
+        description: 'Finds NAT gateways that cost more than their traffic.',
+        state: 'invalid',
+        sha256: '',
+        reason: 'plugin.yaml has the unknown key rule.querry.',
+        problems: [],
+        rule_id: 'custom.nat_gateway_cost',
+        trust_text: '',
+      },
+    ],
+    problems: [],
   });
   renderWithApp(<FindingDetailScreen />, { path: PATH });
-  expect(await screen.findByText('Rule from the plugin nat_gateway_cost, version 1.0.0')).toBeDefined();
-  expect(screen.getByText('Custom rule from the plugin nat_gateway_cost')).toBeDefined();
+  await screen.findByText(byText('DD', 'Rule from the plugin nat_gateway_cost, version 1.0.0'));
+  await waitFor(() => {
+    expect(plugins).toHaveBeenCalled();
+  });
+  expect(screen.queryByText(REMOVED)).toBeNull();
 });

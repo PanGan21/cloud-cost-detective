@@ -164,6 +164,8 @@ function useScrollToAnchor(loaded: boolean) {
     const target = document.getElementById(hash);
     // "Edit in Settings" links to the Edit button of a connection, so the page scrolls to the row of the button.
     (target?.closest('tr') ?? target)?.scrollIntoView({ block: 'start' });
+    // A link to a section, such as "Settings > Plugins" in a connection panel, focuses its heading when it can take focus.
+    if (target?.tagName === 'SECTION') target.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus({ preventScroll: true });
     if (hash.startsWith('rule-')) target?.querySelector<HTMLElement>('input[type="checkbox"]')?.focus({ preventScroll: true });
     // A link to a connection row, such as "Test it in Settings", focuses its "Test", or its "Edit" when it cannot be tested.
     if (hash.startsWith('connection-')) {

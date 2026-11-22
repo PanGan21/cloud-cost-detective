@@ -393,3 +393,67 @@ test('Add query stops at 20 queries and says why', async () => {
   expect(document.getElementById(add.getAttribute('aria-describedby') ?? '')?.textContent).toBe('A connection can have at most 20 queries.');
   expect(within(dialog).getAllByText('A PromQL expression with at most 4,000 characters.')).toHaveLength(20);
 });
+
+// A program connection whose plugin is off: the connector list has no program, and the server says why.
+function programOff(patch: Partial<Connection> = {}): Connection {
+  return untested({
+    id: 'p1',
+    connector: 'custom.static_inventory',
+    name: 'Static inventory',
+    config: { path: '/srv/inventory.json' },
+    target: '',
+    available: false,
+    reason: 'Needs the plugin static_inventory. Enable it in Settings > Plugins.',
+    ...patch,
+  });
+}
+
+function pluginList(state: 'off' | 'changed') {
+  return {
+    folder: '/home/ana/.cloud-cost-detective/plugins',
+    plugins: [
+      {
+        name: 'static_inventory',
+        type: 'connector_program' as const,
+        version: '1.0.0',
+        description: 'Reads servers from a file.',
+        state,
+        sha256: 'cc'.repeat(32),
+        reason: '',
+        problems: [],
+        connector_id: 'custom.static_inventory',
+        trust_text: '',
+      },
+    ],
+    problems: [],
+  };
+}
+
+test('a program connection whose plugin is off names the plugin as its type and opens Edit with the reason', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [programOff()] });
+  vi.spyOn(api, 'plugins').mockResolvedValue(pluginList('off'));
+  renderWithApp(<ConnectionsSection />);
+  const row = (await screen.findByRole('rowheader', { name: 'Static inventory' })).closest('tr') as HTMLElement;
+  expect(Array.from(row.children, (cell) => cell.textContent).slice(1, 3)).toEqual(['Plugin static_inventory', 'Not known']);
+  await userEvent.click(within(row).getByRole('button', { name: 'Edit Static inventory' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Static inventory' });
+  expect(within(dialog).getByText(/^Needs the plugin/).textContent).toBe('Needs the plugin static_inventory. Enable it in Settings > Plugins.');
+  expect(within(dialog).getByRole('link', { name: 'Settings > Plugins' }).getAttribute('href')).toBe('/settings#plugins');
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('a program connection whose plugin files changed opens Edit with the text of a changed plugin, and Delete still works', async () => {
+  vi.spyOn(api, 'connections').mockResolvedValue({ connections: [programOff({ name: 'Servers', target: '/srv/inventory.json' })] });
+  vi.spyOn(api, 'plugins').mockResolvedValue(pluginList('changed'));
+  const remove = vi.spyOn(api, 'deleteConnection').mockResolvedValue();
+  renderWithApp(<ConnectionsSection />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit Servers' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Edit Servers' });
+  expect(within(dialog).getByText(/^The plugin files changed/).textContent).toBe('The plugin files changed. Enable the plugin again in Settings > Plugins.');
+  await userEvent.click(within(dialog).getByRole('link', { name: 'Settings > Plugins' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Delete Servers' }));
+  expect(remove).toHaveBeenCalledWith('p1');
+});

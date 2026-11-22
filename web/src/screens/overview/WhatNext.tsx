@@ -32,7 +32,7 @@ export function WhatNext({ currency, query }: { currency: string; query: UseQuer
           {list.findings.slice(0, NEXT_LIMIT).map((finding) => (
             <li key={finding.key} className={styles.nextRow}>
               <AppLink href={findingHref(finding.key)} className={styles.nextTitle} data-nav-row>
-                {format.serverText(finding.title)}
+                <bdi className={styles.clamp}>{format.serverText(finding.title)}</bdi>
               </AppLink>
               <span className={styles.nextImpact}>
                 <ImpactText finding={finding} />

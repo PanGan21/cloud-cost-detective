@@ -3,6 +3,7 @@ import type { DataNeed, RuleRun } from '../../api/types.ts';
 import { AppLink } from '../../components/AppLink.tsx';
 import { ProblemNote } from '../../components/ProblemNote.tsx';
 import type { MessageId } from '../../i18n/messages.ts';
+import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { aboutLinks, didNotRun, ruleSettingsHref, skippedData } from './findingText.ts';
 import styles from './Findings.module.css';
@@ -68,6 +69,8 @@ export function RulesNotRun() {
               {t('findings.notRun.line', { name: rule.name, reason: reasonOf(rule.last_run, t) })}{' '}
               {rule.last_run.status === 'turned_off' && rule.plugin !== undefined && rule.plugin_state !== 'on' ? (
                 <AppLink href="/settings#plugins">{t('findings.notRun.plugins')}</AppLink>
+              ) : rule.last_run.status === 'failed' && rule.plugin !== undefined ? (
+                <Msg id="findings.notRun.pluginFailed" values={{ plugins: <AppLink href="/settings#plugins">{t('connections.pluginSettings')}</AppLink> }} />
               ) : rule.last_run.status === 'turned_off' ? (
                 <AppLink href={ruleSettingsHref(rule.id)}>{t('findings.notRun.turnOn')}</AppLink>
               ) : action === undefined ? null : (

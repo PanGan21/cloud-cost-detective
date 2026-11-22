@@ -2,8 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Fragment, useRef, useState, type Ref } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
-import { keys, useFinding, useNewAnalysisRuns, useRules, useSuppressions } from '../../api/queries.ts';
-import type { EvidenceItem, FindingDetail, ObservedValue, ReviewEvent, ReviewRequest, Suppression } from '../../api/types.ts';
+import { keys, useFinding, useNewAnalysisRuns, usePlugins, useRules, useSuppressions } from '../../api/queries.ts';
+import type { EvidenceItem, FindingDetail, ObservedValue, Plugin, ReviewEvent, ReviewRequest, Rule, Suppression } from '../../api/types.ts';
 import { Amount } from '../../components/Amount.tsx';
 import { AppLink } from '../../components/AppLink.tsx';
 import { useScreenTitle } from '../../components/AppShellPage.ts';
@@ -28,7 +28,7 @@ import { FindingChart } from './FindingChart.tsx';
 import styles from './FindingDetail.module.css';
 import { FindingHistory } from './FindingHistory.tsx';
 import { MeasuredLine, SavingsSection } from './SavingsSection.tsx';
-import { ImpactText, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
+import { ImpactText, PluginRemovedNote, RuleOffNote, SuppressionNote, SuppressionUndo } from './FindingParts.tsx';
 import { endSentence, hiddenText, latestReview, reasonText, repeatRequest, ruleIsOff, scopeText } from './findingText.ts';
 
 const DETAIL_PATH = /^\/findings\/([^/]+)$/;
@@ -36,6 +36,7 @@ const DETAIL_PATH = /^\/findings\/([^/]+)$/;
 const RATE_UNIT = /^([A-Z]{3}) per /;
 const NEW_COST_RULE = 'anomaly.new_cost';
 const PLUGIN_RULE_PREFIX = 'custom.';
+const YAML_RULE_METHOD = 'Custom rule from the plugin ';
 
 export function FindingDetailScreen() {
   const t = useT();
@@ -100,7 +101,10 @@ function FindingView({ finding }: { finding: FindingDetail }) {
     setUndo(null);
   });
   const suppressions = useSuppressions().data?.suppressions ?? [];
-  const rule = useRules().data?.rules.find((item) => item.id === finding.rule_id);
+  const rules = useRules();
+  const plugins = usePlugins();
+  const rule = rules.data?.rules.find((item) => item.id === finding.rule_id);
+  const removedPlugin = removedPluginOf(finding, rules.data?.rules, plugins.data?.plugins);
   useScreenTitle(format.serverText(finding.title));
 
   const afterChange = (next: FindingDetail) => {
@@ -197,7 +201,7 @@ function FindingView({ finding }: { finding: FindingDetail }) {
       <div className={styles.layout}>
         <header className={styles.head}>
           <h1 ref={heading} className="screen-title" tabIndex={-1}>
-            {format.serverText(finding.title)}
+            <bdi>{format.serverText(finding.title)}</bdi>
           </h1>
           <p className={styles.meta}>
             {t('finding.subtitle', {
@@ -210,8 +214,11 @@ function FindingView({ finding }: { finding: FindingDetail }) {
           </p>
           {/* The review status has a line of its own, so a review does not wrap the line above and move the actions. */}
           <p className={styles.meta}>{statusText(finding, latest, t, format.instantDate)}</p>
-          <p className={styles.meta}>{t('finding.scope', { scope: scopeText(finding.scope, t, format) })}</p>
+          <p className={styles.meta}>
+            <Msg id="finding.scope" values={{ scope: <bdi>{scopeText(finding.scope, t, format)}</bdi> }} />
+          </p>
           {rule === undefined || !ruleIsOff(rule) ? null : <RuleOffNote ruleId={rule.id} name={rule.name} />}
+          {removedPlugin === undefined ? null : <PluginRemovedNote name={removedPlugin} />}
         </header>
 
         <aside className={styles.margin} aria-label={t('finding.actions')}>
@@ -449,6 +456,20 @@ function pluginOf(finding: FindingDetail): { name: string; version: string } | u
   return { name: finding.rule_id.slice(PLUGIN_RULE_PREFIX.length), version: finding.rule_version.split('+')[0] ?? finding.rule_version };
 }
 
+// The plugin of a plugin rule that is in neither the rule list nor the plugin list. An invalid plugin does not load, so
+// its rule is not in the rule list, but the plugin list has it.
+function removedPluginOf(finding: FindingDetail, rules: readonly Rule[] | undefined, plugins: readonly Plugin[] | undefined): string | undefined {
+  const plugin = pluginOf(finding);
+  if (plugin === undefined || rules === undefined || plugins === undefined) return undefined;
+  if (rules.some((item) => item.id === finding.rule_id) || plugins.some((item) => item.name === plugin.name)) return undefined;
+  return plugin.name;
+}
+
+// "Rule from the plugin nat_gateway_cost, version 1.0.0". The plugin gives the name and the version.
+function PluginRuleText({ plugin }: { plugin: { name: string; version: string } }) {
+  return <Msg id="finding.pluginRule" values={{ name: <bdi>{plugin.name}</bdi>, version: <bdi>{plugin.version}</bdi> }} />;
+}
+
 function Observation({ finding }: { finding: FindingDetail }) {
   const t = useT();
   const format = useFormat();
@@ -493,8 +514,19 @@ function Observation({ finding }: { finding: FindingDetail }) {
       )}
       <dt>{t('finding.method')}</dt>
       <dd>
-        {format.serverText(observation.method)}
-        {plugin === undefined ? null : <span className={styles.factNote}>{t('finding.pluginRule', plugin)}</span>}
+        {/* The method of a YAML rule only names its plugin, so the line with the version replaces it (section 5.11.4). */}
+        {plugin !== undefined && observation.method === `${YAML_RULE_METHOD}${plugin.name}` ? (
+          <PluginRuleText plugin={plugin} />
+        ) : (
+          <>
+            <bdi>{format.serverText(observation.method)}</bdi>
+            {plugin === undefined ? null : (
+              <span className={styles.factNote}>
+                <PluginRuleText plugin={plugin} />
+              </span>
+            )}
+          </>
+        )}
       </dd>
     </dl>
   );

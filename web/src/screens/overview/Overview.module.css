@@ -99,9 +99,18 @@
 }
 
 .nextTitle {
+  overflow-wrap: anywhere;
   color: var(--ink);
   text-decoration-color: var(--rule);
   text-underline-offset: 4px;
+}
+
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 .nextTitle:hover {

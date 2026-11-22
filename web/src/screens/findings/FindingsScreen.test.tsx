@@ -599,7 +599,12 @@ test('a failed plugin rule shows its reason, and a rule whose plugin is off link
   renderWithApp(<FindingsScreen />, { path: '/findings' });
 
   await userEvent.click(await screen.findByText('2 rules did not run.'));
-  expect(screen.getByText('NAT gateway cost: the query took more than 10 seconds. Make the query simpler or the window shorter.')).toBeDefined();
+  // A failed plugin rule says who can fix it, and where to disable it.
+  const failed = screen.getByText(/^NAT gateway cost: the query took more than 10 seconds\./).closest('li');
+  expect(failed?.textContent).toBe(
+    'NAT gateway cost: the query took more than 10 seconds. Make the query simpler or the window shorter. Ask the author of the plugin, or disable it in Settings > Plugins.',
+  );
+  expect(within(failed as HTMLElement).getByRole('link', { name: 'Settings > Plugins' }).getAttribute('href')).toBe('/settings#plugins');
   expect(screen.getByText(/^Weekend cost: the plugin is off\./)).toBeDefined();
   expect(screen.getByRole('link', { name: 'Open plugin settings' }).getAttribute('href')).toBe('/settings#plugins');
 });

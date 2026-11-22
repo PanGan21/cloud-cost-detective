@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client.ts';
 import { api } from '../../api/endpoints.ts';
 import { keys, useConnections, usePlugins } from '../../api/queries.ts';
@@ -16,8 +16,9 @@ import styles from './Settings.module.css';
 
 const FINGERPRINT_LENGTH = 12;
 
-function fingerprint(sha256: string): string {
-  return sha256.slice(0, FINGERPRINT_LENGTH);
+// A program runs as the user, so its dialog shows the full hash (section 10.6).
+function fingerprint(plugin: Plugin): string {
+  return plugin.type === 'connector_program' ? plugin.sha256 : plugin.sha256.slice(0, FINGERPRINT_LENGTH);
 }
 
 // A mapping profile is data, so it needs no enable. An invalid plugin does not load (section 5.11.2).
@@ -33,6 +34,7 @@ function isPluginChanged(error: unknown): boolean {
 export function PluginsSection() {
   const t = useT();
   const plugins = usePlugins();
+  const connections = useConnections();
   const client = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
   const [enabling, setEnabling] = useState<Plugin>();
@@ -75,8 +77,11 @@ export function PluginsSection() {
   const enabled = async (plugin: Plugin, job: Job | undefined) => {
     setEnabling(undefined);
     setError(null);
+    const connectionCount = (connections.data?.connections ?? []).filter((connection) => connection.connector === plugin.connector_id).length;
     setResult(
-      plugin.type === 'connector_program' ? (
+      plugin.type === 'connector_program' && connectionCount > 0 ? (
+        t('plugins.enabledProgramWithConnections', { name: plugin.name })
+      ) : plugin.type === 'connector_program' ? (
         <Msg id="plugins.enabledProgram" values={{ name: plugin.name, connections: <a href="#connections">{t('settings.connections')}</a> }} />
       ) : (
         t('plugins.enabledRule', { name: plugin.name })
@@ -105,7 +110,7 @@ export function PluginsSection() {
       {list === undefined ? null : (
         <>
           {list.plugins.length === 0 ? (
-            <p>
+            <p className={styles.note}>
               <Msg
                 id="plugins.empty"
                 values={{ folder: <span className="mono">{list.folder}</span>, command: <code className={styles.code}>ccd plugins install PATH</code> }}
@@ -224,7 +229,7 @@ function PluginRow({ plugin, busy, onEnable, onDisable, onRemove }: PluginRowPro
           {plugin.version}
         </td>
         <td data-label={t('plugins.table.state')}>{t('plugins.state', { state: plugin.state })}</td>
-        <td>
+        <td className={styles.pluginActions}>
           <span className={styles.rowActions}>
             {/* One button for both actions, so that the focus stays on it when the state changes. */}
             {canSwitch(plugin) ? (
@@ -295,10 +300,14 @@ interface EnableDialogProps {
 
 // The dialog shows what the user trusts, and sends the hash that it shows. The focus starts on "Cancel", because the
 // enable trusts code (section 13.5.10). When the files changed after the dialog opened, the server answers 409, and
-// the dialog loads the new details.
+// the dialog loads the new details. The focus then goes back to "Cancel", so a second Enter does not trust files that
+// the user did not read. "Cancel" then has the message as its description, so a screen reader reads it.
 function EnableDialog({ plugin, onCancel, onEnabled, onChanged }: EnableDialogProps) {
   const t = useT();
+  const errorId = useId();
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState(plugin);
+  const [changed, setChanged] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -306,12 +315,15 @@ function EnableDialog({ plugin, onCancel, onEnabled, onChanged }: EnableDialogPr
     if (sending) return;
     setSending(true);
     setError(null);
+    setChanged(false);
     try {
       const change = await api.enablePlugin(shown.name, shown.sha256);
       onEnabled(change.plugin, change.job);
     } catch (failure) {
       setError(failure);
       if (isPluginChanged(failure)) {
+        setChanged(true);
+        cancelButton.current?.focus();
         onChanged();
         try {
           setShown(await api.plugin(shown.name));
@@ -330,7 +342,7 @@ function EnableDialog({ plugin, onCancel, onEnabled, onChanged }: EnableDialogPr
       onClose={onCancel}
       actions={
         <>
-          <button type="button" className="button" onClick={onCancel}>
+          <button ref={cancelButton} type="button" className="button" aria-describedby={changed ? errorId : undefined} onClick={onCancel}>
             {t('common.cancel')}
           </button>
           <button type="button" className="button button-primary" aria-disabled={sending} onClick={() => void enable()}>
@@ -347,7 +359,7 @@ function EnableDialog({ plugin, onCancel, onEnabled, onChanged }: EnableDialogPr
         <dt>{t('plugins.description')}</dt>
         <dd>{shown.description}</dd>
         <dt>{t('plugins.fingerprint')}</dt>
-        <dd className="mono">{fingerprint(shown.sha256)}</dd>
+        <dd className="mono">{fingerprint(shown)}</dd>
       </dl>
       {shown.type === 'connector_program' ? (
         <div className={styles.permissions}>
@@ -360,7 +372,11 @@ function EnableDialog({ plugin, onCancel, onEnabled, onChanged }: EnableDialogPr
         </div>
       ) : null}
       {shown.trust_text === '' ? null : <p className={styles.trustText}>{shown.trust_text}</p>}
-      {error === null ? null : <ProblemNote error={error} />}
+      {error === null ? null : (
+        <div id={errorId}>
+          <ProblemNote error={error} />
+        </div>
+      )}
     </Dialog>
   );
 }

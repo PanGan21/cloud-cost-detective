@@ -511,6 +511,13 @@
   padding-top: 0;
 }
 
+/* A mapping profile has no Enable, so the actions align at the end. Thus each "Remove" is in the same place. */
+@media (min-width: 640px) {
+  .pluginBody .pluginActions {
+    text-align: end;
+  }
+}
+
 .pluginBody:hover {
   background: var(--hover-wash);
 }

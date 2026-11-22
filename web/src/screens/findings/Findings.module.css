@@ -148,6 +148,16 @@
   display: block;
   font-size: 16px;
   line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+/* A plugin can give a very long title. The list shows its first lines, and the page of the finding shows all of it. */
+.title > bdi {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
 }
 
 .secondary {

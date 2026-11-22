@@ -231,7 +231,6 @@ export const bigQueryConnector: Connector = {
   ],
 };
 
-// The connectors of a server with the billing connectors of milestone M8, in the order of the server.
 // An enabled connection program. Its fields come from Info (section 5.11.6).
 export const programConnector: Connector = {
   id: 'custom.cmdb',
@@ -250,6 +249,7 @@ export const programConnector: Connector = {
   fields: [{ name: 'url', label: 'API address', type: 'url', default: 'https://cmdb.example.com', help: 'The address of the CMDB API.', required: true, local_path: false }],
 };
 
+// The connectors of a server with the billing connectors of milestone M8, in the order of the server.
 export const billingConnectors = [...allConnectors, awsExportConnector, bigQueryConnector, awsCostApiConnector];
 
 export function aBillingConnection(patch: Partial<Connection> = {}): Connection {

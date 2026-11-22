@@ -360,7 +360,7 @@ function FindingRow({ finding, ruleOff, rank, made, deletion }: FindingRowProps)
       )}
       <th scope="row" className={styles.findingCell}>
         <AppLink href={findingHref(finding.key)} className={cx('quiet-link', styles.title)} data-nav-row>
-          {format.serverText(finding.title)}
+          <bdi>{format.serverText(finding.title)}</bdi>
         </AppLink>
         <span className={styles.secondary}>{event}</span>
         <EndedNote finding={finding} />

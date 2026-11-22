@@ -2,17 +2,20 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type Ref, type SyntheticEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { api } from '../../api/endpoints.ts';
-import { keys, useWorkspace } from '../../api/queries.ts';
+import { keys, usePlugins, useWorkspace } from '../../api/queries.ts';
 import type { Connection, ConnectionTest, Connector, ConnectorField, ConnectorGroup, PrometheusQuery } from '../../api/types.ts';
 import { cx } from '../../components/cx.ts';
 import { describedBy } from '../../components/describedBy.ts';
 import { Drawer } from '../../components/Drawer.tsx';
 import { FieldNotes } from '../../components/FieldNotes.tsx';
+import { isPlainClick } from '../../components/plainClick.ts';
 import { ProblemNote, QueryStatus } from '../../components/ProblemNote.tsx';
 import { useFormat, type Formatters } from '../../format/useFormat.ts';
+import { Msg } from '../../i18n/Msg.tsx';
 import { useT, type Translate } from '../../i18n/t.ts';
 import { useAnnounce } from '../../state/announce.ts';
-import { scheduleText } from '../data/connectionText.ts';
+import { useGo } from '../../state/url.ts';
+import { programPluginOf, scheduleText } from '../data/connectionText.ts';
 import {
   authOff,
   COUNT_METRICS,
@@ -73,7 +76,49 @@ export function ConnectionPanel(props: ConnectionPanelProps) {
   // sign-in depends on it, so the panel opens when the workspace is known.
   const workspace = useWorkspace();
   if (workspace.isPending) return null;
+  const { connection, connectors } = props;
+  // A program that is off or changed is not in the connector list. The panel then says why it cannot change the connection.
+  if (connection !== undefined && !connectors.some((item) => item.id === connection.connector)) {
+    return <ConnectorMissing connection={connection} onClose={props.onClose} />;
+  }
   return <PanelForm {...props} local={workspace.data?.local_path_imports ?? true} />;
+}
+
+const PLUGINS_HREF = '/settings#plugins';
+
+// "Edit" of a connection whose connector is not in the list: the reason and where to fix it (section 13.5.10).
+function ConnectorMissing({ connection, onClose }: { connection: Connection; onClose: () => void }) {
+  const t = useT();
+  const go = useGo();
+  const plugins = usePlugins();
+  const plugin = programPluginOf(connection.connector);
+  if (plugin !== undefined && plugins.isPending) return null;
+  const changed = plugins.data?.plugins.find((item) => item.name === plugin)?.state === 'changed';
+  // The link closes the panel, and the route change moves the focus to the heading of Settings > Plugins.
+  const link = (
+    <a
+      href={PLUGINS_HREF}
+      onClick={(event) => {
+        if (!isPlainClick(event)) return;
+        event.preventDefault();
+        onClose();
+        go(PLUGINS_HREF);
+      }}
+    >
+      {t('connections.pluginSettings')}
+    </a>
+  );
+  return (
+    <Drawer title={t('connections.editTitle', { name: connection.name })} onClose={onClose}>
+      <p className={styles.note}>
+        {plugin === undefined ? (
+          (connection.reason ?? t('connections.needsLocal'))
+        ) : (
+          <Msg id={changed ? 'connections.pluginChanged' : 'connections.needsPlugin'} values={{ name: <bdi>{plugin}</bdi>, plugins: link }} />
+        )}
+      </p>
+    </Drawer>
+  );
 }
 
 function PanelForm({ connectors, connections, connection, initialConnector, testOnOpen, onClose, local }: ConnectionPanelProps & { local: boolean }) {
@@ -811,10 +856,12 @@ function ConnectorChoices({ name, connectors, chosen, locked, firstControl, onCh
         }}
       />
       <span className={styles.choiceName}>
-        {item.name}
+        <bdi>{item.name}</bdi>
         {item.group === 'quick_start' ? <span className={styles.quickStartLabel}>{t('connections.quickStart')}</span> : null}
       </span>
-      <span className={cx('small-note', styles.choiceText)}>{item.available ? item.description : (item.reason ?? t('connections.needsLocal'))}</span>
+      <span className={cx('small-note', styles.choiceText)}>
+        <bdi>{item.available ? item.description : (item.reason ?? t('connections.needsLocal'))}</bdi>
+      </span>
     </label>
   );
   const billing = connectors.filter((item) => item.group === 'billing' || item.group === 'quick_start');
@@ -894,7 +941,9 @@ function Permissions({ connector }: { connector: Connector }) {
       </h3>
       <ul className={styles.permissionList}>
         {connector.permissions.map((permission) => (
-          <li key={permission}>{permission}</li>
+          <li key={permission}>
+            <bdi>{permission}</bdi>
+          </li>
         ))}
       </ul>
       {/* The tool cannot see the requests of a program, so a program has no policy and no blocked requests. */}
