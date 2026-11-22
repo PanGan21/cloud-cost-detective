@@ -24,6 +24,12 @@ func percent(d *domain.Decimal) string {
 	return p.Round(1).String() + " %"
 }
 
-func newTable(w io.Writer) *tabwriter.Writer {
-	return tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+// table is a tabwriter that removes the characters of safeWriter before it measures the cells. Thus a removed
+// character does not make a column narrow.
+type table struct{ *tabwriter.Writer }
+
+func (t table) Write(p []byte) (int, error) { return safeWriter{t.Writer}.Write(p) }
+
+func newTable(w io.Writer) table {
+	return table{tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)}
 }

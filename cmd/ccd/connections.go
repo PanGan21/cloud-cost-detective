@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
@@ -34,6 +35,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors/kubernetes"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins"
 	"github.com/PanGan21/cloud-cost-detective/internal/secrets"
 )
 
@@ -60,6 +62,11 @@ func newConnectionsCommand() *cobra.Command {
 		},
 	}
 	add.Flags().StringVar(&name, "name", "", "the name of the connection, by default the name of the type, for example Prometheus")
+	// The installed programs can change at each run, so the help reads the plugin folder only when it shows.
+	add.SetHelpFunc(func(c *cobra.Command, args []string) {
+		c.Long += programTypesHelp()
+		c.Parent().HelpFunc()(c, args)
+	})
 	var outDir string
 	setup := &cobra.Command{
 		Use:   "setup NAME",
@@ -167,6 +174,30 @@ func typesHelp() string {
 	return strings.Join(lines, "\n")
 }
 
+// programTypesHelp lists the connection types of the valid programs in the plugin folder (section 5.11.6), or is empty.
+// The help without the program types is still correct, so an error of the plugin folder only leaves them out.
+func programTypesHelp() string {
+	host, err := pluginHost()
+	if err != nil {
+		return ""
+	}
+	folder, err := host.Scan()
+	if err != nil {
+		return ""
+	}
+	var ids []string
+	for _, p := range folder.Plugins {
+		if p.Valid() && p.Manifest.Type == plugins.TypeProgram {
+			ids = append(ids, p.ID())
+		}
+	}
+	if len(ids) == 0 {
+		return ""
+	}
+	return "\nThe program types are: " + strings.Join(ids, ", ") + ". A program type needs its plugin on, for example \"ccd plugins enable " +
+		strings.TrimPrefix(ids[0], programPrefix) + "\"."
+}
+
 // setHelp is the help of "ccd connections set" with the fields of each connection type.
 func setHelp() string {
 	var b strings.Builder
@@ -229,6 +260,9 @@ func valueError(err error) error {
 
 // cliFix changes a fix of a test or a fetch into the command that fixes the problem.
 func cliFix(conn api.Connection, fix string) string {
+	if program := programName(conn); program != "" && pluginFix(fix, program) != fix {
+		return pluginFix(fix, program)
+	}
 	name := shellArg(conn.Name)
 	if region, ok := strings.CutPrefix(fix, awsexport.FixRegion); ok {
 		return fmt.Sprintf("Run ccd connections set %s region %s.", name, strings.TrimSuffix(region, "."))
@@ -315,8 +349,9 @@ func shortTarget(target string) string {
 func readyText(conn api.Connection) string {
 	switch {
 	case !conn.Available && conn.Reason != "":
-		// A table cell has no sentence, so the reason has no capital and no full stop.
-		return "no, " + strings.ToLower(conn.Reason[:1]) + strings.TrimSuffix(conn.Reason[1:], ".")
+		// A table cell has no sentence, so the reason has no capital and no full stop. "ccd connections show" gives the fix.
+		reason, _, _ := strings.Cut(conn.Reason, ". ")
+		return "no, " + strings.ToLower(reason[:1]) + strings.TrimSuffix(reason[1:], ".")
 	case !conn.Available:
 		return "no"
 	case conn.Ready:
@@ -365,10 +400,40 @@ func connectorOf(cmd *cobra.Command, c *client, conn api.Connection) (api.Connec
 		return api.Connector{}, err
 	}
 	i := slices.IndexFunc(list.Connectors, func(x api.Connector) bool { return x.ID == conn.Connector })
+	if i < 0 && !conn.Available && conn.Reason != "" {
+		return api.Connector{}, dataError(errors.New(connectionReason(conn)))
+	}
 	if i < 0 {
 		return api.Connector{}, fmt.Errorf("This version of ccd does not know the connection type %s", conn.Connector)
 	}
 	return list.Connectors[i], nil
+}
+
+// connectionReason is the reason of a connection that this server cannot use, with the command that fixes it.
+func connectionReason(conn api.Connection) string {
+	return pluginFix(conn.Reason, programName(conn))
+}
+
+// programName is the plugin name of a connection of a program, or empty.
+func programName(conn api.Connection) string {
+	name, _ := strings.CutPrefix(conn.Connector, programPrefix)
+	if name == conn.Connector {
+		return ""
+	}
+	return name
+}
+
+// programPrefix starts the connection type of a program (section 5.11.1).
+const programPrefix = "custom."
+
+// storedConnector describes a connection whose type this server does not have, for example of a program that is
+// off. It shows the stored fields with their JSON names.
+func storedConnector(conn api.Connection) api.Connector {
+	out := api.Connector{ID: conn.Connector, Name: conn.Connector}
+	for _, name := range slices.Sorted(maps.Keys(conn.Config)) {
+		out.Fields = append(out.Fields, api.ConnectorField{Name: name, Label: name, Type: connectors.FieldText})
+	}
+	return out
 }
 
 func showConnection(cmd *cobra.Command, args []string) error {
@@ -381,6 +446,9 @@ func showConnection(cmd *cobra.Command, args []string) error {
 			return printJSON(cmd, conn)
 		}
 		connector, err := connectorOf(cmd, c, conn)
+		if exitCode(err) == exitData {
+			connector, err = storedConnector(conn), nil
+		}
 		if err != nil {
 			return err
 		}
@@ -388,10 +456,10 @@ func showConnection(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		t := newTable(safeWriter{cmd.OutOrStdout()})
+		t := newTable(cmd.OutOrStdout())
 		fmt.Fprintf(t, "Name\t%s\n", conn.Name)
 		fmt.Fprintf(t, "ID\t%s\n", conn.ID)
-		fmt.Fprintf(t, "Type\t%s\n", connector.Name)
+		fmt.Fprintf(t, "Type\t%s\n", typeText(connector))
 		fmt.Fprintf(t, "Target\t%s\n", conn.Target)
 		for _, f := range connector.Fields {
 			if f.Type == connectors.FieldSecret || !shown(f, conn.Config) {
@@ -416,8 +484,20 @@ func showConnection(cmd *cobra.Command, args []string) error {
 		if conn.LastFetch != nil && conn.LastFetch.Error != nil {
 			fmt.Fprintln(safeWriter{cmd.OutOrStdout()}, strings.TrimSpace("The last fetch failed: "+conn.LastFetch.Error.Detail+" "+cliFix(conn, conn.LastFetch.Error.Fix)))
 		}
+		if !conn.Available && conn.Reason != "" {
+			fmt.Fprintln(safeWriter{cmd.OutOrStdout()}, connectionReason(conn))
+		}
 		return nil
 	})
+}
+
+// typeText is the type of a connection: the type of the commands, for example "prometheus", and its name, the same
+// as in "ccd connections list" and "ccd connections add".
+func typeText(c api.Connector) string {
+	if c.Name == c.ID {
+		return c.ID
+	}
+	return c.ID + " (" + c.Name + ")"
 }
 
 // shown reports whether a field applies to the config. A field with when shows only for some values of other fields,
@@ -582,6 +662,9 @@ func runTest(cmd *cobra.Command, c *client, conn api.Connection) (api.Connection
 		if errors.As(err, &e) && e.problem.Type == connectors.ProblemLocalFilesOff {
 			return result, connectionFailed(err)
 		}
+		if errors.As(err, &e) {
+			e.problem.Fix = cliFix(conn, e.problem.Fix)
+		}
 		return result, err
 	}
 	return result, nil
@@ -654,6 +737,9 @@ func testFailed(conn api.Connection, result api.ConnectionTest) error {
 	if result.Ready {
 		return nil
 	}
+	if program := programName(conn); program != "" && slices.ContainsFunc(result.Checks, func(c api.TestCheck) bool { return pluginFix(c.Fix, program) != c.Fix }) {
+		return connectionFailed(fmt.Errorf("The test of %s has a failed check. Run ccd plugins enable %s, then run \"ccd connections test %s\"", conn.Name, program, shellArg(conn.Name)))
+	}
 	return connectionFailed(fmt.Errorf("The test of %s has a failed check. Correct it, then run \"ccd connections test %s\"", conn.Name, shellArg(conn.Name)))
 }
 
@@ -669,7 +755,7 @@ const dockerCronHint = "Run ccd fetch each hour, for example from cron. A CPU sa
 // setConnectionField changes one field. name and interval_hours are common fields. A list field takes values
 // separated by commas, and the field queries takes @FILE with a YAML list.
 func setConnectionField(cmd *cobra.Command, raw []string) error {
-	args, err := setArgs(cmd, raw)
+	args, err := setArgs(cmd, raw, `Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`)
 	if err != nil || args == nil {
 		return err
 	}
@@ -726,9 +812,9 @@ func needsSecret(cmd *cobra.Command, c *client, conn api.Connection) bool {
 	return i >= 0 && shown(connector.Fields[i], conn.Config)
 }
 
-// setArgs parses the flags of "ccd connections set" and returns its three arguments. A negative number, for example
-// -5, is an argument, so that the field gives its range. args is nil after --help.
-func setArgs(cmd *cobra.Command, raw []string) ([]string, error) {
+// setArgs parses the flags of a set command and returns its three arguments. A negative number, for example
+// -5, is an argument, so that the field gives its range. args is nil after --help. usage is the error of a wrong number of arguments.
+func setArgs(cmd *cobra.Command, raw []string, usage string) ([]string, error) {
 	const mark = "\x00"
 	in := make([]string, len(raw))
 	for i, a := range raw {
@@ -749,7 +835,7 @@ func setArgs(cmd *cobra.Command, raw []string) ([]string, error) {
 	}
 	args := cmd.Flags().Args()
 	if len(args) != 3 {
-		return nil, errors.New(`Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`)
+		return nil, errors.New(usage)
 	}
 	for i, a := range args {
 		args[i] = strings.TrimPrefix(a, mark)
@@ -1222,6 +1308,8 @@ func fetchAll(cmd *cobra.Command, c *client, args []string) error {
 // skipReason says why "ccd fetch" with no name skips a connection, with the command that fixes it.
 func skipReason(conn api.Connection) string {
 	switch {
+	case !conn.Available && conn.Reason != "":
+		return connectionReason(conn)
 	case conn.Ready:
 		return conn.Reason
 	case conn.TestedAt == nil:

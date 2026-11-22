@@ -234,10 +234,13 @@ func (s *server) pluginDetail(ctx context.Context, st plugins.Status) (PluginDet
 }
 
 func (s *server) changePlugin(ctx context.Context, in *pluginChangeInput) (*pluginUpdateOutput, error) {
+	cur, err := s.Plugins.Get(ctx, s.Store, in.Name)
+	if err != nil {
+		return nil, problemOf(err)
+	}
 	var st plugins.Status
-	var err error
 	if in.Body.Enabled {
-		st, err = s.enablePlugin(ctx, in.Name, in.Body.SHA256)
+		st, err = s.enablePlugin(ctx, cur, in.Body.SHA256)
 	} else if st, err = s.Plugins.Disable(ctx, s.Store, in.Name); err != nil {
 		err = problemOf(err)
 	}
@@ -252,7 +255,8 @@ func (s *server) changePlugin(ctx context.Context, in *pluginChangeInput) (*plug
 		return nil, problemOf(err)
 	}
 	out := &pluginUpdateOutput{Body: PluginUpdate{Plugin: d}}
-	if st.Manifest.Type.IsRule() {
+	// An enable of a plugin that is on, or a disable of a plugin that is off, changes no result.
+	if st.Manifest.Type.IsRule() && st.State != cur.State {
 		if out.Body.Job, err = s.analyzeJobIfData(ctx); err != nil {
 			return nil, problemOf(err)
 		}
@@ -261,11 +265,8 @@ func (s *server) changePlugin(ctx context.Context, in *pluginChangeInput) (*plug
 }
 
 // enablePlugin pins the hash of the plugin (section 5.11.2). A program must start and describe itself, else it stays off.
-func (s *server) enablePlugin(ctx context.Context, name, sha256 string) (plugins.Status, error) {
-	cur, err := s.Plugins.Get(ctx, s.Store, name)
-	if err != nil {
-		return plugins.Status{}, problemOf(err)
-	}
+func (s *server) enablePlugin(ctx context.Context, cur plugins.Status, sha256 string) (plugins.Status, error) {
+	name := cur.Name
 	// An invalid plugin and a mapping cannot be on, so Enable gives their own errors.
 	if cur.Valid() && cur.Manifest.Type != plugins.TypeMapping {
 		if sha256 == "" {
@@ -321,9 +322,10 @@ func (s *server) removePlugin(ctx context.Context, in *pluginPath) (*pluginRemov
 	return out, nil
 }
 
-// refreshPrograms gives the programs to ProgramsChanged after a change of a plugin.
+// refreshPrograms gives the programs to ProgramsChanged after a change of a plugin, and before a read of the
+// connectors and the connections. Thus a program whose files changed leaves the connectors at once.
 func (s *server) refreshPrograms(ctx context.Context) error {
-	if s.ProgramsChanged == nil {
+	if s.ProgramsChanged == nil || s.Plugins == nil {
 		return nil
 	}
 	list, err := s.Plugins.Programs(ctx, s.Store)

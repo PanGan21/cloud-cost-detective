@@ -49,6 +49,9 @@ const ProblemRequestInvalid = "request-invalid"
 // is not valid, as a Problem.
 func newHumaError(status int, msg string, errs ...error) huma.StatusError {
 	p := NewProblem(status, msg, fixFor(status))
+	if msg == noBody {
+		p.Detail, p.Fix = "The request has no body.", "Send the request with a JSON body."
+	}
 	for _, err := range errs {
 		if err == nil {
 			continue
@@ -110,13 +113,22 @@ var plainMessages = []struct {
 	{regexp.MustCompile(`^expected array$`), "%[1]s must be a list."},
 }
 
+// noBody is the message of huma for a request with no body where the operation needs one.
+const noBody = "request body is required"
+
 // unknownField is the message of huma for a field that the schema does not have. Its location holds the field name.
 const unknownField = "unexpected property"
 
 var (
 	requiredProperty = regexp.MustCompile(`^expected required property (\S+) to be present$`)
 	oneOf            = regexp.MustCompile(`^expected value to be one of "(.+)"$`)
+	pattern          = regexp.MustCompile(`^expected string to match pattern (.+)$`)
 )
+
+// patternWords say the patterns of the schema in plain words.
+var patternWords = map[string]string{
+	`^[a-z][a-z0-9_]{0,47}$`: "1 to 48 characters: a lowercase letter, then lowercase letters, digits, or _",
+}
 
 // plainError says the problem of one field in plain words. A message that is not a fixed message of the schema,
 // for example a JSON parse error, can quote the request, so the plain text never repeats it.
@@ -137,6 +149,9 @@ func plainError(e *huma.ErrorDetail) string {
 	name := field
 	if name == "" {
 		name = "The value"
+	}
+	if m := pattern.FindStringSubmatch(e.Message); m != nil && patternWords[m[1]] != "" {
+		return name + " must have " + patternWords[m[1]] + "."
 	}
 	if m := oneOf.FindStringSubmatch(e.Message); m != nil {
 		return name + " must be " + orList(strings.Split(m[1], ", ")) + "."

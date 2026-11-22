@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -36,5 +38,19 @@ func TestChangeRatioSaysNewWithoutAnEarlierAmount(t *testing.T) {
 		if got := changeRatio(domain.MustMoney(tc.a, "EUR"), tc.ratio); got != tc.want {
 			t.Errorf("changeRatio(%s) = %q, want %q", tc.a, got, tc.want)
 		}
+	}
+}
+
+func TestTableMeasuresTheCleanedCells(t *testing.T) {
+	var b strings.Builder
+	tw := newTable(&b)
+	fmt.Fprintln(tw, "NAME\tSTATE")
+	fmt.Fprintln(tw, "a\x1bb\u200b\tOn")
+	if err := tw.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(b.String(), "\n")
+	if strings.Index(lines[0], "STATE") != strings.Index(lines[1], "On") || strings.ContainsAny(lines[1], "\x1b\u200b") {
+		t.Fatalf("got:\n%q", b.String())
 	}
 }

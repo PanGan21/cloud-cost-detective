@@ -15,6 +15,7 @@ import (
 
 	"github.com/PanGan21/cloud-cost-detective/internal/api"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/reports"
 	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
@@ -92,12 +93,20 @@ func printRun(cmd *cobra.Command, c *client, run api.AnalysisRun) error {
 	}
 	fmt.Fprintf(out, "Analysis run %d examined %s. Findings: %s.\n", run.ID, examinedText(run), countsText(list.Counts))
 	for _, r := range run.Rules {
-		name := r.RuleID
+		name, plugin := r.RuleID, ""
 		if i := slices.IndexFunc(rules.Rules, func(x api.Rule) bool { return x.ID == r.RuleID }); i >= 0 {
-			name = rules.Rules[i].Name
+			name, plugin = rules.Rules[i].Name, rules.Rules[i].Plugin
 		}
-		if r.Status != domain.RuleEvaluated {
-			fmt.Fprintf(out, "Did not run: %s. %s\n", name, r.Reason)
+		label := name
+		if plugin != "" {
+			label = fmt.Sprintf("%s (plugin %s)", name, plugin)
+		}
+		switch r.Status {
+		case domain.RuleEvaluated:
+		case domain.RuleFailed:
+			fmt.Fprintf(out, "Failed: %s. %s\n", label, pluginFix(r.Reason, plugin))
+		default:
+			fmt.Fprintf(out, "Did not run: %s. %s\n", label, pluginFix(r.Reason, plugin))
 		}
 		for _, n := range r.Notes {
 			fmt.Fprintf(out, "%s: %s\n", name, n)
@@ -136,6 +145,7 @@ func countsText(c api.FindingCounts) string {
 
 func newFindingsCommand() *cobra.Command {
 	var status, minConfidence, failOn string
+	var offset int
 	cmd := &cobra.Command{
 		Use:   "findings",
 		Short: "List findings, highest priority first",
@@ -152,7 +162,10 @@ func newFindingsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			q := url.Values{"status": {status}, "limit": {strconv.Itoa(findingsPage)}}
+			if offset < 0 {
+				return errors.New("--offset must be 0 or more")
+			}
+			q := url.Values{"status": {status}, "limit": {strconv.Itoa(findingsPage)}, "offset": {strconv.Itoa(offset)}}
 			if minConfidence != "" {
 				q.Set("min_confidence", minConfidence)
 			}
@@ -167,12 +180,12 @@ func newFindingsCommand() *cobra.Command {
 				if flagJSON(cmd) {
 					err = printJSON(cmd, list)
 				} else {
-					err = printFindings(cmd, list, tab)
+					err = printFindings(cmd, list, tab, offset)
 				}
 				if err != nil || len(conds) == 0 {
 					return err
 				}
-				all, err := remainingFindings(cmd, c, q, list)
+				all, err := remainingFindings(cmd, c, q, offset, list)
 				if err != nil {
 					return err
 				}
@@ -182,6 +195,7 @@ func newFindingsCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&status, "status", string(domain.TabOpen), "the list to show: open, acknowledged, dismissed, resolved, or ended")
 	cmd.Flags().StringVar(&minConfidence, "min-confidence", "", "show only findings with this confidence or higher: high, medium, or low")
+	cmd.Flags().IntVar(&offset, "offset", 0, "skip this many findings of the list, for the next page")
 	cmd.Flags().StringVar(&failOn, "fail-on", "", `exit with code 10 when a listed finding matches, for example "confidence>=high and impact>=100". "savings>=N USD" compares the expected savings of the optimization findings in USD`)
 	cmd.AddCommand(newFindingShowCommand())
 	return cmd
@@ -312,7 +326,7 @@ func dimensionWord(d domain.Dimension) string {
 func findingScopeText(s domain.Scope) string {
 	var parts []string
 	for _, f := range s.Filters {
-		parts = append(parts, fmt.Sprintf("%s is %s", dimensionWord(f.Dimension), strings.Join(f.Values, " or ")))
+		parts = append(parts, fmt.Sprintf("%s is %s", dimensionWord(f.Dimension), strings.Join(filterValues(f), " or ")))
 	}
 	for _, c := range s.Currencies {
 		parts = append(parts, "currency is "+string(c))
@@ -321,6 +335,24 @@ func findingScopeText(s domain.Scope) string {
 		return "all costs"
 	}
 	return strings.Join(parts, ", ")
+}
+
+// filterValues are the values of a filter. An empty value or missing has the words of the finding page, for
+// example "(no resource ID)".
+func filterValues(f domain.Filter) []string {
+	var out []string
+	missing := f.Missing
+	for _, v := range f.Values {
+		if v == "" {
+			missing = true
+			continue
+		}
+		out = append(out, v)
+	}
+	if missing {
+		out = append(out, reports.MissingText(f.Dimension))
+	}
+	return out
 }
 
 // limitsNote is the note of a run that ended a finding because it no longer passes the limits of the run.
@@ -395,10 +427,10 @@ var findingsPage = 500
 
 // remainingFindings reads the pages of the list after the first page, so that
 // --fail-on checks all findings and not only the first page.
-func remainingFindings(cmd *cobra.Command, c *client, q url.Values, first api.FindingList) ([]api.FindingSummary, error) {
+func remainingFindings(cmd *cobra.Command, c *client, q url.Values, offset int, first api.FindingList) ([]api.FindingSummary, error) {
 	all := first.Findings
-	for len(all) < first.Total {
-		q.Set("offset", strconv.Itoa(len(all)))
+	for offset+len(all) < first.Total {
+		q.Set("offset", strconv.Itoa(offset+len(all)))
 		var page api.FindingList
 		if err := c.do(cmd.Context(), http.MethodGet, "/findings?"+q.Encode(), nil, &page); err != nil {
 			return nil, err
@@ -419,8 +451,13 @@ var impactWords = map[domain.ImpactLabel]string{
 	domain.ImpactPotentialSavings: "potential savings",
 }
 
-func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingTab) error {
+// printFindings prints the list. offset is the number of findings before the list, so the # column continues.
+func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingTab, offset int) error {
 	out := safeWriter{cmd.OutOrStdout()}
+	if len(list.Findings) == 0 && offset > 0 && list.Total > 0 {
+		fmt.Fprintf(out, "The list has %d findings. Use a smaller --offset.\n", list.Total)
+		return nil
+	}
 	if len(list.Findings) == 0 {
 		if tab == domain.TabOpen {
 			fmt.Fprintln(out, "No open findings. Run \"ccd analyze\" to run the rules again.")
@@ -437,7 +474,7 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 	}
 	fmt.Fprintln(t, header)
 	for i, f := range list.Findings {
-		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s\t%s", i+1, f.Title, impactText(f), f.Confidence, f.Risk, f.Key)
+		line := fmt.Sprintf("%d\t%s\t%s\t%s\t%s\t%s", offset+i+1, f.Title, impactText(f), f.Confidence, f.Risk, f.Key)
 		if withReason {
 			line += "\t" + reasonText(f)
 		}
@@ -446,8 +483,8 @@ func printFindings(cmd *cobra.Command, list api.FindingList, tab domain.FindingT
 	if err := t.Flush(); err != nil {
 		return err
 	}
-	if list.Total > len(list.Findings) {
-		fmt.Fprintf(out, "The list shows %d of %d findings.\n", len(list.Findings), list.Total)
+	if shown := offset + len(list.Findings); list.Total > shown {
+		fmt.Fprintf(out, "The list shows findings %d to %d of %d. To see the next findings, add --offset %d.\n", offset+1, shown, list.Total, shown)
 	}
 	if tab == domain.TabOpen {
 		for _, t := range list.SavingsTotals {
@@ -781,8 +818,9 @@ func newRulesCommand() *cobra.Command {
 		Short: "Change one parameter of a rule, or enable or disable a rule with the parameter enabled",
 		Long: "Change one parameter of a rule. Use the value default to return to the default.\n" +
 			"Use the parameter enabled with true or false to enable or disable the rule.\nThe change starts an analysis run.",
-		Args: cobra.ExactArgs(3),
-		RunE: setRule,
+		// The command parses its flags itself, so that a negative value such as -1 is a value, not a flag.
+		DisableFlagParsing: true,
+		RunE:               setRule,
 	})
 	return cmd
 }
@@ -804,14 +842,10 @@ func listRules(cmd *cobra.Command, _ []string) error {
 		}
 		out := safeWriter{cmd.OutOrStdout()}
 		for _, r := range rules {
-			state := ", on"
-			if !r.Enabled {
-				state = ", off"
-			}
-			fmt.Fprintf(out, "%s (%s%s): %s\n", r.ID, r.Name, state, r.Description)
+			fmt.Fprintf(out, "%s (%s, %s): %s\n", r.ID, r.Name, ruleState(r), r.Description)
 			if r.LastRun != nil {
 				line := fmt.Sprintf("  Last run %d: %s, %s.", r.LastRun.RunID, r.LastRun.Status, count(r.LastRun.FindingCount, "finding"))
-				fmt.Fprintln(out, strings.TrimRight(line+" "+r.LastRun.Reason, " "))
+				fmt.Fprintln(out, strings.TrimRight(line+" "+pluginFix(r.LastRun.Reason, r.Plugin), " "))
 				for _, n := range r.LastRun.Notes {
 					fmt.Fprintln(out, "  "+n)
 				}
@@ -824,7 +858,29 @@ func listRules(cmd *cobra.Command, _ []string) error {
 	})
 }
 
-func setRule(cmd *cobra.Command, args []string) error {
+// pluginRuleStates are the words of a plugin rule whose plugin is not on. Such a rule does not run.
+var pluginRuleStates = map[api.PluginState]string{
+	api.PluginOff:     "plugin off",
+	api.PluginChanged: "plugin files changed",
+	api.PluginInvalid: "plugin not valid",
+}
+
+// ruleState says if the rule runs: on, off, or the state of its plugin.
+func ruleState(r api.Rule) string {
+	if words, ok := pluginRuleStates[r.PluginState]; ok && r.Plugin != "" {
+		return words
+	}
+	if !r.Enabled {
+		return "off"
+	}
+	return "on"
+}
+
+func setRule(cmd *cobra.Command, raw []string) error {
+	args, err := setArgs(cmd, raw, `Name a rule, a parameter, and a value, for example "ccd rules set anomaly.spike min_z 4".`)
+	if err != nil || args == nil {
+		return err
+	}
 	id, name, text := args[0], args[1], args[2]
 	return withClient(cmd, func(c *client) error {
 		rules, err := fetchRules(cmd, c)
@@ -833,7 +889,7 @@ func setRule(cmd *cobra.Command, args []string) error {
 		}
 		i := slices.IndexFunc(rules, func(r api.Rule) bool { return r.ID == id })
 		if i < 0 {
-			return dataError(fmt.Errorf("The rule %s does not exist: run \"ccd rules\" to see the rule IDs", id))
+			return dataError(errors.New("No rule has this ID. Run \"ccd rules\" to see the rule IDs"))
 		}
 		req, err := ruleRequest(rules[i], name, text)
 		if err != nil {
@@ -876,7 +932,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 	if name == "enabled" {
 		on, err := strconv.ParseBool(text)
 		if err != nil {
-			return req, fmt.Errorf("The value of enabled must be true or false, not %q", text)
+			return req, errors.New("The value of enabled must be true or false")
 		}
 		req.Enabled = on
 		return req, nil
@@ -886,7 +942,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 		for _, p := range r.Params {
 			names = append(names, p.Name)
 		}
-		return req, fmt.Errorf("The rule %s has no parameter %q: use one of %s", r.ID, name, strings.Join(names, ", "))
+		return req, fmt.Errorf("The rule %s has no parameter with this name. Use one of %s", r.ID, strings.Join(names, ", "))
 	}
 	if text == "default" {
 		delete(req.Params, name)
@@ -894,7 +950,7 @@ func ruleRequest(r api.Rule, name, text string) (api.RuleSettingsRequest, error)
 	}
 	v, err := domain.ParseDecimal(text)
 	if err != nil {
-		return req, fmt.Errorf("The value of %s must be a number, for example 20 or 3.5, or the word default, not %q", name, text)
+		return req, fmt.Errorf("The value of %s must be a number, for example 20 or 3.5, or the word default", name)
 	}
 	req.Params[name] = v
 	return req, nil

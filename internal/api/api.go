@@ -3,10 +3,13 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"io/fs"
 	"net/http"
 	"reflect"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -14,6 +17,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/ai"
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/connectors"
+	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/findings"
 	"github.com/PanGan21/cloud-cost-detective/internal/ingest"
 	"github.com/PanGan21/cloud-cost-detective/internal/jobs"
@@ -72,9 +76,41 @@ type server struct {
 func NewHandler(ui fs.FS, deps Deps, access Access) http.Handler {
 	mux := http.NewServeMux()
 	newAPI(mux, &server{Deps: deps})
-	mux.Handle(Prefix+"/", http.HandlerFunc(apiNotFound))
+	mux.Handle(Prefix+"/", apiNotFound(mux))
 	mux.Handle("/", uiHandler(ui))
-	return secure(mux, access)
+	return secure(checkPeriods(mux), access)
+}
+
+// maxPeriodCheck is the largest JSON body that checkPeriods reads. A larger body goes to the operation unchanged.
+const maxPeriodCheck = 1 << 20
+
+// checkPeriods refuses a JSON body with a period that ends before it starts, with a plain text. Without it, the
+// decode of the period fails, and the answer says only that the body is not valid JSON.
+func checkPeriods(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body == nil || !strings.HasPrefix(r.URL.Path, Prefix+"/") || !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxPeriodCheck+1))
+		if err != nil {
+			writeProblem(w, NewProblem(http.StatusBadRequest, "The request body cannot be read.", "Send the request again."))
+			return
+		}
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(body), r.Body), r.Body}
+		if len(body) <= maxPeriodCheck {
+			if e, ok := domain.AsError(analytics.CheckPeriods(body)); ok {
+				p := NewProblem(http.StatusUnprocessableEntity, e.Detail, e.Fix)
+				p.Type = ProblemRequestInvalid
+				writeProblem(w, p)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // OpenAPI returns the OpenAPI 3.1 document of the API.
@@ -177,6 +213,13 @@ func addDefaultProblem(api huma.API) {
 			op.Responses["default"] = &huma.Response{
 				Description: "Error",
 				Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: ref}},
+			}
+			// huma answers a request with no body with 400 before the handler runs.
+			if op.RequestBody != nil && op.RequestBody.Required {
+				op.Responses["400"] = &huma.Response{
+					Description: "Bad Request: the request has no body.",
+					Content:     map[string]*huma.MediaType{"application/problem+json": {Schema: ref}},
+				}
 			}
 		}
 	}

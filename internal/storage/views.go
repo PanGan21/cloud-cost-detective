@@ -107,7 +107,7 @@ func checkViewName(ctx context.Context, tx *sql.Tx, name, exceptID string) error
 		return fmt.Errorf("check view name: %w", err)
 	}
 	if n > 0 {
-		return domain.Errorf(domain.KindConflict, "Choose a different name.", "A saved view with the name %q already exists.", name)
+		return domain.Errorf(domain.KindConflict, "Choose a different name.", "A saved view with this name already exists.")
 	}
 	return nil
 }

@@ -174,7 +174,7 @@ func checkProfileName(ctx context.Context, tx *sql.Tx, name, exceptID string) er
 		return fmt.Errorf("check mapping profile name: %w", err)
 	}
 	if n > 0 {
-		return domain.Errorf(domain.KindConflict, "Choose a different name.", "A mapping profile with the name %q already exists.", name)
+		return domain.Errorf(domain.KindConflict, "Choose a different name.", "A mapping profile with this name already exists.")
 	}
 	return nil
 }

@@ -160,7 +160,8 @@ type Connection struct {
 	SecretSet     bool           `json:"secret_set"`
 	SecretStore   KeyStore       `json:"secret_store"`
 	SecretEnv     string         `json:"secret_env,omitempty" doc:"The environment variable that can hold the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET."`
-	Target        string         `json:"target" doc:"The place in plain words, for example \"127.0.0.1:9090\"."`
+	Target        string         `json:"target" doc:"The place in plain words, for example \"127.0.0.1:9090\". Empty for a connection of a program that is off when this server did not start the program."`
+	ConnectorName string         `json:"connector_name,omitempty" doc:"The name of the connector, for example \"Prometheus\". For a connection of a program that is off, the name that the program gave at its last start, else the plugin name."`
 	FetchedTo     *time.Time     `json:"fetched_to,omitempty" doc:"The end of the newest committed period."`
 	NextFetchAt   *time.Time     `json:"next_fetch_at,omitempty" doc:"When the schedule fetches next. Not set for a connection that is not ready, not available, or has the interval 0."`
 	LastFetch     *FetchRun      `json:"last_fetch,omitempty"`
@@ -342,7 +343,10 @@ func connectionProblem(err error) error {
 	return p
 }
 
-func (s *server) listConnectors(_ context.Context, _ *struct{}) (*connectorListOutput, error) {
+func (s *server) listConnectors(ctx context.Context, _ *struct{}) (*connectorListOutput, error) {
+	if err := s.refreshPrograms(ctx); err != nil {
+		return nil, problemOf(err)
+	}
 	infos := s.Connections.Connectors()
 	out := &connectorListOutput{Body: ConnectorList{Connectors: make([]Connector, len(infos))}}
 	for i, c := range infos {
@@ -411,6 +415,9 @@ func (s *server) getConnectorSetup(_ context.Context, in *connectorSetupInput) (
 }
 
 func (s *server) listConnections(ctx context.Context, _ *struct{}) (*connectionListOutput, error) {
+	if err := s.refreshPrograms(ctx); err != nil {
+		return nil, problemOf(err)
+	}
 	list, err := s.Connections.List(ctx)
 	if err != nil {
 		return nil, problemOf(err)
@@ -436,7 +443,7 @@ func (s *server) connectionOf(ctx context.Context, v connectors.View) (Connectio
 	out := Connection{
 		ID: v.ID, Connector: v.Connector, Name: v.Name, Config: map[string]any{}, IntervalHours: v.IntervalHours, Ready: v.Ready,
 		TestedAt: v.TestedAt, HasSecret: v.HasSecret, SecretSet: v.SecretSet, SecretStore: v.SecretStore, SecretEnv: v.SecretEnv,
-		Target: v.Target, FetchedTo: v.FetchedTo, NextFetchAt: v.NextFetchAt, Available: v.Available, Reason: v.Reason, CreatedAt: v.CreatedAt,
+		Target: v.Target, ConnectorName: v.ConnectorName, FetchedTo: v.FetchedTo, NextFetchAt: v.NextFetchAt, Available: v.Available, Reason: v.Reason, CreatedAt: v.CreatedAt,
 		WatchedMonths: v.WatchedMonths,
 	}
 	if err := json.Unmarshal(v.Config, &out.Config); err != nil {
@@ -548,6 +555,9 @@ func (s *server) createConnection(ctx context.Context, in *connectionCreateInput
 }
 
 func (s *server) getConnection(ctx context.Context, in *connectionPath) (*connectionOutput, error) {
+	if err := s.refreshPrograms(ctx); err != nil {
+		return nil, problemOf(err)
+	}
 	v, err := s.Connections.Get(ctx, in.ID)
 	if err != nil {
 		return nil, problemOf(err)

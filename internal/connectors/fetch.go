@@ -52,6 +52,9 @@ func (s *Service) Fetch(ctx context.Context, id string, trigger Trigger) (storag
 	if err != nil {
 		return storage.Job{}, err
 	}
+	if err := s.programReady(ctx, c.Connector); err != nil {
+		return storage.Job{}, err
+	}
 	if err := s.requireAvailable(r, c.Config); err != nil {
 		return storage.Job{}, err
 	}

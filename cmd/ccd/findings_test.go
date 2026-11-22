@@ -24,6 +24,7 @@ func decodeJSON[T any](t *testing.T, out string) T {
 }
 
 func TestFindingsCommandsInDirectMode(t *testing.T) {
+	pluginHome(t) // the plugins of the user's own home would add rules
 	ws := t.TempDir()
 	ctx := context.Background()
 	cli := func(args ...string) (string, error) { return run(t, ctx, append(args, "--workspace", ws)...) }
@@ -115,6 +116,10 @@ func TestFindingsCommandsInDirectMode(t *testing.T) {
 	}
 	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "lots"); exitCode(err) != exitUsage {
 		t.Fatalf("value that is not a number: got %v", err)
+	}
+	// A negative value is a value, not a flag, so the rule gives its range.
+	if _, err := cli("rules", "set", "anomaly.spike", "min_z", "-1"); exitCode(err) != exitUsage || strings.Contains(err.Error(), "flag") {
+		t.Fatalf("negative value: got %v", err)
 	}
 	if _, err := cli("rules", "set", "anomaly.spike", "nope", "1"); exitCode(err) != exitUsage {
 		t.Fatalf("unknown parameter: got %v", err)
@@ -231,10 +236,64 @@ func TestFindingTextsLoseTerminalEscapes(t *testing.T) {
 	cmd.SetOut(&out)
 	summary := api.FindingSummary{Key: "F-1", Title: "Cost\x1b]0;owned\x07 of nat-1​"}
 	printFinding(cmd, api.FindingDetail{FindingSummary: summary})
-	if err := printFindings(cmd, api.FindingList{Findings: []api.FindingSummary{summary}}, domain.TabOpen); err != nil {
+	if err := printFindings(cmd, api.FindingList{Findings: []api.FindingSummary{summary}}, domain.TabOpen, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := out.String(); strings.ContainsAny(got, "\x1b\x07​") || !strings.Contains(got, "Cost]0;owned of nat-1") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestPrintRunNamesThePluginOfAFailedRule(t *testing.T) {
+	answers := map[string]any{
+		api.Prefix + "/rules": api.RuleList{Rules: []api.Rule{
+			{ID: "custom.daily", Name: "Service daily cost", Plugin: "daily", PluginState: api.PluginOn},
+			{ID: "custom.nat", Name: "NAT cost", Plugin: "nat", PluginState: api.PluginChanged},
+		}},
+		api.Prefix + "/findings": api.FindingList{},
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(answers[r.URL.Path])
+	})
+	c := &client{base: "http://" + directHost, host: directHost, http: &http.Client{Transport: handlerTransport{handler}}}
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	day := domain.Date{}
+	run := api.AnalysisRun{ID: 3, ReferenceDate: &day, Rules: []api.RuleRun{
+		{RuleID: "custom.daily", Status: domain.RuleFailed, Reason: "The rule stopped with an error."},
+		{RuleID: "custom.nat", Status: domain.RuleTurnedOff, Reason: "The plugin files changed. Enable the plugin again in Settings > Plugins."},
+	}}
+	if err := printRun(cmd, c, run); err != nil {
+		t.Fatal(err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "\nFailed: Service daily cost (plugin daily). The rule stopped with an error.\n") ||
+		!strings.Contains(got, "\nDid not run: NAT cost (plugin nat). The plugin files changed. Run ccd plugins enable nat.\n") {
+		t.Fatalf("got:\n%s", got)
+	}
+}
+
+func TestFindingScopeNamesAMissingValue(t *testing.T) {
+	s := domain.Scope{Filters: []domain.Filter{
+		{Dimension: domain.DimensionResource, Values: []string{""}},
+		{Dimension: domain.Dimension("tag:env"), Missing: true},
+	}, Currencies: []domain.Currency{"USD"}}
+	if got := findingScopeText(s); got != "resource is (no resource ID), tag env is (no tag), currency is USD" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestFindingsListSaysHowToSeeTheNextPage(t *testing.T) {
+	cmd := &cobra.Command{}
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	list := api.FindingList{Findings: []api.FindingSummary{{Key: "F-1", Title: "A spike"}}, Total: 3}
+	if err := printFindings(cmd, list, domain.TabOpen, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !regexpLine(got, `^2\s+A spike`) || !strings.Contains(got, "The list shows findings 2 to 2 of 3. To see the next findings, add --offset 2.") {
+		t.Fatalf("got %s", got)
 	}
 }

@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/docs/permissions"
@@ -43,6 +45,9 @@ func workspaceDir(flag string) (dir, name string, err error) {
 		if err != nil {
 			return "", "", fmt.Errorf("find workspace folder %s: %w", flag, err)
 		}
+		if err := notPluginFolder(dir); err != nil {
+			return "", "", err
+		}
 		return dir, filepath.Base(dir), nil
 	}
 	root, err := storage.DefaultRoot()
@@ -54,6 +59,26 @@ func workspaceDir(flag string) (dir, name string, err error) {
 		return "", "", err
 	}
 	return filepath.Join(root, name), name, nil
+}
+
+// notPluginFolder fails for a --workspace folder that is the plugin folder, also through a link or another case
+// of the letters (section 5.11.1).
+func notPluginFolder(dir string) error {
+	root, err := storage.DefaultRoot()
+	if err != nil {
+		return err
+	}
+	plugins := filepath.Join(root, storage.PluginFolder)
+	reserved := errors.New("plugins is a reserved name. Use another name.")
+	if strings.EqualFold(filepath.Clean(dir), plugins) {
+		return reserved
+	}
+	a, errA := os.Stat(dir)
+	b, errB := os.Stat(plugins)
+	if errA == nil && errB == nil && os.SameFile(a, b) {
+		return reserved
+	}
+	return nil
 }
 
 // openCore locks and opens the workspace. Like each server start, it marks
@@ -86,6 +111,7 @@ func openCore(ctx context.Context, dir, name string, localPaths bool, log *slog.
 	in := ingest.New(store)
 	conns, err := connectors.New(connectors.Options{
 		Store: store, Ingest: in, Jobs: queue, Secrets: secrets.New(store.Dir()), Connectors: builtInConnectors(log), Programs: runtime.connectors,
+		ProgramMissing: runtime.programMissing, ProgramReady: runtime.programReady, LastProgram: runtime.lastProgram,
 		Analyze: analyzeJob(f), Policies: permissions.Files(), Local: localPaths, Log: log,
 	})
 	if err != nil {

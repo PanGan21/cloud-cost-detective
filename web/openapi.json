@@ -1236,6 +1236,10 @@
           "connector": {
             "type": "string"
           },
+          "connector_name": {
+            "description": "The name of the connector, for example \"Prometheus\". For a connection of a program that is off, the name that the program gave at its last start, else the plugin name.",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -1291,7 +1295,7 @@
             "$ref": "#/components/schemas/KeyStore"
           },
           "target": {
-            "description": "The place in plain words, for example \"127.0.0.1:9090\".",
+            "description": "The place in plain words, for example \"127.0.0.1:9090\". Empty for a connection of a program that is off when this server did not start the program.",
             "type": "string"
           },
           "test_result": {
@@ -8337,6 +8341,16 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -8468,6 +8482,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "409": {
             "content": {
@@ -8800,6 +8824,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -8963,6 +8997,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "409": {
             "content": {
@@ -9222,6 +9266,16 @@
             },
             "description": "Created"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "403": {
             "content": {
               "application/problem+json": {
@@ -9462,6 +9516,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "403": {
             "content": {
@@ -9922,6 +9986,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -10205,6 +10279,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "404": {
             "content": {
@@ -10606,6 +10690,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -10689,6 +10783,16 @@
               }
             },
             "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "404": {
             "content": {
@@ -10919,6 +11023,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -11000,6 +11114,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "403": {
             "content": {
@@ -11502,6 +11626,16 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -11595,6 +11729,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "404": {
             "content": {
@@ -12192,6 +12336,16 @@
             },
             "description": "Created"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -12263,6 +12417,16 @@
               }
             },
             "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "409": {
             "content": {
@@ -12422,6 +12586,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "404": {
             "content": {
@@ -12777,6 +12951,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "403": {
             "content": {
               "application/problem+json": {
@@ -12898,6 +13082,16 @@
               }
             },
             "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "409": {
             "content": {
@@ -13051,6 +13245,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -13133,6 +13337,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13194,6 +13408,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13257,6 +13481,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13318,6 +13552,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13381,6 +13625,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13442,6 +13696,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13512,6 +13776,16 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13574,6 +13848,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13635,6 +13919,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13705,6 +13999,16 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13766,6 +14070,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13829,6 +14143,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -13890,6 +14214,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -13983,6 +14317,16 @@
             },
             "description": "Created"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -14064,6 +14408,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "409": {
             "content": {
@@ -14523,6 +14877,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -14615,6 +14979,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -14676,6 +15050,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -14848,6 +15232,16 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -14949,6 +15343,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "422": {
             "content": {
@@ -15225,6 +15629,16 @@
             },
             "description": "Created"
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -15373,6 +15787,16 @@
               }
             },
             "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request: the request has no body."
           },
           "404": {
             "content": {

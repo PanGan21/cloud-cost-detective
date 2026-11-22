@@ -51,7 +51,7 @@ func connect(cmd *cobra.Command) (*client, error) {
 			return c, nil
 		}
 	}
-	core, err := openCore(ctx, dir, name, true, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)))
+	core, err := openCore(ctx, dir, name, true, directLog(cmd.ErrOrStderr()))
 	if err != nil {
 		return nil, err
 	}
@@ -61,6 +61,14 @@ func connect(cmd *cobra.Command) (*client, error) {
 		base: "http://" + directHost, host: directHost, token: token,
 		http: &http.Client{Transport: handlerTransport{h}}, close: core.Close,
 	}, nil
+}
+
+// directLog is the log of a command with no server. The command prints the reasons of the problems itself, so the
+// terminal gets only errors. It is also the default log, because the plugin rules write their warnings to it.
+func directLog(w io.Writer) *slog.Logger {
+	log := slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelError}))
+	slog.SetDefault(log)
+	return log
 }
 
 func remoteClient(info storage.ServerInfo) *client {

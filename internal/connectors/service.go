@@ -51,6 +51,14 @@ type Options struct {
 	// implement Configurable. Nil means none. The service calls it at each look-up, so an enable or a disable needs no
 	// restart. A built-in connector with the same ID comes first.
 	Programs func() []Connector
+	// ProgramMissing gives the error of a connection whose program is not in Programs, for example of a program that
+	// is off or whose files changed (section 5.11.2). Nil, or a nil result, gives the error of a program that is off.
+	ProgramMissing func(ctx context.Context, name string) *domain.Error
+	// ProgramReady checks the files of a program before a test or a fetch. Nil, or a nil result, means ready.
+	ProgramReady func(ctx context.Context, name string) *domain.Error
+	// LastProgram gives the program of the plugin name whose Info passed last in this process, also when it is no
+	// longer on, or nil. A connection of a program that is not on gets its target and its type name from it.
+	LastProgram func(name string) Connector
 	// Analyze is the work of an analysis run. A fetch that commits data starts one or joins the run that waits.
 	// A fetch of ccd fetch starts none, because the command starts one run after its last fetch.
 	Analyze jobs.Func
@@ -303,14 +311,17 @@ type View struct {
 	SecretSet   bool
 	SecretStore secrets.KeyStore
 	// SecretEnv is the environment variable of the secret, for example CCD_SECRET_CONNECTION_<ID>_SECRET.
-	SecretEnv   string
-	Target      string
-	FetchedTo   *time.Time
-	NextFetchAt *time.Time
-	LastFetch   *storage.FetchRun
-	Available   bool
-	Reason      string
-	CreatedAt   time.Time
+	SecretEnv string
+	Target    string
+	// ConnectorName is the name of the connector, for example "Prometheus". A connection of a program that is not on
+	// has the name of the last Info of the program, else the plugin name.
+	ConnectorName string
+	FetchedTo     *time.Time
+	NextFetchAt   *time.Time
+	LastFetch     *storage.FetchRun
+	Available     bool
+	Reason        string
+	CreatedAt     time.Time
 	// WatchedMonths are the watched months of a billing or quick-start connection, oldest first, for example "2026-08".
 	WatchedMonths []string
 }
@@ -335,7 +346,7 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	}
 	out := make([]View, 0, len(list))
 	for _, c := range list {
-		v, err := s.view(c, last)
+		v, err := s.view(ctx, c, last)
 		if err != nil {
 			return nil, err
 		}
@@ -354,7 +365,7 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	return s.view(c, last)
+	return s.view(ctx, c, last)
 }
 
 // row returns a connection that is not deleted.
@@ -375,7 +386,7 @@ func (s *Service) active(ctx context.Context, id string) (storage.Connection, re
 	r, ok := s.find(c.Connector)
 	if !ok {
 		if name, program := strings.CutPrefix(c.Connector, programPrefix); program {
-			return storage.Connection{}, registered{}, domain.Errorf(domain.KindUnsupported, "Enable it in Settings > Plugins.", "Needs the plugin %s.", name)
+			return storage.Connection{}, registered{}, s.programMissing(ctx, name)
 		}
 		return storage.Connection{}, registered{}, domain.Errorf(domain.KindUnsupported, "Use a version of ccd that can read this connection.",
 			"%s", unknownConnector(c.Connector))
@@ -383,7 +394,7 @@ func (s *Service) active(ctx context.Context, id string) (storage.Connection, re
 	return c, r, nil
 }
 
-func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (View, error) {
+func (s *Service) view(ctx context.Context, c storage.Connection, last map[string]storage.FetchRun) (View, error) {
 	v := View{
 		ID: c.ID, Connector: c.Connector, Name: c.Name, Config: c.Config, IntervalHours: c.IntervalHours,
 		TestedAt: c.TestedAt, FetchedTo: c.FetchedTo, CreatedAt: c.CreatedAt, SecretStore: secrets.StoreNone,
@@ -400,7 +411,12 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 	}
 	r, ok := s.find(c.Connector)
 	if !ok {
-		v.Reason = unknownConnector(c.Connector)
+		v.Reason, v.ConnectorName = unknownConnector(c.Connector), c.Connector
+		if name, program := strings.CutPrefix(c.Connector, programPrefix); program {
+			e := s.programMissing(ctx, name)
+			v.Reason, v.ConnectorName = e.Detail+" "+e.Fix, name
+			s.lastProgram(&v, name)
+		}
 		return v, nil
 	}
 	v.Reason = s.unavailable(r, c.Config)
@@ -411,7 +427,7 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 			return View{}, fmt.Errorf("read the history of connection %s: %w", c.ID, err)
 		}
 	}
-	v.Target = r.cfg.Target(c.Config)
+	v.Target, v.ConnectorName = r.cfg.Target(c.Config), r.desc.Name
 	if v.HasSecret = hasSecret(r.desc); v.HasSecret {
 		name := secrets.ConnectionSecret(c.ID)
 		value, store, err := s.opts.Secrets.Get(name)
@@ -436,13 +452,45 @@ func (s *Service) view(c storage.Connection, last map[string]storage.FetchRun) (
 // programPrefix starts the connector ID of a program (section 5.11.1).
 const programPrefix = "custom."
 
-// unknownConnector is the reason of a connection that this version of ccd cannot read, for example from a newer
-// version, or of a connection of a program that is off or removed (section 5.11.1).
+// unknownConnector is the reason of a connection that this version of ccd cannot read, for example from a newer version.
 func unknownConnector(id string) string {
-	if name, program := strings.CutPrefix(id, programPrefix); program {
-		return "Needs the plugin " + name + ". Enable it in Settings > Plugins."
-	}
 	return "This version of ccd cannot read " + id + " connections."
+}
+
+// lastProgram gives a connection of a program that is not on the target and the type name of the last Info of the
+// program. No code of the program runs.
+func (s *Service) lastProgram(v *View, name string) {
+	if s.opts.LastProgram == nil {
+		return
+	}
+	cfg, ok := s.opts.LastProgram(name).(Configurable)
+	if !ok {
+		return
+	}
+	v.Target, v.ConnectorName = cfg.Target(v.Config), cfg.Describe().Name
+}
+
+// programMissing returns the error of a connection of the program name that is not on, for example "Needs the plugin
+// cmdb." (section 5.11.1). It is a conflict, so the API gives 409.
+func (s *Service) programMissing(ctx context.Context, name string) *domain.Error {
+	if s.opts.ProgramMissing != nil {
+		if e := s.opts.ProgramMissing(ctx, name); e != nil {
+			return e
+		}
+	}
+	return &domain.Error{Kind: domain.KindConflict, Detail: "Needs the plugin " + name + ".", Fix: "Enable it in Settings > Plugins."}
+}
+
+// programReady returns the error of a program connector whose files changed after the last scan, or nil.
+func (s *Service) programReady(ctx context.Context, connector string) error {
+	name, program := strings.CutPrefix(connector, programPrefix)
+	if !program || s.opts.ProgramReady == nil {
+		return nil
+	}
+	if e := s.opts.ProgramReady(ctx, name); e != nil {
+		return e
+	}
+	return nil
 }
 
 // unavailable says why this server cannot use the connection, or is empty (section 5.9.2, "Local server only").
@@ -759,6 +807,9 @@ func (s *Service) changeSecret(ctx context.Context, id string, change func(c sto
 func (s *Service) Test(ctx context.Context, id string) (TestResult, error) {
 	c, r, err := s.active(ctx, id)
 	if err != nil {
+		return TestResult{}, err
+	}
+	if err := s.programReady(ctx, c.Connector); err != nil {
 		return TestResult{}, err
 	}
 	if err := s.requireAvailable(r, c.Config); err != nil {

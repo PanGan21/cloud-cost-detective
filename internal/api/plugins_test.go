@@ -243,6 +243,12 @@ func TestPluginChangeStartsAnAnalysisRunWithData(t *testing.T) {
 	if r := findRuleRun(t, runs.Runs[0], "custom.big_cost"); r.Status != domain.RuleEvaluated {
 		t.Fatalf("got %+v", r)
 	}
+	// An enable of a plugin that is on changes no result, so it starts no run.
+	res = PluginUpdate{}
+	s.json(t, http.MethodPut, "/api/v1/plugins/big_cost", PluginChange{Enabled: true, SHA256: s.plugin(t, "big_cost").SHA256}, http.StatusOK, &res)
+	if res.Job != nil || res.Plugin.State != PluginOn {
+		t.Fatalf("got %+v", res)
+	}
 
 	s.json(t, http.MethodPut, "/api/v1/plugins/big_cost", PluginChange{Enabled: false}, http.StatusOK, &res)
 	if res.Job == nil {
@@ -283,7 +289,7 @@ func TestPluginErrors(t *testing.T) {
 	}
 	// A name that does not match the pattern is not repeated.
 	p = decodeProblem(t, s.do(t, http.MethodGet, "/api/v1/plugins/Bad-Name", "", nil), http.StatusUnprocessableEntity)
-	if strings.Contains(p.Detail, "Bad-Name") {
+	if strings.Contains(p.Detail, "Bad-Name") || p.Detail != "name must have 1 to 48 characters: a lowercase letter, then lowercase letters, digits, or _." {
 		t.Fatalf("got %+v", p)
 	}
 	p = decodeProblem(t, s.change(t, "broken", PluginChange{Enabled: true}), http.StatusUnprocessableEntity)

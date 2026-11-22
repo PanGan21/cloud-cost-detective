@@ -38,6 +38,9 @@ type pluginRuntime struct {
 	wasm *wasmrule.Host
 	// programs holds the programs that are on and whose Info passed, by plugin name.
 	programs map[string]loadedProgram
+	// last holds the last program of each plugin name whose Info passed, also after it is no longer on. A connection
+	// of a program that is off gets its target and its type name from it.
+	last map[string]*program.Program
 	// failed holds the time of the last start of each program that is on and did not start, by plugin name.
 	failed map[string]time.Time
 	// load starts the programs that were on at the open of the workspace. Other callers wait until it ends.
@@ -55,7 +58,7 @@ type loadedProgram struct {
 }
 
 func newPluginRuntime(host *plugins.Host, store *storage.Store, log *slog.Logger) *pluginRuntime {
-	return &pluginRuntime{host: host, store: store, log: log, programs: map[string]loadedProgram{}, failed: map[string]time.Time{}}
+	return &pluginRuntime{host: host, store: store, log: log, programs: map[string]loadedProgram{}, last: map[string]*program.Program{}, failed: map[string]time.Time{}}
 }
 
 // rules returns the adapter of each valid rule plugin. A plugin that is not on gives the status turned_off. release
@@ -133,6 +136,7 @@ func (p *pluginRuntime) startProgram(ctx context.Context, st plugins.Status) err
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.programs[st.Name] = loadedProgram{prog: prog, hash: st.Hash}
+	p.last[st.Name] = prog
 	delete(p.failed, st.Name)
 	return nil
 }
@@ -216,6 +220,53 @@ func (p *pluginRuntime) tryProgram(ctx context.Context, st plugins.Status) {
 		p.mu.Unlock()
 		p.log.Warn("the connector program did not start", "plugin", st.Name, "error", err)
 	}
+}
+
+// programMissing gives the error of a connection whose program is not in the connectors (section 5.11.2): its plugin
+// is off, its files changed, it is not valid, or it is not installed. A program that is on but did not start gets
+// the error of a crash. The reads of the connections call it, so it uses the last scan and does not calculate the
+// hash of each file.
+func (p *pluginRuntime) programMissing(ctx context.Context, name string) *domain.Error {
+	err := p.host.LoadToRead(ctx, p.store, name)
+	if err == nil {
+		return domain.Errorf(domain.KindConflict, "Read the server log, or ask the author of the program.", "The program %s did not start.", name)
+	}
+	return p.notOn(name, err)
+}
+
+// programReady checks the hash of the program before a test or a fetch, so a change of its files after the last
+// scan gives the 409 of section 5.11.2 and not a test or a job that fails.
+func (p *pluginRuntime) programReady(ctx context.Context, name string) *domain.Error {
+	if _, err := p.host.Load(ctx, p.store, name); err != nil {
+		return p.notOn(name, err)
+	}
+	return nil
+}
+
+// notOn gives the error of a connection whose program is not on, from the error of the host.
+func (p *pluginRuntime) notOn(name string, err error) *domain.Error {
+	e, ok := domain.AsError(err)
+	if !ok {
+		p.log.Warn("cannot read the connector program", "plugin", name, "error", err)
+		return nil
+	}
+	if e.Type == plugins.ProblemNotFound {
+		return domain.Errorf(domain.KindConflict, "Install it, then enable it in Settings > Plugins.", "%s", plugins.NeedsPlugin(name))
+	}
+	// The connection exists, so a plugin that is not valid is a conflict, not a field of the request.
+	out := *e
+	out.Kind = domain.KindConflict
+	return &out
+}
+
+// lastProgram returns the last program of the plugin name whose Info passed, or nil.
+func (p *pluginRuntime) lastProgram(name string) connectors.Connector {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if prog, ok := p.last[name]; ok {
+		return prog
+	}
+	return nil
 }
 
 func isPluginNotFound(err error) bool {

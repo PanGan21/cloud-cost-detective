@@ -2178,6 +2178,8 @@ export interface components {
                 [key: string]: unknown;
             };
             connector: string;
+            /** @description The name of the connector, for example "Prometheus". For a connection of a program that is off, the name that the program gave at its last start, else the plugin name. */
+            connector_name?: string;
             /** Format: date-time */
             created_at: string;
             /**
@@ -2210,7 +2212,7 @@ export interface components {
             secret_removed?: boolean;
             secret_set: boolean;
             secret_store: components["schemas"]["KeyStore"];
-            /** @description The place in plain words, for example "127.0.0.1:9090". */
+            /** @description The place in plain words, for example "127.0.0.1:9090". Empty for a connection of a program that is off when this server did not start the program. */
             target: string;
             /** @description The checks of the stored test. Not set before a test and after a change. */
             test_result?: components["schemas"]["TestCheck"][];
@@ -4864,6 +4866,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobAccepted"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -4931,6 +4942,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Conflict */
@@ -5253,6 +5273,15 @@ export interface operations {
                     "application/json": components["schemas"]["QuestionPreview"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -5396,6 +5425,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssistantSettingsResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Conflict */
@@ -5613,6 +5651,15 @@ export interface operations {
                     "application/json": components["schemas"]["Connection"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -5742,6 +5789,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Forbidden */
@@ -6086,6 +6142,15 @@ export interface operations {
                     "application/json": components["schemas"]["Connection"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -6382,6 +6447,15 @@ export interface operations {
                     "application/json": components["schemas"]["ConnectorSetup"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -6594,6 +6668,15 @@ export interface operations {
                     "application/json": components["schemas"]["AssumptionResult"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -6715,6 +6798,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewResult"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -6894,6 +6986,15 @@ export interface operations {
                     "application/json": components["schemas"]["ReceiveResult"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Request Entity Too Large */
             413: {
                 headers: {
@@ -6961,6 +7062,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReceiveResult"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Forbidden */
@@ -7349,6 +7459,15 @@ export interface operations {
                     "application/json": components["schemas"]["JobAccepted"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -7419,6 +7538,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImportDetail"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -7885,6 +8013,15 @@ export interface operations {
                     "application/json": components["schemas"]["MappingProfile"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -7943,6 +8080,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MappingProfile"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Conflict */
@@ -8006,6 +8152,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MappingProfile"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -8294,6 +8449,15 @@ export interface operations {
                     "application/json": components["schemas"]["PluginUpdate"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Forbidden */
             403: {
                 headers: {
@@ -8460,6 +8624,15 @@ export interface operations {
                     "application/json": components["schemas"]["PriceChange"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -8520,6 +8693,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceChange"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */
@@ -8649,6 +8831,15 @@ export interface operations {
                     "application/json": components["schemas"]["BreakdownResponse"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -8698,6 +8889,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -8751,6 +8951,15 @@ export interface operations {
                     "application/json": components["schemas"]["ContributorsResponse"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -8800,6 +9009,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InventoryRecordsResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -8853,6 +9071,15 @@ export interface operations {
                     "application/json": components["schemas"]["MetricDailyResponse"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -8902,6 +9129,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricSamplesResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -8956,6 +9192,15 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9007,6 +9252,15 @@ export interface operations {
                     "application/json": components["schemas"]["MetricSummary"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9056,6 +9310,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordsResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -9110,6 +9373,15 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9159,6 +9431,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -9212,6 +9493,15 @@ export interface operations {
                     "application/json": components["schemas"]["TrendResponse"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9261,6 +9551,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UnitCostResponse"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -9343,6 +9642,15 @@ export interface operations {
                     "application/json": components["schemas"]["Report"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -9410,6 +9718,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportPreview"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Conflict */
@@ -9761,6 +10078,15 @@ export interface operations {
                     "application/json": components["schemas"]["LinkChangeResult"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9841,6 +10167,15 @@ export interface operations {
                     "application/json": components["schemas"]["IdentityPatternResult"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Unprocessable Entity */
             422: {
                 headers: {
@@ -9890,6 +10225,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PatternPreview"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -10025,6 +10369,15 @@ export interface operations {
                     "application/json": components["schemas"]["RuleUpdate"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -10112,6 +10465,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsUpdate"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Unprocessable Entity */
@@ -10348,6 +10710,15 @@ export interface operations {
                     "application/json": components["schemas"]["SavedView"];
                 };
             };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             /** @description Conflict */
             409: {
                 headers: {
@@ -10409,6 +10780,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedView"];
+                };
+            };
+            /** @description Bad Request: the request has no body. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description Not Found */

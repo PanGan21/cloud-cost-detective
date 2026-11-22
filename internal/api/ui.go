@@ -31,7 +31,7 @@ func uiHandler(ui fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A path under /api/ is never a UI route, also when it has the wrong version, such as /api/findings.
 		if clean := path.Clean(r.URL.Path); clean == "/api" || strings.HasPrefix(clean, "/api/") {
-			apiNotFound(w, r)
+			apiNotFound(nil)(w, r)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -113,7 +113,29 @@ func isFile(fsys fs.FS, name string) bool {
 }
 
 // apiNotFound answers paths under the API prefix that have no operation.
-func apiNotFound(w http.ResponseWriter, r *http.Request) {
-	writeProblem(w, NewProblem(http.StatusNotFound, "No API endpoint has the path "+r.URL.Path+".",
-		"Check the path against the OpenAPI document at "+Prefix+"/openapi.json."))
+// apiNotFound answers a path under Prefix that has no endpoint for the method. A path with an endpoint for another
+// method gets 405 with the methods in Allow. A nil mux gives only 404. The text never repeats the path, because it is
+// a value of the request.
+func apiNotFound(mux *http.ServeMux) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var allow []string
+		for _, m := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+			if mux == nil {
+				break
+			}
+			probe := r.Clone(r.Context())
+			probe.Method = m
+			if _, pattern := mux.Handler(probe); m != r.Method && pattern != Prefix+"/" && pattern != "/" && pattern != "" {
+				allow = append(allow, m)
+			}
+		}
+		fix := "Check the path against the OpenAPI document at " + Prefix + "/openapi.json."
+		if len(allow) > 0 {
+			w.Header().Set("Allow", strings.Join(allow, ", "))
+			writeProblem(w, NewProblem(http.StatusMethodNotAllowed, "This API endpoint does not accept this method.",
+				"Check the method against the OpenAPI document at "+Prefix+"/openapi.json."))
+			return
+		}
+		writeProblem(w, NewProblem(http.StatusNotFound, "No API endpoint has this path.", fix))
+	}
 }

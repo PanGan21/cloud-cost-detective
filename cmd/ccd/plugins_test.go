@@ -52,8 +52,15 @@ func TestPluginsCommands(t *testing.T) {
 
 	src := t.TempDir()
 	bad := writeFile(t, src, "bad.yaml", "format: ccd-plugin/1\nname: bad\ntype: mapping\n")
-	if _, err := run(t, ctx, "plugins", "install", bad); exitCode(err) != exitUsage {
+	if _, err := run(t, ctx, "plugins", "install", bad); exitCode(err) != exitUsage ||
+		!strings.HasPrefix(errorText(err), "Cannot install the plugin:\n  plugin.yaml has no version. ") {
 		t.Fatalf("got %v, want exit code 1", err)
+	}
+	if _, err := run(t, ctx, "plugins", "install"); err == nil || !strings.HasPrefix(err.Error(), "Give the path of a plugin folder") {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := run(t, ctx, "plugins", "remove", "../default"); exitCode(err) != exitUsage || !strings.HasPrefix(err.Error(), "A plugin name has") {
+		t.Fatalf("got %v", err)
 	}
 	if entries, _ := os.ReadDir(filepath.Join(home, ".cloud-cost-detective", "plugins")); len(entries) != 0 {
 		t.Fatalf("a failed install left %v", entries)
@@ -75,6 +82,10 @@ func TestPluginsCommands(t *testing.T) {
 	if err != nil || out != "Installed nat_gateway_cost 1.0.0 (YAML rule). Enable it with: ccd plugins enable nat_gateway_cost\n" {
 		t.Fatalf("got %v: %q", err, out)
 	}
+	out, err = run(t, ctx, "plugins", "install", exampleRule, "--replace")
+	if err != nil || !strings.HasSuffix(out, " The files did not change, so the plugin keeps its state in each workspace.\n") {
+		t.Fatalf("got %v: %q", err, out)
+	}
 	_, err = run(t, ctx, "plugins", "install", exampleRule)
 	if exitCode(err) != exitData || errorText(err) != "A plugin with the name nat_gateway_cost is installed. Add --replace to replace it." {
 		t.Fatalf("got %v", err)
@@ -90,7 +101,8 @@ func TestPluginsCommands(t *testing.T) {
 	}
 	out, err = run(t, ctx, "plugins", "show", "nat_gateway_cost", "--workspace", ws)
 	if err != nil || !strings.Contains(out, "Type: YAML rule") || !strings.Contains(out, "Fingerprint: ") || !strings.Contains(out, "Query:\n  SELECT") ||
-		!strings.Contains(out, "Limit min_daily_cost: ") {
+		!strings.Contains(out, "Limit: Minimum daily cost: 10 in the currency of the data (default 10 in the currency of the data)\n") ||
+		!strings.Contains(out, "This rule runs in a sandbox.") {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	if _, err := run(t, ctx, "plugins", "show", "nosuch", "--workspace", ws); exitCode(err) != exitData {
@@ -107,6 +119,10 @@ func TestPluginsCommands(t *testing.T) {
 		!strings.HasSuffix(out, "Enabled nat_gateway_cost.\n") {
 		t.Fatalf("got %v: %s", err, out)
 	}
+	out, err = run(t, ctx, "plugins", "enable", "nat_gateway_cost", "--yes", "--workspace", ws)
+	if err != nil || out != "nat_gateway_cost is already on.\n" {
+		t.Fatalf("got %v: %q", err, out)
+	}
 	_, err = run(t, ctx, "plugins", "enable", "acme_billing", "--yes", "--workspace", ws)
 	if exitCode(err) != exitUsage || !strings.Contains(err.Error(), "A mapping profile is always on.") {
 		t.Fatalf("got %v", err)
@@ -121,6 +137,10 @@ func TestPluginsCommands(t *testing.T) {
 	if err != nil || out != "Disabled nat_gateway_cost. Its findings stay in the list.\n" {
 		t.Fatalf("got %v: %q", err, out)
 	}
+	out, err = run(t, ctx, "plugins", "show", "nat_gateway_cost", "--workspace", ws)
+	if err != nil || !strings.Contains(out, "\nLast enabled: ") {
+		t.Fatalf("got %v: %s", err, out)
+	}
 	out, err = run(t, ctx, "plugins", "remove", "nat_gateway_cost", "--workspace", ws)
 	if err != nil || out != "Removed nat_gateway_cost. Its findings stay in the list.\n" {
 		t.Fatalf("got %v: %q", err, out)
@@ -132,6 +152,20 @@ func TestPluginsCommands(t *testing.T) {
 	_, err = run(t, ctx, "workspace", "create", "plugins")
 	if err == nil || errorText(err) != "plugins is a reserved name. Use another name." {
 		t.Fatalf("got %v", err)
+	}
+	pluginDir := filepath.Join(home, ".cloud-cost-detective", "plugins")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(pluginDir, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{pluginDir, pluginDir + "/", link} {
+		_, err = run(t, ctx, "findings", "--workspace", dir)
+		if err == nil || errorText(err) != "plugins is a reserved name. Use another name." {
+			t.Fatalf("%s: got %v", dir, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(pluginDir, "ccd.duckdb")); !os.IsNotExist(err) {
+		t.Fatalf("the plugin folder has a workspace database: %v", err)
 	}
 }
 
@@ -178,6 +212,14 @@ func TestPluginYAMLRuleEndToEnd(t *testing.T) {
 	if _, err := run(t, ctx, "plugins", "disable", "nat_gateway_cost", "--workspace", ws); err != nil {
 		t.Fatal(err)
 	}
+	out, err = run(t, ctx, "rules", "list", "--workspace", ws)
+	if err != nil || !regexpLine(out, `^custom\.nat_gateway_cost \(.*, plugin off\): `) {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	out, err = run(t, ctx, "analyze", "--workspace", ws)
+	if err != nil || !regexpLine(out, `^Did not run: .* \(plugin nat_gateway_cost\)\. The plugin is off\. Run ccd plugins enable nat_gateway_cost\.$`) {
+		t.Fatalf("got %v: %s", err, out)
+	}
 	if _, err := run(t, ctx, "plugins", "remove", "nat_gateway_cost", "--workspace", ws); err != nil {
 		t.Fatal(err)
 	}
@@ -204,6 +246,10 @@ func TestPluginMappingExampleImportsItsFile(t *testing.T) {
 	}
 	out, err = run(t, ctx, "import", filepath.Join(example, "testdata", "acme.csv"), "--mapping", "Acme billing", "--workspace", ws)
 	if err != nil || !strings.Contains(out, "Imported acme.csv: 4 new rows, 0 already in the workspace, 0 changed, 0 rejected.") {
+		t.Fatalf("got %v: %s", err, out)
+	}
+	out, err = run(t, ctx, "mappings", "list", "--workspace", ws)
+	if err != nil || !regexpLine(out, `^custom\.acme_billing\s+Acme billing\s+\d+\s+the plugin acme_billing\s`) {
 		t.Fatalf("got %v: %s", err, out)
 	}
 	out, err = run(t, ctx, "summary", "--period", "2026-10-01..2026-10-02", "--by", "service", "--measure", "billed", "--workspace", ws)

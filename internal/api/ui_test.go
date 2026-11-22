@@ -77,16 +77,53 @@ func TestUnknownAPIPathIsANotFoundProblem(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+testToken)
 			rec := httptest.NewRecorder()
 			s.h.ServeHTTP(rec, req)
-			if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/problem+json" || strings.Contains(rec.Body.String(), "<html>") {
+			if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/problem+json" || strings.Contains(rec.Body.String(), "<html>") ||
+				strings.Contains(rec.Body.String(), `has the path`) {
 				t.Errorf("%s %s: got %d %q: %s", method, target, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 			}
 		}
 	}
-	req := httptest.NewRequest(http.MethodGet, "/apis", nil)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/findings", nil)
 	req.Host = testHost
+	req.Header.Set("Authorization", "Bearer "+testToken)
 	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET" {
+		t.Errorf("a wrong method: got %d %q: %s", rec.Code, rec.Header().Get("Allow"), rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/apis", nil)
+	req.Host = testHost
+	rec = httptest.NewRecorder()
 	s.h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html>app</html>") {
 		t.Errorf("a UI route that starts with api is not the app: got %d", rec.Code)
+	}
+}
+
+func TestRequestWithNoBodyIsAPlainProblem(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings", nil)
+	req.Host = testHost
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	rec := httptest.NewRecorder()
+	s.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"detail":"The request has no body."`) {
+		t.Fatalf("got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPeriodThatEndsBeforeItStartsHasAPlainText(t *testing.T) {
+	s := newTestServer(t, fstest.MapFS{}, true)
+	for _, path := range []string{"/api/v1/query/trend", "/api/v1/query/summary"} {
+		body := strings.NewReader(`{"period": {"from": "2026-10-31", "to": "2026-10-01"}, "granularity": "day"}`)
+		req := httptest.NewRequest(http.MethodPost, path, body)
+		req.Host = testHost
+		req.Header.Set("Authorization", "Bearer "+testToken)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"detail":"period.to must not be before period.from."`) {
+			t.Errorf("%s: got %d: %s", path, rec.Code, rec.Body.String())
+		}
 	}
 }

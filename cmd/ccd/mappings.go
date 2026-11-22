@@ -46,12 +46,23 @@ func listMappings(cmd *cobra.Command, _ []string) error {
 			return printJSON(cmd, list)
 		}
 		t := newTable(cmd.OutOrStdout())
-		fmt.Fprintln(t, "ID\tNAME\tVERSION\tBUILT IN\tTIME ZONE")
+		fmt.Fprintln(t, "ID\tNAME\tVERSION\tFROM\tTIME ZONE")
 		for _, p := range list.Profiles {
-			fmt.Fprintf(t, "%s\t%s\t%d\t%t\t%s\n", p.ID, p.Name, p.Version, p.BuiltIn, p.Mapping.SourceTimeZone)
+			fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", p.ID, p.Name, p.Version, profileSource(p), p.Mapping.SourceTimeZone)
 		}
 		return t.Flush()
 	})
+}
+
+// profileSource says where a profile comes from: the tool, a plugin, or the user.
+func profileSource(p api.MappingProfile) string {
+	switch {
+	case p.Plugin != "":
+		return "the plugin " + p.Plugin
+	case p.BuiltIn:
+		return "built in"
+	}
+	return "saved by you"
 }
 
 func exportMapping(cmd *cobra.Command, args []string) error {

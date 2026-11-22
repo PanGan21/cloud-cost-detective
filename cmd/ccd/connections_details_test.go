@@ -104,7 +104,7 @@ func TestConnectionCommandsInDetail(t *testing.T) {
 		t.Fatalf("got %v: %s %s", err, out, errOut)
 	}
 	out, err = cli("connections", "show", "Prom")
-	for _, want := range []string{"Type             Prometheus", "Address          " + fake.Server.URL, "Queries          3 queries", "Secret           set, in secrets.yaml", "Sign-in          None"} {
+	for _, want := range []string{"Type             prometheus (Prometheus)", "Address          " + fake.Server.URL, "Queries          3 queries", "Secret           set, in secrets.yaml", "Sign-in          None"} {
 		if err != nil || !strings.Contains(out, want) {
 			t.Fatalf("got %v: %s, want %q", err, out, want)
 		}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -39,6 +40,29 @@ var stateWords = map[api.PluginState]string{
 // fingerprintLength is the number of characters of the hash that the enable shows.
 const fingerprintLength = 12
 
+// pluginScreenFixes are the fixes of the plugin texts that name the Plugins screen of the UI, with the commands of
+// the CLI. %s is the plugin name.
+var pluginScreenFixes = map[string]string{
+	"Enable it in Settings > Plugins.":                  "Run ccd plugins enable %s.",
+	"Enable it again in Settings > Plugins.":            "Run ccd plugins enable %s.",
+	"Enable the plugin again in Settings > Plugins.":    "Run ccd plugins enable %s.",
+	"Install it, then enable it in Settings > Plugins.": "Run ccd plugins install PATH, then ccd plugins enable %s.",
+}
+
+// pluginFix changes a fix at the end of text that names the Plugins screen into the command for the plugin name
+// (section 9).
+func pluginFix(text, name string) string {
+	if name == "" {
+		return text
+	}
+	for screen, command := range pluginScreenFixes {
+		if rest, ok := strings.CutSuffix(text, screen); ok {
+			return rest + fmt.Sprintf(command, name)
+		}
+	}
+	return text
+}
+
 // pluginHost returns the host of the plugin folder in ~/.cloud-cost-detective. All workspaces share it.
 func pluginHost() (*plugins.Host, error) {
 	root, err := storage.DefaultRoot()
@@ -54,7 +78,8 @@ func newPluginsCommand() *cobra.Command {
 		Short: "Show, install, enable, disable, or remove plugins",
 		Long: "Show and change the plugins in ~/.cloud-cost-detective/plugins.\n" +
 			"A rule or a program is off in each workspace until you enable it.\n" +
-			"Errors exit with code 2 for an unknown plugin or changed files, and with code 1 for the other problems.",
+			"Errors exit with code 2 for an unknown plugin or a conflict, for example changed files or a plugin with the same name.\n" +
+			"Errors exit with code 1 for the other problems.",
 		Args: cobra.NoArgs,
 		RunE: listPlugins,
 	}
@@ -63,7 +88,7 @@ func newPluginsCommand() *cobra.Command {
 		Use:   "install PATH",
 		Short: "Copy a plugin folder or a plugin.yaml file into the plugin folder",
 		Long:  "Copy a plugin into the plugin folder. PATH is a plugin folder, or the plugin.yaml file of a mapping profile or a YAML rule. The command needs no server and runs no plugin code.",
-		Args:  cobra.ExactArgs(1),
+		Args:  exactArgs(1, `Give the path of a plugin folder or of a plugin.yaml file, for example "ccd plugins install ./nat_gateway_cost".`),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return installPlugin(cmd, args[0], replace)
 		},
@@ -73,7 +98,7 @@ func newPluginsCommand() *cobra.Command {
 		Use:   "enable NAME",
 		Short: "Trust a plugin in this workspace and let it run",
 		Long:  "Show the details of the plugin and ask \"Enable? [y/N]\". With no terminal, the command needs --yes.",
-		Args:  cobra.ExactArgs(1),
+		Args:  pluginNameArg("enable"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return enablePlugin(cmd, args[0], yes)
 		},
@@ -87,20 +112,39 @@ func newPluginsCommand() *cobra.Command {
 	}, &cobra.Command{
 		Use:   "show NAME",
 		Short: "Show one plugin with its problems",
-		Args:  cobra.ExactArgs(1),
+		Args:  pluginNameArg("show"),
 		RunE:  showPlugin,
 	}, install, enable, &cobra.Command{
 		Use:   "disable NAME",
 		Short: "Stop a plugin in this workspace",
-		Args:  cobra.ExactArgs(1),
+		Args:  pluginNameArg("disable"),
 		RunE:  disablePlugin,
 	}, &cobra.Command{
 		Use:   "remove NAME",
 		Short: "Delete the plugin folder",
-		Args:  cobra.ExactArgs(1),
-		RunE:  removePlugin,
+		Long: "Delete the plugin folder and the trust of the plugin in this workspace. The findings of a rule stay in the list.\n" +
+			"For a program, the command also deletes its connections in this workspace. Their imports stay.",
+		Args: pluginNameArg("remove"),
+		RunE: removePlugin,
 	})
 	return cmd
+}
+
+// pluginNamePattern is the pattern of a plugin name (section 5.11.1).
+var pluginNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
+
+// pluginNameArg accepts one plugin name. A name that cannot be a plugin name is a usage error, so it never becomes a
+// part of an API path.
+func pluginNameArg(command string) cobra.PositionalArgs {
+	return func(_ *cobra.Command, args []string) error {
+		if len(args) != 1 {
+			return fmt.Errorf("Name a plugin, for example \"ccd plugins %s nat_gateway_cost\". Run \"ccd plugins list\" to see the names.", command)
+		}
+		if !pluginNamePattern.MatchString(args[0]) {
+			return errors.New(`A plugin name has 1 to 48 lowercase letters, digits, or "_", and starts with a letter. Run "ccd plugins list" to see the names.`)
+		}
+		return nil
+	}
 }
 
 // pluginExit gives an API error of a plugin command its exit code (section 9). 404 and 409 give 2. 422 and 403 give 1.
@@ -192,7 +236,14 @@ func showPlugin(cmd *cobra.Command, args []string) error {
 			return printJSON(cmd, p)
 		}
 		out := safeWriter{cmd.OutOrStdout()}
-		fmt.Fprintf(out, "Name: %s\nType: %s\nVersion: %s\nState: %s\n", p.Name, typeWords[p.Type], p.Version, stateWords[p.State])
+		fmt.Fprintf(out, "Name: %s\n", p.Name)
+		if words, ok := typeWords[p.Type]; ok {
+			fmt.Fprintf(out, "Type: %s\n", words)
+		}
+		if p.Version != "" {
+			fmt.Fprintf(out, "Version: %s\n", p.Version)
+		}
+		fmt.Fprintf(out, "State: %s\n", stateWords[p.State])
 		if p.Description != "" {
 			fmt.Fprintf(out, "Description: %s\n", p.Description)
 		}
@@ -204,14 +255,21 @@ func showPlugin(cmd *cobra.Command, args []string) error {
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "Enabled: %s\n", localTime(*p.EnabledAt, zone))
+			label := "Enabled"
+			if p.State != api.PluginOn {
+				label = "Last enabled"
+			}
+			fmt.Fprintf(out, "%s: %s\n", label, localTime(*p.EnabledAt, zone))
 		}
 		if p.Reason != "" && p.State == api.PluginChanged {
-			fmt.Fprintf(out, "Reason: %s\n", p.Reason)
+			fmt.Fprintf(out, "Reason: %s\n", pluginFix(p.Reason, p.Name))
 		}
 		printPluginIDs(out, p.Plugin)
 		for _, param := range p.Params {
-			fmt.Fprintf(out, "Limit %s: %s (default %s)\n", param.Name, param.Value.String(), param.Default.String())
+			fmt.Fprintf(out, "Limit: %s: %s (default %s)\n", param.Label, paramText(param.Value, param.Unit), paramText(param.Default, param.Unit))
+		}
+		if p.TrustText != "" {
+			fmt.Fprintln(out, p.TrustText)
 		}
 		if len(p.Problems) > 0 {
 			fmt.Fprintln(out, "Problems:")
@@ -262,6 +320,20 @@ func printProblems(w io.Writer, problems []api.PluginProblem) {
 	}
 }
 
+// paramUnitWords are the words of the units of a rule limit.
+var paramUnitWords = map[domain.ParamUnit]string{
+	domain.ParamPercent:       " %",
+	domain.ParamTimes:         " times",
+	domain.ParamCurrencyUnits: " in the currency of the data",
+	domain.ParamDays:          " days",
+	domain.ParamWeeks:         " weeks",
+}
+
+// paramText is a value of a rule limit with its unit, for example "20 %".
+func paramText(v domain.Decimal, unit domain.ParamUnit) string {
+	return v.String() + paramUnitWords[unit]
+}
+
 func indent(text string) string {
 	return "  " + strings.ReplaceAll(text, "\n", "\n  ")
 }
@@ -272,11 +344,17 @@ func installPlugin(cmd *cobra.Command, path string, replace bool) error {
 	if err != nil {
 		return err
 	}
+	var before plugins.Folder
+	if replace {
+		if before, err = host.Scan(); err != nil {
+			return err
+		}
+	}
 	p, err := host.Install(path, replace)
 	var problems *plugins.ProblemsError
 	switch {
 	case errors.As(err, &problems):
-		return installProblems(cmd, problems.Problems)
+		return installProblems(problems.Problems)
 	case err != nil:
 		return installError(err)
 	}
@@ -293,18 +371,32 @@ func installPlugin(cmd *cobra.Command, path string, replace bool) error {
 		fmt.Fprintf(out, " Imports can use the profile %s now.\n", p.Profile.Name)
 		return nil
 	}
+	if sameFiles(before, p) {
+		fmt.Fprintln(out, " The files did not change, so the plugin keeps its state in each workspace.")
+		return nil
+	}
 	fmt.Fprintf(out, " Enable it with: ccd plugins enable %s\n", p.Name)
 	return nil
 }
 
-// installProblems prints each problem of the plugin with its fix and exits with code 1.
-func installProblems(cmd *cobra.Command, problems []plugins.Problem) error {
-	out := safeWriter{cmd.ErrOrStderr()}
-	fmt.Fprintln(out, "Cannot install the plugin:")
-	for _, p := range problems {
-		fmt.Fprintf(out, "  %s %s\n", p.Text, p.Fix)
+// sameFiles reports whether the folder had the plugin with the same hash before the install.
+func sameFiles(before plugins.Folder, p plugins.Plugin) bool {
+	for _, old := range before.Plugins {
+		if old.Name == p.Name && old.Hash != "" && old.Hash == p.Hash {
+			return true
+		}
 	}
-	return &exitError{code: exitUsage, err: errors.New("The plugin is not installed. Correct the problems, then install it again")}
+	return false
+}
+
+// installProblems gives the error with each problem of the plugin and its fix. The exit code is 1.
+func installProblems(problems []plugins.Problem) error {
+	var b strings.Builder
+	b.WriteString("Cannot install the plugin:")
+	for _, p := range problems {
+		fmt.Fprintf(safeWriter{&b}, "\n  %s %s", p.Text, p.Fix)
+	}
+	return &exitError{code: exitUsage, err: errors.New(b.String())}
 }
 
 // installError gives an error of the install its text and fix. A plugin with the same name is a conflict, exit code 2.
@@ -326,9 +418,17 @@ func enablePlugin(cmd *cobra.Command, name string, yes bool) error {
 		if err != nil {
 			return err
 		}
+		if p.State == api.PluginOn && p.Type != api.PluginMapping {
+			if flagJSON(cmd) {
+				return printJSON(cmd, api.PluginUpdate{Plugin: p})
+			}
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s is already on.\n", name)
+			return err
+		}
 		// A mapping or an invalid plugin cannot be on, so the API gives its error with no question.
 		if p.State != api.PluginInvalid && p.Type != api.PluginMapping {
-			if err := confirmEnable(cmd, p, yes); err != nil {
+			ok, err := confirmEnable(cmd, p, yes)
+			if err != nil || !ok {
 				return err
 			}
 		}
@@ -344,37 +444,58 @@ func enablePlugin(cmd *cobra.Command, name string, yes bool) error {
 			return printJSON(cmd, res)
 		}
 		if p.Type == api.PluginProgram {
-			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Enabled %s. Add a connection with: ccd connections add %s\n", name, p.ConnectorID)
-			return err
+			return printProgramEnabled(cmd, c, name, p.ConnectorID)
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Enabled %s.%s\n", name, started)
 		return err
 	})
 }
 
+// printProgramEnabled says to add a connection only when the program has none (section 13.5.10).
+func printProgramEnabled(cmd *cobra.Command, c *client, name, connector string) error {
+	var list api.ConnectionList
+	if err := c.do(cmd.Context(), http.MethodGet, "/connections", nil, &list); err != nil {
+		return err
+	}
+	for _, conn := range list.Connections {
+		if conn.Connector == connector {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Enabled %s.\n", name)
+			return err
+		}
+	}
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Enabled %s. Add a connection with: ccd connections add %s\n", name, connector)
+	return err
+}
+
 // confirmEnable prints the details of the enable dialog (sections 10.6 and 13.5.10) and asks "Enable? [y/N]".
-// With no terminal and no --yes, it fails with exit code 1.
-func confirmEnable(cmd *cobra.Command, p api.PluginDetail, yes bool) error {
+// It is false when the user does not say yes. With no terminal and no --yes, it fails with exit code 1.
+func confirmEnable(cmd *cobra.Command, p api.PluginDetail, yes bool) (bool, error) {
 	if !yes && !isTerminal(cmd.InOrStdin()) {
-		return errors.New("Enabling a plugin needs your answer. Run it in a terminal or add --yes")
+		return false, errors.New("Enabling a plugin needs your answer. Run it in a terminal or add --yes")
 	}
 	w := cmd.OutOrStdout()
 	if flagJSON(cmd) {
 		w = cmd.ErrOrStderr()
 	}
 	out := safeWriter{w}
-	fmt.Fprintf(out, "Enable %s?\nType: %s\nVersion: %s\nFingerprint: %s\n", p.Name, typeWords[p.Type], p.Version, fingerprint(p.SHA256))
+	// The dialog of a program shows the full hash (section 10.6, item 3).
+	hash := fingerprint(p.SHA256)
+	if p.Type == api.PluginProgram {
+		hash = p.SHA256
+	}
+	fmt.Fprintf(out, "Enable %s?\nType: %s\nVersion: %s\nFingerprint: %s\n", p.Name, typeWords[p.Type], p.Version, hash)
 	printPermissions(out, p.Plugin)
 	fmt.Fprintln(out, p.TrustText)
 	if yes {
-		return nil
+		return true, nil
 	}
 	fmt.Fprint(out, "Enable? [y/N] ")
 	answer, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-		return errors.New("The plugin stays off")
+		fmt.Fprintln(out, "The plugin stays off.")
+		return false, nil
 	}
-	return nil
+	return true, nil
 }
 
 // waitPluginJob waits for the analysis run that a change of a rule plugin started. It returns the sentence of the result.
