@@ -13,11 +13,15 @@ import (
 	"strings"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 	"github.com/PanGan21/cloud-cost-detective/internal/savings"
 )
 
 // render makes the file of a report in a format.
 func render(s Snapshot, f domain.ReportFormat) ([]byte, error) {
+	if err := printable(&s); err != nil {
+		return nil, err
+	}
 	switch f {
 	case domain.ReportHTML:
 		return renderHTML(s, false)
@@ -33,6 +37,19 @@ func render(s Snapshot, f domain.ReportFormat) ([]byte, error) {
 		return append(b, '\n'), nil
 	}
 	return nil, fmt.Errorf("report format %q is not known", f)
+}
+
+// printable deletes the control and format characters of the texts of a snapshot, also of a snapshot that an
+// earlier version stored. Such a character, for example ESC or a change of the text direction, can change the output
+// of a terminal or the order of the text (section 10.1, item 7).
+func printable(s *Snapshot) error {
+	for i := range s.Findings {
+		s.Findings[i].RuleName = redact.Printable(s.Findings[i].RuleName)
+	}
+	for i := range s.RulesNotRun {
+		s.RulesNotRun[i].Name = redact.Printable(s.RulesNotRun[i].Name)
+	}
+	return walkText(s, redact.Printable)
 }
 
 //go:embed report.css

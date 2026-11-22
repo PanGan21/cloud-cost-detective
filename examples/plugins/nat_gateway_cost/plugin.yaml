@@ -13,25 +13,30 @@ rule:
   params:
     - name: min_daily_cost
       label: Minimum daily cost
-      explanation: Smaller costs are normal for a NAT gateway.
+      explanation: Smaller costs are normal for a NAT gateway. The limit applies in each currency.
       unit: currency_units
       default: 10
       min: 0
       max: 100000
+  # The limit min_daily_cost is a number with no currency, so it applies in each currency.
+  # The average uses the days with data of the account, so an account whose data ends early is not too low.
   query: |
     SELECT provider, billing_account_id, currency, resource_id,
-           sum(effective_cost) / $window_days AS daily_cost
+           sum(effective_cost) / any_value(days) AS daily_cost
     FROM daily_cost
+    JOIN (SELECT provider, billing_account_id, currency,
+                 date_diff('day', greatest(first_date, $period_start), least(reference_date, $reference_date)) + 1 AS days
+          FROM account_dates) USING (provider, billing_account_id, currency)
     WHERE service_name = 'NAT Gateway'
       AND charge_category = 'usage'
       AND charge_date BETWEEN $period_start AND $reference_date
     GROUP BY ALL
-    HAVING sum(effective_cost) / $window_days >= $min_daily_cost
+    HAVING sum(effective_cost) / any_value(days) >= $min_daily_cost
   finding:
     scope: [resource_id]
     money: [daily_cost]
     title: "NAT gateway {{resource_id}} costs {{daily_cost}} {{currency}} each day"
-    observation: "The average daily cost of the last {{window_days}} days is {{daily_cost}} {{currency}}."
+    observation: "The average daily cost of the days with data in the last {{window_days}} days is {{daily_cost}} {{currency}}."
     why: "A NAT gateway charges for each hour and for each GB of processed data."
     evidence:
       - label: Average daily cost

@@ -110,6 +110,10 @@ func (s *session) run(ctx context.Context, body []byte) (any, error) {
 			return nil, err
 		}
 	}
+	if err := analytics.CheckPeriods(req.Request); err != nil {
+		e, _ := domain.AsError(err)
+		return nil, errors.New(e.Detail)
+	}
 	in, err := f.decode(req.Request)
 	if err != nil {
 		return nil, errors.New("The request is not valid: " + err.Error())

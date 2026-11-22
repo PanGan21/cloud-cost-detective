@@ -1,7 +1,10 @@
 package yamlrule_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -99,6 +102,12 @@ type workspace struct {
 // newWorkspace imports the golden data set into a new workspace.
 func newWorkspace(t *testing.T) workspace {
 	t.Helper()
+	return newWorkspaceWith(t, "")
+}
+
+// newWorkspaceWith imports the golden data set and the extra CSV rows into a new workspace.
+func newWorkspaceWith(t *testing.T, extra string) workspace {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	store, err := storage.OpenWorkspace(ctx, dir)
@@ -110,6 +119,7 @@ func newWorkspace(t *testing.T) workspace {
 	if err != nil {
 		t.Fatal(err)
 	}
+	data = append(data, extra...)
 	profile, err := store.GetProfile(ctx, mappings.IDGeneric)
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +255,30 @@ func TestExampleFindsTheBusyGateway(t *testing.T) {
 	}
 }
 
+// An account whose data ends before the reference date of the workspace: the example divides by the days with data.
+func TestExampleUsesTheDaysWithData(t *testing.T) {
+	var extra strings.Builder
+	for d := domain.MustDate("2026-08-01"); d.Compare(domain.MustDate("2026-09-20")) <= 0; d = d.AddDays(1) {
+		fmt.Fprintf(&extra, "%s,%s,12.00,12.00,12.00,USD,NAT Gateway,Test Cloud,acct-2,,nat-early,nat-early,eu-west-1,sku-nat-early,,standard,24,Hours,usage,usage_based,,,li-e-%s,actual\n",
+			d, d.AddDays(1), d)
+	}
+	w := newWorkspaceWith(t, extra.String())
+	rc := w.context(t)
+	res := evaluate(t, rulesOf(t, w, valid(t, example(t), plugins.StateOn))[0], rc, nil)
+	var got *detection.Finding
+	for i, f := range res.Findings {
+		if a, ok := detection.AccountOf(f.Scope); ok && a.ID == "acct-2" {
+			got = &res.Findings[i]
+		}
+	}
+	if got == nil {
+		t.Fatalf("no finding of acct-2 in %d findings (%s %q)", len(res.Findings), res.Status, res.Reason)
+	}
+	if m := got.Evidence[0].Value.Money; m == nil || m.Amount.CmpTo(domain.MustDecimal("12")) != 0 {
+		t.Fatalf("evidence %+v, want 12 USD each day", got.Evidence[0].Value)
+	}
+}
+
 func TestRunnerStates(t *testing.T) {
 	w := newWorkspace(t)
 	on := valid(t, example(t), plugins.StateOn)
@@ -290,10 +324,14 @@ func TestValidationProblems(t *testing.T) {
 		{"impact column type", strings.Replace(ex, "impact: { type: daily, column: daily_cost }", "impact: { type: daily, column: resource_id }", 1), "The column resource_id of the query must be a number."},
 		{"unknown table", withQuery(t, "SELECT * FROM ai_message"), "The query reads ai_message, which is not a rule table."},
 		{"syntax", withQuery(t, "SELEC 1"), "The query failed: syntax error at or near"},
+		{"unknown unit", strings.Replace(ex, "unit: currency_units", "unit: dollars", 1),
+			"The unit of the parameter min_daily_cost in plugin.yaml is not a known unit."},
+		{"deep nesting", withQuery(t, "SELECT "+columns+", 1.5 AS daily_cost FROM "+strings.Repeat("(SELECT * FROM ", 1100)+"range(1)"+strings.Repeat(")", 1100)),
+			"The query has too many nested expressions. Make the query simpler."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if p := problem(t, c.manifest); !strings.HasPrefix(p.Text, c.text) || p.Fix == "" {
+			if p := problem(t, c.manifest); !strings.HasPrefix(p.Text, c.text) || p.Fix == "" || strings.Contains(p.Text+p.Fix, "[") || strings.Contains(p.Text, "SET") {
 				t.Fatalf("got %+v, want %q", p, c.text)
 			}
 		})
@@ -424,8 +462,19 @@ func TestRunLimits(t *testing.T) {
 		{"rows", "SELECT 'Test Cloud' AS provider, 'acct-1' AS billing_account_id, 'USD' AS currency, CAST(range AS VARCHAR) AS resource_id, 1.5 AS daily_cost FROM range(100000000)",
 			"The query gave more than 1,000 rows. Make the limits of the rule stricter."},
 		{"same scope", "SELECT " + columns + ", 1.5 AS daily_cost FROM range(2)", "Two rows of the query have the same scope."},
-		{"negative impact", "SELECT " + columns + ", -1.5 AS daily_cost", "The query gave a result that is not valid: the impact column daily_cost must have a value of 0 or more."},
+		{"negative impact", "SELECT " + columns + ", -1.5 AS daily_cost", "The rule gave a result that is not valid: the impact column daily_cost must have a value of 0 or more."},
 		{"data error", "SELECT " + columns + ", CAST(service_name AS DECIMAL(38, 10)) AS daily_cost FROM daily_cost", "The query failed: Conversion Error."},
+		{"large number", "SELECT " + columns + ", 1e30::DOUBLE AS daily_cost",
+			"The rule gave a result that is not valid: the column daily_cost is too large."},
+		{"large impact", "SELECT " + columns + ", 1000000000000000000000000000::DECIMAL(38, 10) AS daily_cost",
+			"The rule gave a result that is not valid: the column daily_cost is too large."},
+		{"long text", "SELECT 'Test Cloud' AS provider, 'acct-1' AS billing_account_id, 'USD' AS currency, repeat('n', 501) AS resource_id, 1.5 AS daily_cost",
+			"The rule gave a result that is not valid: the column resource_id has a text longer than 500 characters."},
+		{"long filled text", "SELECT 'Test Cloud' AS provider, 'acct-1' AS billing_account_id, 'USD' AS currency, repeat('n', 480) AS resource_id, 1.5 AS daily_cost",
+			"The rule gave a result that is not valid: the filled text of finding.next_steps.investigate is longer than 500 characters."},
+		{"large result", "SELECT 'Test Cloud' AS provider, 'acct-1' AS billing_account_id, 'USD' AS currency, CAST(range AS VARCHAR) AS resource_id, " +
+			"1.5 AS daily_cost" + strings.Repeat(", repeat('x', 500)", 40) + " FROM range(1000)",
+			"The rule gave a result that is not valid: the result is larger than 16 MB."},
 	}
 	before := listFiles(t, w.dir)
 	statuses := make([]plugins.Status, len(cases))
@@ -461,6 +510,38 @@ func TestRunLimits(t *testing.T) {
 	}
 	if after := listFiles(t, w.dir); !slices.Equal(before, after) {
 		t.Fatalf("the workspace files changed: %v, then %v", before, after)
+	}
+}
+
+// A failed query writes the full DuckDB error to the server log. The reason stays short.
+func TestFailureLogsTheFullError(t *testing.T) {
+	w := newWorkspace(t)
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	st := valid(t, withQuery(t, "SELECT "+columns+", CAST(service_name AS DECIMAL(38, 10)) AS daily_cost FROM daily_cost"), plugins.StateOn)
+	res := evaluate(t, rulesOf(t, w, st)[0], w.context(t), nil)
+	if res.Reason != "The query failed: Conversion Error." {
+		t.Fatalf("reason %q", res.Reason)
+	}
+	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "DECIMAL") {
+		t.Errorf("log %q has no full error", log.String())
+	}
+}
+
+// The scope values lose their control and format characters.
+func TestScopeValuesLoseControlCharacters(t *testing.T) {
+	w := newWorkspace(t)
+	st := valid(t, withQuery(t, "SELECT 'Test Cloud' AS provider, 'acct-1' AS billing_account_id, 'USD' AS currency, "+
+		"chr(27) || '[2J' || chr(8238) || 'nat' || chr(7) AS resource_id, 1.5 AS daily_cost"), plugins.StateOn)
+	res := evaluate(t, rulesOf(t, w, st)[0], w.context(t), nil)
+	if res.Status != domain.RuleEvaluated || len(res.Findings) != 1 {
+		t.Fatalf("got %s %q", res.Status, res.Reason)
+	}
+	f := res.Findings[0]
+	if v := f.Scope.Filters[2].Values[0]; v != "[2Jnat" || !strings.Contains(f.Title, "[2Jnat costs") {
+		t.Errorf("scope value %q, title %q", v, f.Title)
 	}
 }
 

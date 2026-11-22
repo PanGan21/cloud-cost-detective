@@ -62,6 +62,20 @@ func parse(t *testing.T, v any, kind domain.RuleKind) (string, error) {
 	return "", err
 }
 
+func TestFailedCheckSaysItsReasonOnce(t *testing.T) {
+	f := validFinding()
+	delete(f["scope"].(map[string]any), "currencies")
+	b, err := json.Marshal(resultJSON(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = parseResult(b, "custom.weekend_cost", domain.RuleContinuous)
+	want := "The rule gave a result that is not valid: finding 1 has no currency."
+	if err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+}
+
 func TestResultChecks(t *testing.T) {
 	invalid := "The rule gave a result that is not valid: "
 	for _, tc := range []struct {
@@ -98,6 +112,16 @@ func TestResultChecks(t *testing.T) {
 		}, domain.RuleContinuous, invalid + "finding 1 has evidence with a query that is not valid."},
 		{"long text", func(r, f map[string]any) { f["why"] = strings.Repeat("a", 501) }, domain.RuleContinuous,
 			invalid + "finding 1 has a text longer than 500 characters."},
+		{"long scope value", func(r, f map[string]any) {
+			f["scope"].(map[string]any)["filters"].([]any)[1].(map[string]any)["values"] = []any{strings.Repeat("a", 501)}
+		}, domain.RuleContinuous, invalid + "finding 1 has a scope value longer than 500 characters."},
+		{"large impact", func(r, f map[string]any) {
+			f["impact"] = map[string]any{"amount": "1" + strings.Repeat("0", 28), "currency": "USD"}
+		},
+			domain.RuleContinuous, invalid + "finding 1 has a number that is too large."},
+		{"large evidence", func(r, f map[string]any) {
+			f["evidence"].([]any)[0].(map[string]any)["value"] = map[string]any{"number": "-1" + strings.Repeat("0", 30)}
+		}, domain.RuleContinuous, invalid + "finding 1 has a number that is too large."},
 		{"long list", func(r, f map[string]any) { f["risk_reasons"] = make([]any, 21) }, domain.RuleContinuous,
 			invalid + "finding 1 has a list with more than 20 items."},
 		{"same scope", func(r, f map[string]any) { r["findings"] = []any{f, f} }, domain.RuleContinuous,
@@ -138,11 +162,34 @@ func TestResultFields(t *testing.T) {
 	}
 }
 
+// The numbers of the evidence show as in the UI: a percent with 1 decimal place, another number with 2.
+func TestResultRoundsNumbers(t *testing.T) {
+	f := validFinding()
+	f["evidence"] = []any{
+		map[string]any{"id": "E1", "label": "Share", "value": map[string]any{"number": "88.6237", "unit": "%"}},
+		map[string]any{"id": "E2", "label": "Size", "value": map[string]any{"number": "12.3456", "unit": "GB"}},
+	}
+	b, err := json.Marshal(resultJSON(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := parseResult(b, "custom.weekend_cost", domain.RuleContinuous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := res.Findings[0].Evidence
+	if e[0].Value.Number.String() != "88.6" || e[1].Value.Number.String() != "12.35" {
+		t.Errorf("got %s and %s", e[0].Value.Number, e[1].Value.Number)
+	}
+}
+
 func TestResultTextsLoseControlCharacters(t *testing.T) {
 	f := validFinding()
 	f["title"] = "Weekend\x1b[2J cost​ is high"
 	f["next_steps"] = map[string]any{"investigate": []any{"Look\x07."}, "change": []any{}}
 	f["evidence"].([]any)[0].(map[string]any)["value"] = map[string]any{"text": "vol\x1b]0;x\x07-1"}
+	f["scope"].(map[string]any)["filters"] = append(f["scope"].(map[string]any)["filters"].([]any),
+		map[string]any{"dimension": "service", "values": []any{"\x1b[2J\u202eEC2\x07"}})
 	b, err := json.Marshal(resultJSON(t, f))
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +201,9 @@ func TestResultTextsLoseControlCharacters(t *testing.T) {
 	got := res.Findings[0]
 	if got.Title != "Weekend[2J cost is high" || got.NextSteps.Investigate[0] != "Look." || got.Evidence[0].Value.Text != "vol]0;x-1" {
 		t.Errorf("got %q, %q, %q", got.Title, got.NextSteps.Investigate[0], got.Evidence[0].Value.Text)
+	}
+	if v := got.Scope.Filters[2].Values[0]; v != "[2JEC2" {
+		t.Errorf("scope value %q", v)
 	}
 	f["title"] = "\x1b​"
 	if reason, _ := parse(t, resultJSON(t, f), domain.RuleContinuous); reason != invalidPrefix+"finding 1 has no title." {

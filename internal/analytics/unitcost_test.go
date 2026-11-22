@@ -63,6 +63,45 @@ func TestUnitCostCountsTheDriverOnce(t *testing.T) {
 	}
 }
 
+// A driver quantity:<unit> divides the usage cost by the consumed quantity of the unit.
+func TestUnitCostOfAQuantity(t *testing.T) {
+	ctx := context.Background()
+	store, err := storage.OpenWorkspace(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	csv := "ChargePeriodStart,BilledCost,EffectiveCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,ChargeCategory,ConsumedQuantity,ConsumedUnit\n"
+	for day := 1; day <= 2; day++ {
+		csv += fmt.Sprintf("2026-09-%02d,12,12,USD,EC2,aws,acct-1,usage,24,Hours\n", day)
+	}
+	in := ingest.New(store)
+	got, err := in.ReceiveFiles(ctx, domain.InputUpload, "bill.csv", map[string][]byte{"bill.csv": []byte(csv)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	none := func(int, string) {}
+	if _, err := in.SetMapping(ctx, got.Import.ID, *got.Import.Mapping, got.Import.MappingProfileID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Validate(ctx, got.Import.ID, none); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Commit(ctx, got.Import.ID, "", none); err != nil {
+		t.Fatal(err)
+	}
+	res, err := analytics.New(store.DB()).UnitCost(ctx, analytics.UnitCostRequest{
+		Period: domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-02")}, Driver: "quantity:Hours",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 24.00 USD for 48 hours is 0.50 USD for each hour.
+	if len(res.Groups) != 1 || res.Groups[0].UnitCost.Rounded().String() != "0.50" || res.Groups[0].DaysUsed != 2 {
+		t.Fatalf("got %+v", res)
+	}
+}
+
 // A sum of samples that is not a finite number is an error, never a panic or a silent 0.
 func TestMetricHoursRejectsASumThatIsNotFinite(t *testing.T) {
 	ctx := context.Background()

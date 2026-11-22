@@ -16,6 +16,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/plugins"
+	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 )
 
 // Common is the part of the rule definition that YAML rules and WASM rules share.
@@ -234,7 +235,15 @@ func decodeParam(item *yaml.Node) (detection.Param, []plugins.Problem) {
 				return []plugins.Problem{WrongType(path)}
 			}
 			if !p.Unit.Valid() {
-				return []plugins.Problem{{Text: "rule.params.unit in plugin.yaml is not a known unit.", Fix: fmt.Sprintf("Use one of %v.", p.Unit.Values())}}
+				units := make([]string, 0, len(p.Unit.Values()))
+				for _, u := range p.Unit.Values() {
+					units = append(units, string(u))
+				}
+				name := "a parameter"
+				if p.Name != "" {
+					name = "the parameter " + p.Name
+				}
+				return []plugins.Problem{{Text: "The unit of " + name + " in plugin.yaml is not a known unit.", Fix: "Use one of " + strings.Join(units, ", ") + "."}}
 			}
 		case "default":
 			d, ps := Number(value, path)
@@ -334,4 +343,41 @@ func (b Base) HistoryCheck(rc detection.RuleContext) (detection.Result, bool) {
 func (b Base) Failed(reason string, err error) detection.Result {
 	slog.Warn("plugin rule failed", "rule", b.ID(), "version", b.Version(), "error", err)
 	return detection.Result{Status: domain.RuleFailed, Reason: reason}
+}
+
+// maxText is the largest number of characters of a text of a plugin rule result (sections 5.11.4 and 5.11.5): a text
+// of a WASM result, a text cell of a YAML query, or a filled text of a YAML template.
+const maxText = 500
+
+// TooLong reports whether a text has more than maxText characters.
+func TooLong(s string) bool { return utf8.RuneCountInString(s) > maxText }
+
+// CleanScope deletes the control and format characters (Unicode Cc and Cf) of each value of a scope. Such a
+// character can change the output of a terminal or the direction of the text in the UI.
+func CleanScope(s domain.Scope) domain.Scope {
+	filters := make([]domain.Filter, len(s.Filters))
+	for i, f := range s.Filters {
+		f.Values = slices.Clone(f.Values)
+		for j, v := range f.Values {
+			f.Values[j] = redact.Clean(v)
+		}
+		filters[i] = f
+	}
+	s.Filters = filters
+	return s
+}
+
+// RoundValue rounds a number that is not money as the UI shows it (section 10.3): a percent with 1 decimal place,
+// another number with 2 decimal places, the same as a number of a template text. Money keeps its value.
+func RoundValue(v domain.ObservedValue) domain.ObservedValue {
+	if v.Number == nil {
+		return v
+	}
+	places := 2
+	if slices.Contains([]string{"%", "pct", "percent"}, strings.ToLower(strings.TrimSpace(v.Unit))) {
+		places = 1
+	}
+	n := v.Number.Round(places)
+	v.Number = &n
+	return v
 }

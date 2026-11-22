@@ -29,7 +29,9 @@ func (s *Service) redact(ctx context.Context, snap *Snapshot, save bool) error {
 		return err
 	}
 	r := redact.New(ids)
-	if err := walkText(snap, r.Scan); err != nil {
+	// The match ignores case and the difference between "-" and "_", because a text of a plugin rule can change an
+	// ID in these ways, for example upper(billing_account_id).
+	if err := walkText(snap, r.ScanFold); err != nil {
 		return err
 	}
 	if err := r.Assign(ctx, s.store, save); err != nil {
@@ -39,7 +41,7 @@ func (s *Service) redact(ctx context.Context, snap *Snapshot, save bool) error {
 		// The key is a hash of the real scope, so a person could check a guess of the IDs against it.
 		snap.Findings[i].Key = ""
 	}
-	return walkText(snap, r.Replace)
+	return walkText(snap, r.ReplaceFold)
 }
 
 // minHiddenInText is the shortest tag value that redaction also replaces inside texts. A shorter value, such as "1",

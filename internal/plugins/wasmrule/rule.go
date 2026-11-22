@@ -39,11 +39,12 @@ func (r *Rule) Evaluate(ctx context.Context, rc detection.RuleContext) (detectio
 	if err != nil {
 		return r.Failed(ReasonStopped, err), nil
 	}
-	res, err := r.run(ctx, cm, rc)
+	stderr := &tail{}
+	res, err := r.run(ctx, cm, rc, stderr)
 	var f *failure
 	switch {
-	case errors.As(err, &f) && f.Stderr != "":
-		return r.Failed(f.Reason, fmt.Errorf("%w (standard error: %q)", f, f.Stderr)), nil
+	case errors.As(err, &f) && stderr.String() != "":
+		return r.Failed(f.Reason, fmt.Errorf("%w (standard error: %q)", f, stderr)), nil
 	case errors.As(err, &f):
 		return r.Failed(f.Reason, f), nil
 	case err != nil:
@@ -52,13 +53,13 @@ func (r *Rule) Evaluate(ctx context.Context, rc detection.RuleContext) (detectio
 	return res, nil
 }
 
-// run evaluates the module with the input of rc and checks its result.
-func (r *Rule) run(ctx context.Context, cm wazero.CompiledModule, rc detection.RuleContext) (detection.Result, error) {
+// run evaluates the module with the input of rc and checks its result. stderr receives the standard error of the module.
+func (r *Rule) run(ctx context.Context, cm wazero.CompiledModule, rc detection.RuleContext, stderr *tail) (detection.Result, error) {
 	in, err := inputOf(r.ID(), rc)
 	if err != nil {
 		return detection.Result{}, err
 	}
-	out, err := r.host.evaluate(ctx, cm, rc.Analytics, in)
+	out, err := r.host.evaluate(ctx, cm, rc.Analytics, in, stderr)
 	if err != nil {
 		return detection.Result{}, err
 	}

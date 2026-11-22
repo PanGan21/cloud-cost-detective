@@ -33,7 +33,8 @@ const prefixLen = 4
 type Redactor struct {
 	// index holds the identifiers by their first prefixLen bytes, or by all bytes when shorter, longest first.
 	index map[string][]identifier
-	// foldIndex is index with the ASCII letters of the keys and texts in lower case, for matches that ignore case.
+	// foldIndex is index with the keys and texts in their fold form, for matches that ignore case and the difference
+	// between "-" and "_".
 	foldIndex map[string][]identifier
 	// found holds the real values of each kind in the order that they first appear.
 	found      map[storage.PseudonymKind][]string
@@ -61,7 +62,7 @@ func New(ids storage.Identifiers) *Redactor {
 		}
 		added[id.text] = true
 		r.index[key(id.text)] = append(r.index[key(id.text)], id)
-		folded := identifier{text: lowerASCII(id.text), kind: id.kind, real: id.real, inWord: id.inWord}
+		folded := identifier{text: fold(id.text), kind: id.kind, real: id.real, inWord: id.inWord}
 		r.foldIndex[key(folded.text)] = append(r.foldIndex[key(folded.text)], folded)
 	}
 	// A caller can clean a text before the match, so an ID also matches in its clean form.
@@ -102,12 +103,17 @@ func New(ids storage.Identifiers) *Redactor {
 
 func key(text string) string { return text[:min(len(text), prefixLen)] }
 
-// lowerASCII changes only the ASCII capital letters, so that each byte keeps its position.
-func lowerASCII(s string) string {
+// fold changes the ASCII capital letters to lower case and each "_" to "-". A text of a rule or of the user can
+// change an ID in these ways, for example PROD-MAIN or i_web_2 for prod-main and i-web-2. Each byte keeps its
+// position.
+func fold(s string) string {
 	b := []byte(s)
 	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
+		switch {
+		case 'A' <= c && c <= 'Z':
 			b[i] = c + 'a' - 'A'
+		case c == '_':
+			b[i] = '-'
 		}
 	}
 	return string(b)
@@ -117,32 +123,42 @@ func wordByte(c byte) bool {
 	return c >= 0x80 || c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
 }
 
-// match returns the longest identifier of index that starts at s[i], or false.
-func match(index map[string][]identifier, s string, i int) (identifier, bool) {
+// match returns the longest identifier of index that starts at text[i], or false. text is s or its fold form. The
+// word boundaries come from s.
+func match(index map[string][]identifier, text, s string, i int) (identifier, bool) {
 	start := i == 0 || !wordByte(s[i-1]) || !wordByte(s[i])
-	for n := min(prefixLen, len(s)-i); n > 0; n-- {
-		for _, id := range index[s[i:i+n]] {
+	for n := min(prefixLen, len(text)-i); n > 0; n-- {
+		var found identifier
+		ok := false
+		for _, id := range index[text[i:i+n]] {
 			j := i + len(id.text)
-			if (!start && !id.inWord) || !strings.HasPrefix(s[i:], id.text) {
+			if (!start && !id.inWord) || !strings.HasPrefix(text[i:], id.text) || (ok && len(id.text) < len(found.text)) {
 				continue
 			}
-			if id.inWord || j == len(s) || !wordByte(s[j]) || !wordByte(s[j-1]) {
-				return id, true
+			if !id.inWord && j < len(s) && wordByte(s[j]) && wordByte(s[j-1]) {
+				continue
 			}
+			// Of two texts with the same fold form, the one that is exactly in s wins, so that Reverse gives it back.
+			if !ok || s[i:j] == id.real {
+				found, ok = id, true
+			}
+		}
+		if ok {
+			return found, true
 		}
 	}
 	return identifier{}, false
 }
 
-// each calls fn for each identifier in s, from left to right, with its start
-// and end. With fold, the match ignores the case of ASCII letters.
-func (r *Redactor) each(s string, fold bool, fn func(id identifier, start, end int)) {
+// each calls fn for each identifier in s, from left to right, with its start and end. With folded, the match
+// ignores the case of ASCII letters and the difference between "-" and "_".
+func (r *Redactor) each(s string, folded bool, fn func(id identifier, start, end int)) {
 	index, text := r.index, s
-	if fold {
-		index, text = r.foldIndex, lowerASCII(s)
+	if folded {
+		index, text = r.foldIndex, fold(s)
 	}
 	for i := 0; i < len(text); i++ {
-		id, ok := match(index, text, i)
+		id, ok := match(index, text, s, i)
 		if !ok {
 			continue
 		}
@@ -154,11 +170,12 @@ func (r *Redactor) each(s string, fold bool, fn func(id identifier, start, end i
 // Scan records the identifiers in s, in the order that they first appear. It returns s.
 func (r *Redactor) Scan(s string) string { return r.scan(s, false) }
 
-// ScanFold is Scan with matches that ignore case, for the text of the user.
+// ScanFold is Scan with matches that ignore case and the difference between "-" and "_", for the text of the user
+// and the texts of plugin rules.
 func (r *Redactor) ScanFold(s string) string { return r.scan(s, true) }
 
-func (r *Redactor) scan(s string, fold bool) string {
-	r.each(s, fold, func(id identifier, _, _ int) {
+func (r *Redactor) scan(s string, folded bool) string {
+	r.each(s, folded, func(id identifier, _, _ int) {
 		if k := (identifier{kind: id.kind, real: id.real}); !r.seen[k] {
 			r.seen[k] = true
 			r.found[id.kind] = append(r.found[id.kind], id.real)
@@ -215,13 +232,14 @@ func (r *Redactor) Assign(ctx context.Context, store *storage.Store, save bool) 
 // Replace returns s with each identifier replaced by its pseudonym. Call Scan and Assign first.
 func (r *Redactor) Replace(s string) string { return r.replace(s, false) }
 
-// ReplaceFold is Replace with matches that ignore case, for the text of the user.
+// ReplaceFold is Replace with matches that ignore case and the difference between "-" and "_", for the text of the
+// user and the texts of plugin rules.
 func (r *Redactor) ReplaceFold(s string) string { return r.replace(s, true) }
 
-func (r *Redactor) replace(s string, fold bool) string {
+func (r *Redactor) replace(s string, folded bool) string {
 	var b strings.Builder
 	last := 0
-	r.each(s, fold, func(id identifier, start, end int) {
+	r.each(s, folded, func(id identifier, start, end int) {
 		p, ok := r.pseudonyms[id.kind][id.real]
 		if !ok {
 			return
@@ -299,6 +317,16 @@ func (r *Redactor) Reverse(s string) string {
 func Clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// Printable is Clean, but it keeps the tabs and the line feeds of a text that can have more than one line.
+func Printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\t' && r != '\n' && (unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r)) {
 			return -1
 		}
 		return r

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 )
@@ -143,8 +144,8 @@ func (e *Engine) quantityDays(ctx context.Context, req UnitCostRequest, d unitDr
 	out := map[domain.Currency]map[domain.Date]dayAmount{}
 	for rows.Next() {
 		var currency, cost, quantity string
-		var day domain.Date
-		if err := rows.Scan(&currency, &day, &cost, &quantity); err != nil {
+		var date time.Time
+		if err := rows.Scan(&currency, &date, &cost, &quantity); err != nil {
 			return nil, fmt.Errorf("read the unit cost: %w", err)
 		}
 		c, err1 := domain.ParseDecimal(cost)
@@ -156,7 +157,7 @@ func (e *Engine) quantityDays(ctx context.Context, req UnitCostRequest, d unitDr
 		if out[cur] == nil {
 			out[cur] = map[domain.Date]dayAmount{}
 		}
-		out[cur][day] = dayAmount{cost: c, driver: q}
+		out[cur][domain.DateOf(date)] = dayAmount{cost: c, driver: q}
 	}
 	return out, rows.Err()
 }

@@ -24,13 +24,19 @@ const (
 )
 
 // failure is a query that fails a statement check or a limit. problem is the text of the validation, and reason
-// is the reason of the run status failed (section 5.11.7).
+// is the reason of the run status failed (section 5.11.7). detail is the full error, only for the server log.
 type failure struct {
 	problem plugins.Problem
 	reason  string
+	detail  string
 }
 
-func (f *failure) Error() string { return f.reason }
+func (f *failure) Error() string {
+	if f.detail == "" {
+		return f.reason
+	}
+	return f.reason + " " + f.detail
+}
 
 // checkFailure is a failed statement check. Its reason is the text and the fix in one sentence pair.
 func checkFailure(text, fix string) *failure {
@@ -48,11 +54,16 @@ var (
 func queryFailed(err error, atRun bool) *failure {
 	msg, _, _ := strings.Cut(err.Error(), "\n")
 	msg = strings.TrimSpace(msg)
+	if strings.Contains(msg, "max_expression_depth") {
+		// A rule cannot change the settings of DuckDB, so the fix of DuckDB does not help.
+		text := "The query has too many nested expressions. Make the query simpler."
+		return &failure{problem: plugins.Problem{Text: text, Fix: "Correct rule.query in plugin.yaml."}, reason: text, detail: err.Error()}
+	}
 	if atRun {
 		msg, _, _ = strings.Cut(msg, ": ")
 	}
 	text := "The query failed: " + strings.TrimSuffix(msg, ".") + "."
-	return &failure{problem: plugins.Problem{Text: text, Fix: "Correct rule.query in plugin.yaml."}, reason: text}
+	return &failure{problem: plugins.Problem{Text: text, Fix: "Correct rule.query in plugin.yaml."}, reason: text, detail: err.Error()}
 }
 
 // sqlType is the DuckDB type of a parameter. The host casts each parameter to its type and binds its text.

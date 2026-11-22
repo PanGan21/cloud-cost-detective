@@ -176,7 +176,8 @@ func (x *redaction) question(ctx context.Context, q string) (string, error) {
 
 // value returns v as a JSON tree with each string cleaned of control
 // characters, redacted, and cut to its limit. The replacement comes before
-// the cut, so that the cut never leaves a part of a real ID.
+// the cut, so that the cut never leaves a part of a real ID. The match ignores case and the difference between "-"
+// and "_", because a text of a plugin rule can change an ID in these ways.
 func (x *redaction) value(ctx context.Context, v any) (any, error) { return x.tree(ctx, v, true) }
 
 // again redacts texts that went to the model before, for example the history
@@ -192,12 +193,12 @@ func (x *redaction) tree(ctx context.Context, v any, cut bool) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read evidence: %w", err)
 	}
-	walkStrings(tree, "", func(_ string, s string) string { return x.r.Scan(clean(s)) })
+	walkStrings(tree, "", func(_ string, s string) string { return x.r.ScanFold(clean(s)) })
 	if err := x.r.Assign(ctx, x.store, x.save); err != nil {
 		return nil, err
 	}
 	return walkStrings(tree, "", func(field, s string) string {
-		s = x.r.Replace(clean(s))
+		s = x.r.ReplaceFold(clean(s))
 		if !cut {
 			return s
 		}

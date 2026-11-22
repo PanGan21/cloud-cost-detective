@@ -608,6 +608,36 @@ func TestRenderersEscapeEachFormat(t *testing.T) {
 	}
 }
 
+// No report format writes a control character or a change of the text direction from the data (section 10.1, item 7).
+func TestReportsHaveNoControlCharacters(t *testing.T) {
+	bad := "\x1b[2J\x1b]0;pwn\x07\u202eEC2\u200b"
+	snap := func() Snapshot {
+		return Snapshot{
+			Title: "Cost report", Period: domain.Period{From: domain.MustDate("2026-09-01"), To: domain.MustDate("2026-09-30")},
+			ComparePeriod: domain.Period{From: domain.MustDate("2026-08-01"), To: domain.MustDate("2026-08-31")},
+			ChangesBy:     domain.DimensionService,
+			Findings: []Finding{{
+				Rank: 1, Title: "Title " + bad, RuleName: "Rule " + bad, Impact: domain.Money{Amount: domain.MustDecimal("1"), Currency: "USD"},
+				ImpactLabel: domain.ImpactOneTime, Scope: domain.Scope{Filters: []domain.Filter{{Dimension: "service", Values: []string{bad}}}},
+				Observation: domain.Observation{Summary: "Saw " + bad}, Evidence: []domain.EvidenceItem{{ID: "E1", Label: bad, Value: domain.ObservedValue{Text: bad}}},
+				NextSteps: domain.NextSteps{Investigate: []string{bad}},
+			}},
+			RulesNotRun: []RuleNote{{Name: bad, Reason: bad}},
+		}
+	}
+	for _, f := range []domain.ReportFormat{domain.ReportHTML, domain.ReportMarkdown, domain.ReportCSV, domain.ReportJSON} {
+		out := strings.TrimPrefix(string(render1(t, snap(), f)), utf8BOM)
+		for _, c := range []string{"\x1b", "\x07", "\u202e", "\u200b", `\u001b`, `\u0007`, `\u202e`} {
+			if strings.Contains(out, c) {
+				t.Errorf("%s report has %q", f, c)
+			}
+		}
+		if !strings.Contains(out, "EC2") {
+			t.Errorf("%s report lost the text", f)
+		}
+	}
+}
+
 func TestNumberText(t *testing.T) {
 	cases := []struct{ got, want string }{
 		{moneyText(domain.MustMoney("4812.405", "USD")), "4,812.40 USD"},

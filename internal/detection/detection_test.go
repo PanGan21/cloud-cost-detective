@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -89,6 +90,12 @@ func TestValidateParams(t *testing.T) {
 		e, ok := domain.AsError(err)
 		if !ok || e.Kind != domain.KindInvalid || e.Fix == "" {
 			t.Errorf("%s: got %v", name, err)
+			continue
+		}
+		for _, v := range p {
+			if strings.Contains(e.Detail, v.String()) {
+				t.Errorf("%s: the error %q repeats the value", name, e.Detail)
+			}
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sync/atomic"
@@ -34,6 +35,8 @@ type child struct {
 	out *os.File
 	enc *json.Encoder
 	dec *json.Decoder
+	// limit is the reader of dec. It refuses a response larger than maxTransfer and a little more.
+	limit *limitReader
 	// exited closes when the process stopped.
 	exited chan struct{}
 	// overMemory is true when the memory watch killed the process.
@@ -66,7 +69,8 @@ func startChild() (*child, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("start the rule process: %w", err), inW.Close(), outR.Close())
 	}
-	c := &child{cmd: cmd, in: inW, out: outR, enc: json.NewEncoder(inW), dec: json.NewDecoder(outR), exited: make(chan struct{})}
+	limit := &limitReader{r: outR}
+	c := &child{cmd: cmd, in: inW, out: outR, enc: json.NewEncoder(inW), dec: json.NewDecoder(limit), limit: limit, exited: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
 		close(c.exited)
@@ -122,6 +126,8 @@ func (c *child) call(ctx context.Context, limit time.Duration, req request) (res
 		err  error
 	}
 	got := make(chan answer, 1)
+	// The process writes one response for each request, so the decoder has no bytes of a next response.
+	c.limit.left = maxTransfer + 1<<10
 	go func() {
 		var a answer
 		a.err = c.dec.Decode(&a.resp)
@@ -137,6 +143,10 @@ func (c *child) call(ctx context.Context, limit time.Duration, req request) (res
 	case a := <-got:
 		if a.err != nil {
 			c.kill()
+			if errors.Is(a.err, errTransfer) {
+				<-c.exited
+				return response{}, failLarge
+			}
 			return response{}, c.stopped()
 		}
 		return a.resp, a.resp.err()
@@ -162,7 +172,7 @@ func (c *child) stopped() error {
 func (r response) err() error {
 	switch {
 	case r.Failure != nil:
-		return &failure{reason: r.Failure.Reason, problem: plugins.Problem{Text: r.Failure.Text, Fix: r.Failure.Fix}}
+		return &failure{reason: r.Failure.Reason, problem: plugins.Problem{Text: r.Failure.Text, Fix: r.Failure.Fix}, detail: r.Failure.Detail}
 	case r.Error != "":
 		return errors.New("rule sandbox: " + r.Error)
 	}
@@ -180,4 +190,21 @@ func (c *child) close() {
 		<-c.exited
 	}
 	_ = c.out.Close()
+}
+
+var errTransfer = errors.New("the response of the rule process is too large")
+
+// limitReader reads at most left bytes and then gives errTransfer.
+type limitReader struct {
+	r    io.Reader
+	left int
+}
+
+func (l *limitReader) Read(p []byte) (int, error) {
+	if l.left <= 0 {
+		return 0, errTransfer
+	}
+	n, err := l.r.Read(p[:min(len(p), l.left)])
+	l.left -= n
+	return n, err
 }

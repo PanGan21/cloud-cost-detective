@@ -77,6 +77,21 @@ func TestQuestionMatchIgnoresCase(t *testing.T) {
 	}
 }
 
+// A text of a plugin rule can change an ID: upper case, "_" in place of "-", or a suffix. The fold match finds each one.
+func TestFoldMatchFindsChangedIDs(t *testing.T) {
+	store := openStore(t)
+	r := New(storage.Identifiers{Accounts: []string{"prod-main"}, Resources: []string{"i-web-2"}, ResourceNames: map[string]string{}})
+	text := "Leak PROD-MAIN i_web_2 i-web-2.example I_WEB_2, not xi_web_2 or i-web-20"
+	r.ScanFold(text)
+	if err := r.Assign(context.Background(), store, true); err != nil {
+		t.Fatal(err)
+	}
+	want := "Leak account-1 resource-1 resource-1.example resource-1, not xi_web_2 or i-web-20"
+	if got := r.ReplaceFold(text); got != want {
+		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
 func TestReverseKeepsUnknownPseudonyms(t *testing.T) {
 	store := openStore(t)
 	r := New(storage.Identifiers{Accounts: []string{"prod"}, ResourceNames: map[string]string{}})

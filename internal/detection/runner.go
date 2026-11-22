@@ -113,6 +113,9 @@ func evaluate(ctx context.Context, r Rule, rc RuleContext, params Params) (Resul
 	if err != nil {
 		return Result{}, fmt.Errorf("rule %s: %w", r.ID(), err)
 	}
+	if _, ok := r.(PluginRule); ok {
+		res = checkPluginResult(r, res)
+	}
 	if res.Status == domain.RuleEvaluated && r.Kind() == domain.RuleEvent {
 		for _, f := range res.Findings {
 			if f.EventStart == nil || f.EventEnd == nil {

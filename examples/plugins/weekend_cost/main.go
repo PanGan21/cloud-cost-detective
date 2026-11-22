@@ -117,14 +117,20 @@ func examine(ctx *rule.Context, a rule.Account, minShare float64) (rule.Finding,
 	if share < minShare {
 		return rule.Finding{}, false, nil
 	}
-	return finding(a, scope, req, share, weekendAvg, weekdayAvg), true, nil
+	return finding(a, scope, req, share, minShare, weekendAvg, weekdayAvg, ref), true, nil
 }
 
-func finding(a rule.Account, scope rule.Scope, trend trendRequest, share, weekendAvg, weekdayAvg float64) rule.Finding {
+// monthWeekendDays is the number of weekend days in a month of 30.44 days.
+const monthWeekendDays = 30.44 * 2 / 7
+
+func finding(a rule.Account, scope rule.Scope, trend trendRequest, share, minShare, weekendAvg, weekdayAvg float64, ref time.Time) rule.Finding {
 	money := func(v float64) rule.Money {
 		return rule.Money{Amount: strconv.FormatFloat(v, 'f', 2, 64), Currency: a.Currency}
 	}
-	shareText := strconv.FormatFloat(share, 'f', 0, 64)
+	shareText := strconv.FormatFloat(share, 'f', 1, 64)
+	minShareText := strconv.FormatFloat(minShare, 'f', -1, 64)
+	// The possible saving: the weekend cost above min_weekend_share of the weekday cost, for the weekend days of a month.
+	saving := (weekendAvg - weekdayAvg*minShare/100) * monthWeekendDays
 	records := &rule.QueryRef{Function: "records", Params: map[string]any{"scope": trend.Scope, "period": trend.Period}}
 	weekendMoney, weekdayMoney := money(weekendAvg), money(weekdayAvg)
 	return rule.Finding{
@@ -132,7 +138,7 @@ func finding(a rule.Account, scope rule.Scope, trend trendRequest, share, weeken
 		Title: "Weekend cost of " + a.BillingAccountID + " is " + shareText + " % of the weekday cost",
 		Observation: rule.Observation{
 			Summary: fmt.Sprintf("In the 4 weeks to %s, an average weekend day cost %s %s. An average weekday cost %s %s.",
-				a.ReferenceDate, weekendMoney.Amount, a.Currency, weekdayMoney.Amount, a.Currency),
+				ref.Format("Jan 2, 2006"), weekendMoney.Amount, a.Currency, weekdayMoney.Amount, a.Currency),
 			Observed: rule.Value{Number: &shareText, Unit: "%"},
 			Period:   trend.Period,
 			Method:   "Average daily cost on weekends compared with weekdays",
@@ -143,13 +149,15 @@ func finding(a rule.Account, scope rule.Scope, trend trendRequest, share, weeken
 			{ID: "E1", Label: "Average weekend day", Value: rule.Value{Money: &weekendMoney}, QueryRef: records},
 			{ID: "E2", Label: "Average weekday", Value: rule.Value{Money: &weekdayMoney}, QueryRef: records},
 		},
-		// The weekend days of a month of 30.44 days.
-		Impact:            money(weekendAvg * 30.44 * 2 / 7),
-		ImpactLabel:       rule.EachMonth,
-		Confidence:        rule.Medium,
-		ConfidenceReasons: []string{"The rule uses the cost only. It does not know which resources must run on weekends."},
-		Risk:              rule.Low,
-		RiskReasons:       []string{"Production workloads can need the same capacity on weekends."},
+		Impact:      money(saving),
+		ImpactLabel: rule.EachMonth,
+		Confidence:  rule.Medium,
+		ConfidenceReasons: []string{
+			"The rule uses the cost only. It does not know which resources must run on weekends.",
+			"The impact is the possible saving: the weekend cost above " + minShareText + " % of the weekday cost, for the weekend days of a month.",
+		},
+		Risk:        rule.Low,
+		RiskReasons: []string{"Production workloads can need the same capacity on weekends."},
 		NextSteps: rule.NextSteps{
 			Investigate: []string{"Find the resources whose cost does not decrease on weekends."},
 			Change:      []string{"Stop development and test resources on weekends with a schedule."},

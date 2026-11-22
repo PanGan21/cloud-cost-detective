@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins/pluginrule"
 )
 
 // childArg is the only argument of the rule process (section 5.11.4, "Rule process"). The check is in init, so each
@@ -54,7 +56,14 @@ type wireFailure struct {
 	Reason string `json:"reason"`
 	Text   string `json:"text,omitempty"`
 	Fix    string `json:"fix,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
+
+// maxTransfer is the largest response of the rule process. A result of 1,000 rows with texts of 500 characters
+// stays below it, unless the query has a very large number of columns.
+const maxTransfer = 16 << 20
+
+var failLarge = invalid("the result is larger than 16 MB")
 
 // wireValue is a value of a result row. Kind is null, text, date, bool, number, or other. A number is the decimal
 // text of decimalOf. A date is RFC 3339 text. Other is the text of a value of another type, for example a list.
@@ -145,7 +154,13 @@ func runRule(box *sandbox, req request) response {
 		resp.Rows[i] = make([]wireValue, len(r))
 		for j, v := range r {
 			resp.Rows[i][j] = toWire(v)
+			if pluginrule.TooLong(resp.Rows[i][j].Text) {
+				return errorResponse(invalid("the column " + cols[j].name + " has a text longer than 500 characters"))
+			}
 		}
+	}
+	if b, err := json.Marshal(resp); err != nil || len(b) > maxTransfer {
+		return errorResponse(failLarge)
 	}
 	return resp
 }
@@ -169,7 +184,7 @@ func errorResponse(err error) response {
 	case err == nil:
 		return response{}
 	case errors.As(err, &f):
-		return response{Failure: &wireFailure{Reason: f.reason, Text: f.problem.Text, Fix: f.problem.Fix}}
+		return response{Failure: &wireFailure{Reason: f.reason, Text: f.problem.Text, Fix: f.problem.Fix, Detail: f.detail}}
 	}
 	return response{Error: err.Error()}
 }

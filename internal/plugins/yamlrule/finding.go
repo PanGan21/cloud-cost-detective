@@ -18,6 +18,7 @@ import (
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
 	"github.com/PanGan21/cloud-cost-detective/internal/plugins"
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins/pluginrule"
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 )
 
@@ -145,7 +146,7 @@ func checkPlaceholders(d Definition, have map[string]duckdb.Type) error {
 
 // invalid is the failure of a result that is not valid.
 func invalid(check string) *failure {
-	return &failure{reason: "The query gave a result that is not valid: " + check + "."}
+	return &failure{reason: detection.InvalidResult + check + "."}
 }
 
 // row is one result row by column name.
@@ -232,7 +233,33 @@ func findingOf(r *Rule, w window, params detection.Params, rw row, tagKeys map[i
 	f.Risk, f.RiskReasons = t.Risk, fill.texts(t.RiskReasons)
 	f.MissingData = []string{}
 	f.NextSteps = domain.NextSteps{Investigate: fill.texts(t.Investigate), Change: fill.texts(t.Change)}
+	if key := longText(f); key != "" {
+		return detection.Finding{}, invalid("the filled text of " + key + " is longer than 500 characters")
+	}
 	return f, nil
+}
+
+// longText returns the key of the first filled text of the template that is longer than 500 characters (pluginrule.TooLong), or "".
+func longText(f detection.Finding) string {
+	texts := [][2]string{{"finding.title", f.Title}, {"finding.observation", f.Observation.Summary}, {"finding.why", f.WhyItMatters}}
+	for _, e := range f.Evidence {
+		texts = append(texts, [2]string{"finding.evidence.label", e.Label})
+	}
+	for key, list := range map[string][]string{
+		"finding.confidence_reasons": f.ConfidenceReasons, "finding.risk_reasons": f.RiskReasons,
+		"finding.next_steps.investigate": f.NextSteps.Investigate, "finding.next_steps.change": f.NextSteps.Change,
+	} {
+		for _, s := range list {
+			texts = append(texts, [2]string{key, s})
+		}
+	}
+	slices.SortStableFunc(texts, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	for _, kt := range texts {
+		if pluginrule.TooLong(kt[1]) {
+			return kt[0]
+		}
+	}
+	return ""
 }
 
 // scopeDimensions are the dimensions of the rollup columns that are not tag columns.
@@ -245,7 +272,7 @@ var scopeDimensions = map[string]domain.Dimension{
 
 // scopeOf returns the scope of a row: its provider, billing account, and currency, and each column of finding.scope.
 // A NULL value matches the records with no value. A tag column of a slot with no tag key has no data, so its NULL
-// value adds no filter.
+// value adds no filter. The values lose their control and format characters (pluginrule.CleanScope).
 func scopeOf(rw row, columns []string, tagKeys map[int]string) (domain.Scope, domain.Currency, error) {
 	var s domain.Scope
 	for _, c := range []string{"provider", "billing_account_id"} {
@@ -284,7 +311,7 @@ func scopeOf(rw row, columns []string, tagKeys map[int]string) (domain.Scope, do
 		}
 		s.Filters = append(s.Filters, domain.Filter{Dimension: d, Values: []string{fmt.Sprint(rw[c])}})
 	}
-	return s, currency, nil
+	return pluginrule.CleanScope(s), currency, nil
 }
 
 func eventPeriod(rw row, reference domain.Date) (domain.Period, error) {
@@ -305,10 +332,13 @@ func observed(rw row, e EvidenceItem, money []string, currency domain.Currency) 
 	if !ok {
 		return domain.ObservedValue{}, invalid("the evidence column " + e.Column + " has no value")
 	}
+	if !detection.Fits(d) {
+		return domain.ObservedValue{}, tooLarge(e.Column)
+	}
 	if slices.Contains(money, e.Column) {
 		return domain.ObservedValue{Money: &domain.Money{Amount: d, Currency: currency}}, nil
 	}
-	return domain.ObservedValue{Number: &d, Unit: e.Unit}, nil
+	return pluginrule.RoundValue(domain.ObservedValue{Number: &d, Unit: e.Unit}), nil
 }
 
 // monthDays changes a daily cost to a monthly cost (section 5.4.4).
@@ -319,14 +349,21 @@ func impactOf(rw row, i Impact, currency domain.Currency) (domain.Money, domain.
 	if !ok || d.Sign() < 0 {
 		return domain.Money{}, "", invalid("the impact column " + i.Column + " must have a value of 0 or more")
 	}
+	label := domain.ImpactOneTime
 	switch i.Type {
 	case ImpactDaily:
-		return domain.Money{Amount: d.Mul(monthDays).Round(10), Currency: currency}, domain.ImpactIfItContinues, nil
+		d, label = d.Mul(monthDays).Round(10), domain.ImpactIfItContinues
 	case ImpactMonthly:
-		return domain.Money{Amount: d, Currency: currency}, domain.ImpactEachMonth, nil
+		label = domain.ImpactEachMonth
 	}
-	return domain.Money{Amount: d, Currency: currency}, domain.ImpactOneTime, nil
+	if !detection.Fits(d) {
+		return domain.Money{}, "", tooLarge(i.Column)
+	}
+	return domain.Money{Amount: d, Currency: currency}, label, nil
 }
+
+// tooLarge is the failure of a number that does not fit DECIMAL(38, 10), the type of the money columns.
+func tooLarge(column string) *failure { return invalid("the column " + column + " is too large") }
 
 // decimalOf returns a number of a result row with at most 10 decimal places, the scale of DECIMAL(38, 10).
 func decimalOf(v driver.Value) (domain.Decimal, bool) {

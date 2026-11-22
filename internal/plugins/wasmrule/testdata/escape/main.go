@@ -79,6 +79,10 @@ func evaluate(ctx *rule.Context, in rule.Input) (rule.Result, error) {
 		}
 	case "12":
 		res.Findings = []rule.Finding{finding("E1", "summary")}
+	case "13":
+		fmt.Fprintln(os.Stderr, "the rule wrote this line")
+		res.Findings = []rule.Finding{finding("E1", "summary")}
+		res.Findings[0].Scope.Currencies = nil
 	}
 	return res, nil
 }

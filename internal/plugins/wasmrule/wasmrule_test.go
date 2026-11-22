@@ -1,11 +1,14 @@
 package wasmrule_test
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -177,11 +180,15 @@ func TestExampleFindsTheFlatAccount(t *testing.T) {
 		t.Fatalf("got status %s with %d findings (%s), want 1 finding", first.Status, len(first.Findings), first.Reason)
 	}
 	f := first.Findings[0]
-	if f.Title != "Weekend cost of acct-flat is 100 % of the weekday cost" {
+	if f.Title != "Weekend cost of acct-flat is 100.0 % of the weekday cost" {
 		t.Errorf("title %q", f.Title)
 	}
-	if f.Impact.Amount.String() != "86.97" || f.Impact.Currency != "USD" || f.ImpactLabel != domain.ImpactEachMonth {
-		t.Errorf("impact %s %s %s, want 86.97 USD each_month", f.Impact.Amount, f.Impact.Currency, f.ImpactLabel)
+	// The possible saving: the weekend cost above 80 % of the weekday cost, (10.00 - 8.00) × 30.44 × 2 / 7.
+	if f.Impact.Amount.String() != "17.39" || f.Impact.Currency != "USD" || f.ImpactLabel != domain.ImpactEachMonth {
+		t.Errorf("impact %s %s %s, want 17.39 USD each_month", f.Impact.Amount, f.Impact.Currency, f.ImpactLabel)
+	}
+	if !strings.HasPrefix(f.Observation.Summary, "In the 4 weeks to ") || !regexp.MustCompile(`to [A-Z][a-z]{2} \d{1,2}, \d{4},`).MatchString(f.Observation.Summary) {
+		t.Errorf("summary %q has no date in the form of the UI", f.Observation.Summary)
 	}
 	if a, ok := detection.AccountOf(f.Scope); !ok || a.ID != "acct-flat" {
 		t.Errorf("scope %+v, want the account acct-flat", f.Scope)
@@ -303,7 +310,7 @@ func TestEscapeLimits(t *testing.T) {
 	for _, tc := range []struct{ name, mode, reason string }{
 		{"endless loop", "4", "The rule took more than 10 seconds."},
 		{"memory", "5", "The rule stopped with an error."},
-		{"too many analytics calls", "11", "The rule stopped with an error."},
+		{"too many analytics calls", "11", "The rule made more than 1,000 analytics calls."},
 		{"no currency", "6", "The rule gave a result that is not valid: finding 1 has no currency."},
 		{"1,001 findings", "7", "The rule gave a result that is not valid: the result has more than 1,000 findings."},
 		{"unknown query function", "8", "The rule gave a result that is not valid: finding 1 has evidence with a query that is not valid."},
@@ -322,12 +329,27 @@ func TestEscapeLimits(t *testing.T) {
 	}
 }
 
+// A failed evaluation writes the standard error of the module to the server log with the level warn.
+func TestFailureLogsTheStandardError(t *testing.T) {
+	r, rc, _ := escapeRule(t)
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	if res := evaluate(t, r, rc("13")); res.Status != domain.RuleFailed {
+		t.Fatalf("got %s, want failed", res.Status)
+	}
+	if !strings.Contains(log.String(), "level=WARN") || !strings.Contains(log.String(), "the rule wrote this line") {
+		t.Errorf("log %q has no standard error of the module", log.String())
+	}
+}
+
 func TestAnalyticsCalls(t *testing.T) {
 	r, rc, _ := escapeRule(t)
 	res := evaluate(t, r, rc("9"))
 	want := []string{
 		"no_such_function: The function is not an analytics function. Use one of breakdown, compare, contributors, coverage, inventory_records, metric_daily, metric_samples, metric_summary, records, summary, trend, unit_cost.",
-		"summary: The request is not valid: period starts on 2026-09-30, after its end on 2026-09-01: give the earlier date first",
+		"summary: period.to must not be before period.from.",
 		"summary: measure must be effective, billed, or list.",
 		"summary: <nil>",
 		"coverage: <nil>",

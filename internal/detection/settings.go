@@ -72,10 +72,10 @@ func ValidateParams(r Rule, params Params) error {
 		}
 		p, v := defs[i], params[name]
 		if _, err := v.Int64(); err != nil && (p.Unit == domain.ParamDays || p.Unit == domain.ParamWeeks) {
-			return domain.Errorf(domain.KindInvalid, "Use a whole number.", "%s of rule %s cannot be %s.", p.Label, r.ID(), v)
+			return domain.Errorf(domain.KindInvalid, "Use a whole number.", "%s of rule %s is not a whole number.", p.Label, r.ID())
 		}
 		if (p.Min != nil && v.CmpTo(*p.Min) < 0) || (p.Max != nil && v.CmpTo(*p.Max) > 0) {
-			return domain.Errorf(domain.KindInvalid, rangeFix(p), "%s of rule %s cannot be %s.", p.Label, r.ID(), v)
+			return domain.Errorf(domain.KindInvalid, rangeFix(p), "%s of rule %s is out of range.", p.Label, r.ID())
 		}
 	}
 	return nil

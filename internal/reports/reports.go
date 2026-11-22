@@ -121,6 +121,9 @@ func (s *Service) Preview(ctx context.Context, o Options) (string, []byte, error
 	if err != nil {
 		return "", nil, err
 	}
+	if err := printable(&snap); err != nil {
+		return "", nil, err
+	}
 	html, err := renderHTML(snap, true)
 	return snap.Title, html, err
 }

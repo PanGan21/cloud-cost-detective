@@ -31,6 +31,7 @@ const (
 const (
 	ReasonTimeLimit = "The rule took more than 10 seconds."
 	ReasonStopped   = "The rule stopped with an error."
+	ReasonCalls     = "The rule made more than 1,000 analytics calls."
 )
 
 // Host runs WASM rules in one wazero runtime. It compiles each module once for each plugin hash.
@@ -92,32 +93,40 @@ func (h *Host) compile(ctx context.Context, name, hash string, wasm []byte) (waz
 	return m, nil
 }
 
-// failure is an evaluation that the module ended. Reason is the text of section 5.11.7 for the user. Cause and
-// Stderr go only to the server log.
+// failure is an evaluation that the module ended. Reason is the text of section 5.11.7 for the user. Cause goes only
+// to the server log. Cause is nil when Reason tells all.
 type failure struct {
 	Reason string
 	Cause  error
-	Stderr string
 }
 
-func (f *failure) Error() string { return f.Reason + " " + f.Cause.Error() }
+func (f *failure) Error() string {
+	if f.Cause == nil {
+		return f.Reason
+	}
+	return f.Reason + " " + f.Cause.Error()
+}
 
 // evaluate runs one evaluation in a new instance: _initialize, ccd_alloc with the input, and ccd_evaluate. It
-// returns the result JSON. An error of the module is a *failure. A cancel of parent is an error of the run.
-func (h *Host) evaluate(parent context.Context, cm wazero.CompiledModule, engine *analytics.Engine, input []byte) ([]byte, error) {
+// returns the result JSON. An error of the module is a *failure. A cancel of parent is an error of the run. stderr
+// receives the standard error of the module.
+func (h *Host) evaluate(parent context.Context, cm wazero.CompiledModule, engine *analytics.Engine, input []byte, stderr *tail) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, timeLimit)
 	defer cancel()
-	ctx = context.WithValue(ctx, sessionKey{}, &session{engine: engine, check: h.check})
-	stderr := &tail{}
+	s := &session{engine: engine, check: h.check}
+	ctx = context.WithValue(ctx, sessionKey{}, s)
 	fail := func(err error) error {
 		if parent.Err() != nil {
 			return parent.Err()
 		}
 		reason := ReasonStopped
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		switch {
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
 			reason = ReasonTimeLimit
+		case s.calls > maxCalls:
+			reason = ReasonCalls
 		}
-		return &failure{Reason: reason, Cause: err, Stderr: stderr.String()}
+		return &failure{Reason: reason, Cause: err}
 	}
 	config := wazero.NewModuleConfig().WithName("").WithStartFunctions().WithStderr(stderr)
 	m, err := h.runtime.InstantiateModule(ctx, cm, config)

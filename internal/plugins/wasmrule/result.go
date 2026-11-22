@@ -5,20 +5,19 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/detection"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
+	"github.com/PanGan21/cloud-cost-detective/internal/plugins/pluginrule"
 	"github.com/PanGan21/cloud-cost-detective/internal/redact"
 )
 
 // Limits of a result (section 5.11.5).
 const (
 	maxFindings   = 1000
-	maxText       = 500
 	maxItems      = 20
 	maxErrorText  = 300
-	invalidPrefix = "The rule gave a result that is not valid: "
+	invalidPrefix = detection.InvalidResult
 	errorPrefix   = "The rule stopped with an error: "
 )
 
@@ -53,7 +52,7 @@ type finding struct {
 
 // invalid is the failure of a result that a check refuses. check is a lowercase text with no period.
 func invalid(check string) *failure {
-	return &failure{Reason: invalidPrefix + check + ".", Cause: errors.New(check)}
+	return &failure{Reason: invalidPrefix + check + "."}
 }
 
 // parseResult checks the result JSON of a rule and returns its result for the runner.
@@ -77,6 +76,7 @@ func parseResult(b []byte, ruleID string, kind domain.RuleKind) (detection.Resul
 		Status: r.Status, Reason: r.Reason, Notes: r.Notes, HistoryDays: r.HistoryDays, RequiredHistoryDays: r.RequiredHistoryDays,
 	}
 	for _, f := range r.Findings {
+		roundValues(&f)
 		out.Findings = append(out.Findings, detection.Finding{
 			Scope: f.Scope, EventStart: f.EventStart, EventEnd: f.EventEnd, Title: f.Title, Observation: f.Observation,
 			WhyItMatters: f.Why, Evidence: f.Evidence, Impact: f.Impact, ImpactLabel: f.ImpactLabel,
@@ -87,12 +87,31 @@ func parseResult(b []byte, ruleID string, kind domain.RuleKind) (detection.Resul
 	return out, nil
 }
 
+// roundValues rounds the numbers of the evidence and the observed value as the UI shows them.
+func roundValues(f *finding) {
+	f.Observation.Observed = pluginrule.RoundValue(f.Observation.Observed)
+	if f.Evidence == nil {
+		return
+	}
+	evidence := make([]domain.EvidenceItem, len(f.Evidence))
+	for i, e := range f.Evidence {
+		e.Value = pluginrule.RoundValue(e.Value)
+		if e.Previous != nil {
+			p := pluginrule.RoundValue(*e.Previous)
+			e.Previous = &p
+		}
+		evidence[i] = e
+	}
+	f.Evidence = evidence
+}
+
 // clean deletes the control and format characters (Unicode Cc and Cf) of each text of the result before the checks
-// (section 5.11.5, result checks). Such a character can change the output of a terminal. The scope values stay.
+// (section 5.11.5, result checks). Such a character can change the output of a terminal.
 func clean(r *result) {
 	r.Reason, r.Notes = redact.Clean(r.Reason), cleanAll(r.Notes)
 	for i := range r.Findings {
 		f := &r.Findings[i]
+		f.Scope = pluginrule.CleanScope(f.Scope)
 		f.Title, f.Why = redact.Clean(f.Title), redact.Clean(f.Why)
 		f.Observation.Summary, f.Observation.Method = redact.Clean(f.Observation.Summary), redact.Clean(f.Observation.Method)
 		f.Observation.Observed = cleanValue(f.Observation.Observed)
@@ -210,6 +229,9 @@ func checkFinding(f finding, kind domain.RuleKind) string {
 	if check := checkEvidence(f.Evidence); check != "" {
 		return check
 	}
+	if !detection.FindingFits(detection.Finding{Observation: f.Observation, Evidence: f.Evidence, Impact: f.Impact}) {
+		return "has a number that is too large"
+	}
 	if c := f.Observation.Chart; c != nil && !validQueryRef(*c) {
 		return "has a chart with a query that is not valid"
 	}
@@ -226,6 +248,11 @@ func checkFinding(f finding, kind domain.RuleKind) string {
 	}
 	if tooLong(texts) {
 		return "has a text longer than 500 characters"
+	}
+	for _, filter := range f.Scope.Filters {
+		if tooLong(filter.Values) {
+			return "has a scope value longer than 500 characters"
+		}
 	}
 	return ""
 }
@@ -275,6 +302,4 @@ func validQueryRef(q domain.QueryRef) bool {
 }
 
 // tooLong reports whether a text has more than 500 characters.
-func tooLong(texts []string) bool {
-	return slices.ContainsFunc(texts, func(t string) bool { return utf8.RuneCountInString(t) > maxText })
-}
+func tooLong(texts []string) bool { return slices.ContainsFunc(texts, pluginrule.TooLong) }
