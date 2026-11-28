@@ -87,7 +87,7 @@ The tool reads the kubeconfig at each test and each fetch. It never copies the f
 
 - **`insecure-skip-tls-verify: true`.** Without the certificate check, another server can act as the cluster. That server then gets the credentials of the user. Add the CA of the cluster to the kubeconfig, and remove this setting.
 - **`proxy-url`.** A proxy can read and change the requests and the answers. The guard of the tool cannot control what the proxy sends to the cluster. Use a context with no proxy.
-- **An `http` address that is not on this computer.** The network can then read the credentials. Use the `https` address of the cluster. An `http` address on this computer is permitted.
+- **An `http` address that is not on this computer.** The network can then read the credentials. Use the `https` address of the cluster. You can use an `http` address on this computer.
 
 A kubeconfig can run a login command, for example `aws eks get-token`. The tool runs this command with the permissions of the user, the same as `kubectl`. Thus a Kubernetes connection works only when the server of the tool binds to `127.0.0.1`.
 

@@ -30,17 +30,18 @@ The connection signs in with a profile of the shared AWS config on this computer
 The setup helper gives these steps with the values of the connection. Settings shows them under "How to create the export". `ccd connections setup NAME` prints them.
 
 1. Sign in to the management account of your AWS organization. Only an export in this account has the cost of all accounts.
-2. Open Billing and Cost Management, then Data Exports. Select Create.
-3. Select the export type FOCUS 1.2 with AWS columns. Type the export name, for example `ccd-focus`.
-4. Select the file format Parquet and the file versioning Overwrite existing data export file.
-5. Select the S3 bucket and its region, and type the S3 path prefix. If the console asks to change the bucket policy, accept. AWS needs this policy to write the files.
-6. Select Create. AWS writes the first files in up to 24 hours.
-7. Give the identity of the tool the read policy in `aws-read-policy.json`. For an IAM user, use this command:
+2. Open Billing and Cost Management, then Data Exports. Select Create export.
+3. Select the export type Standard data export. Type the export name, for example `ccd-focus`. A new export name can have only letters, digits, - and _, up to 128 characters.
+4. Select the table FOCUS 1.2 with AWS columns.
+5. Select the file versioning Overwrite existing data export file and the file format Parquet.
+6. Select the S3 bucket and its region, and type the S3 path prefix. If the console asks to change the bucket policy, accept. AWS needs this policy to write the files.
+7. Select Create. AWS writes the first files in up to 24 hours.
+8. Give the identity of the tool the read policy in `aws-read-policy.json`. For an IAM user, use this command:
 
    ```sh
    aws iam put-user-policy --user-name USER --policy-name ccd-billing-read --policy-document file://aws-read-policy.json
    ```
 
-8. Test the connection.
+9. Test the connection.
 
 A FOCUS export has the effective cost. A CUR 2.0 export and a legacy report do not have it, so purchases are not spread over the months of their use.

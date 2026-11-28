@@ -1,0 +1,150 @@
+site_name: Cloud Cost Detective
+site_description: A local, read-only tool that reads your cloud bills, explains the costs, and finds waste with evidence.
+site_url: https://pangan21.github.io/cloud-cost-detective/
+repo_url: https://github.com/PanGan21/cloud-cost-detective
+repo_name: PanGan21/cloud-cost-detective
+edit_uri: edit/master/docs/
+copyright: Copyright &copy; 2026 PanGan21. MIT License.
+
+docs_dir: docs
+strict: true
+
+exclude_docs: |
+  /overrides/
+  /permissions/*.go
+  /requirements.txt
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  font: false
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Use the light theme
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-7
+        name: Use the dark theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/brightness-4
+        name: Use the system theme
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+    - content.tabs.link
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - swagger-ui-tag:
+      supportedSubmitMethods: []
+      tryItOutEnabled: false
+      docExpansion: none
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - getting-started/index.md
+      - Install: getting-started/install.md
+      - First run: getting-started/first-run.md
+      - Your own bill: getting-started/your-own-bill.md
+  - Guides:
+      - AWS: guides/aws.md
+      - Azure: guides/azure.md
+      - Google Cloud: guides/google-cloud.md
+      - FOCUS files: guides/focus-files.md
+      - Kubernetes: guides/kubernetes.md
+      - Docker: guides/docker.md
+      - Metrics and inventory: guides/metrics-and-inventory.md
+      - Reports: guides/reports.md
+      - AI assistant: guides/ai-assistant.md
+      - Workspaces: guides/workspaces.md
+      - CLI automation: guides/cli-automation.md
+  - Concepts:
+      - Findings: concepts/findings.md
+      - Savings: concepts/savings.md
+      - Data model: concepts/data-model.md
+      - Redaction: concepts/redaction.md
+  - Plugins:
+      - plugins/index.md
+      - YAML rules: plugins/yaml-rules.md
+      - WASM rules: plugins/wasm-rules.md
+      - Connection programs: plugins/connector-programs.md
+      - Mapping profiles: plugins/mapping-profiles.md
+  - Reference:
+      - CLI: reference/cli.md
+      - Local API: reference/api.md
+      - Configuration: reference/configuration.md
+      - File formats: reference/file-formats.md
+      - Connection permissions:
+          - Overview: reference/permissions.md
+          - Prometheus: permissions/prometheus.md
+          - OpenCost: permissions/opencost.md
+          - Kubernetes: permissions/kubernetes.md
+          - Docker: permissions/docker.md
+          - AWS billing export: permissions/aws-export.md
+          - Azure billing export: permissions/azure-export.md
+          - Google Cloud billing export: permissions/bigquery.md
+          - AWS cost totals: permissions/aws-cost-api.md
+          - Azure cost totals: permissions/azure-cost-api.md
+  - Security: security.md
+  - Troubleshooting: troubleshooting.md
+  - FAQ: faq.md
+  - Design: architecture.md
+
+validation:
+  anchors: warn
+  unrecognized_links: warn

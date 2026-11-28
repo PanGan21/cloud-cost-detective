@@ -59,7 +59,7 @@ Do these steps:
 3. Enter `/run/ccd/docker.sock` in the socket field of the connection.
 4. Do not add the user of the tool to the group `docker`.
 
-Then a process of the user of the tool can only read the version, the host data, the list of containers, and the statistics of a container. It cannot read the logs, the environment variables, or the configuration of a container.
+Then the tool can read only the version, the host data, the list of containers, and the statistics of a container. It cannot read the logs, the environment variables, or the configuration of a container.
 
 ## Remote hosts
 

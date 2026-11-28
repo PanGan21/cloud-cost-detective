@@ -1,0 +1,5 @@
+# The tools that build the documentation site. Python is a docs dependency only, never a runtime dependency of ccd.
+mkdocs==1.6.1
+mkdocs-material==9.8.2
+mkdocs-swagger-ui-tag==0.8.1
+pymdown-extensions==13.1.2

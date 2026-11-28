@@ -1,0 +1,66 @@
+name: Docs
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.25"
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  build:
+    name: Build the documentation site
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: docs/requirements.txt
+      - name: Install the documentation tools
+        run: pip install -r docs/requirements.txt
+      - name: Check that the CLI reference is current
+        run: |
+          scripts/gen-cli-docs.sh
+          if ! git diff --exit-code -- docs/reference/cli.md; then
+            echo "::error::docs/reference/cli.md is old. Run scripts/gen-cli-docs.sh and commit the file."
+            exit 1
+          fi
+      - name: Build the site in strict mode
+        run: mkdocs build --strict
+      - name: Upload the site for GitHub Pages
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy the site to GitHub Pages
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

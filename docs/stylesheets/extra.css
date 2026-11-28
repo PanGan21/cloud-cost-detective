@@ -1,0 +1,195 @@
+/* The colors and fonts follow the design tokens of the UI (docs/architecture.md, section 13.3). */
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --md-text-font: "Atkinson Hyperlegible Next";
+  --md-code-font: "Atkinson Hyperlegible Mono";
+}
+
+[data-md-color-scheme="default"] {
+  --md-default-bg-color: #f5f6f8;
+  --md-default-fg-color: #1c2433;
+  --md-default-fg-color--light: #5b6475;
+  --md-default-fg-color--lighter: #8a93a3;
+  --md-default-fg-color--lightest: #dce0e6;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #f5f6f8;
+  --md-primary-fg-color--dark: #1c2433;
+  --md-primary-bg-color: #1c2433;
+  --md-primary-bg-color--light: #5b6475;
+  --md-accent-fg-color: #2f5bd3;
+  --md-accent-fg-color--transparent: rgb(47 91 211 / 10%);
+  --md-typeset-color: #1c2433;
+  --md-typeset-a-color: #2f5bd3;
+  --md-typeset-mark-color: #ffe45c;
+  --md-code-bg-color: #ffffff;
+  --md-code-fg-color: #1c2433;
+  --md-footer-bg-color: #1c2433;
+  --md-footer-bg-color--dark: #151a22;
+  --ccd-rule: #dce0e6;
+  --ccd-sheet: #ffffff;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-hue: 216;
+  --md-default-bg-color: #151a22;
+  --md-default-fg-color: #e4e8ee;
+  --md-default-fg-color--light: #9aa3b2;
+  --md-default-fg-color--lighter: #6f7a8c;
+  --md-default-fg-color--lightest: #2c3440;
+  --md-primary-fg-color: #1c222c;
+  --md-primary-fg-color--light: #1c222c;
+  --md-primary-fg-color--dark: #151a22;
+  --md-primary-bg-color: #e4e8ee;
+  --md-primary-bg-color--light: #9aa3b2;
+  --md-accent-fg-color: #7e9cf2;
+  --md-accent-fg-color--transparent: rgb(126 156 242 / 10%);
+  --md-typeset-color: #e4e8ee;
+  --md-typeset-a-color: #7e9cf2;
+  --md-typeset-mark-color: #e3c93f;
+  --md-code-bg-color: #1c222c;
+  --md-code-fg-color: #e4e8ee;
+  --md-footer-bg-color: #1c222c;
+  --md-footer-bg-color--dark: #151a22;
+  --ccd-rule: #2c3440;
+  --ccd-sheet: #1c222c;
+}
+
+/* Text on the highlighter is always ink, also in the dark scheme. */
+.md-typeset mark {
+  color: #1c2433;
+}
+
+.md-header,
+.md-tabs {
+  border-bottom: 1px solid var(--ccd-rule);
+}
+
+.md-header--shadow {
+  box-shadow: none;
+}
+
+.md-header__button.md-logo img {
+  height: 1.5rem;
+  width: auto;
+}
+
+[data-md-color-scheme="default"] .md-logo .ccd-logo--dark,
+[data-md-color-scheme="slate"] .md-logo .ccd-logo--light {
+  display: none;
+}
+
+/* The logo holds the name of the tool, so the header shows the name only once. */
+.md-header__title:not(.md-header__title--active) .md-header__topic:first-child {
+  visibility: hidden;
+}
+
+.md-nav__title .md-nav__button.md-logo img {
+  height: 2rem;
+  width: auto;
+}
+
+/* Data surfaces have square corners and rule lines, like a printed statement. */
+.md-typeset table:not([class]),
+.md-typeset pre > code,
+.md-typeset .grid.cards > ul > li {
+  border-radius: 0;
+}
+
+.md-typeset table:not([class]) {
+  border: 1px solid var(--ccd-rule);
+  background-color: var(--ccd-sheet);
+  font-size: 0.7rem;
+}
+
+.md-typeset pre > code {
+  border: 1px solid var(--ccd-rule);
+}
+
+.md-typeset .grid.cards > ul > li {
+  background-color: var(--ccd-sheet);
+  border-color: var(--ccd-rule);
+}
+
+.md-typeset .md-button {
+  border-radius: 6px;
+  border-color: var(--md-default-fg-color--lighter);
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus {
+  border-color: var(--md-accent-fg-color);
+  background-color: transparent;
+  color: var(--md-accent-fg-color);
+}
+
+.md-search__form {
+  background-color: var(--md-default-bg-color);
+  border: 1px solid var(--ccd-rule);
+  border-radius: 6px;
+}
+
+.md-search__form:hover {
+  background-color: var(--md-default-bg-color);
+}
+
+.md-search__input,
+.md-search__input::placeholder,
+.md-search__icon {
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .md-button--primary {
+  background-color: var(--md-default-fg-color);
+  border-color: var(--md-default-fg-color);
+  color: var(--md-default-bg-color);
+}
+
+.md-typeset .md-button--primary:hover,
+.md-typeset .md-button--primary:focus {
+  background-color: var(--md-accent-fg-color);
+  border-color: var(--md-accent-fg-color);
+  color: var(--md-default-bg-color);
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  font-weight: 600;
+  color: var(--md-default-fg-color);
+}
