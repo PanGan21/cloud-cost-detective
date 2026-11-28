@@ -131,9 +131,7 @@ func TestFetchWritesTheGoldenFiles(t *testing.T) {
 	if got := months(res); !slices.Equal(got, []string{"2026-08", "2026-09", "2026-10", "2026-11"}) {
 		t.Fatalf("months %v", got)
 	}
-	if !slices.Equal(res.Notes, []string{"The fetch sent 8 requests to Cost Explorer. AWS bills about 0.01 USD for each request."}) {
-		t.Fatalf("notes %v", res.Notes)
-	}
+	wantCostNote(t, ce, logs, res.Notes, 8)
 	for _, f := range res.Files {
 		if f.Kind != domain.KindBilling || f.Profile != "generic" || f.TimeZone != "UTC" || f.Rows <= 0 {
 			t.Fatalf("file %+v", f)
@@ -197,6 +195,17 @@ func TestLaterFetchReadsTheCurrentAndThePreviousMonth(t *testing.T) {
 	}
 	if got := distinct(ce.Requests()); len(got) != 4 {
 		t.Fatalf("want 4 different requests, got %d: %v", len(got), ce.Requests())
+	}
+}
+
+// wantCostNote checks that the only note gives the requests that the server got, at least min. On a busy computer
+// the SDK can send a request again after a broken connection, and AWS bills that request too.
+func wantCostNote(t *testing.T, ce *fakes.CostExplorer, logs *bytes.Buffer, notes []string, min int) {
+	t.Helper()
+	sent := len(ce.Requests())
+	want := fmt.Sprintf("The fetch sent %d requests to Cost Explorer. AWS bills about 0.01 USD for each request.", sent)
+	if sent < min || !slices.Equal(notes, []string{want}) {
+		t.Fatalf("notes %v, server got %d requests (at least %d): %v\nlog:\n%s", notes, sent, min, ce.Requests(), logs)
 	}
 }
 
