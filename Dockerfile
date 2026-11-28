@@ -1,7 +1,7 @@
 # The image of section 10.1, item 8. Run it with:
 #   docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
 
-# Each base image has a digest, so that a build always uses the same image. Dependabot updates the digests.
+# Each base image has a digest, so that a build always uses the same image. Update the digests by hand.
 
 # The web UI is the same on each platform, so it builds on the platform of the builder.
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS web
