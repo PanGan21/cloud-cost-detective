@@ -24,7 +24,7 @@ Report it privately with GitHub private vulnerability reporting:
 Put this information in your report:
 
 - The version. To get it, run `ccd --version`.
-- The operating system, and how you installed the tool. For example: the release archive, Homebrew, the container image, or a build from source.
+- The operating system, and how you installed the tool. For example: the release archive, the install script, or a build from source.
 - The steps that show the problem.
 - The effect. For example: which data another person can read, or which check an attacker can bypass.
 
@@ -40,7 +40,7 @@ These parts are in scope:
 - **Plugin sandbox.** The YAML rule sandbox, the WASM rule sandbox, and the plugin hash check. A rule plugin must not read files, use the network, or run after its time limit.
 - **Untrusted text.** Text from a source file or a plugin must never run as code. This applies to the UI and to the reports.
 - **AI privacy.** Real account IDs or resource names that go to a hosted AI provider when sharing is off.
-- **Release files.** The release archives, the install script, and the container image.
+- **Release files.** The release archives and the install script.
 
 These parts are not in scope:
 

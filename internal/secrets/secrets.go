@@ -43,7 +43,7 @@ const (
 	FileName = "secrets.yaml"
 	// envPrefix starts the environment variable of each secret, for example CCD_SECRET_AI_API_KEY.
 	envPrefix = "CCD_SECRET_"
-	// StoreEnvVar set to "file" makes the tool use only the file store. Tests and the container image set it.
+	// StoreEnvVar set to "file" makes the tool use only the file store. The tests set it.
 	StoreEnvVar = "CCD_SECRET_STORE"
 )
 

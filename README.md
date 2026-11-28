@@ -38,22 +38,13 @@ Cloud Cost Detective reads your cloud bills on your computer. It tells you how m
 
 ### 1. Install
 
-Use one of these methods:
+Run the install script on macOS or Linux. It installs ccd in `~/.local/bin` and needs no sudo.
 
 ```sh
-# Homebrew (macOS and Linux)
-brew install pangan21/tap/ccd
-
-# Install script (macOS and Linux). It installs ccd in ~/.local/bin and needs no sudo.
 curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh | sh
-
-# Docker. Then open the address with the token that the container prints.
-docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
 ```
 
-On Linux, run `mkdir -p ~/.cloud-cost-detective` first. Then add `--user "$(id -u):$(id -g)"` to the `docker run` command. Without these two steps, the container cannot write to `~/.cloud-cost-detective`. In the container, you upload each billing file in the browser.
-
-You can also download the archive for your system from the [latest release](https://github.com/PanGan21/cloud-cost-detective/releases/latest). Builds exist for macOS (arm64 and amd64) and Linux (amd64 and arm64). On Windows, use the Docker image. On Linux, ccd needs glibc 2.28 or later, for example Ubuntu 20.04, Debian 10, RHEL 8 or later. To build from source, refer to [CONTRIBUTING.md](CONTRIBUTING.md).
+You can also download the archive for your system from the [latest release](https://github.com/PanGan21/cloud-cost-detective/releases/latest). Builds exist for macOS (arm64 and amd64) and Linux (amd64 and arm64). On Windows, use WSL 2 with the Linux archive or the install script. The tool is not tested on Windows without WSL 2. On Linux, ccd needs glibc 2.28 or later, for example Ubuntu 20.04, Debian 10, RHEL 8 or later. To build from source, refer to [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The [install guide](docs/getting-started/install.md) gives all the options, the checksum check, and the extra step for a macOS download in the browser.
 

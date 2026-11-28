@@ -17,10 +17,10 @@ The tool is one program, `ccd`. It has a web UI in your browser and a command li
 
 ## The 5-minute path
 
-1. Install the tool. See [Install](install.md). On macOS or Linux with Homebrew:
+1. Install the tool. See [Install](install.md). On macOS or Linux:
 
     ```bash
-    brew install pangan21/tap/ccd
+    curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh | sh
     ```
 
 2. Start the tool:
@@ -40,7 +40,7 @@ The tool is one program, `ccd`. It has a web UI in your browser and a command li
 
 ## Next steps
 
-- [Install](install.md) the tool with Homebrew, a script, Docker, or a release archive.
+- [Install](install.md) the tool with a script or a release archive.
 - [First run](first-run.md): a tour of the screens with the sample data.
 - [Your own bill](your-own-bill.md): import a billing file from AWS, Azure, Google Cloud, or a FOCUS file.
 - [Guides](../guides/aws.md): fetch your bill each day from AWS, Azure, or Google Cloud.

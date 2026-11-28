@@ -6,8 +6,8 @@ Each error of the tool says what happened and how to fix it. This page collects 
 
 | Message | Cause | Fix |
 |---|---|---|
-| version `GLIBC_2.xx' not found | The Linux system has a glibc older than 2.28. The install script shows this text after "ccd does not start on this system". | Use a Linux system that meets the [system requirements](getting-started/install.md#system-requirements), or use the Docker image. |
-| macOS blocks `ccd`, or says that Apple cannot verify it. | A browser downloaded the archive, so Gatekeeper blocks the program. | Run `xattr -d com.apple.quarantine ccd` in the folder of the program. Homebrew and the install script do not need this step. |
+| version `GLIBC_2.xx' not found | The Linux system has a glibc older than 2.28. The install script shows this text after "ccd does not start on this system". | Use a Linux system that meets the [system requirements](getting-started/install.md#system-requirements). |
+| macOS blocks `ccd`, or says that Apple cannot verify it. | A browser downloaded the archive, so Gatekeeper blocks the program. | Run `xattr -d com.apple.quarantine ccd` in the folder of the program. The install script does not need this step. |
 | You cannot write to /usr/local/bin. Set CCD_INSTALL_DIR to another folder, or run this command: ... | The install script cannot write to the install folder. | Run `curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh \| sudo CCD_INSTALL_DIR=/usr/local/bin sh`. Put `CCD_INSTALL_DIR` after `sudo`, because `sudo` removes the variables before it. |
 | CCD_DOWNLOAD_URL must start with https://. | The mirror address uses `http`. | Set `CCD_DOWNLOAD_URL` to an `https` address, then run the script again. |
 | The checksum of ccd_linux_amd64.tar.gz is not correct. | The download has damage or changes. The script installs nothing. | Run the script again. |

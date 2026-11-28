@@ -49,7 +49,7 @@ While `ccd start` runs, the server fetches each ready connection at its interval
       <string>io.github.pangan21.ccd-fetch</string>
       <key>ProgramArguments</key>
       <array>
-        <string>/opt/homebrew/bin/ccd</string>
+        <string>/Users/YOU/.local/bin/ccd</string>
         <string>fetch</string>
       </array>
       <key>StartInterval</key>

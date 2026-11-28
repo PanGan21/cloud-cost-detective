@@ -33,7 +33,7 @@ Only one process can open the database of a workspace for changes. When the serv
 |---|---|
 | `CCD_SECRET_AI_API_KEY` | The API key of the AI provider. It has priority over the stored key. |
 | `CCD_SECRET_CONNECTION_<ID>_SECRET` | The secret of a connection, for example a token or a password. `ccd connections show NAME` prints the full name of the variable. |
-| `CCD_SECRET_STORE` | Set it to `file` to keep the secrets only in `secrets.yaml` and never use the keychain. `file` is the only value. The container image sets it. |
+| `CCD_SECRET_STORE` | Set it to `file` to keep the secrets only in `secrets.yaml` and never use the keychain. `file` is the only value. |
 | `TZ` | The default of the reporting time zone. Without it, the tool uses the time zone of the computer. |
 | `KUBECONFIG` | The kubeconfig of a Kubernetes connection with an empty `kubeconfig` field. The default is `~/.kube/config`. |
 | `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE` | The shared AWS files of an AWS connection with the sign-in `profile`, the same as for the AWS CLI. |
@@ -74,8 +74,6 @@ ccd start [--host H] [--port P] [--allow-host NAME] [--no-browser]
     - Kubernetes and Docker connections, and connections with a CA file.
     - Connection programs.
     - Billing connections with the sign-in of this computer.
-
-The container image binds to `0.0.0.0` inside the container. Publish the port on the loopback address of the host only: `-p 127.0.0.1:8740:8740`. The image keeps its data in the volume `/data`.
 
 ## Workspace settings
 

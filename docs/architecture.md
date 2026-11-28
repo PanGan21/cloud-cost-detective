@@ -131,7 +131,7 @@ Dashed lines show optional connections. Both optional connections are off when t
 | WASM runtime | `tetratelabs/wazero` | It runs WASM rules in a sandbox (section 5.11). It is pure Go and needs no cgo. |
 | Connector programs | `hashicorp/go-plugin` with gRPC and protocol buffers | Terraform and Vault use the same model. A connector program can use any language. |
 | gRPC code generation | `buf` with `protoc-gen-go` and `protoc-gen-go-grpc`, through `go run` with fixed versions | Pure Go tools. A developer needs no `protoc` installation. The executable needs no generator (section 5.11.6). |
-| Release | GoReleaser, a Homebrew tap, and a container image | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
+| Release | GitHub Actions on native runners and an install script | CI builds the executable on each platform, because the DuckDB driver uses cgo. |
 | License | MIT License | It is a short, permissive license. Bundled fonts use the SIL Open Font License. |
 
 ## 5. Components
@@ -3342,7 +3342,7 @@ The migration `0011_plugins.sql` adds the table `plugin_state` and the column `m
 
 ### 7.1 First run with sample data
 
-1. The user installs the tool with one command, for example `brew install cloud-cost-detective`. Other methods are a downloaded executable and the container image.
+1. The user installs the tool with one command, for example the install script. Other methods are a downloaded release archive and a build from source.
 2. The user runs `ccd start`.
 3. The server starts on `127.0.0.1:8740` and opens the browser with the access token in the URL.
 4. The UI shows an empty workspace with two actions: "Try with sample data" and "Import a billing file".
@@ -3700,7 +3700,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
    2. The OS keychain. The service is `cloud-cost-detective`. The account is `<absolute workspace folder>/<secret name>`, for example `<absolute workspace folder>/ai_api_key`. Section 5.9.2 gives the names of connection secrets.
    3. The file `<workspace>/secrets.yaml`. The tool refuses to read it if its permission is broader than `0600`.
 
-   A save from the UI or the CLI writes to the keychain. If no keychain is available, the save writes to `secrets.yaml` with the permission `0600`. A keychain is not available when the first keychain call fails, for example on Linux with no Secret Service. With `CCD_SECRET_STORE=file`, the tool uses only the file store. The tests and the container image set this variable.
+   A save from the UI or the CLI writes to the keychain. If no keychain is available, the save writes to `secrets.yaml` with the permission `0600`. A keychain is not available when the first keychain call fails, for example on Linux with no Secret Service. With `CCD_SECRET_STORE=file`, the tool uses only the file store. The tests set this variable.
 
    The deletion of a workspace with `ccd workspace delete` also deletes its keychain items. This includes the secret of each connection, also of a deleted connection (section 5.9.2). A save of a key to the keychain removes an older copy from `secrets.yaml`. A delete of a key fails when the keychain gives an error other than "not found". Each keychain call has a time limit of 5 seconds.
 
@@ -3714,13 +3714,7 @@ A condition with no currency is a usage error. A currency that no finding uses i
 
    The UI shows which store holds each secret. The API never returns a secret. Logs never contain secrets, and the AI log stores no headers. Known limit: on macOS, `go-keyring` gives the secret to `/usr/bin/security` as a command argument. A process list can thus show it for a short time.
 7. **Untrusted text.** The tool never trusts text from source files. This applies to every output: the UI (React escapes text), reports (section 5.7), and AI prompts (section 5.8.4).
-8. **Container.** The image binds to `0.0.0.0` inside the container. The documented command publishes the port on the host loopback only:
-
-   ```text
-   docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
-   ```
-
-   The container prints the URL with the token at start. The server of the container binds to `0.0.0.0`, so imports from local paths are off (item 4). The user uploads each file in the browser, or sends it to `POST /imports` (section 8). `ccd import` reads a local path, so it does not work with the server of the container. This is true on the host and inside the container.
+8. **Container.** The project publishes no Docker image.
 9. **Notice.** The UI shows the text "This tool does not change your infrastructure" next to each next-step list.
 10. **AI provider connection.** An endpoint that is not local must use HTTPS. The validation of the AI settings rejects `http` for such an endpoint. The fix is "Use an https endpoint, or use an SSH tunnel to localhost." The HTTP client never follows a redirect to another host.
 11. **Connections.** These rules apply to each connection of section 5.9:

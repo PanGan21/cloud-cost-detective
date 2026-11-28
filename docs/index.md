@@ -17,29 +17,12 @@ Cloud Cost Detective reads your cloud bills on your own computer. It tells you h
 
 ## Try it in one minute
 
-=== "Homebrew"
+```bash
+curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh | sh
+ccd start
+```
 
-    ```bash
-    brew install pangan21/tap/ccd
-    ccd start
-    ```
-
-=== "Install script"
-
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh | sh
-    ccd start
-    ```
-
-=== "Docker"
-
-    ```bash
-    docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
-    ```
-
-    On Linux, run `mkdir -p ~/.cloud-cost-detective` first. Then add `--user "$(id -u):$(id -g)"` to the `docker run` command. Without these two steps, the container cannot write to `~/.cloud-cost-detective`. In the container, you upload each billing file in the browser.
-
-`ccd start` opens your browser. With Docker, open the address that the container prints. Select **Try with sample data** to see 120 days of made-up costs with some problems in them. Then import your own bill.
+`ccd start` opens your browser. Select **Try with sample data** to see 120 days of made-up costs with some problems in them. Then import your own bill.
 
 [Get started](getting-started/index.md){ .md-button .md-button--primary }
 [Install](getting-started/install.md){ .md-button }

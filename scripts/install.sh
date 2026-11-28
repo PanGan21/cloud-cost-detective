@@ -25,7 +25,7 @@ detect_os() {
 	case "$(uname -s)" in
 	Darwin) echo darwin ;;
 	Linux) echo linux ;;
-	MINGW* | MSYS* | CYGWIN*) fail "This script is for macOS and Linux. On Windows, use the Docker image: https://pangan21.github.io/cloud-cost-detective/getting-started/install/" ;;
+	MINGW* | MSYS* | CYGWIN*) fail "This script is for macOS and Linux. On Windows, run it in WSL 2: https://pangan21.github.io/cloud-cost-detective/getting-started/install/" ;;
 	*) fail "There is no release for $(uname -s). Build ccd from the source code: https://github.com/$repo" ;;
 	esac
 }

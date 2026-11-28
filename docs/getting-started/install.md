@@ -8,27 +8,13 @@ Builds exist for these systems:
 
 - macOS 12 or later, on Apple silicon (arm64) and Intel (amd64).
 - Linux on amd64 and arm64. On Linux, ccd needs glibc 2.28 or later, for example Ubuntu 20.04, Debian 10, RHEL 8 or later.
-- Windows: use the Docker image. A Windows build is not available yet.
+- Windows: use WSL 2 with the Linux archive or the install script. A Windows build is not available. The tool is not tested on Windows without WSL 2.
 
-To see the glibc version of a Linux system, run `ldd --version`. Linux systems with musl in place of glibc, for example Alpine Linux, cannot run the build. On such a system, use the Docker image.
+To see the glibc version of a Linux system, run `ldd --version`. Linux systems with musl in place of glibc, for example Alpine Linux, cannot run the build.
 
 ## Install methods
 
 Select one method:
-
-=== "Homebrew"
-
-    For macOS and Linux:
-
-    ```bash
-    brew install pangan21/tap/ccd
-    ```
-
-    To get a new version later:
-
-    ```bash
-    brew upgrade ccd
-    ```
 
 === "Install script"
 
@@ -62,31 +48,6 @@ Select one method:
 
     Make sure that `~/.local/bin` is in your `PATH`. Read the script before you run it, if your security policy needs this.
 
-=== "Docker"
-
-    The image is on the GitHub Container Registry:
-
-    ```bash
-    docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
-    ```
-
-    The container prints the address with the access token at start. Open that address in your browser.
-
-    - `-p 127.0.0.1:8740:8740` publishes the port on this computer only. Other computers cannot reach the tool.
-    - `-v ~/.cloud-cost-detective:/data` keeps your workspace on your computer when the container stops.
-
-    On Linux, make the folder first, and add `--user "$(id -u):$(id -g)"`:
-
-    ```bash
-    mkdir -p ~/.cloud-cost-detective
-    docker run --user "$(id -u):$(id -g)" -p 127.0.0.1:8740:8740 \
-      -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
-    ```
-
-    The program in the image runs as the user 65532. Without `--user`, that user cannot write to your folder. If the folder does not exist, Docker makes it with the owner root, and then the container cannot write to it either.
-
-    In the container, upload each billing file in the browser. Imports from a local path and the command `ccd import` do not work with the container.
-
 === "Release archive"
 
     1. Open the [latest release](https://github.com/PanGan21/cloud-cost-detective/releases/latest).
@@ -112,7 +73,7 @@ Select one method:
         xattr -d com.apple.quarantine ccd
         ```
 
-        Homebrew and the install script do not need this step.
+        The install script does not need this step.
 
 === "From source"
 
@@ -159,14 +120,11 @@ Useful options of `ccd start`:
 !!! warning "Keep the server on 127.0.0.1"
     With another `--host`, other computers can try to reach the server. The tool then shows a warning. Imports from local paths stop. Kubernetes connections, Docker connections, connections with a CA file, and billing connections with the sign-in of this computer also stop.
 
-!!! note "Docker and local files"
-    In the container, the server binds to `0.0.0.0`. Thus the rules of the warning above apply, and imports from local paths are off. The command `ccd import` uses a local path, so it does not work with the container. Upload files in the browser. For billing connections, use an access key, a SAS token, or a service account key.
-
 ## Where the tool keeps data
 
 The default workspace is the folder `~/.cloud-cost-detective/default`. It holds the database `ccd.duckdb`, the `archive` folder with a copy of each imported file, and a few small files. See [Workspaces](../guides/workspaces.md).
 
 ## Uninstall
 
-1. Remove the program: `brew uninstall ccd`, or delete the `ccd` file.
+1. Remove the program: delete the `ccd` file.
 2. To delete all data, delete the folder `~/.cloud-cost-detective`. To delete the secrets in the system keychain too, run `ccd workspace delete NAME` for each workspace first.

@@ -80,9 +80,9 @@ This is the first public release. The program `ccd` runs on your computer. It re
 
 #### Installation
 
-- Release archives for macOS (arm64 and amd64) and Linux (amd64 and arm64). On Windows, use the Docker image.
+- Release archives for macOS (arm64 and amd64) and Linux (amd64 and arm64). On Windows, use WSL 2 with the Linux archive or the install script.
 - SHA-256 checksums and build provenance attestations for each archive.
-- An install script for macOS and Linux, a Homebrew formula, and a container image on GitHub Container Registry.
+- An install script for macOS and Linux.
 
 [Unreleased]: https://github.com/PanGan21/cloud-cost-detective/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/PanGan21/cloud-cost-detective/releases/tag/v0.1.0
