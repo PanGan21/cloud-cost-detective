@@ -1,0 +1,12 @@
+{
+  "name": "cloud-cost-detective-screenshots",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "capture": "node capture.mjs"
+  },
+  "devDependencies": {
+    "sharp": "0.35.5"
+  }
+}

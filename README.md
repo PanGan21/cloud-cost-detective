@@ -1,147 +1,268 @@
-# Cloud Cost Detective
+<div align="center">
 
-Cloud Cost Detective is a local tool that reads your cloud bill and explains it. It shows where your money goes, what changed from one period to the next, and which records make each number.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img alt="Cloud Cost Detective" src="docs/assets/logo.svg" width="420">
+</picture>
 
-- **Local.** It runs on your computer. Your billing data stays on your computer.
-- **Read-only.** It reads billing files. It never changes your cloud infrastructure.
-- **No account needed.** It needs no cloud credentials, no hosted service, and no AI key.
+<p><strong>See where your cloud money goes, what changed, and why.<br>Every number links to the billing records that make it.</strong></p>
 
-## What it does
+[![CI](https://github.com/PanGan21/cloud-cost-detective/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/PanGan21/cloud-cost-detective/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/PanGan21/cloud-cost-detective)](https://github.com/PanGan21/cloud-cost-detective/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/PanGan21/cloud-cost-detective)](LICENSE)
+[![Go version](https://img.shields.io/github/go-mod/go-version/PanGan21/cloud-cost-detective)](go.mod)
 
-- Imports billing files: CSV, compressed CSV (`.csv.gz`), and Parquet. The column names follow the FinOps Open Cost and Usage Specification (FOCUS). A mapping step matches other column names.
-- Finds duplicate rows, so a second import of the same data never counts a cost two times.
-- Shows the cost of a month, the change from the month before, and the services that explain the change.
-- Answers free cost questions in Explore, by service, account, resource, region, tag, and period.
-- Opens the billing records behind every amount, with the source file and row.
-- Keeps each currency separate. It never adds amounts in different currencies.
-- Finds cost anomalies, for example a spike, a new service, or a higher price for each unit. Each finding has its evidence, impact, confidence, risk, and next steps. You can acknowledge, dismiss, or resolve a finding.
-- Exports a report of a period as HTML, Markdown, CSV, or JSON. The HTML report prints to PDF. A report can show stand-in names in place of account IDs, resource IDs, and resource names.
-- Answers questions about your costs with an optional AI assistant. Each answer shows the evidence that it uses.
+[Documentation](https://pangan21.github.io/cloud-cost-detective/) ·
+[Get started](#get-started) ·
+[Features](#feature-tour) ·
+[Sources](#supported-sources) ·
+[Roadmap](#roadmap)
 
-This release covers milestones 1 to 4: billing analysis, findings, reports, and the AI assistant. [docs/architecture.md](docs/architecture.md) describes the full design.
+<img alt="The overview shows the biggest change of the month. A click opens the finding, its evidence, and the billing records of the evidence." src="docs/assets/demo.gif" width="860">
 
-## AI assistant
+</div>
 
-The AI assistant is optional. It is off by default. All other parts of the tool work when it is off.
+Cloud Cost Detective reads your cloud bills on your computer. It tells you how much you spent, what changed, and what to check next. It finds anomalies and waste, and it shows the evidence for each finding. It is one program, `ccd`, with a web UI and a command line.
 
-- **Local or hosted.** The assistant uses a model on this computer, for example with Ollama or llama.cpp. It can also use a hosted AI provider with an API that is compatible with the OpenAI chat-completions format.
-- **Private by default.** The tool sends only the evidence of a question, never your billing files. Stand-in names replace account IDs, resource IDs, and resource names. Before the first question to a new hosted endpoint, the tool shows what it sends and asks you.
-- **Checked answers.** The tool compares the numbers of each answer with the evidence. It marks a number that is not in the evidence. The AI log shows each question and the data that went to the AI provider.
+## Why Cloud Cost Detective
 
-To configure it, open **Settings**, then **AI assistant**. Enter the model name, then select **Save and test model**. When the test passes, set the **AI assistant** switch to on. In the terminal, `ccd ai set model NAME`, `ccd ai test`, and `ccd ai set enabled true` do the same steps.
+- **Local.** The tool runs on your computer. Your billing data stays on your computer. The tool sends no telemetry.
+- **Read-only.** The tool reads bills, metrics, and inventory. It never changes your cloud infrastructure. A guard on each built-in connector blocks each request that is not a read.
+- **No account needed.** You need no sign-up, no hosted service, and no cloud credentials. A billing file is sufficient.
+- **Every number has its evidence.** Each amount opens its billing records, with the source file and row.
+- **Findings that you can act on.** Each finding has its evidence, impact, confidence, change risk, and next steps.
+- **Private AI, off by default.** The optional AI assistant can use a model on your computer. All other parts work without AI.
+- **Open plugins.** Add your own bill formats, rules, and data sources with YAML, WASM, or a program.
 
-## Requirements
+## Get started
 
-- Go 1.25 or later
-- Node.js 24 or later, with npm
-- A C compiler, because the DuckDB driver uses cgo. On macOS, install the Xcode command line tools. On Linux, install `gcc`.
+### 1. Install
 
-## Build and run
-
-1. Build the program. This command builds the web UI and puts it inside the program:
-
-   ```sh
-   make build
-   ```
-
-2. Start the program:
-
-   ```sh
-   ./bin/ccd start
-   ```
-
-   The program starts a server on `127.0.0.1:8740` and opens your browser. The address has an access token. Only this computer can open it.
-
-3. In the browser, select **Try with sample data**. The sample is 120 days of made-up costs for a small team.
-
-4. To use your own bill, drop a file on the page. Or, under **Import a billing file**, select **Choose a file**.
-
-To stop the program, press `Ctrl+C` in the terminal.
-
-## Command line
-
-The program also works from the terminal. When the server runs, the commands use it. Otherwise they open the workspace directly.
-
-| Command | Action |
-|---|---|
-| `ccd start` | Start the local server and open the browser. |
-| `ccd sample` | Import the synthetic sample data. |
-| `ccd import PATH` | Import a billing file or a folder of billing files. |
-| `ccd imports` | List, show, or delete imports. |
-| `ccd summary` | Print a spend summary. |
-| `ccd compare --from P1 --to P2` | Print a period comparison with the price and volume split. |
-| `ccd analyze` | Run all enabled rules and update the findings. |
-| `ccd findings` | List the findings, highest priority first. `--fail-on` gives exit code 10 for a match, for CI pipelines. |
-| `ccd review KEY ack\|dismiss REASON\|resolve\|undo` | Acknowledge, dismiss, or resolve a finding, or undo its last review action. |
-| `ccd rules` | Show the rules, or change a rule parameter. |
-| `ccd report` | Export a report. The default is an HTML report of the last full month, in the file `report-<period>.html`. With `--redact`, `-ids-hidden` comes before the extension, for example `report-2026-09-ids-hidden.html`. With `--ai`, the report has one AI paragraph for each currency. |
-| `ccd ask "QUESTION"` | Ask the AI assistant a question about your costs. The command prints the answer and its evidence. |
-| `ccd ai` | Show or change the AI settings, test the model, and manage the API key and the AI log. |
-| `ccd mappings` | List, export, or import mapping profiles. |
-| `ccd settings` | Show or change the workspace settings. |
-| `ccd jobs` | Show or cancel jobs. |
-| `ccd workspace` | List, create, select, or delete workspaces. |
-
-Add `--json` to a command for JSON output. Add `--help` to a command for its options.
-
-## Workspaces
-
-A workspace is a folder with one database file and the copies of your imported files. The workspaces are in `~/.cloud-cost-detective`. To use a different folder, add `--workspace PATH` to a command.
-
-## Development
-
-| Task | Command |
-|---|---|
-| Run the Go and web tests | `make test` |
-| Format and lint | `make lint` |
-| Write the API schema again after an API change | `make openapi` |
-| Run the end-to-end tests (after `make build`) | `go test -tags e2e ./e2e/` |
-
-To change the web UI with live reload, use two terminals:
-
-1. Start the server and allow the development server to use it:
-
-   ```sh
-   ./bin/ccd start --no-browser --allow-host localhost:5173
-   ```
-
-2. Start the development server:
-
-   ```sh
-   cd web && npm run dev
-   ```
-
-3. Open `http://localhost:5173/?token=TOKEN`. Use the token from the address that the first terminal shows.
-
-To run the browser smoke test:
+Use one of these methods:
 
 ```sh
-cd e2e/browser
-npm ci
-npx playwright install chromium
-npx playwright test
+# Homebrew (macOS and Linux)
+brew install pangan21/tap/ccd
+
+# Install script (macOS and Linux). It installs ccd in ~/.local/bin and needs no sudo.
+curl -fsSL https://raw.githubusercontent.com/PanGan21/cloud-cost-detective/master/scripts/install.sh | sh
+
+# Docker. Then open the address with the token that the container prints.
+docker run -p 127.0.0.1:8740:8740 -v ~/.cloud-cost-detective:/data ghcr.io/pangan21/cloud-cost-detective
 ```
 
-The billing test needs a build that talks to fake cloud services. Build it before the test, else the test skips:
+On Linux, run `mkdir -p ~/.cloud-cost-detective` first. Then add `--user "$(id -u):$(id -g)"` to the `docker run` command. Without these two steps, the container cannot write to `~/.cloud-cost-detective`. In the container, you upload each billing file in the browser.
+
+You can also download the archive for your system from the [latest release](https://github.com/PanGan21/cloud-cost-detective/releases/latest). Builds exist for macOS (arm64 and amd64), Linux (amd64 and arm64), and Windows (amd64). On Linux, ccd needs glibc 2.28 or later, for example Ubuntu 20.04, Debian 10, RHEL 8 or later. To build from source, refer to [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The [install guide](docs/getting-started/install.md) gives all the options, the checksum check, and the extra step for a macOS download in the browser.
+
+### 2. Start
 
 ```sh
-make web
-go build -tags fakecloud -o bin/ccd-fakecloud ./cmd/ccd
+ccd start
 ```
 
-The billing tests of `go test -tags e2e ./e2e/` use the same build. They read it from `bin/ccd-fakecloud` or from the path in `CCD_FAKECLOUD_BIN`. Without it, they skip. The tests of the billing connectors with the service and the fake S3 server need the same tag:
+The program starts a server on `127.0.0.1:8740` and opens your browser. Only this computer can open the address. To stop the program, press `Ctrl+C`.
+
+### 3. Try with sample data
+
+Select **Try with sample data**. The sample is 120 days of made-up costs for a small team, with metrics and Kubernetes data. You see a full overview and findings in a few seconds.
+
+You can also load the sample from the terminal:
 
 ```sh
-go test -tags fakecloud ./internal/connectors/...
+ccd sample
+ccd summary
+ccd findings
 ```
 
-The fakecloud build sends the requests of the billing connectors to the fake cloud. It does not change the AWS sign-in. A role profile or an AWS IAM Identity Center (SSO) profile thus sends requests to the real AWS sign-in services: STS, SSO, and SSO OIDC. For this reason, the tests use only access keys or profiles with static keys.
+### 4. Use your own bill
+
+Drop a billing file on the page, or select **Import a file**. The tool reads CSV, compressed CSV (`.csv.gz`), and Parquet files. It knows the AWS, Azure, Google Cloud, and FOCUS formats. For other formats, a mapping step matches the columns.
+
+```sh
+ccd import ~/Downloads/billing-2026-09.csv
+```
+
+To fetch new bills automatically, add a connection in **Settings**. The [getting started guide](docs/getting-started/index.md) shows each step.
+
+## Feature tour
+
+### Overview: the answer first
+
+The first screen answers three questions: how much you spent, what changed, and what to check next. A bridge chart shows how last month became this month. A yellow mark shows each change that a finding explains.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/overview-dark.png">
+  <img alt="Overview with the answer sentence and the bridge chart from August to September" src="docs/assets/screens/overview-light.png">
+</picture>
+
+### Explore: ask your own cost questions
+
+Show cost by service, account, resource, region, tag, or period. Compare two periods, add filters, and save the view. The tool never adds amounts in different currencies.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/explore-dark.png">
+  <img alt="Explore with the daily cost by service and the comparison table" src="docs/assets/screens/explore-light.png">
+</picture>
+
+### Findings: anomalies and waste, ranked
+
+The rules find spikes, new costs, steady growth, higher unit prices, and spending outside working hours. With metrics and inventory, they also find idle servers, idle GPUs, oversized instances, unattached volumes, and Kubernetes requests that are too large. Each optimization finding gives a range of potential savings.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/findings-dark.png">
+  <img alt="Findings list, ranked by impact, with confidence and change risk" src="docs/assets/screens/findings-light.png">
+</picture>
+
+### Evidence for each finding
+
+A finding shows what the tool saw, why it matters, the evidence, the impact, and the next steps. Each evidence item opens its billing records. You can acknowledge, dismiss, or resolve a finding, and undo each action.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/finding-dark.png">
+  <img alt="A spike finding with the daily cost chart, the usual cost line, and the evidence mark E1" src="docs/assets/screens/finding-light.png">
+</picture>
+
+### Ask: a private AI assistant
+
+The AI assistant is optional and off by default. It can use a model on your computer, for example with Ollama or llama.cpp. It can also use a hosted provider with an OpenAI-compatible API. Each answer cites its evidence. The tool marks each number that is not in the evidence. Stand-in names replace account IDs and resource names before data goes to a hosted provider.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/ask-dark.png">
+  <img alt="Ask panel with facts, possible causes, and next steps, each with its evidence ID" src="docs/assets/screens/ask-light.png">
+</picture>
+
+### Reports
+
+Export a report of a period as HTML, Markdown, CSV, or JSON. The HTML report prints to PDF. A report can hide account IDs and resource IDs with stand-in names.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/reports-dark.png">
+  <img alt="Reports screen with the options and a preview of the report" src="docs/assets/screens/reports-light.png">
+</picture>
+
+### Import with column matching
+
+The import picks a mapping profile from the column names. You can change each match before the import. A second import of the same data never counts a cost two times.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/import-dark.png">
+  <img alt="Match columns step of the import, with a profile from a plugin and sample values of each column" src="docs/assets/screens/import-light.png">
+</picture>
+
+### Connections
+
+A connection fetches billing data, metrics, inventory, or allocated cost on a schedule. A built-in connection shows the permission policy that it needs, and a guard blocks every other request. A connection program from a plugin is third-party code. The tool cannot limit its requests.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/connections-dark.png">
+  <img alt="Add connection panel with billing exports, cost totals, Prometheus, OpenCost, Kubernetes, Docker, and a connection program from a plugin" src="docs/assets/screens/connections-light.png">
+</picture>
+
+### Plugins
+
+Plugins add mapping profiles for new bill formats, rules in YAML or WASM, and connection programs. A rule plugin or a connection program stays off until you enable it. A changed plugin file disables the plugin.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/plugins-dark.png">
+  <img alt="Plugins section of Settings with a mapping profile, a YAML rule, a connection program, and a WASM rule" src="docs/assets/screens/plugins-light.png">
+</picture>
+
+### Command line
+
+Each screen has a command. Add `--json` for JSON output. In a CI pipeline, `ccd findings --fail-on` gives exit code 10 when a finding matches:
+
+```sh
+ccd findings --fail-on "confidence>=high and impact>=100"
+```
+
+The [CLI reference](docs/reference/cli.md) lists all commands.
+
+## Supported sources
+
+| Source | Data | How |
+|---|---|---|
+| AWS | Cost and Usage Report (CUR), CUR 2.0, FOCUS | File import, or a billing connection to the export in S3 |
+| AWS Cost Explorer | Daily cost totals | Quick start connection, with no export |
+| Azure | FOCUS cost export | File import, or a billing connection to the export in Blob Storage |
+| Azure Cost Management | Daily cost totals | Quick start connection, with no export |
+| Google Cloud | Billing export in BigQuery | Billing connection, or file import of the export |
+| FOCUS files | Billing data from each provider that writes FOCUS | File import |
+| Other billing files | CSV, `.csv.gz`, or Parquet | File import with column matching or a mapping plugin |
+| Prometheus | CPU, memory, and GPU use | Connection |
+| OpenCost | Kubernetes requests, use, and allocated cost | Connection |
+| Kubernetes | Nodes and volumes | Connection |
+| Docker | CPU and memory use of containers | Connection |
+| Your own source | Billing data, metrics, or inventory | Connection program plugin, for example in Go with the SDK |
+
+The [guides](docs/guides/) explain each source.
+
+## How it compares
+
+| | Cloud Cost Detective | Cloud consoles | Spreadsheets | Hosted FinOps services | OpenCost |
+|---|---|---|---|---|---|
+| Where it runs | Your computer | The cloud provider | Your computer | The servers of a vendor | Your Kubernetes cluster |
+| New account needed | No | No | No | Yes | No |
+| Scope | Bills of AWS, Azure, Google Cloud, and FOCUS files | One cloud | Each bill, by hand | Many clouds | Kubernetes workloads |
+| Number to billing record | Each number | No | By hand | Varies | No |
+| Anomaly and waste findings with evidence | Yes | Some recommendations and anomaly alerts | No | Yes | No |
+| Budgets and forecasts | Not yet | Yes | By hand | Yes | No |
+| Team features | Not yet | Yes | Shared files | Yes | Shared in the cluster |
+
+- **Cloud consoles** have budgets, forecasts, and native recommendations. Examples are AWS Cost Explorer, Azure Cost Management, and Google Cloud billing reports. Each one shows one cloud only.
+- **Spreadsheets** are flexible. But you do the mapping, the duplicate checks, and the anomaly search by hand.
+- **Hosted FinOps services** have team workflows, budgets, and alerts. They need access to your billing data and an account with the vendor.
+- **OpenCost** allocates Kubernetes cost inside the cluster. Cloud Cost Detective reads OpenCost as a source, so the two tools work together.
+
+Cloud Cost Detective is for developers and small teams who want clear answers from their bill, with no new service to trust.
+
+## Privacy and security
+
+- The server binds to `127.0.0.1`. Each start makes a new access token.
+- The tool sends no telemetry. It calls only the connections and the AI provider that you configure.
+- A guard on each built-in connector blocks each request that is not a read. A CI test fails on write calls of cloud SDKs.
+- The BigQuery connector sends query jobs, which only read. Each Cost Explorer request costs about 0.01 USD.
+- A connection program from a plugin is third-party code. It stays off until you enable it.
+- When you enable the AI assistant, it sends your questions to its provider.
+- Secrets go to the keychain of the operating system, or to a file with the permission `0600`.
+- Before the first question to a new hosted AI provider, the tool shows what it sends and asks you.
+
+The [security page](docs/security.md) gives the details. To report a vulnerability, follow [SECURITY.md](SECURITY.md).
 
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md): components, data model, API, and user interface.
-- [AGENTS.md](AGENTS.md): the rules for code, comments, and commits in this repository.
+The full documentation is at **[pangan21.github.io/cloud-cost-detective](https://pangan21.github.io/cloud-cost-detective/)**.
+
+- [Getting started](docs/getting-started/index.md): install, first run, and your own bill.
+- [Guides](docs/guides/): AWS, Azure, Google Cloud, FOCUS files, Kubernetes, Docker, the AI assistant, reports, and automation.
+- [Plugins](docs/plugins/index.md): mapping profiles, YAML rules, WASM rules, and connection programs.
+- [Reference](docs/reference/cli.md): commands, configuration, file formats, the API, and permissions.
+- [Architecture](docs/architecture.md): the full design of components, data model, and UI.
+
+## Roadmap
+
+We plan these items after the first release. Each one needs its own design document first.
+
+- Budgets and notifications.
+- Forecasts with ranges.
+- Before-and-after comparisons of a change.
+- A Python SDK for connection programs, if users ask for it.
+- Translations of the UI.
+- Optional hosting for teams.
+- Approval-based change workflows, as a separate and optional component. The read-only design of the tool stays.
+
+To ask for a feature or a new billing source, [open an issue](https://github.com/PanGan21/cloud-cost-detective/issues/new/choose).
+
+## Contributing
+
+Contributions are welcome: bug reports, billing sources, plugins, and code. [CONTRIBUTING.md](CONTRIBUTING.md) tells you how to build the project, run the tests, and send a change. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Support the project
+
+If Cloud Cost Detective helps you, give it a star on GitHub. A star helps other people find the project.
 
 ## License
 
-The code is under the [MIT License](LICENSE). The bundled Atkinson Hyperlegible fonts are under the SIL Open Font License. Their license texts are in [web/public/licenses](web/public/licenses).
+The code is under the [MIT License](LICENSE). The bundled third-party components keep their own licenses. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them.
