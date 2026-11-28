@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 
+# A new push replaces the run of an older commit of the same branch.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   GO_VERSION: "1.25"
