@@ -1,5 +1,10 @@
 # Go
 /bin/
+
+# Release and docs builds
+/dist/
+/stage/
+/site/
 *.test
 *.out
 coverage.html

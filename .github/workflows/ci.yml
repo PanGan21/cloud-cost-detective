@@ -1,0 +1,167 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GO_VERSION: "1.25"
+  NODE_VERSION: "24"
+  CCD_SECRET_STORE: file
+
+jobs:
+  go:
+    name: Go lint and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Check the format of the Go files
+        run: |
+          unformatted="$(go list -f '{{.Dir}}' ./... | xargs gofmt -l)"
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt -w on these files:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: Run go vet
+        run: go vet ./...
+      - name: Compare the generated gRPC code
+        run: make proto-check
+      - name: Run the Go tests
+        run: go test -race ./...
+      - name: Run the tests of the fake cloud build
+        run: go test -race -tags fakecloud ./internal/connectors/...
+
+  web:
+    name: Web lint, tests, and build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Check the types
+        run: npm run typecheck
+      - name: Run the linter
+        run: npm run lint
+      - name: Run the tests
+        run: npm test -- --run
+      - name: Build the web UI
+        run: npm run build
+
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install the dependencies
+        run: |
+          go mod download
+          cd web && npm ci
+      - name: Write the notices again
+        run: scripts/third-party-notices.sh
+      # The Go version of the runner can be a newer patch release, so the check ignores that line.
+      - name: Compare the notices with the committed file
+        run: |
+          if ! git diff --exit-code -I 'Go standard library' -- THIRD_PARTY_NOTICES.md; then
+            echo "::error::THIRD_PARTY_NOTICES.md is old. Run scripts/third-party-notices.sh, then commit the file."
+            exit 1
+          fi
+
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            e2e/browser/package-lock.json
+      - name: Build ccd with the web UI
+        run: make build
+      - name: Build ccd for the fake cloud
+        run: go build -tags fakecloud -o bin/ccd-fakecloud ./cmd/ccd
+      - name: Run the Go end-to-end tests
+        run: go test -tags e2e ./e2e/
+      - name: Install the browser test tools
+        working-directory: e2e/browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run the browser tests
+        working-directory: e2e/browser
+        run: npx playwright test
+
+  build:
+    name: Build on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # The DuckDB driver needs the MinGW-w64 UCRT compiler on Windows.
+      - name: Install the C compiler
+        if: runner.os == 'Windows'
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Add the C compiler to the path
+        if: runner.os == 'Windows'
+        shell: bash
+        run: printf '%s\n' '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
+      - name: Build ccd
+        shell: bash
+        env:
+          CGO_ENABLED: "1"
+        run: go build -o bin/ ./cmd/ccd
+      - name: Run ccd
+        shell: bash
+        run: ./bin/ccd --version

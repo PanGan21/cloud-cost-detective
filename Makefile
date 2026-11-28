@@ -1,5 +1,9 @@
 .PHONY: web openapi proto proto-check build test lint
 
+# The version of ccd --version and Settings. The tag v0.1.0 gives 0.1.0. Set another one with make build VERSION=x.y.z.
+VERSION ?= $(shell v="$$(git describe --tags --always --dirty 2>/dev/null)"; echo "$${v:-dev}" | sed 's/^v//')
+LDFLAGS = -X main.version=$(VERSION)
+
 web:
 	cd web && npm ci && npm run build
 
@@ -23,7 +27,7 @@ proto-check:
 	done
 
 build: web
-	go build -o bin/ccd ./cmd/ccd
+	go build -ldflags "$(LDFLAGS)" -o bin/ccd ./cmd/ccd
 
 test:
 	go test -race ./...
