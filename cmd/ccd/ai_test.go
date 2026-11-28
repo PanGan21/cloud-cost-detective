@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,6 +22,17 @@ func TestMain(m *testing.M) {
 	// The tests never touch the keychain of the computer.
 	if err := os.Setenv(secrets.StoreEnvVar, "file"); err != nil {
 		panic(err)
+	}
+	// Some tests change HOME and then build a program. The Go caches stay in their place, so the build does not
+	// write read-only module files into a test folder that the test must then delete.
+	for _, name := range []string{"GOMODCACHE", "GOCACHE"} {
+		out, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			panic(err)
+		}
+		if err := os.Setenv(name, strings.TrimSpace(string(out))); err != nil {
+			panic(err)
+		}
 	}
 	os.Exit(m.Run())
 }

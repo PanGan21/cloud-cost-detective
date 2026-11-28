@@ -71,11 +71,10 @@ func evaluate(ctx *rule.Context, in rule.Input) (rule.Result, error) {
 	case "10":
 		return rule.Result{}, errors.New("the rule found no data")
 	case "11":
+		// An unknown function answers at once, so the limit of calls comes before the time limit on a slow computer.
 		var out map[string]any
 		for range 1001 {
-			if err := ctx.Analytics("coverage", map[string]any{}, &out); err != nil {
-				return rule.Result{}, err
-			}
+			_ = ctx.Analytics("no_such_function", map[string]any{}, &out)
 		}
 	case "12":
 		res.Findings = []rule.Finding{finding("E1", "summary")}
