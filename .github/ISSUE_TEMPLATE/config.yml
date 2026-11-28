@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/PanGan21/cloud-cost-detective/discussions
+    about: Ask how to use the tool, or share an idea, in GitHub Discussions.
+  - name: Read the documentation
+    url: https://pangan21.github.io/cloud-cost-detective/
+    about: Find install steps, guides for each cloud, and the CLI reference.
+  - name: Report a security problem
+    url: https://github.com/PanGan21/cloud-cost-detective/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue for it.

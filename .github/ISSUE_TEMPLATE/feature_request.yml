@@ -1,0 +1,46 @@
+name: Feature request
+description: Ask for a new feature or a change to a feature.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. To ask for a new cloud provider or billing file format, use the new billing source form.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Tell us what you want to do and why the tool does not let you do it now.
+      placeholder: I want to see the cost of each team, but my tags have different names in each account.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Tell us what the tool can do. A sketch, a command, or an example output helps.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Tell us what you do now, for example a script or another tool.
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Can a plugin do this?
+      description: A YAML rule, a WASM rule, a mapping profile, or a connector program can add some features with no change to the tool.
+      options:
+        - I do not know
+        - "Yes"
+        - "No"
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Checks
+      options:
+        - label: The feature keeps the tool read-only. It does not change a cloud account.
+          required: true
+        - label: I searched the open issues and found no request for this feature.
+          required: true

@@ -1,0 +1,65 @@
+name: New billing source
+description: Ask the tool to read a new cloud provider or billing file format.
+labels: [billing source]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the request. The tool can already read many cost files with a mapping profile. Before you continue, try an import of your file. If the import flow maps the columns correctly, save it as a profile. Then you need no new billing source.
+        Use only made-up data. Do not attach a real bill, a real account ID, or a credential.
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and product
+      description: Give the name of the cloud provider and of its billing export or cost API.
+      placeholder: Example Cloud, daily cost export
+    validations:
+      required: true
+  - type: dropdown
+    id: access
+    attributes:
+      label: How do you get the data?
+      multiple: true
+      options:
+        - I download a file (CSV, compressed CSV, or Parquet)
+        - The provider writes files to a storage bucket
+        - A cost API
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Documentation of the format
+      description: Give a link to the documentation of the provider for this format or API.
+      placeholder: https://example.com/docs/billing-export
+    validations:
+      required: true
+  - type: textarea
+    id: columns
+    attributes:
+      label: Column names and sample rows
+      description: Copy the header line and two or three rows. Replace each account ID, resource ID, name, and amount with a made-up value.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: focus
+    attributes:
+      label: Does the provider offer a FOCUS export?
+      description: The tool reads FinOps Open Cost and Usage Specification (FOCUS) files with no extra mapping.
+      options:
+        - I do not know
+        - "Yes"
+        - "No"
+  - type: textarea
+    id: permissions
+    attributes:
+      label: Read-only access
+      description: If the data comes from a storage bucket or an API, give the minimum read-only permissions that it needs.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I can help with a mapping profile, a connector program, or a pull request.

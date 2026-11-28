@@ -1,0 +1,84 @@
+name: Bug report
+description: Tell us about a problem in the tool.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Use only made-up data. Do not attach a real bill, a real account ID, or a credential.
+        For a security problem, do not use this form. Follow SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Tell us what the tool did. Copy the error message if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: Tell us what the tool must do in your opinion.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to show the problem
+      description: Give the steps from the start. If you can, use the sample data (Try with sample data, or ccd sample).
+      placeholder: |
+        1. Run ccd start.
+        2. Select Try with sample data.
+        3. Open Explore.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Run ccd --version and copy the result.
+      placeholder: ccd version 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installation
+      options:
+        - Release archive
+        - Homebrew
+        - Install script
+        - Container image
+        - Build from source
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: macOS 15 on Apple silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Import of a billing file
+        - Overview or Explore
+        - Findings or rules
+        - Reports
+        - Data
+        - Ask (AI assistant)
+        - Connections
+        - Plugins
+        - Command line
+        - Install or start
+        - Other
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal output
+      description: Copy the output of ccd start or of the command that failed. Remove account IDs and names first.
+      render: text
