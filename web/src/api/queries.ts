@@ -222,7 +222,8 @@ export function useLatestAnalysisRun() {
 const ANALYSIS_POLL_MS = 15_000;
 
 // An analysis run that another tab or the CLI started changes the findings, and no job of this tab tells about it.
-// A visible tab asks for the latest run every 15 s. A new or newly finished run fetches the findings again.
+// A visible tab asks for the latest run every 15 s. A new or newly finished run fetches the findings again. At the
+// first answer, a run that finished after the findings came in also does: it can end between the two first fetches.
 export function useNewAnalysisRuns(): void {
   const client = useQueryClient();
   const latest = useQuery({
@@ -239,11 +240,20 @@ export function useNewAnalysisRuns(): void {
     if (latest === undefined) return;
     const known = seen.current;
     seen.current = latest;
-    if (known === undefined || known === latest) return;
+    if (known === latest) return;
+    if (known === undefined && !finishedAfterFindings(client, latest)) return;
     void client.invalidateQueries({ queryKey: keys.allFindings });
     void client.invalidateQueries({ queryKey: keys.rules });
     void client.invalidateQueries({ queryKey: keys.suppressions });
   }, [latest, client]);
+}
+
+// finishedAfterFindings reports whether the run of latest ("id:finished_at") finished after the newest findings answer.
+function finishedAfterFindings(client: QueryClient, latest: string): boolean {
+  const finished = Date.parse(latest.slice(latest.indexOf(':') + 1));
+  if (Number.isNaN(finished)) return false;
+  const fetched = Math.max(0, ...client.getQueryCache().findAll({ queryKey: keys.allFindings }).map((q) => q.state.dataUpdatedAt));
+  return finished > fetched;
 }
 
 // The user can copy a plugin into the folder by hand, so the list refetches on focus (section 5.11.1).

@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError } from './client.ts';
-import { createQueryClient, useConnectionProblem } from './queries.ts';
+import { api } from './endpoints.ts';
+import { createQueryClient, useConnectionProblem, useNewAnalysisRuns } from './queries.ts';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const networkError = new ApiError('network', 0);
 
@@ -54,4 +58,24 @@ test('a network failure gets one retry, and a Problem answer gets none', () => {
   if (typeof retry !== 'function') throw new Error('The retry option is not a function.');
   const expired = new ApiError('problem', 401);
   expect([retry(0, networkError), retry(1, networkError), retry(0, expired)]).toEqual([true, false, false]);
+});
+
+function NewRuns() {
+  useNewAnalysisRuns();
+  return null;
+}
+
+test('the first answer about analysis runs fetches the findings again, so a run that ended at load shows', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const run = { id: 1, finished_at: '2026-11-28T10:00:00Z' } as unknown as Awaited<ReturnType<typeof api.analysisRuns>>['runs'][number];
+  vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [run] });
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  render(
+    <QueryClientProvider client={client}>
+      <NewRuns />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => {
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['findings'] });
+  });
 });
