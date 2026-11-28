@@ -52,7 +52,8 @@ jobs:
 
   deploy:
     name: Deploy the site to GitHub Pages
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    # GitHub Pages needs a public repository on a free account.
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && !github.event.repository.private
     needs: build
     runs-on: ubuntu-24.04
     permissions:
