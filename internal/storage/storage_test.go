@@ -22,6 +22,26 @@ func TestOpenRunsQueries(t *testing.T) {
 	}
 }
 
+// The binary links its extensions, so a query that needs another extension fails and downloads nothing.
+func TestOpenNeverDownloadsAnExtension(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	var on bool
+	if err := db.QueryRowContext(ctx, "SELECT current_setting('autoinstall_known_extensions')").Scan(&on); err != nil {
+		t.Fatal(err)
+	}
+	if on {
+		t.Fatal("autoinstall_known_extensions is on")
+	}
+	if _, err := db.ExecContext(ctx, "SELECT * FROM read_xlsx('x.xlsx')"); err == nil {
+		t.Fatal("read_xlsx needs the excel extension, which the binary does not link")
+	}
+}
+
 func TestOpenKeepsDecimalsExact(t *testing.T) {
 	ctx := context.Background()
 	db, err := Open(ctx, "")

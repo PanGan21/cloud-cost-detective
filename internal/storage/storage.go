@@ -20,12 +20,22 @@ import (
 	"github.com/duckdb/duckdb-go/v2"
 )
 
+// connectionSettings apply to each connection. Values of type TIMESTAMPTZ, for example in Parquet files, then print as
+// UTC. The binary links its extensions, so DuckDB must never download one (section 10.2: no other network calls).
+var connectionSettings = []string{
+	"SET TimeZone = 'UTC'",
+	"SET autoinstall_known_extensions = false",
+}
+
 // Open opens the DuckDB database file at path, or an in-memory database if path is empty.
 func Open(ctx context.Context, path string) (*sql.DB, error) {
 	connector, err := duckdb.NewConnector(path, func(execer driver.ExecerContext) error {
-		// Values of type TIMESTAMPTZ, for example in Parquet files, then print as UTC.
-		_, err := execer.ExecContext(context.Background(), "SET TimeZone = 'UTC'", nil)
-		return err
+		for _, stmt := range connectionSettings {
+			if _, err := execer.ExecContext(context.Background(), stmt, nil); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("open database %q: %w", path, err)
