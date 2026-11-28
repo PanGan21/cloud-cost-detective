@@ -397,17 +397,22 @@ func TestProgramGetsNoSecretOfTheEnvironment(t *testing.T) {
 	prog, _ := mustBadProgram(t, Options{Log: log}, defaultLimits)
 	c := conn("env", "")
 	c.Secret = "connection-secret-42"
-	if _, err := prog.Test(context.Background(), c); err != nil {
+	res, err := prog.Test(context.Background(), c)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// The host does not wait for the output pipes of the program, so its last lines can come a moment later.
-	out := waitForLog(t, lw, "the secret is [secret]")
-	if !strings.Contains(out, "PATH=") || !strings.Contains(out, "plugin=bad") {
-		t.Fatalf("the log has no output of the program: %s", out)
+	// The program gives its environment and its secret as test lines.
+	var texts []string
+	for _, l := range res.Lines {
+		texts = append(texts, l.Text)
+	}
+	got := strings.Join(texts, "\n")
+	if !strings.Contains(got, "PATH=") || !strings.Contains(got, "the secret is [secret]") {
+		t.Fatalf("the test lines have no environment of the program: %s", got)
 	}
 	for _, s := range []string{"CCD_SECRET_", "host-key-0123456789", "host-aws-0123456789", "connection-secret-42"} {
-		if strings.Contains(out, s) {
-			t.Errorf("the log contains %s", s)
+		if strings.Contains(got, s) || strings.Contains(lw.String(), s) {
+			t.Errorf("the program or the log has %s", s)
 		}
 	}
 }
@@ -427,20 +432,6 @@ func (l *lockedWriter) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.String()
-}
-
-// waitForLog returns the log when it contains text, or after 10 seconds.
-func waitForLog(t *testing.T, l *lockedWriter, text string) string {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(l.String(), text) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	out := l.String()
-	if !strings.Contains(out, text) {
-		t.Fatalf("the log has no %q: %s", text, out)
-	}
-	return out
 }
 
 func TestCheckRunsBeforeEachStart(t *testing.T) {

@@ -44,7 +44,7 @@ func (bad) Info(context.Context) (connector.Info, error) {
 func (bad) Test(_ context.Context, req connector.TestRequest) (connector.TestResult, error) {
 	c := decode(req.Config)
 	if c.Mode == "env" {
-		printEnv(req.Secret)
+		return connector.TestResult{Lines: envLines(req.Secret)}, nil
 	}
 	if c.Mode == "sleep" {
 		sleep()
@@ -123,6 +123,16 @@ func holdPipe() {
 	cmd.Stdout, cmd.Stderr = os.NewFile(1, "stdout"), os.NewFile(2, "stderr")
 	must(cmd.Start())
 	must(os.WriteFile("childpid", []byte(strconv.Itoa(cmd.Process.Pid)), 0o600))
+}
+
+// envLines gives the environment and the secret of the program as test lines, so a test reads them from the
+// answer and does not depend on the time of the log.
+func envLines(secret string) []connector.TestLine {
+	var lines []connector.TestLine
+	for _, e := range os.Environ() {
+		lines = append(lines, connector.TestLine{State: "passed", Text: e})
+	}
+	return append(lines, connector.TestLine{State: "passed", Text: "the secret is " + secret})
 }
 
 func printEnv(secret string) {
