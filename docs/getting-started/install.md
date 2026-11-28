@@ -8,7 +8,7 @@ Builds exist for these systems:
 
 - macOS 12 or later, on Apple silicon (arm64) and Intel (amd64).
 - Linux on amd64 and arm64. On Linux, ccd needs glibc 2.28 or later, for example Ubuntu 20.04, Debian 10, RHEL 8 or later.
-- Windows on amd64.
+- Windows: use the Docker image. A Windows build is not available yet.
 
 To see the glibc version of a Linux system, run `ldd --version`. Linux systems with musl in place of glibc, for example Alpine Linux, cannot run the build. On such a system, use the Docker image.
 
@@ -90,7 +90,7 @@ Select one method:
 === "Release archive"
 
     1. Open the [latest release](https://github.com/PanGan21/cloud-cost-detective/releases/latest).
-    2. Download the archive for your system and the file `SHA256SUMS`. The archives are `ccd_<os>_<arch>.tar.gz`, for example `ccd_darwin_arm64.tar.gz`, and `ccd_windows_amd64.zip`.
+    2. Download the archive for your system and the file `SHA256SUMS`. The archives are `ccd_<os>_<arch>.tar.gz`, for example `ccd_darwin_arm64.tar.gz`.
     3. Check the archive:
 
         ```bash
@@ -105,7 +105,7 @@ Select one method:
         ```
 
     4. Extract the archive.
-    5. Move `ccd` (`ccd.exe` on Windows) to a folder in your `PATH`.
+    5. Move `ccd` to a folder in your `PATH`.
     6. On macOS, the browser marks the downloaded file, and macOS then blocks the program. Remove the mark before the first start:
 
         ```bash

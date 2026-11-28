@@ -73,7 +73,6 @@ jobs:
           # links the parts of libstdc++ that DuckDB needs and that older systems do not have.
           - { runner: ubuntu-24.04, os: linux, arch: amd64, container: "quay.io/pypa/manylinux_2_28:2026.11.13-1" }
           - { runner: ubuntu-24.04-arm, os: linux, arch: arm64, container: "quay.io/pypa/manylinux_2_28:2026.11.13-1" }
-          - { runner: windows-2025, os: windows, arch: amd64 }
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
     steps:
@@ -88,19 +87,6 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
-      # The DuckDB driver needs the MinGW-w64 UCRT compiler on Windows.
-      - name: Install the C compiler
-        if: matrix.os == 'windows'
-        id: msys2
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
-        with:
-          msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc
-          cache: false
-      - name: Add the C compiler to the path
-        if: matrix.os == 'windows'
-        shell: bash
-        run: printf '%s\n' '${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin' >> "$GITHUB_PATH"
       - name: Build ccd
         shell: bash
         env:
@@ -108,14 +94,12 @@ jobs:
           TARGET_OS: ${{ matrix.os }}
         run: |
           version="${GITHUB_REF_NAME#v}"
-          exe=""
-          if [ "$TARGET_OS" = windows ]; then exe=".exe"; fi
           # Go 1.25 needs macOS 12. Without this flag, the C linker sets the macOS version of the runner.
           if [ "$TARGET_OS" = darwin ]; then
             export CGO_CFLAGS="-O2 -g -mmacosx-version-min=12.0" CGO_LDFLAGS="-O2 -g -mmacosx-version-min=12.0"
           fi
-          go build -trimpath -ldflags "-s -w -X main.version=$version" -o "stage/ccd$exe" ./cmd/ccd
-          "./stage/ccd$exe" --version | grep -F "$version"
+          go build -trimpath -ldflags "-s -w -X main.version=$version" -o stage/ccd ./cmd/ccd
+          ./stage/ccd --version | grep -F "$version"
           # The install docs promise glibc 2.28 or later.
           if [ "$TARGET_OS" = linux ]; then
             needs="$(objdump -T stage/ccd | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV | tail -n 1)"
@@ -130,17 +114,12 @@ jobs:
         env:
           COPYFILE_DISABLE: "1"
           NAME: ccd_${{ matrix.os }}_${{ matrix.arch }}
-          TARGET_OS: ${{ matrix.os }}
         run: |
           files=(README.md LICENSE THIRD_PARTY_NOTICES.md)
           cp "${files[@]}" stage/
           mkdir -p dist
           cd stage
-          if [ "$TARGET_OS" = windows ]; then
-            7z a -tzip "../dist/$NAME.zip" ccd.exe "${files[@]}"
-          else
-            tar -czf "../dist/$NAME.tar.gz" ccd "${files[@]}"
-          fi
+          tar -czf "../dist/$NAME.tar.gz" ccd "${files[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: binaries-${{ matrix.os }}-${{ matrix.arch }}
@@ -168,7 +147,9 @@ jobs:
         run: |
           sha256sum ccd_* > SHA256SUMS
           cat SHA256SUMS
+      # Attestations need a public repository on a personal account.
       - uses: actions/attest-build-provenance@v4
+        if: ${{ !github.event.repository.private }}
         with:
           subject-path: dist/ccd_*
       - name: Create the release
@@ -276,6 +257,7 @@ jobs:
           digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v4
+        if: ${{ !github.event.repository.private }}
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.manifest.outputs.digest }}

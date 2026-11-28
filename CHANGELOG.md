@@ -80,7 +80,7 @@ This is the first public release. The program `ccd` runs on your computer. It re
 
 #### Installation
 
-- Release archives for macOS (arm64 and amd64), Linux (amd64 and arm64), and Windows (amd64).
+- Release archives for macOS (arm64 and amd64) and Linux (amd64 and arm64). On Windows, use the Docker image.
 - SHA-256 checksums and build provenance attestations for each archive.
 - An install script for macOS and Linux, a Homebrew formula, and a container image on GitHub Container Registry.
 
