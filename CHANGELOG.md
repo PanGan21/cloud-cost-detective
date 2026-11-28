@@ -6,6 +6,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
+### Fixed
+
+- The count of open findings in the top bar now updates on each screen after an import. Before, it stayed empty until a reload.
+
+### Changed
+
+- The README is shorter. The documentation site has the details.
+
 ## [0.1.0] - 2026-11-28
 
 This is the first public release. The program `ccd` runs on your computer. It reads your cloud bill and explains it. It never changes your cloud infrastructure.
@@ -84,5 +94,6 @@ This is the first public release. The program `ccd` runs on your computer. It re
 - SHA-256 checksums and build provenance attestations for each archive.
 - An install script for macOS and Linux.
 
-[Unreleased]: https://github.com/PanGan21/cloud-cost-detective/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/PanGan21/cloud-cost-detective/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/PanGan21/cloud-cost-detective/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/PanGan21/cloud-cost-detective/releases/tag/v0.1.0
