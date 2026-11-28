@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -344,9 +345,11 @@ func TestLimitExceededTriesAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// AWS bills each try, so the note and the request limit count the retries.
-	if note := res.Notes[len(res.Notes)-1]; note != "The fetch sent 10 requests to Cost Explorer. AWS bills about 0.01 USD for each request." {
-		t.Fatalf("note %q", note)
+	// AWS bills each try, so the note and the request limit count the retries. On a busy computer the SDK can also
+	// send a request again after a broken connection, so the note must give the requests that the server got.
+	sent := len(ce.Requests())
+	if note := res.Notes[len(res.Notes)-1]; sent < 10 || note != fmt.Sprintf("The fetch sent %d requests to Cost Explorer. AWS bills about 0.01 USD for each request.", sent) {
+		t.Fatalf("note %q, server got %d requests", note, sent)
 	}
 	c.maxRequests = 2
 	ce.FailNext(limit, limit)

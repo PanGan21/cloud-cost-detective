@@ -392,15 +392,17 @@ func TestProgramGetsNoSecretOfTheEnvironment(t *testing.T) {
 	t.Setenv("CCD_SECRET_AI_API_KEY", "host-key-0123456789")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "host-aws-0123456789")
 	var buf bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&lockedWriter{w: &buf}, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	lw := &lockedWriter{w: &buf}
+	log := slog.New(slog.NewTextHandler(lw, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	prog, _ := mustBadProgram(t, Options{Log: log}, defaultLimits)
 	c := conn("env", "")
 	c.Secret = "connection-secret-42"
 	if _, err := prog.Test(context.Background(), c); err != nil {
 		t.Fatal(err)
 	}
-	out := buf.String()
-	if !strings.Contains(out, "PATH=") || !strings.Contains(out, "plugin=bad") || !strings.Contains(out, "the secret is [secret]") {
+	// The host does not wait for the output pipes of the program, so its last lines can come a moment later.
+	out := waitForLog(t, lw, "the secret is [secret]")
+	if !strings.Contains(out, "PATH=") || !strings.Contains(out, "plugin=bad") {
 		t.Fatalf("the log has no output of the program: %s", out)
 	}
 	for _, s := range []string{"CCD_SECRET_", "host-key-0123456789", "host-aws-0123456789", "connection-secret-42"} {
@@ -419,6 +421,26 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(b)
+}
+
+func (l *lockedWriter) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.String()
+}
+
+// waitForLog returns the log when it contains text, or after 10 seconds.
+func waitForLog(t *testing.T, l *lockedWriter, text string) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(l.String(), text) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	out := l.String()
+	if !strings.Contains(out, text) {
+		t.Fatalf("the log has no %q: %s", text, out)
+	}
+	return out
 }
 
 func TestCheckRunsBeforeEachStart(t *testing.T) {
