@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useFindings } from '../api/queries.ts';
+import { useFindings, useNewAnalysisRuns } from '../api/queries.ts';
 import { useFormat } from '../format/useFormat.ts';
 import { useT } from '../i18n/t.ts';
 import { useAskOverlay, useAskRunning } from '../state/ask.ts';
@@ -149,10 +149,12 @@ function AskButton() {
 // A larger count shows as "99+", so the count keeps a fixed width.
 const MAX_SHOWN_COUNT = 99;
 
-// The open count next to Findings. With no open finding, the link has no count and no empty space after it.
+// The open count next to Findings. With no open finding, the link has no count and no empty space after it. The top
+// bar shows on each screen, so it also follows the analysis runs: an import changes the count on any screen.
 function OpenCount() {
   const t = useT();
   const format = useFormat();
+  useNewAnalysisRuns();
   const open = useFindings({ status: 'open', limit: 1 }).data?.counts.open;
   if (open === undefined || open === 0) return null;
   return (

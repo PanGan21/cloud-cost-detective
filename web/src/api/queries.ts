@@ -221,11 +221,18 @@ export function useLatestAnalysisRun() {
 
 const ANALYSIS_POLL_MS = 15_000;
 
-// An analysis run that another tab or the CLI started changes the findings, and no job of this tab tells about it.
-// A visible tab asks for the latest run every 15 s. A new or newly finished run fetches the findings again. At the
-// first answer, a run that finished after the findings came in also does: it can end between the two first fetches.
+// An analysis run that another tab, the CLI, or an import started changes the findings, and no job of this tab tells
+// about it. A visible tab asks for the latest run every 15 s, and at once when the last active job ends. A new or newly
+// finished run fetches the findings again. At the first answer, a run that finished after the findings came in also
+// does: it can end between the two first fetches.
 export function useNewAnalysisRuns(): void {
   const client = useQueryClient();
+  const active = useActiveJobs().data?.jobs.length ?? 0;
+  const busy = useRef(false);
+  useEffect(() => {
+    if (busy.current && active === 0) void client.invalidateQueries({ queryKey: keys.analysisRuns });
+    busy.current = active > 0;
+  }, [active, client]);
   const latest = useQuery({
     queryKey: keys.analysisRuns,
     queryFn: () => api.analysisRuns(1),

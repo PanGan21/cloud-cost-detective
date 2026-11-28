@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ApiError } from './client.ts';
 import { api } from './endpoints.ts';
-import { createQueryClient, useConnectionProblem, useNewAnalysisRuns } from './queries.ts';
+import { createQueryClient, keys, useConnectionProblem, useNewAnalysisRuns } from './queries.ts';
 
 afterEach(() => {
   cleanup();
@@ -77,5 +77,28 @@ test('the first answer about analysis runs fetches the findings again, so a run 
   );
   await waitFor(() => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['findings'] });
+  });
+});
+
+test('the end of the last active job asks for the latest analysis run at once', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const job = { id: 'j1', status: 'running' } as unknown as Awaited<ReturnType<typeof api.jobs>>['jobs'][number];
+  const jobs = vi.spyOn(api, 'jobs').mockResolvedValue({ jobs: [job] });
+  const runs = vi.spyOn(api, 'analysisRuns').mockResolvedValue({ runs: [] });
+  render(
+    <QueryClientProvider client={client}>
+      <NewRuns />
+    </QueryClientProvider>,
+  );
+  await waitFor(() => {
+    expect(runs).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => {
+    expect(client.getQueryData(keys.activeJobs)).toEqual({ jobs: [job] });
+  });
+  jobs.mockResolvedValue({ jobs: [] });
+  await act(() => client.refetchQueries({ queryKey: keys.activeJobs }));
+  await waitFor(() => {
+    expect(runs).toHaveBeenCalledTimes(2);
   });
 });
