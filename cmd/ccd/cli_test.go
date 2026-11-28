@@ -290,6 +290,19 @@ func TestSettingsCommands(t *testing.T) {
 			t.Errorf("%v: got %v, want exit code %d", c.args, err, c.code)
 		}
 	}
+	// A negative value is a value, not a flag, so the error gives the range.
+	if _, err := run(t, ctx, "settings", "set", "settle_window_days", "-1", "--workspace", ws); exitCode(err) != exitData ||
+		!strings.HasPrefix(err.Error(), "settle_window_days must be 0 or more.") {
+		t.Fatalf("a negative value: got %v", err)
+	}
+	if _, err := run(t, ctx, "settings", "set", "theme", "--workspace", ws); exitCode(err) != exitUsage ||
+		!strings.Contains(err.Error(), `"ccd settings set theme dark"`) {
+		t.Fatalf("a missing value: got %v", err)
+	}
+	if _, err := run(t, ctx, "settings", "set", "number_format", "xx", "--workspace", ws); exitCode(err) != exitData ||
+		!strings.HasPrefix(err.Error(), "number_format is not a known locale.") {
+		t.Fatalf("an unknown locale: got %v", err)
+	}
 	if err := os.WriteFile(file, []byte("settle_window: 3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

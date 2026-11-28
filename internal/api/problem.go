@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -160,7 +161,7 @@ func plainError(e *huma.ErrorDetail) string {
 		if m := pm.re.FindStringSubmatch(e.Message); m != nil {
 			limit := ""
 			if len(m) > 1 {
-				limit = m[1]
+				limit = plainNumber(m[1])
 			}
 			return fmt.Sprintf(pm.text, name, limit)
 		}
@@ -169,6 +170,15 @@ func plainError(e *huma.ErrorDetail) string {
 		return notJSON
 	}
 	return name + " is not valid."
+}
+
+// plainNumber writes a limit of the schema with groups of thousands, for example "1,048,576" for "1.048576e+06".
+func plainNumber(limit string) string {
+	f, err := strconv.ParseFloat(limit, 64)
+	if err != nil {
+		return limit
+	}
+	return domain.Grouped(strconv.FormatFloat(f, 'f', -1, 64), "-")
 }
 
 // fieldName is the location of an error without the part of the request, for example "interval_hours" for

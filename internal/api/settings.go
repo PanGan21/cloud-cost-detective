@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/text/language"
 
 	"github.com/PanGan21/cloud-cost-detective/internal/analytics"
 	"github.com/PanGan21/cloud-cost-detective/internal/domain"
@@ -107,11 +107,12 @@ func (s *server) getSettings(ctx context.Context, _ *struct{}) (*settingsOutput,
 
 func (s *server) updateSettings(ctx context.Context, in *settingsInput) (*settingsUpdateOutput, error) {
 	v := in.Body
-	if err := domain.ValidateTimeZone(v.ReportingTimeZone); err != nil {
-		return nil, NewProblem(http.StatusUnprocessableEntity, err.Error(), "Choose a time zone from the list.")
+	if domain.ValidateTimeZone(v.ReportingTimeZone) != nil {
+		return nil, NewProblem(http.StatusUnprocessableEntity, "reporting_time_zone is not a time zone.",
+			"Use an IANA name, for example \"UTC\" or \"America/Los_Angeles\".")
 	}
-	if v.NumberFormat != "system" && !localePattern.MatchString(v.NumberFormat) {
-		return nil, NewProblem(http.StatusUnprocessableEntity, strconv.Quote(v.NumberFormat)+" is not a locale.",
+	if !validNumberFormat(v.NumberFormat) {
+		return nil, NewProblem(http.StatusUnprocessableEntity, "number_format is not a known locale.",
 			"Use \"system\" or a BCP 47 locale such as \"en-US\" or \"de-DE\".")
 	}
 	old, err := s.settings(ctx)
@@ -143,6 +144,15 @@ func (s *server) updateSettings(ctx context.Context, in *settingsInput) (*settin
 		out.Body.Job = &job
 	}
 	return out, nil
+}
+
+// validNumberFormat accepts "system" or a locale whose language is known, so "xx" is not valid.
+func validNumberFormat(format string) bool {
+	if format == "system" {
+		return true
+	}
+	_, err := language.Parse(format)
+	return localePattern.MatchString(format) && err == nil
 }
 
 // localTimeZone returns the IANA name of the time zone of the computer, or UTC if it is not known.

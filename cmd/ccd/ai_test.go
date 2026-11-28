@@ -171,6 +171,30 @@ func TestAskAndAICommands(t *testing.T) {
 	}
 }
 
+// A model that fails the tests gives the exit code 4, also with --json.
+func TestAITestOfModelThatIsNotAvailable(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	fake := aitest.New(t)
+	for _, args := range [][]string{{"set", "endpoint", fake.Endpoint()}, {"set", "model", "fake-model"}} {
+		if out, err := run(t, ctx, append(append([]string{"ai"}, args...), "--workspace", ws)...); err != nil {
+			t.Fatalf("ccd ai %v: %v: %s", args, err, out)
+		}
+	}
+	fake.Push(aitest.Text("no"))
+	out, err := run(t, ctx, "ai", "test", "--workspace", ws)
+	if exitCode(err) != exitAI || !strings.Contains(out, "Mode: not_available.") || !strings.Contains(out, "JSON test: failed.") ||
+		!strings.Contains(err.Error(), `run "ccd ai test" again`) {
+		t.Fatalf("got %v (exit %d): %s", err, exitCode(err), out)
+	}
+	fake.Push(aitest.Text("no"))
+	out, err = run(t, ctx, "ai", "test", "--workspace", ws, "--json")
+	var r api.ModelTest
+	if exitCode(err) != exitAI || json.Unmarshal([]byte(out), &r) != nil || r.Mode != ai.ModeNotAvailable {
+		t.Fatalf("got %v (exit %d): %s", err, exitCode(err), out)
+	}
+}
+
 func TestPrintAnswerDropsEscapeSequences(t *testing.T) {
 	esc := "\x1b[2J\x1b]0;owned\x07"
 	text := ai.AnswerText{Text: "a" + esc, Parts: []ai.TextPart{{Text: "a" + esc}}}

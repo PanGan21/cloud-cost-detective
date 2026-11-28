@@ -755,7 +755,7 @@ const dockerCronHint = "Run ccd fetch each hour, for example from cron. A CPU sa
 // setConnectionField changes one field. name and interval_hours are common fields. A list field takes values
 // separated by commas, and the field queries takes @FILE with a YAML list.
 func setConnectionField(cmd *cobra.Command, raw []string) error {
-	args, err := setArgs(cmd, raw, `Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`)
+	args, err := setArgs(cmd, raw, 3, `Name a connection, a field, and a value, for example "ccd connections set Prometheus url https://prom.example.com".`)
 	if err != nil || args == nil {
 		return err
 	}
@@ -812,9 +812,9 @@ func needsSecret(cmd *cobra.Command, c *client, conn api.Connection) bool {
 	return i >= 0 && shown(connector.Fields[i], conn.Config)
 }
 
-// setArgs parses the flags of a set command and returns its three arguments. A negative number, for example
+// setArgs parses the flags of a set command and returns its n arguments. A negative number, for example
 // -5, is an argument, so that the field gives its range. args is nil after --help. usage is the error of a wrong number of arguments.
-func setArgs(cmd *cobra.Command, raw []string, usage string) ([]string, error) {
+func setArgs(cmd *cobra.Command, raw []string, n int, usage string) ([]string, error) {
 	const mark = "\x00"
 	in := make([]string, len(raw))
 	for i, a := range raw {
@@ -834,7 +834,7 @@ func setArgs(cmd *cobra.Command, raw []string, usage string) ([]string, error) {
 		return nil, cmd.Help()
 	}
 	args := cmd.Flags().Args()
-	if len(args) != 3 {
+	if len(args) != n {
 		return nil, errors.New(usage)
 	}
 	for i, a := range args {

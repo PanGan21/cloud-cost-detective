@@ -581,10 +581,27 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
-	bad := want
-	bad.ReportingTimeZone = "Mars/Base"
-	data, _ := json.Marshal(bad)
-	decodeProblem(t, s.do(t, http.MethodPut, "/api/v1/settings", "application/json", bytes.NewReader(data)), http.StatusUnprocessableEntity)
+	// Each error is full sentences, with the limit in groups of thousands, and never repeats the value.
+	for detail, change := range map[string]func(*Settings){
+		"reporting_time_zone is not a time zone.":       func(v *Settings) { v.ReportingTimeZone = "Mars/Base" },
+		"number_format is not a known locale.":          func(v *Settings) { v.NumberFormat = "xx" },
+		"upload_limit_bytes must be 1,048,576 or more.": func(v *Settings) { v.UploadLimitBytes = 1 },
+		"settle_window_days must be 0 or more.":         func(v *Settings) { v.SettleWindowDays = -1 },
+	} {
+		bad := want
+		change(&bad)
+		data, _ := json.Marshal(bad)
+		rec := s.do(t, http.MethodPut, "/api/v1/settings", "application/json", bytes.NewReader(data))
+		p := decodeProblem(t, rec, http.StatusUnprocessableEntity)
+		if p.Detail != detail || strings.Contains(rec.Body.String(), "Mars") || strings.Contains(rec.Body.String(), `"xx"`) {
+			t.Errorf("got %+v, want %q", p, detail)
+		}
+	}
+	for _, format := range []string{"system", "en", "zh-Hant-TW"} {
+		good := want
+		good.NumberFormat = format
+		s.json(t, http.MethodPut, "/api/v1/settings", good, http.StatusOK, &got)
+	}
 }
 
 func TestSavedViews(t *testing.T) {

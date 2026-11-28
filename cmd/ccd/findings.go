@@ -877,7 +877,7 @@ func ruleState(r api.Rule) string {
 }
 
 func setRule(cmd *cobra.Command, raw []string) error {
-	args, err := setArgs(cmd, raw, `Name a rule, a parameter, and a value, for example "ccd rules set anomaly.spike min_z 4".`)
+	args, err := setArgs(cmd, raw, 3, `Name a rule, a parameter, and a value, for example "ccd rules set anomaly.spike min_z 4".`)
 	if err != nil || args == nil {
 		return err
 	}

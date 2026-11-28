@@ -350,6 +350,8 @@ func newAICommand() *cobra.Command {
 		Use: "status", Short: "Show whether the AI assistant is ready and where questions go", Args: cobra.NoArgs, RunE: aiStatus,
 	}, &cobra.Command{
 		Use: "test", Short: "Test the model and store the mode", Args: cobra.NoArgs, RunE: aiTest,
+		Long: "Test the model and store the mode. The command prints the mode and the result of each test prompt.\n" +
+			"When the mode is not_available, the command stops with exit code 4.",
 	}, &cobra.Command{
 		Use: "set KEY VALUE", Short: "Change one AI setting, for example \"ccd ai set model llama3.1:8b\"", Args: cobra.ExactArgs(2), RunE: aiSet,
 	}, &cobra.Command{
@@ -437,7 +439,10 @@ func aiTest(cmd *cobra.Command, _ []string) error {
 			return withCLIHint(cmd.Context(), c, err)
 		}
 		if flagJSON(cmd) {
-			return printJSON(cmd, r)
+			if err := printJSON(cmd, r); err != nil {
+				return err
+			}
+			return modeError(r.Mode)
 		}
 		out := cmd.OutOrStdout()
 		fmt.Fprintf(out, "Mode: %s.\n", r.Mode)
@@ -452,7 +457,7 @@ func aiTest(cmd *cobra.Command, _ []string) error {
 			}
 		}
 		if r.Mode != ai.ModeTool && r.Mode != ai.ModeGuided {
-			return nil
+			return modeError(r.Mode)
 		}
 		var s api.AssistantStatus
 		if err := c.do(cmd.Context(), http.MethodGet, "/ai/status", nil, &s); err != nil {
@@ -463,6 +468,14 @@ func aiTest(cmd *cobra.Command, _ []string) error {
 		}
 		return nil
 	})
+}
+
+// modeError gives a model that the assistant cannot use the exit code 4.
+func modeError(mode ai.AssistantMode) error {
+	if mode != ai.ModeNotAvailable {
+		return nil
+	}
+	return aiError(errors.New(`The assistant cannot use this model. Use a model that supports JSON output, then run "ccd ai test" again`))
 }
 
 // aiSet changes one AI setting. The value has the type of the setting: true

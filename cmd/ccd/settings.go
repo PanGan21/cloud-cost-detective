@@ -34,8 +34,9 @@ func newSettingsCommand() *cobra.Command {
 	}, &cobra.Command{
 		Use:   "set KEY VALUE",
 		Short: "Change one setting",
-		Args:  cobra.ExactArgs(2),
-		RunE:  setSetting,
+		// The command parses its flags itself, so that a negative value such as -1 is a value, not a flag.
+		DisableFlagParsing: true,
+		RunE:               setSetting,
 	}, &cobra.Command{
 		Use:   "export FILE",
 		Short: "Write the settings to a YAML file",
@@ -160,7 +161,11 @@ func printSettings(w io.Writer, values map[string]any) error {
 	return t.Flush()
 }
 
-func setSetting(cmd *cobra.Command, args []string) error {
+func setSetting(cmd *cobra.Command, raw []string) error {
+	args, err := setArgs(cmd, raw, 2, `Name a setting and a value, for example "ccd settings set theme dark".`)
+	if err != nil || args == nil {
+		return err
+	}
 	key, text := args[0], args[1]
 	return withClient(cmd, func(c *client) error {
 		s, err := fetchSettings(cmd, c)
