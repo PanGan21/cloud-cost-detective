@@ -29,7 +29,7 @@ func (*Connector) Setup(config json.RawMessage, _ time.Time) connectors.Setup {
 	return connectors.Setup{Steps: []connectors.SetupStep{
 		{Text: "Make a BigQuery dataset for the export with this command:", Copy: mk},
 		{Text: "Open Billing in the Google Cloud console and select the billing account. Select Billing export, then BigQuery export."},
-		{Text: "Under Detailed usage cost, select Edit settings. Select the project " + ref.Project + " and the dataset " + ref.Dataset + ". Select Save."},
+		{Text: "Under Detailed usage cost, select Enable detailed usage cost export. Select the project " + ref.Project + " and the dataset " + ref.Dataset + ". Select Save."},
 		{Text: "Google Cloud makes the table gcp_billing_export_resource_v1_<billing account ID>. Set Table (table) to its full name."},
 		{Text: "Give the account of the tool the role BigQuery Job User on the project with this command:", Copy: grant},
 		{Text: "Give the account the role BigQuery Data Viewer on the dataset. In BigQuery, open " + ref.Dataset + " and select Sharing, then Permissions."},

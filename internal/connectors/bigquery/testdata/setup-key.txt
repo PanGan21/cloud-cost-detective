@@ -1,7 +1,7 @@
 1. Make a BigQuery dataset for the export with this command:
    Copy: bq mk --dataset --location=US billing-admin:billing_export
 2. Open Billing in the Google Cloud console and select the billing account. Select Billing export, then BigQuery export.
-3. Under Detailed usage cost, select Edit settings. Select the project billing-admin and the dataset billing_export. Select Save.
+3. Under Detailed usage cost, select Enable detailed usage cost export. Select the project billing-admin and the dataset billing_export. Select Save.
 4. Google Cloud makes the table gcp_billing_export_resource_v1_<billing account ID>. Set Table (table) to its full name.
 5. Give the account of the tool the role BigQuery Job User on the project with this command:
    Copy: gcloud projects add-iam-policy-binding billing-admin --member=serviceAccount:EMAIL --role=roles/bigquery.jobUser

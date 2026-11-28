@@ -14,9 +14,10 @@ func TestSetupSteps(t *testing.T) {
 	steps := func(export, location string) []connectors.SetupStep {
 		return []connectors.SetupStep{
 			{Text: "Sign in to the management account of your AWS organization. Only an export in this account has the cost of all accounts."},
-			{Text: "Open Billing and Cost Management, then Data Exports. Select Create."},
-			{Text: "Select the export type FOCUS 1.2 with AWS columns. Type the export name " + export + "."},
-			{Text: "Select the file format Parquet and the file versioning Overwrite existing data export file."},
+			{Text: "Open Billing and Cost Management, then Data Exports. Select Create export."},
+			{Text: "Select the export type Standard data export. Type the export name " + export + ". A new export name can have only letters, digits, - and _, up to 128 characters."},
+			{Text: "Select the table FOCUS 1.2 with AWS columns."},
+			{Text: "Select the file versioning Overwrite existing data export file and the file format Parquet."},
 			{Text: location + " If the console asks to change the bucket policy, accept. AWS needs this policy to write the files."},
 			{Text: "Select Create. AWS writes the first files in up to 24 hours."},
 			{Text: "Give the identity of the tool the read policy in aws-read-policy.json. For an IAM user, use this command:", Copy: command},
