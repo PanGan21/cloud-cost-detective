@@ -88,6 +88,8 @@ type csvReader struct {
 	commaFree bool
 	// pending holds the rows that header detection read after the header.
 	pending []csvRecord
+	// nullRows counts the rows with the value NULL.
+	nullRows int64
 }
 
 type csvRecord struct {
@@ -306,16 +308,33 @@ func uniqueNames(names []string) []string {
 func (c *csvReader) Header() []string { return c.header }
 
 func (c *csvReader) Next() ([]string, int64, error) {
+	var rec csvRecord
 	if len(c.pending) > 0 {
-		rec := c.pending[0]
+		rec = c.pending[0]
 		c.pending = c.pending[1:]
-		return rec.values, rec.line, nil
+	} else {
+		var err error
+		if rec, err = c.read(); err != nil {
+			return nil, 0, err
+		}
 	}
-	rec, err := c.read()
-	if err != nil {
-		return nil, 0, err
+	if nullsToEmpty(rec.values) {
+		c.nullRows++
 	}
 	return rec.values, rec.line, nil
+}
+
+// nullsToEmpty changes each value NULL, in any case, into an empty value. Some exports, for example the FOCUS sample
+// data, write NULL for a missing value. It reports whether the row had such a value.
+func nullsToEmpty(values []string) bool {
+	found := false
+	for i, v := range values {
+		if strings.EqualFold(strings.TrimSpace(v), "null") {
+			values[i] = ""
+			found = true
+		}
+	}
+	return found
 }
 
 func (c *csvReader) Done() float64 {
@@ -436,7 +455,10 @@ func openParquet(ctx context.Context, db *sql.DB, path, name string) (*parquetRe
 	file := "read_parquet(" + sqlString(path) + ")"
 	cols, err := db.QueryContext(ctx, "SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM "+file+")")
 	if err != nil {
-		return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a valid Parquet file.", "The Parquet file %s cannot be read: %v.", name, err)
+		// The DuckDB error names the path in the archive, which the user does not know. Its next lines show the query.
+		reason, _, _ := strings.Cut(err.Error(), "\n")
+		reason = strings.ReplaceAll(reason, path, name)
+		return nil, domain.Errorf(domain.KindInvalid, "Check that the file is a valid Parquet file.", "The Parquet file %s cannot be read: %s.", name, reason)
 	}
 	var names, exprs []string
 	for cols.Next() {

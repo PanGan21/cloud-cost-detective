@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -242,6 +243,13 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 	if err != nil {
 		return storage.Import{}, err
 	}
+	if column, ok := nestedColumn(mapping, t.columns, preview); ok {
+		return storage.Import{}, domain.Errorf(domain.KindInvalid,
+			"Export the billing data with flat columns. In BigQuery, run a query that selects each value as its own column, "+
+				"for example service.description AS service_description, and save the result as CSV. "+
+				"The Google Cloud guide of the documentation has the full query.",
+			"The column %q holds nested data, for example {\"id\": …, \"description\": …}. The tool reads only flat columns.", column)
+	}
 	imp := storage.Import{
 		ID: id, Kind: kind, SourceName: name, Fingerprint: fingerprint, InputMethod: method, MappingProfileID: profileID,
 		Mapping: &mapping, CreatedAt: in.now(), Files: files, Columns: columns, PreviewRows: preview, Origin: origin,
@@ -250,6 +258,35 @@ func (in *Ingester) newImport(ctx context.Context, id string, method domain.Inpu
 		return storage.Import{}, err
 	}
 	return in.store.GetImport(ctx, id)
+}
+
+// keyFields are the billing fields that name a provider, an account, a service, a SKU, a region, or a resource.
+var keyFields = []domain.BillingField{
+	domain.FieldProviderName, domain.FieldBillingAccountID, domain.FieldSubAccountID, domain.FieldServiceName,
+	domain.FieldSkuID, domain.FieldRegionID, domain.FieldResourceID,
+}
+
+// nestedColumn returns a source column of a key field of the mapping that holds a JSON object in the preview rows. A
+// BigQuery download of the billing export table has such columns, for example service with
+// {"id": "C7E2-9256-1C43", "description": "Vertex AI"}. Tags can be a JSON object, so they do not count.
+func nestedColumn(m domain.Mapping, columns []string, preview [][]string) (string, bool) {
+	for _, f := range m.Fields {
+		if !slices.Contains(keyFields, f.Field) {
+			continue
+		}
+		for _, c := range f.Columns {
+			i := slices.Index(columns, c)
+			if i < 0 {
+				continue
+			}
+			for _, row := range preview {
+				if v := strings.TrimSpace(row[i]); strings.HasPrefix(v, "{") && json.Valid([]byte(v)) {
+					return c, true
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 // noRowsFix tells the user how to export a file of the kind with data rows.

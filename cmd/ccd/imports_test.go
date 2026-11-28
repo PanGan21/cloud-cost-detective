@@ -292,3 +292,79 @@ func TestProblemRowsOfAFetchNameTheMonth(t *testing.T) {
 		t.Fatalf("a file of the user keeps its row numbers, got:\n%s", got)
 	}
 }
+
+// A format that no profile reads fails at once, before the questions about --provider and --account.
+func TestImportOfAnUnknownFormatSaysSoFirst(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "oci.csv")
+	text := "lineItem/intervalUsageStart,product/service,cost/myCost,cost/currencyCode\n2023-11-13T10:00Z,DATABASE,0.0122,USD\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, context.Background(), "import", path, "--workspace", t.TempDir())
+	if exitCode(err) != exitData || !strings.Contains(err.Error(), "The mapping cannot read this file: field ChargePeriodStart has no mapping") ||
+		!strings.Contains(err.Error(), "--mapping") || strings.Contains(err.Error(), "--provider") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// An import with more rows with errors than valid rows does not commit the valid rows silently.
+func TestImportWithMostRowsRejectedImportsNothing(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "bill.csv")
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId\n" +
+		"2026-09-01,1,USD,Compute,aws,a1\n09/02/2026,2,USD,Compute,aws,a1\n09/03/2026,3,USD,Compute,aws,a1\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := run(t, ctx, "import", path, "--workspace", ws)
+	if exitCode(err) != exitData || !strings.Contains(err.Error(), "2 of 3 rows have errors, so the tool imported nothing.") {
+		t.Fatalf("got %v", err)
+	}
+	out, err := run(t, ctx, "imports", "--workspace", ws, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list api.ImportList
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Imports) != 1 || list.Imports[0].State != domain.ImportCancelled {
+		t.Fatalf("got %+v", list.Imports)
+	}
+}
+
+func TestImportsShowNamesTheProfileAndTheNotesOfTheFile(t *testing.T) {
+	ws := t.TempDir()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "bill.csv")
+	text := "ChargePeriodStart,BilledCost,BillingCurrency,ServiceName,ProviderName,BillingAccountId,SubAccountId\n" +
+		"2026-09-01,1,USD,Compute,aws,a1,\n2026-09-02,2,USD,Compute,aws,a1,\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run(t, ctx, "import", path, "--workspace", ws, "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d api.ImportDetail
+	if err := json.Unmarshal([]byte(out), &d); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run(t, ctx, "imports", "show", d.ID, "--workspace", ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Mapping profile: Generic FOCUS\n",
+		"  Charge category is not in the file. The tool treats positive amounts as usage and negative amounts as adjustments.\n",
+		"  Sub-account is empty in this file.\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output has no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "rows have a warning") {
+		t.Errorf("a note of the file has no rows:\n%s", out)
+	}
+}

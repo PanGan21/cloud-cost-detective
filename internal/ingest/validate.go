@@ -250,13 +250,13 @@ func (s *problemSet) dropRareHints(rows int64) {
 
 // fileCheck finds the files of an import that the mapping cannot read, and the files with no data rows.
 type fileCheck struct {
-	files   []storage.SourceFile
+	table   *table
 	missing map[string][]string
 	rows    map[string]int64
 }
 
 func newFileCheck(t *table, m domain.Mapping) *fileCheck {
-	return &fileCheck{files: t.files, missing: t.missingColumns(m), rows: map[string]int64{}}
+	return &fileCheck{table: t, missing: t.missingColumns(m), rows: map[string]int64{}}
 }
 
 // row counts a data row of the file. It returns the problem of the file when the file does not have the columns of
@@ -271,13 +271,17 @@ func (c *fileCheck) row(file string) (issue, bool) {
 		detail: fmt.Sprintf("%s does not have the columns of this mapping: %s.", file, strings.Join(columns, ", "))}, true
 }
 
-// lines adds a line for each file with a header row and no data rows.
+// lines adds a line for each file with a header row and no data rows, and one line when the files write NULL for
+// empty values. The table counts these rows when it has read all of them.
 func (c *fileCheck) lines(p *problemSet) {
-	for _, f := range c.files {
+	for _, f := range c.table.files {
 		if c.rows[f.Name] == 0 {
 			msg := fmt.Sprintf("%s has a header row but no data rows.", f.Name)
 			p.problem(issue{code: domain.ProblemFileNoRows, detail: msg}, msg)
 		}
+	}
+	if n := c.table.nullRows; n > 0 {
+		p.line(domain.ProblemNullAsEmpty, "", n, problemMessage(domain.ProblemNullAsEmpty, "", ""))
 	}
 }
 
@@ -374,6 +378,10 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 		case domain.FieldObservedAt:
 			return "Observation time is not a valid date. Use ISO 8601 dates or times, for example 2026-09-01 or 2026-09-01T10:00:00Z."
 		}
+		if f == domain.FieldChargePeriodStart {
+			return "Charge date is not a valid date. The tool reads ISO 8601 dates, for example 2026-09-01 or 2026-09-01T10:00:00Z, " +
+				"or the date format of the mapping. For Azure, export the type Cost and usage (FOCUS)."
+		}
 		return fmt.Sprintf("%s is not a valid date.", field)
 	case domain.ProblemCurrencyInvalid:
 		return "Currency is not a known currency code, for example USD."
@@ -390,6 +398,16 @@ func problemMessage(code domain.ProblemCode, f domain.BillingField, value string
 			return "Retention days is not a whole number of 0 or more."
 		}
 		return fmt.Sprintf("%s has a value that the tool does not know.", field)
+	case domain.ProblemValueIgnored:
+		switch f {
+		case domain.FieldTags:
+			return `Tags is not a JSON object, for example {"team":"api"}, or key=value text, for example team=api;env=prod. The tool keeps the rows with no tags from this value.`
+		case domain.FieldChargeCategory:
+			return "Charge category has a value that the tool does not know. The tool treats positive amounts as usage and negative amounts as adjustments."
+		}
+		return fmt.Sprintf("%s has a value that the tool does not know. The tool keeps the rows and leaves the field empty.", field)
+	case domain.ProblemNullAsEmpty:
+		return "The file writes empty values as NULL. The tool reads them as empty."
 	case domain.ProblemOptionalFieldEmpty:
 		return fmt.Sprintf("%s is empty.", field)
 	case domain.ProblemChargeCategoryInferred:

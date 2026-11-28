@@ -198,9 +198,15 @@ func mapValidateCommit(cmd *cobra.Command, c *client, imp api.ImportDetail, o im
 	if err := c.do(ctx, http.MethodGet, "/imports/"+imp.ID, nil, &detail); err != nil {
 		return err
 	}
-	if detail.RowsNew+detail.RowsDuplicate+detail.RowsConflict == 0 {
+	valid := detail.RowsNew + detail.RowsDuplicate + detail.RowsConflict
+	if valid == 0 {
 		return dataError(fmt.Errorf("The file has no valid rows: %s errors. Run \"ccd imports show %s\" to see the problems, then try again",
 			rowsVerb(detail.RowsRejected, detail.Kind, "has", "have"), imp.ID))
+	}
+	// Most rows with errors show a mapping that does not fit the file, so the import does not commit the rest (section 5.1.6).
+	if detail.RowsRejected > valid {
+		return dataError(fmt.Errorf("%s of %s have errors, so the tool imported nothing. Run \"ccd imports show %s\" to see the problems, then correct the file or the mapping and try again",
+			digits(detail.RowsRejected), countOf(valid+detail.RowsRejected, rowWord(detail.Kind)), imp.ID))
 	}
 	if choice == "" {
 		if err := choiceNeeded(detail); err != nil {
@@ -254,10 +260,12 @@ func monthName(d domain.Date) string { return d.Time().Format("January 2006") }
 func mappingError(err error) error {
 	var e *apiError
 	if errors.As(err, &e) && e.problem.Status == http.StatusUnprocessableEntity {
-		e.problem.Fix = "Run the command again with the right --kind, or with --mapping and a profile that fits the file."
+		e.problem.Fix = mappingFix
 	}
 	return err
 }
+
+const mappingFix = "Run the command again with the right --kind, or with --mapping and a profile that fits the file."
 
 // chooseMapping returns the mapping of the --mapping profile, or the
 // proposed mapping, with the values of the options.
@@ -278,6 +286,10 @@ func chooseMapping(cmd *cobra.Command, c *client, imp api.ImportDetail, o import
 	}
 	if req.Mapping.ImportKind() != domain.KindBilling {
 		return req, nil
+	}
+	// A file that the mapping cannot read fails first, so that the user does not add --provider and --account for nothing.
+	if err := req.Mapping.Validate(); err != nil {
+		return req, dataError(fmt.Errorf("The mapping cannot read this file: %v. %s", err, strings.TrimSuffix(mappingFix, ".")))
 	}
 	for _, v := range []struct {
 		field       domain.BillingField
@@ -517,6 +529,13 @@ func showImport(cmd *cobra.Command, args []string) error {
 			}
 		}
 		fmt.Fprintf(out, "Fingerprint: %s\nTime zone: %s\n", d.Fingerprint, d.SourceTimeZone)
+		if d.MappingProfileID != "" {
+			name, err := profileName(cmd, c, d.MappingProfileID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(out, "Mapping profile: %s\n", name)
+		}
 		word := rowWord(d.Kind)
 		if d.Kind == domain.KindBilling {
 			fmt.Fprintf(out, "Rows: %s new, %s already in the workspace, %s changed, %s rejected\n",
@@ -554,6 +573,10 @@ func showImport(cmd *cobra.Command, args []string) error {
 				month = monthName(m)
 			}
 			for _, p := range d.Validation.Problems {
+				if note, ok := fileNote(d, p); ok {
+					fmt.Fprintf(out, "  %s\n", note)
+					continue
+				}
 				if err := printProblem(out, d.Kind, p, month); err != nil {
 					return err
 				}
@@ -568,6 +591,33 @@ func showImport(cmd *cobra.Command, args []string) error {
 		}
 		return nil
 	})
+}
+
+// profileName is the name of a mapping profile, or "a deleted profile".
+func profileName(cmd *cobra.Command, c *client, id string) (string, error) {
+	var list api.MappingProfileList
+	if err := c.do(cmd.Context(), http.MethodGet, "/mappings", nil, &list); err != nil {
+		return "", err
+	}
+	for _, p := range list.Profiles {
+		if p.ID == id {
+			return p.Name, nil
+		}
+	}
+	return "a deleted profile", nil
+}
+
+// fileNote is a problem that is true for the whole file, as one note with no rows, the same as in the import flow
+// (section 13.5.2): a charge category that the mapping does not have, or an optional field that is empty in each row.
+func fileNote(d api.ImportDetail, p api.ValidationProblem) (string, bool) {
+	switch {
+	case p.Code == domain.ProblemChargeCategoryInferred && d.Mapping != nil &&
+		!slices.ContainsFunc(d.Mapping.Fields, func(f domain.FieldMapping) bool { return f.Field == domain.FieldChargeCategory }):
+		return p.Message, true
+	case p.Code == domain.ProblemOptionalFieldEmpty && p.RowCount == d.RowsNew+d.RowsDuplicate+d.RowsConflict+d.RowsRejected:
+		return strings.TrimSuffix(p.Message, ".") + " in this file.", true
+	}
+	return "", false
 }
 
 // userDeleteNote is the note of the event of a deletion by the user (storage.DeleteImport).
@@ -632,7 +682,7 @@ func partitionText(p api.SourcePartition) string {
 // fullLines are the problems whose message already counts the rows, so the line is the message.
 var fullLines = []domain.ProblemCode{
 	domain.ProblemMetricNameUnknown, domain.ProblemResourceTypeUnknown, domain.ProblemSamplesSparse, domain.ProblemDiffersFromWorkspace,
-	domain.ProblemAliasUnlinked, domain.ProblemOutsideBillingDates, domain.ProblemFileNoRows,
+	domain.ProblemAliasUnlinked, domain.ProblemOutsideBillingDates, domain.ProblemFileNoRows, domain.ProblemNullAsEmpty,
 }
 
 // maxShownExamples is the number of example rows of each problem that "ccd imports show" prints.

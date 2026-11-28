@@ -67,15 +67,18 @@ func (f BillingField) RequiredIn(k ImportKind) bool {
 }
 
 // DetectKind returns the kind of a file from its header row (section 5.1.8).
-// The comparison of the names ignores case.
+// The comparison of the names ignores case. FOCUS billing files also have
+// ResourceType, so ResourceType alone gives an inventory file only when the
+// header has no billing columns.
 func DetectKind(columns []string) ImportKind {
 	has := func(name string) bool {
 		return slices.ContainsFunc(columns, func(c string) bool { return strings.EqualFold(strings.TrimSpace(c), name) })
 	}
+	billing := has(string(FieldBilledCost)) || has(string(FieldChargePeriodStart))
 	switch {
 	case has("MetricName") && has("Value"):
 		return KindMetrics
-	case has("ResourceType") || has("ObservedAt"):
+	case has("ObservedAt"), has("ResourceType") && !billing:
 		return KindInventory
 	}
 	return KindBilling

@@ -3844,7 +3844,7 @@ export interface components {
             type: string;
         };
         /** @enum {string} */
-        ProblemCode: "file_columns_missing" | "file_no_rows" | "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged" | "count_negative" | "unit_invalid" | "percent_out_of_range" | "time_future" | "metric_name_unknown" | "resource_type_unknown" | "alias_unlinked" | "outside_billing_dates" | "samples_sparse" | "differs_from_workspace" | "value_too_large";
+        ProblemCode: "file_columns_missing" | "file_no_rows" | "null_as_empty" | "required_field_empty" | "amount_invalid" | "date_invalid" | "currency_invalid" | "value_invalid" | "value_ignored" | "optional_field_empty" | "charge_category_inferred" | "purchase_not_spread" | "charge_date_future" | "charge_period_spread" | "charge_period_split" | "multiple_currencies" | "tag_keys_merged" | "count_negative" | "unit_invalid" | "percent_out_of_range" | "time_future" | "metric_name_unknown" | "resource_type_unknown" | "alias_unlinked" | "outside_billing_dates" | "samples_sparse" | "differs_from_workspace" | "value_too_large";
         ProblemExample: {
             /** @description Billing: the charge date of the row, as it is in the source. */
             charge_date?: string;

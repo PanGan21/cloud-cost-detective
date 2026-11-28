@@ -99,6 +99,7 @@ const (
 	ProblemDateInvalid            ProblemCode = "date_invalid"
 	ProblemCurrencyInvalid        ProblemCode = "currency_invalid"
 	ProblemValueInvalid           ProblemCode = "value_invalid"
+	ProblemValueIgnored           ProblemCode = "value_ignored"
 	ProblemOptionalFieldEmpty     ProblemCode = "optional_field_empty"
 	ProblemChargeCategoryInferred ProblemCode = "charge_category_inferred"
 	ProblemPurchaseNotSpread      ProblemCode = "purchase_not_spread"
@@ -132,13 +133,15 @@ const (
 	ProblemFileColumnsMissing ProblemCode = "file_columns_missing"
 	// ProblemFileNoRows is a file with a header row and no data rows.
 	ProblemFileNoRows ProblemCode = "file_no_rows"
+	// ProblemNullAsEmpty is a CSV file that writes empty values as the text NULL.
+	ProblemNullAsEmpty ProblemCode = "null_as_empty"
 )
 
 func (ProblemCode) Values() []ProblemCode {
 	// The problems of a whole file come first, because they explain the problems of its rows.
 	return []ProblemCode{
-		ProblemFileColumnsMissing, ProblemFileNoRows, ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
-		ProblemValueInvalid, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
+		ProblemFileColumnsMissing, ProblemFileNoRows, ProblemNullAsEmpty, ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid,
+		ProblemValueInvalid, ProblemValueIgnored, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred,
 		ProblemPurchaseNotSpread, ProblemChargeDateFuture, ProblemChargePeriodSpread, ProblemChargePeriodSplit, ProblemMultipleCurrencies, ProblemTagKeysMerged,
 		ProblemCountNegative, ProblemUnitInvalid, ProblemPercentOutOfRange, ProblemTimeFuture, ProblemMetricNameUnknown,
 		ProblemResourceTypeUnknown, ProblemAliasUnlinked, ProblemOutsideBillingDates, ProblemSamplesSparse, ProblemDiffersFromWorkspace,
@@ -153,7 +156,7 @@ func (c ProblemCode) Level() ProblemLevel {
 	case ProblemRequiredFieldEmpty, ProblemAmountInvalid, ProblemDateInvalid, ProblemCurrencyInvalid, ProblemValueInvalid,
 		ProblemCountNegative, ProblemUnitInvalid, ProblemValueTooLarge, ProblemFileColumnsMissing:
 		return LevelError
-	case ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture,
+	case ProblemValueIgnored, ProblemOptionalFieldEmpty, ProblemChargeCategoryInferred, ProblemPurchaseNotSpread, ProblemChargeDateFuture,
 		ProblemPercentOutOfRange, ProblemTimeFuture:
 		return LevelWarning
 	}

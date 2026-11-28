@@ -403,17 +403,17 @@ func enumText(s string) string {
 
 func (r *rowState) categories() {
 	c := r.rec
-	if v := r.text(domain.FieldChargeCategory); v != "" {
-		c.ChargeCategory = domain.ChargeCategory(enumText(v))
-		if !c.ChargeCategory.Valid() {
-			r.add(domain.ProblemValueInvalid, domain.FieldChargeCategory, v)
-		}
-	} else {
+	category, ignored := r.enumValue(domain.FieldChargeCategory, func(v string) bool { return domain.ChargeCategory(v).Valid() })
+	c.ChargeCategory = domain.ChargeCategory(category)
+	if c.ChargeCategory == "" {
 		c.ChargeCategory = domain.ChargeCategoryUsage
 		if c.BilledCost.Negative && !c.BilledCost.IsZero() {
 			c.ChargeCategory = domain.ChargeCategoryAdjustment
 		}
-		r.add(domain.ProblemChargeCategoryInferred, domain.FieldChargeCategory, "")
+		// The warning of an ignored value already says that the tool infers the category.
+		if !ignored {
+			r.add(domain.ProblemChargeCategoryInferred, domain.FieldChargeCategory, "")
+		}
 	}
 	if slices.Contains(c.MissingFields, domain.FieldEffectiveCost) {
 		_, mapped := r.n.columns[domain.FieldEffectiveCost]
@@ -424,18 +424,11 @@ func (r *rowState) categories() {
 			r.add(domain.ProblemOptionalFieldEmpty, domain.FieldEffectiveCost, "")
 		}
 	}
-	if v := r.text(domain.FieldChargeFrequency); v != "" {
-		c.ChargeFrequency = domain.ChargeFrequency(enumText(v))
-		if !c.ChargeFrequency.Valid() {
-			r.add(domain.ProblemValueInvalid, domain.FieldChargeFrequency, v)
-		}
-	}
-	if v := r.text(domain.FieldPricingCategory); v != "" {
-		c.PricingCategory = domain.PricingCategory(enumText(v))
-		if !c.PricingCategory.Valid() {
-			r.add(domain.ProblemValueInvalid, domain.FieldPricingCategory, v)
-		}
-	}
+	frequency, _ := r.enumValue(domain.FieldChargeFrequency, func(v string) bool { return domain.ChargeFrequency(v).Valid() })
+	c.ChargeFrequency = domain.ChargeFrequency(frequency)
+	pricing, _ := r.enumValue(domain.FieldPricingCategory, func(v string) bool { return domain.PricingCategory(v).Valid() })
+	c.PricingCategory = domain.PricingCategory(pricing)
+	// An unknown cost kind stays an error: as "actual", an estimate would add to the actual totals.
 	c.CostKind = domain.CostKindActual
 	if v := r.text(domain.FieldCostKind); v != "" {
 		c.CostKind = domain.CostKind(enumText(v))
@@ -445,12 +438,36 @@ func (r *rowState) categories() {
 	}
 }
 
+// previewValues change the values of FOCUS 1.0-preview into the values of FOCUS 1.0.
+var previewValues = map[domain.BillingField]map[string]string{
+	domain.FieldPricingCategory: {"on_demand": "standard", "commitment_based": "committed"},
+}
+
+// enumValue reads an optional field with a fixed list of values. A value that is not in the list gives a warning and
+// an empty field, so that the row keeps its cost. ignored reports that warning.
+func (r *rowState) enumValue(f domain.BillingField, valid func(string) bool) (value string, ignored bool) {
+	v := r.text(f)
+	if v == "" {
+		return "", false
+	}
+	e := enumText(v)
+	if to, ok := previewValues[f][e]; ok {
+		e = to
+	}
+	if !valid(e) {
+		r.add(domain.ProblemValueIgnored, f, v)
+		r.rec.MissingFields = append(r.rec.MissingFields, f)
+		return "", true
+	}
+	return e, false
+}
+
 func (r *rowState) tags() {
 	text := r.text(domain.FieldTags)
 	tags, err := parseTagText(text)
 	if err != nil {
-		r.add(domain.ProblemValueInvalid, domain.FieldTags, text)
-		return
+		r.add(domain.ProblemValueIgnored, domain.FieldTags, text)
+		tags = nil
 	}
 	for _, tc := range r.n.tagColumns {
 		if v := strings.TrimSpace(r.values[tc.index]); v != "" {
@@ -459,7 +476,8 @@ func (r *rowState) tags() {
 	}
 	normalized, raw, merged, err := normalizeTags(tags, r.n.tagRules)
 	if err != nil {
-		r.add(domain.ProblemValueInvalid, domain.FieldTags, text)
+		r.add(domain.ProblemValueIgnored, domain.FieldTags, text)
+		r.rec.Tags, r.rec.TagsRaw = map[string]string{}, map[string]string{}
 		return
 	}
 	r.rec.Tags, r.rec.TagsRaw = normalized, raw

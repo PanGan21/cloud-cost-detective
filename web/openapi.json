@@ -5734,11 +5734,13 @@
         "enum": [
           "file_columns_missing",
           "file_no_rows",
+          "null_as_empty",
           "required_field_empty",
           "amount_invalid",
           "date_invalid",
           "currency_invalid",
           "value_invalid",
+          "value_ignored",
           "optional_field_empty",
           "charge_category_inferred",
           "purchase_not_spread",

@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -189,8 +190,6 @@ func TestRowErrors(t *testing.T) {
 		"too large":      {"cost", strings.Repeat("9", 29), domain.ProblemAmountInvalid},
 		"bad date":       {"start", "2026-02-30", domain.ProblemDateInvalid},
 		"bad currency":   {"currency", "XYZ", domain.ProblemCurrencyInvalid},
-		"bad category":   {"category", "fee", domain.ProblemValueInvalid},
-		"bad tags":       {"tags", "env", domain.ProblemValueInvalid},
 		"no start value": {"start", "", domain.ProblemRequiredFieldEmpty},
 	} {
 		values := map[string]string{}
@@ -201,6 +200,63 @@ func TestRowErrors(t *testing.T) {
 		rec, issues := normalizeRow(t, "UTC", values)
 		if rec != nil || !slices.Contains(codes(issues), c.code) {
 			t.Errorf("%s: got %+v, %v", name, rec, issues)
+		}
+	}
+}
+
+// A value of an optional field that the tool cannot use must not drop the cost of the row.
+func TestUnusableOptionalValueKeepsTheRow(t *testing.T) {
+	base := map[string]string{"start": "2026-09-01", "cost": "-2", "currency": "USD", "service": "S", "tag:Team": "api"}
+	for name, c := range map[string]struct {
+		field, value string
+		check        func(*storage.Record) bool
+	}{
+		"unknown category": {"category", "fee", func(r *storage.Record) bool { return r.ChargeCategory == domain.ChargeCategoryAdjustment }},
+		"tags with no braces": {"tags", `"env": "prod"`, func(r *storage.Record) bool {
+			return len(r.Tags) == 1 && r.Tags["team"] == "api"
+		}},
+		"tags with an empty key": {"tags", "=prod", func(r *storage.Record) bool { return len(r.Tags) == 0 }},
+	} {
+		values := maps.Clone(base)
+		values[c.field] = c.value
+		rec, issues := normalizeRow(t, "UTC", values)
+		if rec == nil || !c.check(rec) || rec.BilledCost.String() != "-2.0000000000" {
+			t.Errorf("%s: got %+v, %v", name, rec, issues)
+			continue
+		}
+		got := codes(issues)
+		if !slices.Contains(got, domain.ProblemValueIgnored) {
+			t.Errorf("%s: got %v, want a warning about the value", name, got)
+		}
+		// The warning of the value already says that the tool infers the category.
+		if c.field == "category" && slices.Contains(got, domain.ProblemChargeCategoryInferred) {
+			t.Errorf("%s: got %v, want one warning", name, got)
+		}
+	}
+}
+
+func TestFOCUSPreviewValuesAreRead(t *testing.T) {
+	columns := []string{"ChargePeriodStart", "BilledCost", "BillingCurrency", "ServiceName", "ChargeFrequency", "PricingCategory"}
+	m := domain.Mapping{SourceTimeZone: "UTC", Fields: []domain.FieldMapping{
+		{Field: domain.FieldProviderName, Constant: "Microsoft"}, {Field: domain.FieldBillingAccountID, Constant: "a"},
+	}}
+	for _, c := range columns {
+		m.Fields = append(m.Fields, domain.FieldMapping{Field: domain.BillingField(c), Columns: []string{c}})
+	}
+	n, err := newNormalizer(m, columns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]domain.PricingCategory{
+		"On-Demand": domain.PricingCategoryStandard, "Commitment-Based": domain.PricingCategoryCommitted,
+		"Dynamic": domain.PricingCategoryDynamic, "Standard": domain.PricingCategoryStandard, "Spot": "",
+	} {
+		rec, issues := n.row([]string{"2024-06-07", "1", "USD", "Storage", "Usage-Based", value})
+		if rec == nil || rec.PricingCategory != want || rec.ChargeFrequency != domain.ChargeFrequencyUsageBased {
+			t.Errorf("%s: got %+v, %v", value, rec, issues)
+		}
+		if ignored := slices.Contains(codes(issues), domain.ProblemValueIgnored); ignored != (want == "") {
+			t.Errorf("%s: got %v", value, issues)
 		}
 	}
 }
@@ -280,7 +336,7 @@ func TestTagColumnPrefixReplacesTheTagColumn(t *testing.T) {
 }
 
 func TestInvalidTagsMessageGivesTheFormat(t *testing.T) {
-	msg := problemMessage(domain.ProblemValueInvalid, domain.FieldTags, "")
+	msg := problemMessage(domain.ProblemValueIgnored, domain.FieldTags, "")
 	if !strings.Contains(msg, `{"team":"api"}`) || !strings.Contains(msg, "team=api") {
 		t.Fatalf("got %q", msg)
 	}

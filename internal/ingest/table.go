@@ -28,6 +28,8 @@ type table struct {
 	// commaFree is true when a CSV file of the table has a delimiter other
 	// than a comma. Then its amounts can have a decimal comma without quotes.
 	commaFree bool
+	// nullRows counts the rows of CSV files with the value NULL, which the table reads as empty.
+	nullRows int64
 }
 
 // sourceRow is one data row of a file.
@@ -136,6 +138,9 @@ func (t *table) eachOfFile(ctx context.Context, f storage.SourceFile, fn func(so
 		}
 		values, row, err := r.Next()
 		if errors.Is(err, io.EOF) {
+			if c, ok := r.(*csvReader); ok {
+				t.nullRows += c.nullRows
+			}
 			return nil
 		}
 		if err != nil {
