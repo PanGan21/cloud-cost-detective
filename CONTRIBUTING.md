@@ -8,10 +8,10 @@ Thank you for your help. This file tells you how to build the project, run the t
 - **Ask for a feature.** Use the [feature request form](https://github.com/PanGan21/cloud-cost-detective/issues/new?template=feature_request.yml).
 - **Ask for a billing source.** A billing source is a cloud provider or a billing file format. Use the [new billing source form](https://github.com/PanGan21/cloud-cost-detective/issues/new?template=new_billing_source.yml).
 - **Write a plugin.** A plugin adds a mapping profile, a rule, or a connection program. You do not need a change to this repository. Refer to [Write a plugin](#write-a-plugin).
-- **Ask a question.** Use [GitHub Discussions](https://github.com/PanGan21/cloud-cost-detective/discussions).
+- **Ask a question.** Open a [new issue](https://github.com/PanGan21/cloud-cost-detective/issues/new).
 - **Report a security problem.** Do not open a public issue. Follow [SECURITY.md](SECURITY.md).
 
-Before you start a large change, open an issue or a discussion. Then we can agree on the design before you write the code.
+Before you start a large change, open an issue. Then we can agree on the design before you write the code.
 
 ## Requirements
 

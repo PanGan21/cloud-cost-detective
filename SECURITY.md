@@ -13,13 +13,7 @@ Only the latest release gets security fixes. Install the latest release before y
 
 ## Report a vulnerability
 
-Do not report a vulnerability in a public issue, a discussion, or a pull request.
-
-Report it privately with GitHub private vulnerability reporting:
-
-1. Go to the [Security tab](https://github.com/PanGan21/cloud-cost-detective/security) of the repository.
-2. Select **Report a vulnerability**.
-3. Complete the form.
+Report it in a [new issue](https://github.com/PanGan21/cloud-cost-detective/issues/new). Start the title with "Security:".
 
 Put this information in your report:
 
@@ -28,7 +22,7 @@ Put this information in your report:
 - The steps that show the problem.
 - The effect. For example: which data another person can read, or which check an attacker can bypass.
 
-Use only made-up data in your report. Do not send a real bill, a real account ID, or a real credential.
+Issues are public. Use only made-up data in your report. Do not put a real bill, a real account ID, or a real credential in it.
 
 ## Scope
 
@@ -57,4 +51,4 @@ The project has one maintainer. These times are goals, not promises:
 - We give a first assessment in 14 days.
 - We try to release a fix in 90 days. A severe problem gets a faster fix.
 
-We keep you informed about the fix. When the fix is in a release, we publish a security advisory. If you agree, the advisory gives your name or handle as the person who found the problem.
+We keep you informed about the fix in the issue. When the fix is in a release, the release notes name the issue. If you agree, they also give your name or handle as the person who found the problem.
