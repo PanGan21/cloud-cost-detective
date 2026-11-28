@@ -9,8 +9,8 @@
 
 [![CI](https://github.com/PanGan21/cloud-cost-detective/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/PanGan21/cloud-cost-detective/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/PanGan21/cloud-cost-detective)](https://github.com/PanGan21/cloud-cost-detective/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/PanGan21/cloud-cost-detective)](LICENSE)
-[![Go version](https://img.shields.io/github/go-mod/go-version/PanGan21/cloud-cost-detective)](go.mod)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Go 1.25](https://img.shields.io/badge/go-1.25-00ADD8?logo=go&logoColor=white)](go.mod)
 
 [Documentation](https://pangan21.github.io/cloud-cost-detective/) ·
 [Get started](#get-started) ·
