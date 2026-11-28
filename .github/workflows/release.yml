@@ -63,7 +63,8 @@ jobs:
     name: Build for ${{ matrix.os }} ${{ matrix.arch }}
     needs: prepare
     strategy:
-      fail-fast: true
+      # Each platform builds to the end, so one run shows every problem.
+      fail-fast: false
       matrix:
         include:
           - { runner: macos-15, os: darwin, arch: arm64 }
@@ -97,7 +98,8 @@ jobs:
           if [ "$TARGET_OS" = darwin ]; then
             export CGO_CFLAGS="-O2 -g -mmacosx-version-min=12.0" CGO_LDFLAGS="-O2 -g -mmacosx-version-min=12.0"
           fi
-          go build -trimpath -ldflags "-s -w -X main.version=$version" -o stage/ccd ./cmd/ccd
+          # In the Linux container, git does not trust the checkout of another user. The version comes from -ldflags.
+          go build -trimpath -buildvcs=false -ldflags "-s -w -X main.version=$version" -o stage/ccd ./cmd/ccd
           ./stage/ccd --version | grep -F "$version"
           # The install docs promise glibc 2.28 or later.
           if [ "$TARGET_OS" = linux ]; then
