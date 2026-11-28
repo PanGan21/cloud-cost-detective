@@ -348,8 +348,31 @@ describe('ReviewProblems, wording', () => {
         ],
       },
     });
-    expect(await screen.findByText('1 row has no valid charge date. The tool skips the row.')).toBeDefined();
+    expect(
+      await screen.findByText(
+        '1 row has no valid charge date. The tool reads ISO 8601 dates, for example 2026-09-01 or 2026-09-01T10:00:00Z, or the date format of the mapping. For Azure, export the type Cost and usage (FOCUS). The tool skips the row.',
+      ),
+    ).toBeDefined();
     expect(screen.getByText('2 rows have no region. They still count in all totals.')).toBeDefined();
+  });
+
+  test('gives the date fix of the CLI only for the charge date', async () => {
+    renderReview({
+      ...detail,
+      rows_conflict: 0,
+      rows_rejected: 2,
+      partitions: [],
+      validation: {
+        rows_ready: 5,
+        currencies: ['USD'],
+        problems: [
+          { code: 'date_invalid', level: 'error', field: 'ChargePeriodStart', message: 'Charge date is not a valid date.', row_count: 1, examples: [] },
+          { code: 'date_invalid', level: 'error', field: 'BillingPeriodStart', message: 'Invoice month is not a valid date.', row_count: 1, examples: [] },
+        ],
+      },
+    });
+    expect(await screen.findByText(/^1 row has no valid charge date\. The tool reads ISO 8601 dates.*For Azure, export the type Cost and usage \(FOCUS\)\./)).toBeDefined();
+    expect(screen.queryAllByText(/For Azure/)).toHaveLength(1);
   });
 });
 

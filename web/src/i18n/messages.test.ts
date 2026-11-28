@@ -20,3 +20,9 @@ test('every message is valid ICU MessageFormat in sentence case', () => {
   }
   expect(errors).toEqual([]);
 });
+
+test('the overview link names the currency after the findings', () => {
+  const intl = createIntl({ locale: 'en', messages });
+  expect(intl.formatMessage({ id: 'overview.seeAll' }, { count: 1, currency: 'USD' })).toBe('See 1 finding in USD');
+  expect(intl.formatMessage({ id: 'overview.seeAll' }, { count: 104, currency: 'USD' })).toBe('See all 104 findings in USD');
+});

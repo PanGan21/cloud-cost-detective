@@ -298,7 +298,7 @@ describe('the app', () => {
     ).toBeDefined();
     expect(within(section).getByText('+190.00 USD').parentElement?.textContent).toBe('+190.00 USD, a month if it continues');
     expect(within(section).getByText('Medium confidence')).toBeDefined();
-    expect(within(section).getByRole('link', { name: 'See all 2 USD findings' }).getAttribute('href')).toBe('/findings?currency=USD');
+    expect(within(section).getByRole('link', { name: 'See all 2 findings in USD' }).getAttribute('href')).toBe('/findings?currency=USD');
     // The Vector DB finding is in September and the Aug 26 spike is in August, so both bridge rows carry the evidence mark.
     const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
     expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual([
@@ -317,7 +317,7 @@ describe('the app', () => {
     const section = next.closest('section') ?? document.body;
     expect(await within(section).findByRole('link', { name: 'Spike 3' })).toBeDefined();
     expect(within(section).queryByRole('link', { name: 'New service: Vector DB, 190 USD' })).toBeNull();
-    expect(within(section).getByRole('link', { name: 'See all 4 USD findings' })).toBeDefined();
+    expect(within(section).getByRole('link', { name: 'See all 4 findings in USD' })).toBeDefined();
     const marks = await screen.findAllByRole('link', { name: /^Open the finding:/ });
     expect(marks.map((mark) => mark.getAttribute('aria-label'))).toEqual(['Open the finding: Spike 1', 'Open the finding: New service: Vector DB, 190 USD']);
   });

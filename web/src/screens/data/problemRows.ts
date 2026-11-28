@@ -56,6 +56,7 @@ function fieldName(problem: ValidationProblem, t: Translate): string {
 const FULL_LINES: readonly ValidationProblem['code'][] = [
   'file_columns_missing',
   'file_no_rows',
+  'null_as_empty',
   'metric_name_unknown',
   'resource_type_unknown',
   'samples_sparse',
@@ -83,6 +84,8 @@ function whatHappened(problem: ValidationProblem, t: Translate, options: Sentenc
       if (problem.field === 'ChargePeriodEnd') return t('problems.notEndDate', { count });
       // A Unix time is a usual export of a monitoring tool, so the line gives the format that the tool reads.
       if (problem.field === 'Timestamp' || problem.field === 'ObservedAt') return `${t('problems.notDate', { count, field })} ${t('problems.isoTime')}`;
+      // A native Azure export writes dates such as 09/21/2023, so the line gives the export type that the tool reads.
+      if (problem.field === 'ChargePeriodStart') return `${t('problems.notDate', { count, field })} ${t('problems.chargeDateFix')}`;
       return t('problems.notDate', { count, field });
     case 'currency_invalid':
       return t('problems.notCurrency', { count });

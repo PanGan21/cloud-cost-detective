@@ -298,7 +298,7 @@ export const messages = {
   'overview.openCurrency': 'Open {currency} overview',
   'overview.currencyNote': 'The tool shows {currencies} costs separately. It does not convert currencies.',
   'overview.next': 'What to check next',
-  'overview.seeAll': '{count, plural, one {See # {currency} finding} other {See all # {currency} findings}}',
+  'overview.seeAll': '{count, plural, one {See # finding in {currency}} other {See all # findings in {currency}}}',
   'overview.confidence': '{value, select, high {High confidence} medium {Medium confidence} low {Low confidence} other {{value}}}',
   'overview.noFindings': 'No open findings in {currency}. The analysis runs after each import.',
 
@@ -704,6 +704,8 @@ export const messages = {
   'problems.hint.comma': 'The file seems to write amounts with a decimal comma, for example 5,41. Set the decimal separator to comma.',
   'problems.hint.point': 'The file seems to write amounts with a decimal point, for example 5.41. Set the decimal separator to point.',
   'problems.notDate': '{count, plural, one {# row has no valid {field}.} other {# rows have no valid {field}.}}',
+  'problems.chargeDateFix':
+    'The tool reads ISO 8601 dates, for example 2026-09-01 or 2026-09-01T10:00:00Z, or the date format of the mapping. For Azure, export the type Cost and usage (FOCUS).',
   'problems.notEndDate':
     '{count, plural, one {# row has no valid charge end. It must be a date after the charge date.} other {# rows have no valid charge end. It must be a date after the charge date.}}',
   'problems.notCurrency':
